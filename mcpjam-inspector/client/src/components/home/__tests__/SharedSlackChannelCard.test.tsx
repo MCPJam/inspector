@@ -425,8 +425,8 @@ describe("SharedSlackChannelCard", () => {
     }
   });
 
-  it.each(["invite_expired", "invite_declined"] as const)(
-    "keeps Retry for a %s invite even while an automatic job is pending",
+  it.each(["invite_expired", "invite_declined", "disconnected"] as const)(
+    "keeps Retry for a %s channel even while an automatic job is pending",
     (status) => {
       mockUseQuery.mockReturnValue(
         dto({
@@ -450,6 +450,49 @@ describe("SharedSlackChannelCard", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/cannot accept/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("explains a disconnected channel and lets an admin retry it", () => {
+    mockUseQuery.mockReturnValue(
+      dto({
+        channel: {
+          status: "disconnected",
+          channelName: "ext-acme-mcpjam",
+          openUrl: "https://slack.test/C1",
+        },
+      })
+    );
+    render(<SharedSlackChannelCard organizationId="org_1" />);
+    expect(
+      screen.getByText(
+        "Your Slack Connect channel was disconnected. This usually happens when a Slack trial ends. Upgrade Slack to reconnect, or contact us."
+      )
+    ).toBeInTheDocument();
+    expect(trackMock).toHaveBeenCalledWith("home_shared_slack_card_viewed", {
+      location: "home",
+      state: "disconnected",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(trackMock).toHaveBeenCalledWith("home_shared_slack_retry_clicked", {
+      location: "home",
+      state: "disconnected",
+    });
+    expect(mockProvision).toHaveBeenCalledWith({ organizationId: "org_1" });
+  });
+
+  it("shows a member the disconnected note without Retry", () => {
+    mockUseQuery.mockReturnValue(
+      dto({
+        canProvision: false,
+        canManageInvite: false,
+        channel: { status: "disconnected", openUrl: null },
+      })
+    );
+    render(<SharedSlackChannelCard organizationId="org_1" />);
+    expect(screen.getByText(/was disconnected/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" })
+    ).not.toBeInTheDocument();
   });
 
   it("says the team will reach out when setup is paused, without promising an email", () => {

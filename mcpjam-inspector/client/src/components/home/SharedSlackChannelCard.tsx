@@ -25,7 +25,8 @@ export type SharedSlackChannelStatus =
   | "active"
   | "invite_declined"
   | "invite_expired"
-  | "error";
+  | "error"
+  | "disconnected";
 
 export type SharedSlackChannelView = {
   status: SharedSlackChannelStatus;
@@ -53,9 +54,14 @@ type SharedSlackCardState =
   | "none"
   | "automatic_invite_pending";
 
-// Automation counts a declined or expired invite as done and never sends
-// another, so these keep their Retry even while a job is briefly pending.
-const AUTOMATION_DONE_STATUSES = new Set(["invite_declined", "invite_expired"]);
+// Automation counts a declined or expired invite, or a channel Slack
+// disconnected, as done and never sends another invite, so these keep their
+// Retry even while a job is briefly pending.
+const AUTOMATION_DONE_STATUSES = new Set([
+  "invite_declined",
+  "invite_expired",
+  "disconnected",
+]);
 
 // Codes where the backend refuses a manual retry until support reconciles.
 const SUPPORT_ONLY_ERROR_CODES = new Set([
@@ -112,6 +118,9 @@ function errorCopy(
       // Automation never resends an expired invite (the backend counts it as
       // done), so this always asks for a new one.
       return "The Slack Connect invite expired. Request a new one.";
+    case "disconnected":
+      // Retry sends a fresh invite on the same channel.
+      return "Your Slack Connect channel was disconnected. This usually happens when a Slack trial ends. Upgrade Slack to reconnect, or contact us.";
     case "provision_outcome_unknown":
       return "We couldn't confirm the shared channel was created. Contact support to finish setting it up.";
     case "invite_outcome_unknown":

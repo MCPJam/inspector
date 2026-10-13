@@ -552,7 +552,7 @@ export const ANALYTICS_EVENTS = {
   // Flag-dark (`shared-slack-channel-enabled`). Props: location ("home"),
   // state (none | automatic_invite_pending | provisioning | invite_sent |
   // pending_admin_approval | active | invite_declined | invite_expired |
-  // error).
+  // error | disconnected).
   home_shared_slack_card_viewed: { source: "client" },
   home_shared_slack_provision_clicked: { source: "client" },
   home_shared_slack_invite_opened: { source: "client" },
