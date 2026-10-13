@@ -68,6 +68,51 @@ describe("SharedSlackChannelCard", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("shows a paid org's admin the card without the staff flag", () => {
+    flagMock.mockReturnValue(false);
+    mockUseQuery.mockReturnValue(dto({ planIncludesChannel: true }));
+    render(<SharedSlackChannelCard organizationId="org_1" />);
+    expect(mockUseQuery).toHaveBeenCalledWith(
+      "orgSharedSlackChannels:getForOrganization",
+      { organizationId: "org_1" }
+    );
+    expect(screen.getByRole("button", { name: "Set up" })).toBeInTheDocument();
+  });
+
+  it("shows a paid org's member the card once a channel exists", () => {
+    flagMock.mockReturnValue(false);
+    mockUseQuery.mockReturnValue(
+      dto({
+        planIncludesChannel: true,
+        canProvision: false,
+        canManageInvite: false,
+        channel: {
+          status: "active",
+          channelName: "ext-acme-mcpjam",
+          openUrl: "https://slack.test/C1",
+        },
+      })
+    );
+    render(<SharedSlackChannelCard organizationId="org_1" />);
+    expect(screen.getByText("#ext-acme-mcpjam")).toBeInTheDocument();
+  });
+
+  it("shows a free org nothing without the staff flag, even with a channel", () => {
+    flagMock.mockReturnValue(false);
+    mockUseQuery.mockReturnValue(
+      dto({
+        planIncludesChannel: false,
+        channel: { status: "invite_sent", openUrl: null },
+      })
+    );
+    const { container } = render(
+      <SharedSlackChannelCard organizationId="org_1" />
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(trackMock).not.toHaveBeenCalled();
+  });
+
   it("renders nothing when there is no organization", () => {
     mockUseQuery.mockReturnValue(undefined);
     const { container } = render(

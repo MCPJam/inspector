@@ -46,6 +46,9 @@ export type SharedSlackChannelDto = {
   // row, the worker is still handling it, so Retry is hidden. Optional: older
   // backends omit it.
   automaticInvitePending?: boolean;
+  // The org's active paid plan includes the channel, so the card shows
+  // without the staff flag. Optional: older backends omit it (card hidden).
+  planIncludesChannel?: boolean;
 };
 
 type SharedSlackCardState =
@@ -208,11 +211,14 @@ export function SharedSlackChannelCard({
 }: {
   organizationId: string | null;
 }) {
-  const enabled = useSharedSlackChannelEnabled();
+  const staffFlag = useSharedSlackChannelEnabled();
+  // Ungated read: it is how the card learns whether the plan includes the
+  // channel. Guests get an empty model back, so it never errors for them.
   const dto = useQuery(
     "orgSharedSlackChannels:getForOrganization" as any,
-    enabled && organizationId ? ({ organizationId } as any) : "skip"
+    organizationId ? ({ organizationId } as any) : "skip"
   ) as SharedSlackChannelDto | undefined;
+  const enabled = staffFlag || dto?.planIncludesChannel === true;
   const provision = useAction("orgSharedSlackChannelsNode:provision" as any);
   const refreshStatus = useAction(
     "orgSharedSlackChannelsNode:refreshStatus" as any
@@ -224,7 +230,7 @@ export function SharedSlackChannelCard({
 
   const status = dto?.channel?.status;
   useEffect(() => {
-    if (!organizationId) return;
+    if (!enabled || !organizationId) return;
     if (status !== "invite_sent" && status !== "pending_admin_approval") {
       return;
     }
@@ -234,7 +240,7 @@ export function SharedSlackChannelCard({
     refreshStatus({ organizationId }).catch(() => {
       // Rate-limited / transient — the card keeps current data.
     });
-  }, [organizationId, status, refreshStatus]);
+  }, [enabled, organizationId, status, refreshStatus]);
 
   useEffect(() => {
     if (!enabled || !organizationId || dto === undefined) return;
