@@ -34,7 +34,9 @@ const ROOT_ALLOWLIST = new Set([
   ".gitattributes",
   ".gitignore",
   // Each tool reads these only from the repo root: Claude Code's project MCP
-  // servers and Meticulous's per-project ignore file.
+  // servers, Meticulous's per-project ignore file, and CodeRabbit's review
+  // config.
+  ".coderabbit.yaml",
   ".mcp.json",
   ".meticulousignore.inspector",
   "AGENTS.md",

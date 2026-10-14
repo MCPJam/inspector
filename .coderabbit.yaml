@@ -1,0 +1,83 @@
+# CodeRabbit reviewed this repo with no configuration until 2026-10-14. It
+# judged from general knowledge and had no idea what this codebase's rules are.
+#
+# These instructions encode the conventions CI cannot currently enforce.
+# `lint:ci` gates on prettier and waves ESLint warnings through — one PR this
+# week failed on a single formatting error while 3,925 warnings passed in the
+# same run. Until PP-86 makes ESLint gate, a review comment is the only thing
+# that catches a convention violation here.
+#
+# Scope rule: deterministic checks belong in CI, judgement calls belong here.
+# `scripts/slop/` already catches type escapes, swallowed errors, suppressions,
+# server `console` and history comments mechanically, so those are deliberately
+# NOT repeated below. What is here is what a linter cannot decide.
+language: en-US
+
+tone_instructions: >-
+  Cite the file that establishes a convention. If you cannot name one, say it is
+  a suggestion. Prefer one specific comment over several general ones.
+
+reviews:
+  profile: chill
+
+  path_instructions:
+    - path: "mcpjam-inspector/server/routes/web/**/*.ts"
+      instructions: >-
+        Production diagnostics here must use `logger.event()`, not free-form
+        `logger.warn/error/info`. Free-form calls are not queryable in Axiom,
+        which is where on-call looks during an incident. The typed event catalog
+        is `server/utils/LOGGING.md` and the rule is in
+        `mcpjam-inspector/eslint.config.js` — it is set to `warn` and currently
+        runs in no workflow, so a review comment is the only enforcement.
+
+
+        Flag a new `logger.warn/error/info` and name the event that should be
+        added to the catalog instead. Do not flag existing calls the PR merely
+        moves or reindents, and do not flag anything under `__tests__/` — this
+        glob includes test files because the ESLint rule's own scope does.
+
+    - path: "mcpjam-inspector/client/src/**/*.{ts,tsx}"
+      instructions: >-
+        `track()` from `client/src/lib/analytics.ts` is the single client-side
+        capture entrypoint. Flag a raw `posthog.capture` outside that file and
+        outside tests. The event name must be registered in
+        `shared/analytics-events.ts`; server-twin names are rejected at the type
+        level so the browser cannot emit them.
+
+
+        Standard props (location, platform, environment) are injected
+        automatically and a caller must not pass them. Never pass billing or
+        error identifiers as props — `organization_id`, `package_id`,
+        `price_cents`, `price_paid_cents`, `granted_credits`, `amount_credits`,
+        `error`, `error_name`, `error_message`, `checkout_session_id`,
+        `payment_intent_id`, or anything prefixed `stripe_` or `invoice_`.
+        `analytics.ts` strips these, so a caller passing one is signalling a
+        misunderstanding worth a comment even though nothing leaks.
+
+    - path: "mcpjam-inspector/**/*.{ts,tsx}"
+      instructions: >-
+        Before accepting a new failure check, dashboard tile or alert, ask
+        whether the failure path actually throws. A failure that is caught and
+        recorded leaves a SUCCEEDING function, so it never appears in any
+        failure stream. This has been found in three separate features and is
+        the mechanism behind a five-day outage nobody was alerted to. If a PR
+        adds a check for a handled failure, say that the handled path needs to
+        emit its own explicit outcome first.
+
+
+        When a PR changes a telemetry or dashboard selector, the baseline
+        numbers in its comments and docs must be re-measured in the same change,
+        not in a follow-up. A header claiming a volume that no longer matches
+        the selector is worse than no header.
+
+    - path: ".github/workflows/**/*.yml"
+      instructions: >-
+        Flag `pull_request_target` unless the PR explains why `pull_request`
+        will not do: it runs with this repository's write token against code we
+        do not control. A fork's read-only token is usually the right trade.
+
+
+        A new check that is advisory should say so in a comment at the top of
+        the file and must not be added to required checks. 61 of 144 open PRs
+        already fail a required check, so a new blocking gate needs its own
+        justification in the PR description.
