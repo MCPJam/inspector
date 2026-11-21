@@ -251,4 +251,20 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     /^(?:\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?|[0-9a-f]{7,40})$/.test(release)
   )
     row.release = release;
+  // `environment` is whatever ENVIRONMENT the deploy carries, and a preview
+  // copied from staging carries `staging`. The Railway environment name and
+  // public host tell a preview's rows apart from staging's.
+  const name = context.deploymentName;
+  if (
+    typeof name === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)
+  )
+    row.deploymentName = name;
+  const host = context.deploymentHost;
+  if (
+    typeof host === "string" &&
+    host.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+  )
+    row.deploymentHost = host;
 }

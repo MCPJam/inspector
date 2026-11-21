@@ -15,7 +15,7 @@ function run(script, args = [], extra = {}) {
 const args = process.argv.slice(2);
 const payload = JSON.parse(args.includes('--data') ? args[args.indexOf('--data') + 1] : '{}');
 const url = args.at(-1);
-const preview = (name) => ({node:{id:name,name,serviceInstances:{edges:[{node:{domains:{serviceDomains:process.env.NO_DOMAIN === '1' ? [] : [{domain:name+'.up.railway.app'}],customDomains:[]}}}]}}});
+const preview = (name) => ({node:{id:name,name,createdAt:process.env.CREATED_AT || new Date().toISOString(),serviceInstances:{edges:[{node:{domains:{serviceDomains:process.env.NO_DOMAIN === '1' ? [] : [{domain:name+'.up.railway.app'}],customDomains:[]}}}]}}});
 let body;
 if (args.includes('--data')) {
   if (payload.query.includes('mutation D')) body = {data:{environmentDelete:process.env.DELETE_OK !== '0'}};
@@ -23,12 +23,12 @@ if (args.includes('--data')) {
   else body = {data:{project:{environments:{edges:['production','staging','pr-1','pr-2','pr-be-3'].map(preview)}}}};
   process.stdout.write(JSON.stringify(body));
 } else {
-  body = url.includes('state=open') ? [] : {state:process.env.PR_STATE || 'closed',closed_at:'2020-01-01T00:00:00Z'};
+  body = url.includes('state=open') ? JSON.parse(process.env.OPEN_PRS || '[]') : {state:process.env.PR_STATE || 'closed',closed_at:'2020-01-01T00:00:00Z'};
   require('node:fs').writeFileSync(args[args.indexOf('-o')+1],JSON.stringify(body));
   process.stdout.write(url.includes('state=open') && url.includes('test/inspector/') ? (process.env.INSPECTOR_LIST_HTTP || process.env.PR_HTTP || '200') : (process.env.PR_HTTP || '200'));
 }
 `);
-  executable('workos-cleanup.sh', '#!/bin/bash\nif [ "$1" = --count ]; then echo 10; exit "${WORKOS_COUNT_FAIL:-0}"; fi\nexit "${WORKOS_FAIL:-0}"\n');
+  executable('workos-cleanup.sh','#!/bin/bash\nif [ "$1" = --count ]; then echo 10; exit "${WORKOS_COUNT_FAIL:-0}"; fi\nexit "${WORKOS_FAIL:-0}"\n');
   executable('railway-retry.sh', '#!/bin/bash\nprintf "%s\\n" "$*" >> "$DELETE_LOG"\n"$@"\n');
   const log = join(dir, 'deletes');
   try {
@@ -110,6 +110,40 @@ test('scheduled reconciliation keeps its deletion cap', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.deletes.trim().split('\n').length, 1);
   assert.match(r.stdout, /deferred 2/);
+});
+test('a preview past the age limit is reaped while its PR is open', () => {
+  const r = run('reap-preview-envs.sh', [], {
+    MAX_AGE_DAYS:'7',CREATED_AT:'2026-01-01T00:00:00.123Z',PR_STATE:'open',
+    OPEN_PRS:JSON.stringify([{number:1},{number:2},{number:3}]),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.deletes, /delete pr-1\n/);
+  assert.match(r.deletes, /delete pr-2\n/);
+  assert.match(r.deletes, /delete pr-be-3\n/);
+  assert.doesNotMatch(r.deletes, /production|staging/);
+  assert.match(r.stdout, /reaped 3 \(3 past max age\)/);
+});
+test('a preview inside the age limit is kept while its PR is open', () => {
+  const r = run('reap-preview-envs.sh', [], {
+    MAX_AGE_DAYS:'7',PR_STATE:'open',
+    OPEN_PRS:JSON.stringify([{number:1},{number:2},{number:3}]),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.deletes, '');
+  assert.match(r.stdout, /3 kept \(PR open\)/);
+});
+test('without an age limit an old preview of an open PR is kept', () => {
+  const r = run('reap-preview-envs.sh', [], {
+    CREATED_AT:'2026-01-01T00:00:00.123Z',PR_STATE:'open',
+    OPEN_PRS:JSON.stringify([{number:1},{number:2},{number:3}]),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.deletes, '');
+});
+test('a non-numeric age limit is rejected', () => {
+  const r = run('reap-preview-envs.sh', [], {MAX_AGE_DAYS:'7d'});
+  assert.equal(r.status, 2);
+  assert.equal(r.deletes, '');
 });
 
 test('a preview without a URL can be deleted during a WorkOS outage', () => {
