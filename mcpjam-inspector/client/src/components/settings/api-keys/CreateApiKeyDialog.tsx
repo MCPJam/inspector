@@ -30,10 +30,15 @@ import {
   formatExpiryOption,
 } from "@/lib/api-key-expiry";
 import { useApiKeyMintEligibility } from "@/hooks/useApiKeyMintEligibility";
+import {
+  organizationDisplayName,
+  type OrganizationKind,
+} from "@/lib/organization-name";
 
 export interface CreateApiKeyOrganization {
   _id: string;
   name: string;
+  kind?: OrganizationKind;
 }
 
 export interface CreateApiKeyDialogProps {
@@ -173,7 +178,7 @@ export function CreateApiKeyDialog({
               <SelectContent>
                 {organizations.map((org) => (
                   <SelectItem key={org._id} value={org._id}>
-                    {org.name}
+                    {organizationDisplayName(org)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -4,6 +4,7 @@ import {
   useOrganizationQueries,
 } from "@/hooks/useOrganizations";
 import { useAppNavigate, buildOrganizationPath } from "@/lib/app-navigation";
+import { organizationDisplayName } from "@/lib/organization-name";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -89,7 +90,10 @@ export function InviteTeamMembersDialog({
           <DialogTitle>Invite team members</DialogTitle>
           <DialogDescription>
             Invite someone to{" "}
-            {organization?.name ?? organizationName ?? "your organization"}.
+            {organization
+              ? organizationDisplayName(organization)
+              : (organizationName ?? "your organization")}
+            .
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">

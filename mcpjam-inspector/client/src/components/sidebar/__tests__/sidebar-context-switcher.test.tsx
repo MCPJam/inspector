@@ -1160,4 +1160,192 @@ describe("SidebarContextSwitcher", () => {
     fireEvent.click(screen.getByTestId("org-sign-in-button"));
     expect(signIn).toHaveBeenCalled();
   });
+
+  describe("with organization kinds (C23)", () => {
+    const base = { createdBy: "u", createdAt: 0 };
+    const kindOrgs = [
+      {
+        ...base,
+        _id: "org_a",
+        name: "Acme",
+        kind: "work",
+        myRole: "admin",
+        updatedAt: 4,
+      },
+      {
+        ...base,
+        _id: "org_s",
+        name: "Sam's Org",
+        kind: "personal",
+        myRole: "member",
+        updatedAt: 3,
+      },
+      {
+        ...base,
+        _id: "org_r",
+        name: "Riley's Org",
+        kind: "personal",
+        myRole: "owner",
+        updatedAt: 2,
+      },
+      { ...base, _id: "org_n", name: "Nimbus", myRole: "member", updatedAt: 1 },
+    ];
+    const kindProjects = {
+      p1: { ...projects.p1, name: "Support bot" },
+      p2: { ...projects.p2, name: "Docs search" },
+    };
+
+    function renderWithKinds() {
+      mockUseOrganizationQueries.mockReturnValue({
+        sortedOrganizations: kindOrgs,
+        isLoading: false,
+        createdCount: 1,
+        canCreateOrganization: true,
+      });
+      render(
+        <SidebarContextSwitcher
+          activeProjectId="p1"
+          activeOrganizationId="org_a"
+          projects={kindProjects}
+          onSwitchProject={vi.fn()}
+          onCreateProject={vi.fn(async () => "")}
+          onDeleteProject={vi.fn()}
+        />,
+      );
+    }
+
+    it("names the organization with its kind on the trigger and hover card", () => {
+      renderWithKinds();
+      const trigger = screen.getByRole("button", {
+        name: "Switch context: Acme (Work) / Support bot",
+      });
+      expect(trigger.querySelector("span")).toHaveTextContent("Acme (Work)");
+      expect(screen.getByTestId("hover-card-projects")).toHaveAttribute(
+        "data-title",
+        "Acme (Work) / Support bot",
+      );
+    });
+
+    it("labels the projects view and gives projects a folder", () => {
+      renderWithKinds();
+      openMainDropdown();
+      const label = screen.getByText("Organization", { exact: true });
+      expect(label).toHaveAttribute("role", "presentation");
+      expect(label).not.toHaveAttribute("tabindex");
+      const header = screen.getByRole("button", {
+        name: "Switch organization. Current: Acme (Work)",
+      });
+      expect(header).toHaveTextContent(/^AAcme \(Work\)Switch$/);
+      expect(
+        label.compareDocumentPosition(header) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getByText("Projects in Acme (Work)")).toBeInTheDocument();
+      const list = screen.getByRole("group", {
+        name: "Projects in Acme (Work)",
+      });
+      const rows = within(list).getAllByRole("menuitem");
+      expect(rows.map((row) => row.textContent)).toEqual([
+        "Docs search",
+        "Support bot",
+      ]);
+      for (const row of rows) {
+        expect(row.querySelector(".lucide-folder")).not.toBeNull();
+      }
+    });
+
+    it("groups organizations under Work, Personal and Shared with you", () => {
+      renderWithKinds();
+      openMainDropdown();
+      openOrgList();
+      const groups = within(screen.getByTestId("org-switch-list")).getAllByRole(
+        "group",
+      );
+      expect(
+        groups.map((group) => [
+          group.getAttribute("aria-label"),
+          within(group)
+            .getAllByRole("menuitem")
+            .map((row) => row.getAttribute("data-testid")),
+        ]),
+      ).toEqual([
+        ["Work", ["org-row-org_a"]],
+        ["Personal", ["org-row-org_r"]],
+        ["Shared with you", ["org-row-org_s", "org-row-org_n"]],
+      ]);
+      expect(screen.getByTestId("org-row-org_a")).toHaveTextContent(
+        /^AAcme \(Work\)$/,
+      );
+      expect(screen.getByTestId("org-row-org_r")).toHaveTextContent(
+        "Riley's Org (Personal)",
+      );
+      expect(screen.getByTestId("org-row-org_s")).toHaveTextContent(
+        "Sam's Org (Personal)",
+      );
+      expect(screen.getByTestId("org-row-org_n")).toHaveTextContent(
+        /^NNimbus$/,
+      );
+      expect(within(groups[0]).getByText("Work")).toHaveAttribute(
+        "role",
+        "presentation",
+      );
+      expect(
+        screen.getByRole("button", { name: "Open Acme (Work) settings" }),
+      ).toBeInTheDocument();
+      // New organization stays last, outside the groups.
+      const create = screen.getByRole("button", { name: "New organization" });
+      expect(groups.some((group) => group.contains(create))).toBe(false);
+    });
+
+    it("keeps keyboard switching on a grouped row", () => {
+      const onSwitchOrganization = vi.fn();
+      mockUseOrganizationQueries.mockReturnValue({
+        sortedOrganizations: kindOrgs,
+        isLoading: false,
+        createdCount: 1,
+        canCreateOrganization: true,
+      });
+      render(
+        <SidebarContextSwitcher
+          activeProjectId="p1"
+          activeOrganizationId="org_a"
+          projects={kindProjects}
+          onSwitchProject={vi.fn()}
+          onCreateProject={vi.fn(async () => "")}
+          onDeleteProject={vi.fn()}
+          onSwitchOrganization={onSwitchOrganization}
+        />,
+      );
+      openMainDropdown();
+      openOrgList();
+      const row = screen.getByTestId("org-row-org_n");
+      expect(row).toHaveAttribute("tabindex", "0");
+      fireEvent.keyDown(row, { key: "Enter" });
+      expect(onSwitchOrganization).toHaveBeenCalledWith("org_n");
+    });
+
+    it("without kinds: no labels, no groups, letter badges", () => {
+      render(
+        <SidebarContextSwitcher
+          activeProjectId="p1"
+          activeOrganizationId="org_a"
+          projects={projects}
+          onSwitchProject={vi.fn()}
+          onCreateProject={vi.fn(async () => "")}
+          onDeleteProject={vi.fn()}
+        />,
+      );
+      openMainDropdown();
+      expect(screen.getByTestId("org-header-button")).toHaveTextContent(
+        /^AAcmeOrganization$/,
+      );
+      expect(screen.queryByText("Switch")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Projects in/)).not.toBeInTheDocument();
+      expect(screen.queryAllByRole("group")).toHaveLength(0);
+      expect(document.querySelector(".lucide-folder")).toBeNull();
+      openOrgList();
+      expect(screen.queryAllByRole("group")).toHaveLength(0);
+      expect(screen.getByTestId("org-row-org_a")).toHaveTextContent(/^AAcme$/);
+    });
+  });
 });

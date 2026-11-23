@@ -373,6 +373,7 @@ import {
 } from "./lib/client-config-v2";
 import { useOrgBoundTemplateSeed } from "@/hooks/use-org-bound-template-seed";
 import { withModelChoiceNotice } from "@/lib/org-bound-template-seed";
+import { organizationDisplayName } from "@/lib/organization-name";
 import type { ProjectServerConfigDto } from "./lib/project-server-config";
 import {
   shouldQueryHostId,
@@ -3960,9 +3961,11 @@ export default function App() {
       }
     });
   }, [setSelectedServer]);
-  const activeOrganizationName = effectiveOrganizations.find(
+  const activeOrganization = effectiveOrganizations.find(
     (org) => org._id === activeOrganizationId,
-  )?.name;
+  );
+  const activeOrganizationName =
+    activeOrganization && organizationDisplayName(activeOrganization);
   const hostedShellGateState = resolveHostedShellGateState({
     hostedMode: HOSTED_MODE,
     isConvexAuthLoading: isAuthLoading,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import {
   fireEvent,
   render,
@@ -32,7 +32,18 @@ function Draft({ pending = false }: { pending?: boolean }) {
     />
   );
 }
-function Harness({ pending = false }: { pending?: boolean }) {
+type RailOrganization = ComponentProps<typeof SettingsRail>["organizations"];
+const teams: RailOrganization = [
+  { _id: "org-a", name: "Team A" },
+  { _id: "org-b", name: "Team B" },
+];
+function Harness({
+  pending = false,
+  organizations = teams,
+}: {
+  pending?: boolean;
+  organizations?: RailOrganization;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   return (
@@ -48,10 +59,7 @@ function Harness({ pending = false }: { pending?: boolean }) {
           // and this suite is about the rail, not about that gate.
           features: { integrations: true },
         }}
-        organizations={[
-          { _id: "org-a", name: "Team A" },
-          { _id: "org-b", name: "Team B" },
-        ]}
+        organizations={organizations}
         projects={[
           { id: projectA, name: "Project A", organizationId: "org-a" },
           {
@@ -73,9 +81,18 @@ function Harness({ pending = false }: { pending?: boolean }) {
     </SettingsDraftProvider>
   );
 }
-function setup(path = "/settings", pending = false) {
+function setup(
+  path = "/settings",
+  pending = false,
+  organizations?: RailOrganization,
+) {
   const router = createMemoryRouter(
-    [{ path: "*", element: <Harness pending={pending} /> }],
+    [
+      {
+        path: "*",
+        element: <Harness pending={pending} organizations={organizations} />,
+      },
+    ],
     { initialEntries: [path] },
   );
   render(<RouterProvider router={router} />);
@@ -211,5 +228,18 @@ describe("full-screen settings navigation", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "About MCPJam" }));
     expect(nav).toBeInTheDocument();
+  });
+  it("names organizations with their kind in the picker", async () => {
+    setup("/organizations/org-a/models", false, [
+      { _id: "org-a", name: "Acme", kind: "work" },
+      { _id: "org-b", name: "Alex's Org", kind: "personal" },
+      { _id: "org-c", name: "Nimbus" },
+    ]);
+    const picker = screen.getByRole("button", { name: "Organization" });
+    expect(picker).toHaveTextContent("Acme (Work)");
+    await userEvent.click(picker);
+    expect(
+      screen.getAllByRole("menuitemradio").map((option) => option.textContent),
+    ).toEqual(["AAcme (Work)", "AAlex's Org (Personal)", "NNimbus"]);
   });
 });

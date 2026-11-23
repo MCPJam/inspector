@@ -7,6 +7,10 @@ import { Input } from "@mcpjam/design-system/input";
 import { useAppNavigate, useCurrentLocationParts } from "@/lib/app-navigation";
 import { buildProjectPath, isProjectIdShape } from "@/lib/project-route";
 import {
+  organizationDisplayName,
+  type OrganizationKind,
+} from "@/lib/organization-name";
+import {
   resolveSettingsDestination,
   searchSettings,
   settingsBackTarget,
@@ -19,7 +23,11 @@ import {
 interface Props {
   enabled: boolean;
   context: SettingsContext;
-  organizations: readonly { _id: string; name: string }[];
+  organizations: readonly {
+    _id: string;
+    name: string;
+    kind?: OrganizationKind;
+  }[];
   projects: readonly {
     id: string;
     name: string;
@@ -269,7 +277,7 @@ export function SettingsRail({
                     label="Organization"
                     options={organizations.map((o) => ({
                       id: o._id,
-                      name: o.name,
+                      name: organizationDisplayName(o),
                     }))}
                     value={context.organizationId ?? ""}
                     onValueChange={(value) => {

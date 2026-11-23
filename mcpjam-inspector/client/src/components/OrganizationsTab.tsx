@@ -124,6 +124,7 @@ import {
   buildOrganizationPath,
 } from "@/lib/app-navigation";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
+import { organizationDisplayName } from "@/lib/organization-name";
 import { track } from "@/lib/analytics";
 import {
   openBillingUrlInNewTab,
@@ -478,7 +479,7 @@ function OrganizationAccessRestricted({
       </div>
 
       <LeaveOrganizationDialog
-        organizationName={organization.name}
+        organizationName={organizationDisplayName(organization)}
         open={leaveConfirmOpen}
         onOpenChange={setLeaveConfirmOpen}
         isLeaving={isLeaving}
@@ -682,6 +683,8 @@ function OrganizationPage({
   const { user } = useInspectorAuth();
   const currentUserEmail = user?.email;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // "Acme (Work)" in copy; the name field and typed confirmation stay plain.
+  const displayName = organizationDisplayName(organization);
 
   const {
     activeMembers,
@@ -1846,7 +1849,7 @@ function OrganizationPage({
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}
               billingStatus={billingStatus}
-              organizationName={organization.name}
+              organizationName={displayName}
               canManageCredits={canEdit || organization.isCreator === true}
               planCatalog={planCatalog}
               isLoadingBilling={isLoadingBilling}
@@ -2040,7 +2043,7 @@ function OrganizationPage({
                     />
                     <JoinRequestRows
                       requests={shownJoinRequests}
-                      organizationName={organization.name}
+                      organizationName={displayName}
                       decide={joinRequests.decide}
                     />
                     {membersLoading ? (
@@ -2273,9 +2276,9 @@ function OrganizationPage({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {memberToRemove?.pending
-                ? `Cancel the invitation for ${memberToRemove.email} to join ${organization.name}?`
+                ? `Cancel the invitation for ${memberToRemove.email} to join ${displayName}?`
                 : `Remove ${memberToRemove?.email ?? "this member"} from ${
-                    organization.name
+                    displayName
                   }? They will lose their organization membership and the access it grants. You can invite them again later.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2318,7 +2321,7 @@ function OrganizationPage({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {transferTargetMember
-                ? `You are about to transfer ownership of "${organization.name}" to ${transferTargetMember.email}. You will become an admin.`
+                ? `You are about to transfer ownership of "${displayName}" to ${transferTargetMember.email}. You will become an admin.`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2461,6 +2464,7 @@ function OrganizationPage({
         open={deleteConfirmOpen}
         onOpenChange={setDeleteConfirmOpen}
         name={organization.name}
+        displayName={displayName}
         cancellationWindowHours={organization.deletionCancellationWindowHours}
         pending={isDeleting}
         onConfirm={handleDelete}
@@ -2468,7 +2472,7 @@ function OrganizationPage({
 
       {/* Leave Confirmation */}
       <LeaveOrganizationDialog
-        organizationName={organization.name}
+        organizationName={displayName}
         open={leaveConfirmOpen}
         onOpenChange={setLeaveConfirmOpen}
         isLeaving={isLeaving}

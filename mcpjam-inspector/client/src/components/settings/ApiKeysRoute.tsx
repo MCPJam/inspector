@@ -14,6 +14,7 @@ import { OrganizationApiKeyPolicyCard } from "../organization/OrganizationApiKey
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { useOrganizationQueries } from "@/hooks/useOrganizations";
+import { organizationDisplayName } from "@/lib/organization-name";
 import { useApiKeys } from "@/hooks/useApiKeys";
 import { type ApiKey } from "@/lib/apis/web/api-keys";
 import { describeApiKeyExpiry } from "@/lib/api-key-expiry";
@@ -100,6 +101,12 @@ export function ApiKeysRoute({
   const isSignedIn = Boolean(user);
   const { sortedOrganizations, isLoading: orgsLoading } =
     useOrganizationQueries({ isAuthenticated });
+  const organizationLabel = (id?: string | null) => {
+    const org = sortedOrganizations.find((o) => o._id === id);
+    return org
+      ? organizationDisplayName(org)
+      : (id ?? "Organization unavailable");
+  };
 
   const {
     keys,
@@ -276,11 +283,7 @@ export function ApiKeysRoute({
                   >
                     {organizationId
                       ? ownerLabel(key)
-                      : (sortedOrganizations.find(
-                          (org) => org._id === key.organizationId,
-                        )?.name ??
-                        key.organizationId ??
-                        "Organization unavailable")}
+                      : organizationLabel(key.organizationId)}
                   </span>
                   <span className="text-xs text-muted-foreground font-mono truncate">
                     {key.obfuscated_value ?? key.id}

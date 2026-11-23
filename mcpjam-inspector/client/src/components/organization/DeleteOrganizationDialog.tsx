@@ -17,6 +17,7 @@ export function DeleteOrganizationDialog({
   open,
   onOpenChange,
   name,
+  displayName = name,
   pending,
   onConfirm,
   cancellationWindowHours = 0,
@@ -24,7 +25,10 @@ export function DeleteOrganizationDialog({
   cancellationWindowHours?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Plain name: the one people type to confirm. */
   name: string;
+  /** "Acme (Work)" for the description; defaults to `name`. */
+  displayName?: string;
   pending: boolean;
   onConfirm: () => Promise<void>;
 }) {
@@ -49,7 +53,8 @@ export function DeleteOrganizationDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete Organization?</AlertDialogTitle>
           <AlertDialogDescription>
-            Deleting “{name}” removes the organization and its members’ access.{" "}
+            Deleting “{displayName}” removes the organization and its members’
+            access.{" "}
             {cancellationWindowHours > 0
               ? `You can cancel within ${cancellationWindowHours} hours. After that, deletion is permanent.`
               : "This action cannot be undone."}

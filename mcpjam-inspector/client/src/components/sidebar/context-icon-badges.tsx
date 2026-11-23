@@ -1,4 +1,4 @@
-import { Building2 } from "lucide-react";
+import { Building2, Folder } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveProjectIcon } from "@/components/project/ProjectEmojiPicker";
 const ORG_TINTS: Array<{ bg: string; fg: string }> = [
@@ -62,16 +62,27 @@ export function OrgIconBadge({
   );
 }
 
+/** `folder` swaps the letter for a folder on a muted tile (C23); a chosen icon stays. */
 export function ProjectIconBadge({
   icon,
   fallback,
+  folder = false,
 }: {
   icon?: string;
   fallback: string;
+  folder?: boolean;
 }) {
-  const IconComponent = icon ? resolveProjectIcon(icon) : null;
+  const IconComponent =
+    (icon ? resolveProjectIcon(icon) : null) ?? (folder ? Folder : null);
   return (
-    <div className="flex size-6 items-center justify-center rounded bg-primary/10 text-[11px] font-semibold text-primary shrink-0">
+    <div
+      className={cn(
+        "flex size-6 items-center justify-center rounded text-[11px] font-semibold shrink-0",
+        folder
+          ? "bg-muted text-muted-foreground"
+          : "bg-primary/10 text-primary",
+      )}
+    >
       {IconComponent ? (
         <IconComponent className="h-3.5 w-3.5" strokeWidth={1.5} />
       ) : (
