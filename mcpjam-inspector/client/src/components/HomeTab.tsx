@@ -27,6 +27,10 @@ import {
   Rise,
   useChecklistHandoff,
 } from "./home/checklist/checklist-motion";
+import { OrganizationProjects } from "./home/OrganizationProjects";
+import { WorkHomeCards } from "./home/work/WorkHomeCards";
+import { WorkJoinedNotice } from "./home/work/WorkJoinedNotice";
+import { useWorkHome } from "@/hooks/useWorkHome";
 import { McpjamAgentHero } from "./mcpjam-agent/McpjamAgentHero";
 import { McpjamAgentThread } from "./mcpjam-agent/McpjamAgentThread";
 import {
@@ -140,6 +144,8 @@ export function HomeTab({
   isContextLoading = false,
 }: HomeTabProps) {
   const navigate = useAppNavigate();
+  const workHome = useWorkHome(organizationId);
+  const joined = workHome.cards?.joined;
   const [searchParams, setSearchParams] = useSearchParams();
   // With the agent off on the server, Home has no composer and no chat
   // takeover, whatever the URL asks for.
@@ -369,6 +375,17 @@ export function HomeTab({
       <div
         className={`mx-auto flex ${showHome ? "max-w-3xl" : "max-w-5xl"} flex-col gap-4 px-6 py-8 sm:px-8`}
       >
+        {joined ? (
+          <ErrorBoundary name="home-work-joined" fallback={null}>
+            <WorkJoinedNotice
+              joined={joined}
+              personalOrganizationName={workHome.personalOrganizationName}
+              onDismiss={() =>
+                workHome.actions.dismiss(joined.organizationId, "joined")
+              }
+            />
+          </ErrorBoundary>
+        ) : null}
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
             {greeting}, {firstName}
@@ -388,6 +405,18 @@ export function HomeTab({
             </Rise>
           ) : null}
         </header>
+        {workHome.cards ? (
+          <ErrorBoundary name="home-work-cards" fallback={null}>
+            <WorkHomeCards
+              organizationId={organizationId}
+              organizationName={workHome.viewedOrganizationName}
+              cards={workHome.cards}
+              personalOrganizationName={workHome.personalOrganizationName}
+              actions={workHome.actions}
+            />
+          </ErrorBoundary>
+        ) : null}
+        <OrganizationProjects projects={data?.projects} />
 
         <ChecklistPresence handoff={handoff}>
           {showChecklist ? (

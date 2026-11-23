@@ -2,7 +2,13 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 import { HomeTab } from "../HomeTab";
-vi.mock("convex/react", () => ({ useQuery: () => undefined }));
+const workCards = vi.hoisted(() => ({ answer: undefined as unknown }));
+vi.mock("convex/react", () => ({
+  useQuery: () => undefined,
+  useMutation: () => vi.fn(),
+  // workHome:getCards is Home's only soft read here.
+  useQueries: (queries: object) => Object.fromEntries(Object.keys(queries).map((key) => [key, workCards.answer])),
+}));
 vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -36,3 +42,16 @@ it.each(["/home", "/home?compose=1", "/home?session=general-1"])(
     }
   },
 );
+it("shows the company card under the greeting, and Home as before when the cards fail", () => {
+  const company = { organizationId: "org_acme", name: "Acme", domain: "acme.com", joinWithoutApproval: false, state: "ask" };
+  workCards.answer = { company };
+  const view = render(<MemoryRouter initialEntries={["/home"]}><HomeTab projectId="p" organizationId="org" /></MemoryRouter>);
+  const card = screen.getByRole("heading", { name: "Acme (Work) is on MCPJam" });
+  expect(screen.getByRole("heading", { level: 1 }).compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  view.unmount();
+  workCards.answer = new Error("getCards failed");
+  render(<MemoryRouter initialEntries={["/home"]}><HomeTab projectId="p" organizationId="org" /></MemoryRouter>);
+  expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  expect(screen.getByText("Home composer")).toBeVisible();
+});

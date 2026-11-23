@@ -105,6 +105,11 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "workHome:getCards": "Onboarding and settings UI; agent routes later",
+  "workHome:dismiss": "Onboarding and settings UI; agent routes later",
+  "projectAccessRequests:requestOrganizationAccess":
+    "Onboarding and settings UI; agent routes later",
+  "workOrganizations:joinNow": "Onboarding and settings UI; agent routes later",
 };
 
 /**
