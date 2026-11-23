@@ -116,6 +116,11 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Onboarding and settings UI; agent routes later",
   "workHome:pendingRequestCount":
     "Onboarding and settings UI; agent routes later",
+  "projectMoves:preview": "Onboarding and settings UI; agent routes later",
+  "projectMoves:latestForOrganization":
+    "Onboarding and settings UI; agent routes later",
+  "projectMoves:start": "Onboarding and settings UI; agent routes later",
+  "projectMoves:moveBack": "Onboarding and settings UI; agent routes later",
 };
 
 /**

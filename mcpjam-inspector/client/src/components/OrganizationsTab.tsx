@@ -13,6 +13,7 @@ import {
   matchesMember,
 } from "./settings/MemberSearch";
 import { OrganizationGeneralDetails } from "./organization/OrganizationGeneralDetails";
+import { MoveToWorkSection } from "./organization/MoveToWorkSection";
 import {
   useCallback,
   useEffect,
@@ -2231,6 +2232,14 @@ function OrganizationPage({
                   )}
                 </div>
               </section>
+            )}
+            {activeSection === "overview" && (
+              <ErrorBoundary name="organization-move-to-work" fallback={null}>
+                <MoveToWorkSection
+                  organization={organization}
+                  isOwner={isOwner}
+                />
+              </ErrorBoundary>
             )}
             {activeSection === "overview" && (
               <section className="max-w-2xl space-y-4 border-t border-border pt-7">
