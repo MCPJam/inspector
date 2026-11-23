@@ -47,6 +47,12 @@ vi.mock("@/hooks/useOrganizations", () => ({
   useOrganizationQueries: () => ({ sortedOrganizations: organizations.list }),
 }));
 
+const navigateApp = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/app-navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/app-navigation")>()),
+  navigateApp,
+}));
+
 import {
   completeCompanyStepRef,
   personalOrganizationOf,
@@ -96,11 +102,22 @@ function renderGate(initial: { eligible: boolean; roleGateShown: boolean }) {
   });
 }
 
+const SHOWN_JOIN = { ...JOIN, joinWithoutApproval: false };
+
 describe("shownStepOf", () => {
   it("shows join and owner answers that carry an organization, name and domain", () => {
-    expect(shownStepOf(JOIN)).toEqual(JOIN);
+    expect(shownStepOf(JOIN)).toEqual(SHOWN_JOIN);
     expect(shownStepOf({ ...JOIN, step: "owner" })?.step).toBe("owner");
-    expect(shownStepOf({ ...JOIN, joinWithoutApproval: true })).toEqual(JOIN);
+  });
+
+  it("carries joinWithoutApproval only when the server says true", () => {
+    expect(shownStepOf({ ...JOIN, joinWithoutApproval: true })).toEqual({
+      ...JOIN,
+      joinWithoutApproval: true,
+    });
+    expect(
+      shownStepOf({ ...JOIN, joinWithoutApproval: false })?.joinWithoutApproval,
+    ).toBe(false);
   });
 
   it("shows nothing for none, a missing field, or a request already made", () => {
@@ -170,6 +187,7 @@ describe("useSignupCompanyStep", () => {
     convex.answer = undefined;
     convex.stepRequests = [];
     convex.mutations.clear();
+    navigateApp.mockClear();
     organizations.list = [
       org({
         _id: "org_jo",
@@ -217,7 +235,7 @@ describe("useSignupCompanyStep", () => {
     rerender({ eligible: true, roleGateShown: false });
     expect(result.current.gate).toMatchObject({
       kind: "show",
-      step: JOIN,
+      step: SHOWN_JOIN,
       personalOrganizationName: "Jo's Org",
       personalOrganizationId: "org_jo",
     });
@@ -278,12 +296,52 @@ describe("useSignupCompanyStep", () => {
 
     convex.answer = { step: "none" };
     rerender({ eligible: true, roleGateShown: false });
-    expect(result.current.gate).toMatchObject({ kind: "show", step: JOIN });
+    expect(result.current.gate).toMatchObject({
+      kind: "show",
+      step: SHOWN_JOIN,
+    });
 
     act(() => {
       if (result.current.gate.kind === "show") result.current.gate.finish();
     });
     expect(result.current.gate).toEqual({ kind: "hidden" });
+    expect(navigateApp).not.toHaveBeenCalled();
+  });
+
+  it("leaves to the Work organization after Set up or Join", () => {
+    convex.answer = { ...JOIN, step: "owner" };
+    const { result } = renderGate({ eligible: true, roleGateShown: false });
+    act(() => {
+      if (result.current.gate.kind === "show")
+        result.current.gate.finish("work");
+    });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
+    expect(navigateApp).toHaveBeenCalledWith("/organizations/org_acme");
+  });
+
+  it("leaves to the Personal organization's move review after Move", () => {
+    convex.answer = { ...JOIN, step: "owner" };
+    const { result } = renderGate({ eligible: true, roleGateShown: false });
+    act(() => {
+      if (result.current.gate.kind === "show")
+        result.current.gate.finish("move");
+    });
+    expect(navigateApp).toHaveBeenCalledWith(
+      "/organizations/org_jo?move=review",
+    );
+  });
+
+  it("stays where it is after Move when the Personal organization is unknown", () => {
+    organizations.list = [];
+    convex.answer = { ...JOIN, step: "owner" };
+    const { result } = renderGate({ eligible: true, roleGateShown: false });
+    expect(result.current.gate).toMatchObject({ personalOrganizationId: null });
+    act(() => {
+      if (result.current.gate.kind === "show")
+        result.current.gate.finish("move");
+    });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
+    expect(navigateApp).not.toHaveBeenCalled();
   });
 
   it("asks with one completeCompanyStep call and continues with another", async () => {
@@ -311,6 +369,20 @@ describe("useSignupCompanyStep", () => {
 
     complete.mockRejectedValueOnce(new Error("down"));
     await expect(result.current.gate.actions.ask()).rejects.toThrow("down");
+  });
+
+  it("sends join, setup and move as completeCompanyStep choices", async () => {
+    convex.answer = { ...JOIN, step: "owner" };
+    const complete = mutation(completeCompanyStepRef);
+    complete.mockResolvedValue({ ok: true });
+    const { result } = renderGate({ eligible: true, roleGateShown: false });
+    if (result.current.gate.kind !== "show") throw new Error("step not shown");
+
+    for (const choice of ["join", "setup", "move"] as const) {
+      await result.current.gate.actions[choice]();
+      expect(complete).toHaveBeenLastCalledWith({ choice });
+    }
+    expect(complete).toHaveBeenCalledTimes(3);
   });
 });
 

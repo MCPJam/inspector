@@ -184,6 +184,33 @@ describe("settings destinations", () => {
       })[0].target,
     ).toBe("observability");
   });
+  it("finds Email domain under Members & sharing only in a Work organization", () => {
+    const [result] = searchSettings("domain", {
+      ...context,
+      organizationKind: "work",
+    });
+    expect(result).toMatchObject({
+      label: "Email domain",
+      target: "email-domain",
+    });
+    expect(result.destination.id).toBe("org-members");
+    expect(settingsPath("org-members", context, "", result.target)).toBe(
+      "/organizations/org-a/members?setting=email-domain",
+    );
+    for (const query of ["join without approval", "find coworkers"]) {
+      expect(
+        searchSettings(query, { ...context, organizationKind: "work" })[0]
+          .target,
+      ).toBe("email-domain");
+    }
+    for (const organizationKind of ["personal", undefined] as const) {
+      expect(
+        searchSettings("domain", { ...context, organizationKind }).some(
+          (r) => r.target === "email-domain",
+        ),
+      ).toBe(false);
+    }
+  });
   it("returns to the recorded context, falling back after a context switch", () => {
     const previous = {
       path: "/p/projectaaaaaaaaa/sessions?session=123",

@@ -11,6 +11,7 @@ export interface SettingsContext {
   authenticated: boolean;
   remoteProject: boolean;
   personalOrganization?: boolean;
+  organizationKind?: "personal" | "work";
   features?: {
     github?: boolean;
     discord?: boolean;
@@ -131,6 +132,20 @@ export const SETTINGS_DESTINATIONS: readonly SettingsDestination[] = [
       "sharing policy",
       "public links",
     ]),
+    sections: [
+      {
+        target: "email-domain",
+        label: "Email domain",
+        aliases: [
+          "domain",
+          "join without approval",
+          "discoverable",
+          "find coworkers",
+          "work organization",
+        ],
+        visible: (c) => c.organizationKind === "work",
+      },
+    ],
     matches: (path) => /^\/organizations\/[^/]+\/(members|sharing)$/.test(path),
   },
   // Deliberately NOT "API Keys": the personal entry above owns that label,

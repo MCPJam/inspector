@@ -7,6 +7,11 @@ import {
 } from "@/components/access-requests/access-request-api";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import {
+  buildOrganizationPath,
+  buildOrganizationSwitchTarget,
+  navigateApp,
+} from "@/lib/app-navigation";
+import {
   useOrganizationQueries,
   type Organization,
 } from "@/hooks/useOrganizations";
@@ -55,22 +60,27 @@ export const listOrganizationAccessRequestsRef = makeFunctionReference<
   OrganizationAccessRequestRow[]
 >("projectAccessRequests:listForOrganization");
 
+/** `joinWithoutApproval` turns the join step's Ask into Join. */
 export type ShownCompanyStep = {
   step: "join" | "owner";
   organizationId: string;
   name: string;
   domain: string;
+  joinWithoutApproval: boolean;
 };
 
 /**
- * `ask` is one call: the server creates the request. It resolves false when no
- * request stands, because another tab already closed the step with Continue.
- * Both reject on failure.
+ * One completeCompanyStep call each. `ask` creates the request and resolves
+ * false when no request stands, because another tab already closed the step
+ * with Continue. All reject on failure.
  */
-export type CompanyStepActions = {
-  ask: () => Promise<boolean>;
-  continue: () => Promise<void>;
-};
+export type CompanyStepActions = { ask: () => Promise<boolean> } & Record<
+  "continue" | "join" | "setup" | "move",
+  () => Promise<void>
+>;
+
+/** Where the person goes after the step: the Work organization, or Move's review. */
+export type CompanyStepNext = "work" | "move";
 
 export type SignupCompanyGate =
   | { kind: "hidden" }
@@ -82,7 +92,8 @@ export type SignupCompanyGate =
       /** Selected when they continue there, so Home opens in it. */
       personalOrganizationId: string | null;
       actions: CompanyStepActions;
-      finish: () => void;
+      /** Without `next`, the app renders where it is. */
+      finish: (next?: CompanyStepNext) => void;
     };
 
 /** A pending or declined request shows no step: they already answered it once. */
@@ -94,7 +105,14 @@ export function shownStepOf(
   }
   const { organizationId, name, domain, requestStatus } = answer;
   if (!organizationId || !name || !domain || requestStatus) return null;
-  return { step: answer.step, organizationId, name, domain };
+  const joinWithoutApproval = answer.joinWithoutApproval === true;
+  return {
+    step: answer.step,
+    organizationId,
+    name,
+    domain,
+    joinWithoutApproval,
+  };
 }
 
 /**
@@ -179,17 +197,39 @@ export function useSignupCompanyStep({
   // cannot take it away before the person chooses.
   if (shown && !latched) setLatched(shown);
 
-  const actions = useMemo<CompanyStepActions>(
-    () => ({
+  const actions = useMemo<CompanyStepActions>(() => {
+    const choose = (choice: CompanyStepChoice) => async () => {
+      await completeStep({ choice });
+    };
+    return {
       ask: async () =>
         (await completeStep({ choice: "ask" })).requested !== false,
-      continue: async () => {
-        await completeStep({ choice: "continue" });
-      },
-    }),
-    [completeStep],
+      continue: choose("continue"),
+      join: choose("join"),
+      setup: choose("setup"),
+      move: choose("move"),
+    };
+  }, [completeStep]);
+  const personal = shown
+    ? personalOrganizationOf(sortedOrganizations, shown.organizationId)
+    : null;
+  const workOrganizationId = shown?.organizationId;
+  const personalOrganizationId = personal?._id ?? null;
+  const finish = useCallback(
+    (next?: CompanyStepNext) => {
+      setFinished(true);
+      if (next === "work" && workOrganizationId) {
+        navigateApp(
+          buildOrganizationSwitchTarget(workOrganizationId, undefined),
+        );
+      } else if (next === "move" && personalOrganizationId) {
+        navigateApp(
+          `${buildOrganizationPath(personalOrganizationId)}?move=review`,
+        );
+      }
+    },
+    [workOrganizationId, personalOrganizationId],
   );
-  const finish = useCallback(() => setFinished(true), []);
 
   if (!shown) {
     return {
@@ -197,16 +237,12 @@ export function useSignupCompanyStep({
       onRoleSaved,
     };
   }
-  const personal = personalOrganizationOf(
-    sortedOrganizations,
-    shown.organizationId,
-  );
   return {
     gate: {
       kind: "show",
       step: shown,
       personalOrganizationName: personal?.name ?? null,
-      personalOrganizationId: personal?._id ?? null,
+      personalOrganizationId,
       actions,
       finish,
     },

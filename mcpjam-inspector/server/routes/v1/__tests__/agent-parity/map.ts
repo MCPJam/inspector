@@ -110,6 +110,12 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "projectAccessRequests:requestOrganizationAccess":
     "Onboarding and settings UI; agent routes later",
   "workOrganizations:joinNow": "Onboarding and settings UI; agent routes later",
+  "workOrganizations:getDomainSettings":
+    "Onboarding and settings UI; agent routes later",
+  "workOrganizations:updateDomainSettings":
+    "Onboarding and settings UI; agent routes later",
+  "workHome:pendingRequestCount":
+    "Onboarding and settings UI; agent routes later",
 };
 
 /**

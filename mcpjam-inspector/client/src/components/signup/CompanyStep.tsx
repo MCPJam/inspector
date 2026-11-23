@@ -4,6 +4,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { ClockPill } from "@/components/organization/ClockPill";
 import type {
   CompanyStepActions,
+  CompanyStepNext,
   ShownCompanyStep,
 } from "@/hooks/useWorkOrganizations";
 import { displayNameFor } from "@/lib/organization-name";
@@ -18,10 +19,19 @@ export function personalLabel(name: string | null): string {
 
 type Choice = keyof CompanyStepActions;
 
+/** Where each choice leads once its call succeeds; null renders the app in place. */
+const NEXT: Record<Choice, CompanyStepNext | null> = {
+  ask: null,
+  continue: null,
+  join: "work",
+  setup: "work",
+  move: "move",
+};
+
 /**
- * The page after the role question: ask to join the company's Work
- * organization or, as its first signup, learn they own it. Either way the
- * person keeps working in their Personal organization.
+ * The page after the role question: ask to join (or, without approval, join)
+ * the company's Work organization or, as its first signup, learn they own it
+ * and set it up, move their Personal organization into it, or continue.
  */
 export function CompanyStep({
   step,
@@ -36,7 +46,7 @@ export function CompanyStep({
   email?: string | null;
   userId?: string | null;
   actions: CompanyStepActions;
-  onDone: () => void;
+  onDone: (next?: CompanyStepNext) => void;
 }) {
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState<Choice | null>(null);
@@ -49,27 +59,37 @@ export function CompanyStep({
   const work = workLabel(step.name);
   const personal = personalLabel(personalOrganizationName);
   const owner = step.step === "owner";
+  const auto = !owner && step.joinWithoutApproval;
 
-  // A failed ask stays here to try again; leaving never waits on the server.
-  // An ask that finds the step already closed by Continue in another tab
-  // leaves too: no request was sent.
+  // A failed ask or join stays here to try again. Any other failure leaves to
+  // Personal, where Home offers Set up and Move again. An ask that finds the
+  // step already closed by Continue in another tab leaves too: no request was
+  // sent.
   const choose = async (choice: Choice) => {
     setBusy(choice);
     setFailed(false);
-    let leave = choice === "continue";
+    let ok = true;
+    let requestStands = true;
     try {
-      if (choice === "ask") {
-        if (await actions.ask()) setRequested(true);
-        else leave = true;
-      } else {
-        await actions.continue();
-      }
+      if (choice === "ask") requestStands = await actions.ask();
+      else await actions[choice]();
     } catch (error) {
+      ok = false;
       console.error(`[signup] Company step choice failed: ${choice}`, error);
-      if (choice === "ask") setFailed(true);
     }
     setBusy(null);
-    if (leave) onDone();
+    if (choice === "ask" && ok && !requestStands) {
+      onDone();
+      return;
+    }
+    if (choice === "ask" || (choice === "join" && !ok)) {
+      if (ok) setRequested(true);
+      else setFailed(true);
+      return;
+    }
+    const next = ok ? NEXT[choice] : null;
+    if (next) onDone(next);
+    else onDone();
   };
 
   const stepButton = (
@@ -109,7 +129,9 @@ export function CompanyStep({
             <p className="mt-3 text-sm text-muted-foreground">
               {requested
                 ? "You'll get an email when an owner or admin approves it. Until then you work in your Personal organization."
-                : "An owner or admin approves new members of your company's Work organization."}
+                : auto
+                  ? `Anyone with a verified ${step.domain} email can join your company's Work organization.`
+                  : "An owner or admin approves new members of your company's Work organization."}
             </p>
           )}
         </div>
@@ -133,7 +155,11 @@ export function CompanyStep({
               <ClockPill>Waiting for approval</ClockPill>
             </div>
             <hr className="my-6 border-border" />
-            <Button ref={focusContinue} className="w-full" onClick={onDone}>
+            <Button
+              ref={focusContinue}
+              className="w-full"
+              onClick={() => onDone()}
+            >
               <ArrowRight className="h-4 w-4" />
               Continue
             </Button>
@@ -142,17 +168,33 @@ export function CompanyStep({
           <>
             <div className="mt-6 grid gap-2" aria-busy={busy !== null}>
               {owner ? (
-                stepButton(`Continue to ${personal}`, "ghost", "continue")
+                <>
+                  {stepButton(
+                    `Set up ${work} as a new org`,
+                    "default",
+                    "setup",
+                  )}
+                  {stepButton(
+                    `Move ${personal} to ${work}…`,
+                    "outline",
+                    "move",
+                  )}
+                  {stepButton(`Continue to ${personal}`, "ghost", "continue")}
+                </>
               ) : (
                 <>
-                  {stepButton("Ask to join", "default", "ask")}
+                  {auto
+                    ? stepButton(`Join ${work}`, "default", "join")
+                    : stepButton("Ask to join", "default", "ask")}
                   {stepButton("Continue in Personal", "outline", "continue")}
                 </>
               )}
             </div>
             {failed ? (
               <p role="alert" className="mt-2 text-[13px] text-destructive">
-                Couldn't send your request. Try again, or continue in Personal.
+                {auto
+                  ? `Couldn't join ${work}. Try again, or continue in Personal and join from Home later.`
+                  : "Couldn't send your request. Try again, or continue in Personal and ask from Home later."}
               </p>
             ) : null}
             {owner ? null : (

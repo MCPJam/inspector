@@ -6441,12 +6441,13 @@ export default function App() {
         userId={workOsUser?.id ?? null}
         email={workOsUser?.email}
         actions={companyGate.actions}
-        onDone={() => {
-          // Continue lands in the Personal organization the button names.
-          if (companyGate.personalOrganizationId) {
+        onDone={(next) => {
+          // Continue (or a failed owner choice) lands in the Personal
+          // organization the button names; Join, Set up and Move navigate.
+          if (!next && companyGate.personalOrganizationId) {
             setActiveOrganizationId(companyGate.personalOrganizationId);
           }
-          companyGate.finish();
+          companyGate.finish(next);
         }}
       />
     );
@@ -6747,6 +6748,9 @@ export default function App() {
             personalOrganization: sortedOrganizations.find(
               (org) => org._id === activeOrganizationId,
             )?.isPersonal,
+            organizationKind: sortedOrganizations.find(
+              (org) => org._id === activeOrganizationId,
+            )?.kind,
           }}
           organizations={sortedOrganizations}
           projects={Object.values(projects).map((project) => ({
