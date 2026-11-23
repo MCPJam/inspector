@@ -199,7 +199,9 @@ export function CompanyStep({
             ) : null}
             {owner ? null : (
               <p className="mt-4 text-xs text-muted-foreground">
-                Your projects stay in {personal} either way.
+                {auto
+                  ? `Your projects stay in ${personal}. If ${work} pays per seat, its owner approves payment for your seat before you get access.`
+                  : `Your projects stay in ${personal} either way.`}
               </p>
             )}
           </>

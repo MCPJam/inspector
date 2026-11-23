@@ -299,7 +299,9 @@ describe("CompanyStep", () => {
       screen.getAllByRole("button").map((element) => element.textContent),
     ).toEqual(["Join Acme (Work)", "Continue in Personal"]);
     expect(
-      screen.getByText("Your projects stay in Jo's Org (Personal) either way."),
+      screen.getByText(
+        "Your projects stay in Jo's Org (Personal). If Acme (Work) pays per seat, its owner approves payment for your seat before you get access.",
+      ),
     ).toBeInTheDocument();
 
     const pending = deferred();
