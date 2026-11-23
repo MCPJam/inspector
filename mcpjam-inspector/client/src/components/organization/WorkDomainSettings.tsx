@@ -33,7 +33,7 @@ function FieldRow({
         {help ? (
           <p
             id={`${id}-help`}
-            className="mt-0.5 max-w-[560px] text-[13px] leading-5 text-muted-foreground"
+            className="max-w-[560px] text-[13px] leading-5 text-muted-foreground"
           >
             {help}
           </p>
@@ -130,7 +130,7 @@ export function WorkDomainSettings({
         </p>
       </div>
       <FieldRow id={`${id}-domain`} label="Domain">
-        <code className="rounded-sm bg-code-bg px-1.5 font-code text-xs leading-[18px] text-code-text">
+        <code className="rounded-sm bg-[var(--code-bg)] px-1.5 py-px font-code text-xs leading-[18px] text-[var(--code-text)]">
           {domain}
         </code>
       </FieldRow>

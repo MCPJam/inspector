@@ -6,7 +6,7 @@ import type { WorkDomainSettingsAnswer } from "@/hooks/useWorkDomainSettings";
 const convex = vi.hoisted(() => ({
   settings: undefined as WorkDomainSettingsAnswer | null | undefined,
   reads: [] as Array<{ name: string; args: unknown }>,
-  update: undefined as unknown as ReturnType<typeof vi.fn>,
+  update: vi.fn(),
 }));
 
 vi.mock("convex/react", async () => {
@@ -192,7 +192,8 @@ describe("WorkDomainSection", () => {
   beforeEach(() => {
     convex.settings = undefined;
     convex.reads = [];
-    convex.update = vi.fn(() => Promise.resolve({ revision: 4 }));
+    convex.update.mockReset();
+    convex.update.mockResolvedValue({ revision: 4 });
   });
 
   const renderSection = (enabled = true) =>
