@@ -147,6 +147,20 @@ describe("useServerDetailController", () => {
     },
   );
 
+  it("shows Config, and saves from it, when the requested tab is hidden", async () => {
+    settingsFixture.failed = true;
+    settingsFixture.errorCode = "SETTINGS_UNAVAILABLE";
+    const { options, controller } = renderController({
+      defaultTab: "settings",
+      hostedServerId: "server_1",
+      extensionSettingsScope: SETTINGS_SCOPE,
+    });
+    expect(controller().tabs.active).toBe("configuration");
+
+    fireEvent.submit(screen.getByTestId("config-form"));
+    await waitFor(() => expect(options.onSubmit).toHaveBeenCalledTimes(1));
+  });
+
   it("keeps the Settings tab when the server declares its settings wrong", () => {
     settingsFixture.failed = true;
     settingsFixture.errorCode = "PLUGIN_SETTINGS_OUTPUT_SCHEMA_REQUIRED";

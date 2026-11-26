@@ -526,12 +526,6 @@ export function useServerDetailController({
     formState.authConfigurationBlocksSubmit ||
     formState.credentialClearBlocksSubmit;
 
-  const handleConfigurationSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (activeTab !== "configuration" || saveBlocked) return;
-    void handleSave();
-  };
-
   // A failed check proves nothing about settings unless it names a broken
   // declaration, which its author needs to see; otherwise there is no tab.
   const showSettings =
@@ -543,6 +537,16 @@ export function useServerDetailController({
     if (tab.id === "history") return showHistory;
     return true;
   });
+  // A deep link to a tab this server doesn't show lands on Config.
+  const shownTab = visibleTabs.some((tab) => tab.id === activeTab)
+    ? activeTab
+    : "configuration";
+
+  const handleConfigurationSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (shownTab !== "configuration" || saveBlocked) return;
+    void handleSave();
+  };
 
   return {
     server,
@@ -552,7 +556,7 @@ export function useServerDetailController({
     isUserReady,
     version: server.initializationInfo?.serverVersion?.version,
     tabs: {
-      active: activeTab,
+      active: shownTab,
       select: selectTab,
       visible: visibleTabs,
       showSettings,
