@@ -43,6 +43,12 @@ class Refused extends WebRouteError {
   }
 }
 
+/** An error the fake adapter has no class for: classifying it throws. */
+class Unclassifiable extends Error {}
+
+/** Lets every promise callback already queued run. */
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const KEYS = ["a", "b", "c"];
 const ITEMS = KEYS.map((itemKey, n) => ({ itemKey, params: { n } }));
 
@@ -63,8 +69,12 @@ function setup(options: Setup = {}) {
     launchItem: vi.fn((item, context) =>
       launcher.launch(item.itemKey, context.bearer, context),
     ),
-    classifyError: (error) =>
-      error instanceof Refused ? error.failure : "retry",
+    classifyError: (error) => {
+      if (error instanceof Unclassifiable) {
+        throw new Error("No failure class fits this error.");
+      }
+      return error instanceof Refused ? error.failure : "retry";
+    },
     describeError: (error) => ({
       message: error instanceof Error ? error.message : "failed",
     }),
@@ -350,6 +360,78 @@ describe("the launch", () => {
     expect(env.fakes.lastFinish()).toMatchObject({ state: "stopped" });
   });
 
+  it("picks up no item once one decides to stop, while that stop is still being written", async () => {
+    let writeStop!: () => void;
+    const stopWritten = new Promise<void>((resolve) => {
+      writeStop = resolve;
+    });
+    const env = setup({
+      concurrency: 2,
+      items: ["a", "b", "c", "d"].map((itemKey, n) => ({
+        itemKey,
+        params: { n },
+      })),
+      script: { b: [new Refused(STOP, 402)] },
+      backend: {
+        holdWrite: (fn, args) =>
+          fn === "recordItem" && args.status === "not_started"
+            ? stopWritten
+            : undefined,
+      },
+    });
+    env.launcher.hold("c");
+    await launchRunGroup({ ...env.call, request: {}, plan: env.plan });
+    await vi.waitFor(() =>
+      expect(env.fakes.recorded("not_started")).toEqual(["b"]),
+    );
+    // c settles while b's stop is still being written.
+    env.launcher.release("c");
+    await vi.waitFor(() =>
+      expect(env.fakes.recorded("started")).toContain("c"),
+    );
+    await flush();
+    writeStop();
+    await env.fakes.settle();
+    expect(env.launcher.keys()).toEqual(["a", "b", "c"]);
+    expect(env.fakes.lastFinish()).toMatchObject({
+      state: "stopped",
+      stopReason: STOP.stop,
+    });
+  });
+
+  it("holds the drain until the items in flight settle when a worker fails, then stops the launch", async () => {
+    const env = setup({
+      concurrency: 2,
+      items: ["a", "b", "c", "d", "e"].map((itemKey, n) => ({
+        itemKey,
+        params: { n },
+      })),
+      script: { b: [new Unclassifiable("socket closed")] },
+    });
+    env.launcher.hold("c");
+    await launchRunGroup({ ...env.call, request: {}, plan: env.plan });
+    let released = false;
+    void env.fakes.settle().then(() => {
+      released = true;
+    });
+    await vi.waitFor(() =>
+      expect(env.launcher.keys()).toEqual(["a", "b", "c"]),
+    );
+    await flush();
+    // b's worker failed while c was still launching.
+    expect(released).toBe(false);
+    expect(env.fakes.heartbeatRunning()).toBe(true);
+    env.launcher.release("c");
+    await env.fakes.settle();
+    expect(env.launcher.keys()).toEqual(["a", "b", "c"]);
+    expect(env.fakes.recorded("started")).toEqual(["a", "c"]);
+    expect(env.fakes.lastFinish()).toMatchObject({
+      state: "stopped",
+      stopReason: { status: 500, code: ErrorCode.INTERNAL_ERROR },
+    });
+    expect(env.fakes.heartbeatRunning()).toBe(false);
+  });
+
   it("records a start that replayed an earlier run as deduped", async () => {
     const { fakes } = await launch({ script: { b: ["deduped"] } });
     expect(
@@ -389,6 +471,35 @@ describe("the launch", () => {
     expect(fakes.heartbeatRunning()).toBe(false);
   });
 
+  it("starts nothing once LEASE_LOST lands while it waits for a run bearer", async () => {
+    const env = setup({
+      backend: {
+        failWrite: (fn) => (fn === "heartbeat" ? leaseLost() : undefined),
+      },
+    });
+    let mint!: (bearer: string) => void;
+    vi.mocked(env.deps.getRunBearer)
+      // b's `starting` write
+      .mockResolvedValueOnce(RUN_BEARER)
+      // b's launch, held until the heartbeat has lost the lease
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            mint = resolve;
+          }),
+      );
+    await launchRunGroup({ ...env.call, request: {}, plan: env.plan });
+    await vi.waitFor(() =>
+      expect(env.deps.getRunBearer).toHaveBeenCalledTimes(2),
+    );
+    env.fakes.heartbeat();
+    await vi.waitFor(() => expect(env.fakes.heartbeatRunning()).toBe(false));
+    mint(RUN_BEARER);
+    await env.fakes.settle();
+    expect(env.launcher.keys()).toEqual(["a"]);
+    expect(env.fakes.callsTo("finish")).toEqual([]);
+  });
+
   it("launches on when a write fails for another reason", async () => {
     const { fakes, launcher } = await launch({
       backend: {
@@ -400,6 +511,32 @@ describe("the launch", () => {
     });
     expect(launcher.keys()).toEqual(KEYS);
     expect(fakes.lastFinish()).toMatchObject({ state: "launched" });
+  });
+});
+
+describe("a fault before the background holds the launch", () => {
+  it.each<[string, Setup]>([
+    [
+      "classifying the first item's failure throws",
+      { script: { a: [new Unclassifiable("socket closed")] } },
+    ],
+    [
+      "the concurrency rule throws",
+      {
+        concurrency: () => {
+          throw new Error("No rule for these items.");
+        },
+      },
+    ],
+  ])("stops the heartbeat when %s", async (_case, options) => {
+    const env = setup(options);
+    await expect(
+      launchRunGroup({ ...env.call, request: {}, plan: env.plan }),
+    ).rejects.toThrow();
+    expect(env.fakes.ports.holdDrain).not.toHaveBeenCalled();
+    expect(env.fakes.heartbeatRunning()).toBe(false);
+    // The backend's sweep marks it interrupted, for a replay or resume.
+    expect(env.fakes.callsTo("finish")).toEqual([]);
   });
 });
 
