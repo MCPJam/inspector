@@ -141,6 +141,13 @@ export async function probeFreePort(
     }
   }
 
+  const nonPortConflict = errors.find(
+    ({ error }) => error.code !== "EADDRINUSE",
+  );
+  if (nonPortConflict) {
+    throw nonPortConflict.error;
+  }
+
   const tried = errors
     .map(({ port, error }) => `${port} (${error.code ?? error.message})`)
     .join(", ");
