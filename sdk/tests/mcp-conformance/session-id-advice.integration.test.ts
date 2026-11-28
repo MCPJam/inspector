@@ -12,11 +12,11 @@
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
+import { scoreFromProtocolResult } from "../../src/conformance-score.js";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
-import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
+import type { MCPConformanceConfig } from "../../src/mcp-conformance/types.js";
 
-const CHECK: MCPCheckId = "modern-no-session-id";
 const ADVICE = "readiness-no-session-id";
 
 interface Fixture {
@@ -28,9 +28,8 @@ interface Fixture {
 
 /**
  * A 2026-07-28 server with `server/discover` and an empty `tools/list`.
- * `sessionId` goes on every answer; `undefined` sends none.
  */
-async function serve(sessionId?: string): Promise<Fixture> {
+async function serve(mode?: "echo" | "mint" | "tools-only"): Promise<Fixture> {
   const sentSessionIds: Array<string | undefined> = [];
   const server = http.createServer((req, res) => {
     let text = "";
@@ -40,9 +39,8 @@ async function serve(sessionId?: string): Promise<Fixture> {
     req.on("end", () => {
       const sent = req.headers["mcp-session-id"];
       sentSessionIds.push(Array.isArray(sent) ? sent[0] : sent);
-      const headers = {
+      const headers: Record<string, string> = {
         "content-type": "application/json",
-        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
       };
       let message: { id?: unknown; method?: string };
       try {
@@ -74,6 +72,14 @@ async function serve(sessionId?: string): Promise<Fixture> {
           cacheScope: "public",
         },
       };
+      if (mode === "echo" && typeof sent === "string")
+        headers["mcp-session-id"] = sent;
+      if (
+        mode === "mint" ||
+        (mode === "tools-only" && message.method === "tools/list")
+      ) {
+        headers["mcp-session-id"] = "server-assigned";
+      }
       const result = results[String(message.method)];
       res.writeHead(result ? 200 : 404, headers);
       res.end(
@@ -83,7 +89,7 @@ async function serve(sessionId?: string): Promise<Fixture> {
           ...(result
             ? { result }
             : { error: { code: -32601, message: "Method not found" } }),
-        }),
+        })
       );
     });
   });
@@ -106,78 +112,77 @@ afterEach(async () => {
   for (const fixture of opened.splice(0)) await fixture.close();
 });
 
-async function run(fixture: Fixture, checkIds: MCPCheckId[] = [CHECK]) {
+async function run(
+  fixture: Fixture,
+  options: Partial<MCPConformanceConfig> = {}
+) {
   opened.push(fixture);
-  return await new MCPConformanceTest({
+  return new MCPConformanceTest({
     serverUrl: fixture.url,
     protocolVersion: "2026-07-28",
-    checkIds,
+    checkIds: ["modern-server-discover"],
     readinessIds: [ADVICE],
     checkTimeout: 5_000,
     __suppressTelemetry: true,
-  } as never).run();
+    ...options,
+  }).run();
 }
 
-const byId = (result: Awaited<ReturnType<typeof run>>, id: MCPCheckId) => {
-  const check = result.checks.find((entry) => entry.id === id);
-  if (!check) throw new Error(`no result for ${id}`);
-  return check;
-};
-
-describe("2026-07-28: a server that sends a session id on every answer", () => {
-  it("passes check 35, and the run with it", async () => {
-    const result = await run(await serve("minted-123"));
-
-    const check = byId(result, CHECK);
-    expect(check.status, check.error?.message).toBe("passed");
-    // Still visible in the report.
-    expect(check.details?.sessionIds).toEqual([
-      { status: 200, sessionId: "minted-123" },
+it.each(["echo", "mint"] as const)(
+  "reports %s as advice and leaves the scored check green",
+  async (mode) => {
+    const fixture = await serve(mode);
+    const result = await run(fixture);
+    expect(fixture.sentSessionIds.filter(Boolean)).toHaveLength(1);
+    expect(result.checks.map((check) => check.id)).toEqual([
+      "modern-server-discover",
     ]);
     expect(result.passed).toBe(true);
-  });
-
-  it("is told so as SHOULD advice", async () => {
-    const result = await run(await serve("minted-123"));
-
-    expect(result.readiness.filter((entry) => entry.id === ADVICE)).toEqual([
+    expect(scoreFromProtocolResult(result).score).toBe(100);
+    expect(result.readiness).toContainEqual(
       expect.objectContaining({
+        id: ADVICE,
         severity: "warning",
-        specStrength: "SHOULD",
-        message: expect.stringContaining('Mcp-Session-Id header ("minted-123")'),
-      }),
-    ]);
-  });
+        details: { method: "server/discover" },
+      })
+    );
+  }
+);
 
-  it("is served by the real client as usual, which never sends the id back", async () => {
-    // Client-backed checks next to check 35: the header does not get in the
-    // way of a 2026-07-28 client.
-    const fixture = await serve("minted-123");
-    const result = await run(fixture, [
-      "modern-client-handshake",
-      "tools-list",
-      CHECK,
-    ]);
+it.each(["tools-list", "modern-cacheable-result-hints"] as const)(
+  "warns on a tools/list header seen only by %s",
+  async (id) => {
+    const result = await run(await serve("tools-only"), { checkIds: [id] });
+    expect(result.readiness).toContainEqual(
+      expect.objectContaining({
+        id: ADVICE,
+        details: { method: "tools/list" },
+      })
+    );
+    expect(
+      result.passedAdvice?.some((entry) => entry.id === ADVICE)
+    ).toBeFalsy();
+  }
+);
 
-    expect(result.checks.map((check) => [check.id, check.status])).toEqual([
-      ["modern-client-handshake", "passed"],
-      ["tools-list", "passed"],
-      [CHECK, "passed"],
-    ]);
-    expect(fixture.sentSessionIds.every((id) => id === undefined)).toBe(true);
-  });
+it("passes the advice when the server ignores the session ID", async () => {
+  const result = await run(await serve());
+  expect(result.readiness).toEqual([]);
+  expect(result.passedAdvice?.map((entry) => entry.id)).toEqual([ADVICE]);
 });
 
-describe("2026-07-28: a server that sends no session id", () => {
-  it("passes check 35 and meets the advice", async () => {
-    const result = await run(await serve());
-
-    const check = byId(result, CHECK);
-    expect(check.status).toBe("passed");
-    expect(check.details).not.toHaveProperty("sessionIds");
-    expect(result.readiness.filter((entry) => entry.id === ADVICE)).toEqual([]);
-    expect(
-      (result.passedAdvice ?? []).some((entry) => entry.id === ADVICE),
-    ).toBe(true);
+it("runs only advice for an old check selection", async () => {
+  const result = await run(await serve("echo"), {
+    checkIds: ["modern-no-session-id"],
+    readinessIds: [],
   });
+  expect(result.checks).toEqual([]);
+  expect(result.readiness.map((entry) => entry.id)).toEqual([ADVICE]);
+});
+
+it("sends no session probe when the advice is disabled", async () => {
+  const fixture = await serve("mint");
+  const result = await run(fixture, { readinessIds: [] });
+  expect(fixture.sentSessionIds.filter(Boolean)).toEqual([]);
+  expect(result.readiness).toEqual([]);
 });

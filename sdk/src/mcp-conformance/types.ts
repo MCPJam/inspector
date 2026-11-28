@@ -85,7 +85,6 @@ export const MCP_CHECK_IDS = [
   "modern-missing-method-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
-  "modern-no-session-id",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -250,7 +249,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
-  "modern-no-session-id": ["modern"],
   "modern-removed-methods-not-found": ["modern"],
   "modern-resource-not-found-invalid-params": ["modern"],
   "modern-resource-read-no-empty-contents": ["modern"],
@@ -549,6 +547,7 @@ export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
  * written for that SDK still run instead of failing as unknown.
  */
 export const RETIRED_MCP_CHECK_IDS = {
+  "modern-no-session-id": "readiness-no-session-id",
   "modern-log-level-filtering": "readiness-log-level-filtering",
 } as const satisfies Record<string, MCPReadinessId>;
 

@@ -189,11 +189,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
   },
-  "modern-no-session-id": {
-    title: "Sessionless Exchange",
-    description:
-      "A modern request is served without a session. A session id the server sends anyway is reported as advice.",
-  },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
     description:

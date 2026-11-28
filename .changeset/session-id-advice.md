@@ -2,4 +2,4 @@
 "@mcpjam/sdk": patch
 ---
 
-A 2026-07-28 server that sends an `Mcp-Session-Id` header no longer fails `modern-no-session-id`. That revision only says a server SHOULD not mint or echo session ids, so it is reported by a new piece of advice, No Session Id (`readiness-no-session-id`, 2026-07-28 only), which costs no points. The check is renamed "Sessionless Exchange" and lists the session ids it saw in its details. It no longer marks the "No sessions" server feature: a pass does not show it any more, and that row keeps its own probe.
+Retire `modern-no-session-id` from the protocol score. Its replacement, `readiness-no-session-id`, sends a discovery request with a session ID and warns if a 2026-07-28 response echoes or mints an ID. Existing check selections run the replacement advice. The protocol scoring profile is now `2026-11-28.1`.

@@ -30,7 +30,6 @@ import {
 import {
   legacyInitialize,
 } from "./legacy-handshake.js";
-import { noSessionIdAdvice } from "./session-id-advice.js";
 import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
@@ -130,7 +129,7 @@ export function splitReadinessOutcomes(
 }
 
 /** Whether the run asked for this advice: all of it, unless `readinessIds` narrows it. */
-function adviceSelected(
+export function adviceSelected(
   config: { readinessIds?: readonly MCPReadinessId[] },
   id: MCPReadinessId
 ): boolean {
@@ -754,7 +753,6 @@ export async function collectRawAdvice(
       () => protocolVersionHeaderAdvice(ctx),
     ],
     ["readiness-server-identity", () => serverIdentityAdvice(ctx)],
-    ["readiness-no-session-id", () => noSessionIdAdvice(ctx)],
     ["readiness-log-level-filtering", () => logLevelFilteringAdvice(ctx)],
   ];
   // An advice left out never sends its probe, not just its result.
