@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { toast } from "sonner";
 import { JsonEditor, type JsonEditorMode } from "@/components/ui/json-editor";
 import { hostConfigField } from "@/lib/host-config-field-schema";

@@ -50,7 +50,7 @@
  * hands the result down.
  */
 import type { ReactNode } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import type {
   EvalStageAnalyticsV1,
   UserValueStage,

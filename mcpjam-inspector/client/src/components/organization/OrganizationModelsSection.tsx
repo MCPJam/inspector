@@ -59,7 +59,7 @@ import {
 } from "@/hooks/use-org-model-config";
 import { OrganizationAiCards } from "./OrganizationAiCards";
 import { OrganizationModelRates } from "../model-rates/organization-model-rates";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { AddProviderDialog } from "./gateway/AddProviderDialog";
 import {
   ConfigureProviderSheet,

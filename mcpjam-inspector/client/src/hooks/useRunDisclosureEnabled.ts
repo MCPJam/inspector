@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 /**
  * PostHog rollout gate for the pre-run disclosure hint (the info icon beside

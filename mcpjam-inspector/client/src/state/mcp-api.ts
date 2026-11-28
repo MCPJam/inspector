@@ -7,7 +7,7 @@ import type {
   NormalizedError,
 } from "@mcpjam/sdk/browser";
 import type { LoggingLevel } from "@modelcontextprotocol/client";
-import posthog from "posthog-js";
+import { isFeatureEnabled } from "@/lib/feature-flags";
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
 import { takeOAuthFlowSummary } from "@/lib/oauth/flow-summary";
@@ -145,9 +145,8 @@ function buildHostedValidationContext(
  * flag can still hold the evaluation from before the sign-in refresh.
  */
 function oauthFlowSummaryField(serverName: string | undefined) {
-  // The provider's own client, so this is what `useFeatureFlagEnabled` reads.
   const canvasOn =
-    posthog.isFeatureEnabled("server-canvas", { send_event: false }) === true;
+    isFeatureEnabled("server-canvas", { send_event: false }) === true;
   if (!canvasOn) return {};
   const oauthFlowSummary = takeOAuthFlowSummary(serverName);
   return oauthFlowSummary ? { oauthFlowSummary } : {};

@@ -28,7 +28,7 @@ import {
   EXECUTION_BUDGET_DEFAULTS,
   DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT,
 } from "@mcpjam/sdk/contract";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useHostList } from "@/hooks/useClients";
 import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import {

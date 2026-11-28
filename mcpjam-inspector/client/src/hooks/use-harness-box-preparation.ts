@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { authFetch } from "@/lib/session-token";
 
 /** A new hosted harness chat, and the body its preparation resolves from. */

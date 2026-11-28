@@ -1,5 +1,5 @@
 import { pluginExtensionProfileForHost } from "@/lib/client-config-v2-plugin-extensions";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useServerCardOrder } from "@/hooks/use-server-card-order";
 import {
   useCallback,
