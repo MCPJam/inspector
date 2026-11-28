@@ -1,3 +1,4 @@
+import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
   collectDeclaredGradingFiles,
@@ -603,11 +604,8 @@ export type RunEvalSuiteOptions = {
    * `configSnapshot.gradingEngine` at run start and threaded to every
    * iteration's finalization.
    *
-   * ABSENT ⇒ each finalization falls back to the env kill switch alone, which
-   * is `off` unless an operator set it — the pre-B3b behaviour. Threading it
-   * is what makes a per-suite `off` real on the FIRST pass (it was previously
-   * honoured only by the judge second pass, which reads the run row) and what
-   * lets a run reach `enforce` at all.
+   * ABSENT ⇒ `off`: each finalization writes no score keys. A suite run and a
+   * replay always pass it, and a quick run passes `QUICK_RUN_GRADING_MODE`.
    */
   gradingMode?: GradingEngineMode;
   /**
@@ -985,8 +983,7 @@ function formatBudget(ms: number): string {
  *
  * `0` restores the old behaviour — an iteration timeout aborts the whole run —
  * for one release, so a customer surprised by runs that now finish with a
- * verdict instead of exiting 5 has a way back. Naming follows
- * `MCPJAM_GRADING_ENGINE_MODE`.
+ * verdict instead of exiting 5 has a way back.
  */
 /**
  * The platform defaults, resolved through the real resolver.
@@ -1316,12 +1313,16 @@ function throwSetupPhaseError(args: {
   const cause =
     args.detail?.line ??
     (args.error instanceof Error ? args.error.message : String(args.error));
+  // A server's own answer (a mock names the tool it edits that the real server lost).
+  const refusal = args.detail ? undefined : serverRefusalText(args.error);
   const listError = new EvalSetupPhaseError({
     status: 502,
     code: ErrorCode.SERVER_UNREACHABLE,
     message: args.detail
       ? `Could not start eval because "${serverLabel}" failed to list tools: ${args.detail.line}`
-      : `Could not start eval because "${serverLabel}" failed to list tools. Reconnect the server and try again.`,
+      : refusal
+        ? `Could not start eval because "${serverLabel}" failed to list tools: ${refusal}`
+        : `Could not start eval because "${serverLabel}" failed to list tools. Reconnect the server and try again.`,
     serverId: args.serverId,
     phase: args.phase,
     details: {

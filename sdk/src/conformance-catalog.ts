@@ -104,7 +104,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "notification-post-accepted": {
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -172,7 +172,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
-      "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+      "An unsupported envelope protocol version is rejected with HTTP 400 and JSON-RPC -32022, whose data names the supported versions and the requested one.",
   },
   "modern-missing-method-header-rejected": {
     title: "Missing Mcp-Method Header Rejected",
