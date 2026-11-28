@@ -2593,6 +2593,10 @@ describe("operation catalog consistency", () => {
     cancel_goal_run: { run: "r" },
     get_swarm_run: { swarmRun: "sr" },
     list_swarm_run_sessions: { swarmRun: "sr" },
+    plan_swarm_run: { swarmRun: "sr" },
+    launch_swarm_run: { swarmRun: "sr" },
+    stop_swarm_run: { swarmRun: "sr" },
+    resume_swarm_run: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2920,6 +2924,11 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
+      // A whole swarm run: launching and resuming spend, stopping settles
+      // its goal runs. Planning one is a read.
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "stop_swarm_run",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",

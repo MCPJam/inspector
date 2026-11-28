@@ -46,6 +46,7 @@ const CLOUD_COMMAND_FILES = [
   "sessions.ts",
   "sessions-browser.ts",
   "skills.ts",
+  "swarm-run-launch.ts",
   "swarms.ts",
   "trace-destinations.ts",
   "tunnel.ts",

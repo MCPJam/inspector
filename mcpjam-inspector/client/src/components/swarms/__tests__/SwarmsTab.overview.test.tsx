@@ -259,13 +259,21 @@ let waveSignalsData: SwarmWaveSignals | undefined;
 let usageBreakdown: UsageBreakdown | undefined;
 
 vi.mock("convex/react", () => ({
+  // The repair dialog's read of the launch plan: each goal of the swarm run,
+  // nothing to repair.
   useConvex: () => ({
-    query: async (_reference: unknown, { runIds }: { runIds: string[] }) =>
-      runIds.map((runId) => ({
-        journeyRefId: overviewData?.runs.find((run) => run.runId === runId)
-          ?.journeyRefId,
-        problems: [],
-      })),
+    query: async (
+      _reference: unknown,
+      { source }: { source: { swarmRunId: string } },
+    ) => ({
+      goals: (overviewData?.runs ?? [])
+        .filter((run) => run.swarmRunGroupId === source.swarmRunId)
+        .map((run) => ({
+          goalId: run.journeyRefId,
+          sourceRunId: run.runId,
+          modelProblems: [],
+        })),
+    }),
   }),
   useQuery: (query: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
@@ -293,7 +301,9 @@ vi.mock("convex/react", () => ({
   // Swarms reads are string-keyed and cast through `as any`, so a renamed
   // mutation would otherwise surface only as a button that silently does
   // nothing.
-  useMutation: (name: string) => {
+  useMutation: (mutation: string | FunctionReference<"mutation">) => {
+    const name =
+      typeof mutation === "string" ? mutation : getFunctionName(mutation);
     const spy = vi.fn(async (args: unknown) => {
       mutationCalls.push({ name, args });
       return mutationResult(name, args);
@@ -1526,6 +1536,98 @@ describe("Swarm run state and navigation", () => {
         .sort()
     ).toEqual(["run-2", "run-2b"].sort());
     expect(toast.success).toHaveBeenCalledWith("Run stopped");
+  });
+
+  it("stops a swarm run's launch before its goal runs", async () => {
+    const running = runningOverview();
+    overviewData = {
+      ...running,
+      runs: running.runs.map((run) =>
+        run.runId === "run-2" || run.runId === "run-2b"
+          ? withGroup(run, "sr_wave")
+          : run,
+      ),
+    };
+    renderTab("sr_wave");
+
+    await screen.findByTestId("swarm-run-detail-live");
+    fireEvent.click(screen.getByTestId("swarm-run-detail-stop"));
+    fireEvent.click(await screen.findByTestId("swarm-run-detail-stop-confirm"));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Run stopped"));
+    // The launch first: stopped after the runs, it could start another goal.
+    expect(mutationCalls.map((c) => c.name)).toEqual([
+      "runGroupLaunches:stop",
+      "journeyRuns:cancelJourneyRun",
+      "journeyRuns:cancelJourneyRun",
+    ]);
+    expect(mutationCalls[0]!.args).toEqual({
+      projectId: "proj-1",
+      runGroupId: "sr_wave",
+    });
+  });
+
+  it("stops the goal runs of a swarm run with no launch to stop", async () => {
+    const running = runningOverview();
+    overviewData = {
+      ...running,
+      runs: running.runs.map((run) =>
+        run.runId === "run-2" || run.runId === "run-2b"
+          ? withGroup(run, "sr_wave")
+          : run,
+      ),
+    };
+    mutationResult = (name) => {
+      if (name === "runGroupLaunches:stop") {
+        throw Object.assign(new Error("[Request ID: abc123] Server Error"), {
+          data: { code: "not_found", message: "This launch was not found." },
+        });
+      }
+      return {};
+    };
+    renderTab("sr_wave");
+
+    await screen.findByTestId("swarm-run-detail-live");
+    fireEvent.click(screen.getByTestId("swarm-run-detail-stop"));
+    fireEvent.click(await screen.findByTestId("swarm-run-detail-stop-confirm"));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Run stopped"));
+    expect(
+      mutationCalls.filter((c) => c.name === "journeyRuns:cancelJourneyRun"),
+    ).toHaveLength(2);
+  });
+
+  it("stops no goal run when the launch could not be stopped", async () => {
+    const running = runningOverview();
+    overviewData = {
+      ...running,
+      runs: running.runs.map((run) =>
+        run.runId === "run-2" || run.runId === "run-2b"
+          ? withGroup(run, "sr_wave")
+          : run,
+      ),
+    };
+    mutationResult = (name) => {
+      if (name === "runGroupLaunches:stop") {
+        throw Object.assign(new Error("[Request ID: def456] Server Error"), {
+          data: { code: "FORBIDDEN", message: "Not a member of this project." },
+        });
+      }
+      return {};
+    };
+    renderTab("sr_wave");
+
+    await screen.findByTestId("swarm-run-detail-live");
+    fireEvent.click(screen.getByTestId("swarm-run-detail-stop"));
+    fireEvent.click(await screen.findByTestId("swarm-run-detail-stop-confirm"));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Not a member of this project."),
+    );
+    expect(
+      mutationCalls.filter((c) => c.name === "journeyRuns:cancelJourneyRun"),
+    ).toHaveLength(0);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("does not stop anything until the confirmation is taken", async () => {

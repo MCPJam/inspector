@@ -68,13 +68,11 @@ import {
 } from "@/components/swarms/swarm-run-detail-model";
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
 
-/** What Run again relaunches: the swarm run, and its goals and runs. */
+/** What Run again relaunches: the swarm run, and its goals. */
 export interface SwarmRerunRequest {
   /** Null for a swarm run from before swarm run ids. */
   swarmRunId: string | null;
   journeyRefIds: string[];
-  /** The runs the repair dialog checks before anything launches. */
-  runIds: string[];
 }
 
 export interface SwarmRunDetailProps {
@@ -309,9 +307,6 @@ export function SwarmRunDetail({
       const started = await onRunAgain({
         swarmRunId: waveGroupId ?? null,
         journeyRefIds: launchableJourneyIds,
-        runIds: (wave?.runs ?? [])
-          .filter((run) => !run.journeyArchived)
-          .map((run) => run.runId),
       });
       if (started?.cancelled) return;
       const goals = started?.goals ?? launchableJourneyIds.length;
@@ -339,7 +334,7 @@ export function SwarmRunDetail({
     } finally {
       setRunAgainBusy(false);
     }
-  }, [launchableJourneyIds, navigate, onRunAgain, wave, waveGroupId]);
+  }, [launchableJourneyIds, navigate, onRunAgain, waveGroupId]);
 
   const runningRunIds = useMemo(() => {
     if (!wave) return [];
@@ -355,7 +350,10 @@ export function SwarmRunDetail({
     stop: handleStopRun,
     busy: stopBusy,
     stoppedRunIds,
-  } = useStopSwarmRun(runningRunIds);
+  } = useStopSwarmRun(
+    runningRunIds,
+    projectId && waveGroupId ? { projectId, swarmRunId: waveGroupId } : null,
+  );
 
   if (overview === undefined) {
     return (

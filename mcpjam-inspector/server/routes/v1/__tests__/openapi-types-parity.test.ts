@@ -204,6 +204,20 @@ const PAIRS: Readonly<Record<string, string>> = {
   RunLaunchFailures: "PlatformRunLaunchFailures",
   RunLaunchFailureReason: "PlatformRunLaunchFailureReason",
 
+  // ── Launching a swarm run, from `swarm-run-launch-types.ts` ───────────
+  SwarmRunGoalInput: "PlatformSwarmRunGoalInput",
+  SwarmRunPlanRequest: "PlatformSwarmRunPlanBody",
+  SwarmRunLaunchRequest: "PlatformSwarmRunLaunchBody",
+  SwarmRunFunding: "PlatformSwarmRunFunding",
+  SwarmRunLaunchedGoal: "PlatformSwarmRunLaunchedGoal",
+  SwarmRunLaunchedPlan: "PlatformSwarmRunLaunchedPlan",
+  SwarmRunLaunched: "PlatformSwarmRunLaunched",
+  SwarmRunPlanProblem: "PlatformSwarmRunPlanProblem",
+  SwarmRunPlannedGoal: "PlatformSwarmRunPlannedGoal",
+  SwarmRunPlan: "PlatformSwarmRunPlan",
+  SwarmRunStoppedRun: "PlatformSwarmRunStoppedRun",
+  SwarmRunStopped: "PlatformSwarmRunStopped",
+
   // ── A4: User testing ──────────────────────────────────────────────────
   //
   // `StudyLinkRotated`, `StudyMemberRemoved`, `StudyMemberUpserted` and the
@@ -341,7 +355,8 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
     [TYPES_PATH, resolve(dirname(TYPES_PATH), "readiness-start-types.ts"),
       resolve(dirname(TYPES_PATH), "widget-session-types.ts"),
       resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
-      resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts")]
+      resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
+      resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts")]
       .map(path => readFileSync(path, "utf8"))
       .join("\n"),
     ts.ScriptTarget.Latest,

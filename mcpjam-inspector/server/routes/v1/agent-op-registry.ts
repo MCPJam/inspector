@@ -188,6 +188,10 @@ import {
   listGoalRunsOperation,
   getGoalRunOperation,
   getSwarmRunOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -230,6 +234,12 @@ import {
   derivePermalinksFor,
   type PlatformApiClient,
 } from "@mcpjam/sdk/platform";
+import {
+  describeSwarmRunLaunch,
+  describeSwarmRunResume,
+  describeSwarmRunStop,
+  swarmRunTarget,
+} from "./swarm-run-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -2484,6 +2494,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
     ],
   },
+  { operation: planSwarmRunOperation, tier: "direct" },
   {
     operation: getSwarmOverviewOperation,
     tier: "direct",
@@ -2541,6 +2552,43 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       // cost, so leaving this absent would warn about spend on the one action
       // that reduces it.
       confirmSeverity: "none",
+    },
+  },
+  {
+    operation: launchSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunLaunch,
+      buttonLabel: "Launch it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+    ],
+  },
+  {
+    operation: stopSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunStop,
+      buttonLabel: "Stop the run",
+      kind: "cancel",
+      // Stopping saves money, as cancel_goal_run's does.
+      confirmSeverity: "none",
+      target: swarmRunTarget,
+    },
+  },
+  {
+    operation: resumeSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunResume,
+      buttonLabel: "Resume it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
     },
   },
   {

@@ -177,6 +177,8 @@ export * from "./mock-run-operations.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
+export * from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-types.js";
 
 export {
   computeRunTargets,

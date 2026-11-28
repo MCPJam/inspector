@@ -22,6 +22,7 @@
  */
 import type { Command } from "commander";
 import { foldSwarmRunId, goalIdOf } from "./goals.js";
+import { registerSwarmRunLaunchCommands } from "./swarm-run-launch.js";
 import { usageError } from "../lib/output.js";
 import {
   archiveGoalOperation,
@@ -926,4 +927,6 @@ export function registerSwarmAuthoringCommands(
       };
     }
   );
+
+  registerSwarmRunLaunchCommands(swarms);
 }
