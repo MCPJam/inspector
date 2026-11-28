@@ -20,7 +20,9 @@ import { readMockPage, readQuery, writeSummary } from "./mock-server-reads.js";
 import { readMockPolicy, readProjectPolicy, writeProjectPolicy } from "./mock-policy-backend.js";
 import {
   applyMergePatch,
+  assertCallable,
   discoveryOf,
+  savedTools,
   translateMockWriteError,
   validatedDefinition,
 } from "./mock-server-support.js";
@@ -63,11 +65,17 @@ async function policyOf<T>(run: () => Promise<T>): Promise<T> {
 mockServers.post("/projects/:projectId/mock-servers", async (c) => {
   const projectId = projectIdOf(c);
   const body = parseWithSchema(createBody, await readJsonObjectBody(c));
+  // The caller is settled before the definition is checked: the checks run the
+  // definition's own patterns, and the v1 gateway does not verify an AuthKit
+  // token itself. The backend's project read verifies it and checks access and
+  // the flag. A save or patch gets the same order by reading the mock first.
+  await policyOf(async () => readProjectPolicy(await bearerOf(c), projectId));
   const definition = validatedDefinition(body.definition);
   // The base's listing is captured now and saved with the version, so a mock
   // can list it later while forwarding is blocked, without contacting the base.
   const real = body.serverId ? await readRealServer(c, projectId, body.serverId) : undefined;
   const discoveryJson = real ? discoveryOf(real) : undefined;
+  assertCallable(definition, real?.tools);
   let created: { mockId: string; version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
     created = await createConvexClient(await bearerOf(c)).mutation(fn.create, {
@@ -108,6 +116,12 @@ mockServers.post("/projects/:projectId/mock-servers/:mockId/versions", async (c)
   const definition = validatedDefinition(
     body.patch !== undefined ? applyMergePatch(JSON.parse(head.definitionJson), body.patch) : body.definition,
   );
+  // A stale save stores nothing: the backend answers it with a 409, or with the
+  // head when it equals the head (a retry of a save that landed). It needs no
+  // check of callability, and its caller learns of the newer head first.
+  if (body.expectedVersion === head.headVersion) {
+    assertCallable(definition, savedTools(head.discovery?.listingJson));
+  }
   let result: { version: number; contentHash: string; created: boolean; loosened?: PlatformMockLoosened[] };
   try {
     result = await createConvexClient(await bearerOf(c)).mutation(fn.save, {

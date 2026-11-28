@@ -10,8 +10,8 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
+import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
 import {
-  compactModelCatalogForModel,
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
   PLATFORM_TOOL_WIDGET_VIEWS,
@@ -519,6 +519,9 @@ describe("platform tool registration", () => {
       "get_mock_server",
       "patch_mock_server",
       "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
       "get_mock_forwarding_policy",
       "set_mock_forwarding_policy",
       "list_server_accounts",

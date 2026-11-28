@@ -59,6 +59,7 @@ import type {
 } from "@mcpjam/sdk";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
+import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
 import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
 import { hostedMcpBackpressureFetch } from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
@@ -158,7 +159,7 @@ import {
 import { getConfidentialCimdProviderForOrg } from "../../services/xaa-confidential-cimd.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
-import { dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
 import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
   deliveryContractHeaders,
@@ -312,6 +313,8 @@ export const toolsExecuteSchema = projectServerSchema
   .extend({
     toolName: z.string().min(1),
     parameters: z.record(z.string(), z.unknown()).default({}),
+    // Makes a retried write to a mock's records apply once (1 to 256 characters).
+    operationKey: z.string().min(1).max(256).optional(),
     taskOptions: taskOptionsSchema.optional(),
     // Extension wire: the client only declares that a task response is
     // acceptable; the server decides whether to create one.
@@ -1799,6 +1802,13 @@ export async function createAuthorizedManager(
      * bench, simulations and other automated runs are MCPJam's own traffic.
      */
     observeFeatures?: boolean;
+    /**
+     * Leave out the card's progress handler. It replaces the SDK client's own
+     * progress dispatch, so a caller's per-call `onprogress` never fires on a
+     * manager that has it; a mock's forward needs that callback to pass a
+     * real tool's progress on.
+     */
+    ownsProgress?: boolean;
   },
 ): Promise<AuthorizedManagerResult> {
   const serverNamesById =
@@ -2987,8 +2997,11 @@ export async function createAuthorizedManager(
           {
             ...connectionConfig,
             // A mock dialed at its address marks its calls on a response header.
-            baseFetch: observeConnectionFetch(
-              observeMockAnswered(withServerCheckSignal(fetchFn)),
+            baseFetch: carryMockTransport(
+              config,
+              observeConnectionFetch(
+                observeMockAnswered(withServerCheckSignal(fetchFn)),
+              ),
             ),
           },
         ],
@@ -3035,6 +3048,10 @@ export async function createAuthorizedManager(
         }
       : {}),
     httpLogger: options?.httpLogger,
+    // Sends a progress token with each tool call, and hands what comes back to the call's card.
+    ...(options?.ownsProgress
+      ? {}
+      : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
     extensionRequestHandlers: options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller

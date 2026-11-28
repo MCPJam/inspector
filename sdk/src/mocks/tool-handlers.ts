@@ -2,17 +2,21 @@ import { isInputRequiredResult } from "@modelcontextprotocol/server";
 import type {
   CallToolResult,
   InputRequiredResult,
-  Server,
   ServerContext,
 } from "@modelcontextprotocol/server";
 import { findBindingIssues } from "./bindings.js";
 import { forRevision } from "./legacy-result.js";
-import { stepHostFor } from "./case-call.js";
-import { answersItself, type MockDefinition } from "./definition-types.js";
+import { stepHostFor, taskStarter } from "./case-call.js";
+import { answersItself, toolRunsTasks } from "./definition-types.js";
+import type { MockDefinition } from "./definition-types.js";
+import type { MockServer } from "./mock-server.js";
+import { isTaskCreated } from "./mock-server.js";
+import type { MockTasks } from "./mock-tasks.js";
 import type { MockNotifier } from "./notifier.js";
 import {
   bindingError,
   forwardBlockedError,
+  invalidMockCursorError,
   isRealUnreachable,
   toolNotFoundError,
   unknownMethodError,
@@ -23,10 +27,13 @@ import {
   type MockRealServer,
 } from "./real-server.js";
 import type { MockObserver } from "./mock-observer.js";
-import { pageOf } from "./paging.js";
+import { pageOf } from "../server/paging.js";
 import { callerLogLevel, relayDuringCall } from "./relay.js";
+import { MODERN_REVISION } from "../server/revision.js";
 import { planToolCall, resolveMockTools } from "./resolve-tools.js";
+import type { MockRecords } from "./record-store.js";
 import { answerItself, toolErrorResult } from "./self-answer.js";
+import { answerFromState } from "./state-answer.js";
 
 export interface ToolHandlerContext {
   definition: MockDefinition;
@@ -36,6 +43,10 @@ export interface ToolHandlerContext {
   revision: string;
   /** Where change notifications go, for the call's steps and the real server's list changes. */
   notifierFor: (ctx: ServerContext | undefined) => MockNotifier;
+  /** Where the tasks of `task` cases live; without it such a case answers in place. */
+  tasks?: MockTasks;
+  /** Where the records of `state` tools live; without it such a tool answers with an error. */
+  records?: MockRecords;
 }
 
 /** The host's answer, or a refusal when the host could not give one. */
@@ -98,7 +109,13 @@ async function forwardCall(
       name: plan.realName,
       arguments: plan.arguments,
       signal: ctx.mcpReq.signal,
-      logLevel: callerLogLevel(ctx),
+      // A 2025 caller sends no level with the request, and a server it talks to
+      // directly logs everything unless it was told a level; ask for all, and
+      // the mock's own session level (if the caller set one) filters what
+      // goes on to the caller.
+      logLevel:
+        callerLogLevel(ctx) ??
+        (c.revision === MODERN_REVISION ? undefined : "debug"),
       onProgress: relay.onProgress,
       onLog: relay.onLog,
       inputResponses: ctx.mcpReq.inputResponses,
@@ -124,7 +141,7 @@ async function forwardCall(
 
 /** `tools/list` and `tools/call`: the definition laid over the real server's tools. */
 export function registerToolHandlers(
-  server: Server,
+  server: MockServer,
   c: ToolHandlerContext
 ): void {
   const { definition, real, observer } = c;
@@ -134,7 +151,18 @@ export function registerToolHandlers(
     const issues = findBindingIssues(definition, realTools);
     if (issues.length > 0) throw bindingError(issues);
     const { tools } = resolveMockTools(definition, realTools);
-    const page = pageOf(tools, request.params?.cursor, definition.pageSize);
+    // 2025-11-25 lets a client run a tool as a task only when the tool says so.
+    const listed =
+      c.revision === "2025-11-25" && c.tasks
+        ? tools.map((tool) =>
+            toolRunsTasks(definition.tools?.[tool.name]) && !tool.execution
+              ? { ...tool, execution: { taskSupport: "optional" as const } }
+              : tool
+          )
+        : tools;
+    const page = pageOf(listed, request.params?.cursor, definition.pageSize, {
+      invalidCursor: invalidMockCursorError,
+    });
     return {
       tools: page.items,
       ...(page.nextCursor && { nextCursor: page.nextCursor }),
@@ -156,6 +184,21 @@ export function registerToolHandlers(
       );
       if (issues.length > 0) throw bindingError(issues);
     }
+    const state = entry?.state;
+    if (state) {
+      const realTools = await real.listTools({ signal: ctx.mcpReq.signal });
+      return answerFromState({
+        tool: resolveMockTools(definition, realTools).tools.find(
+          (tool) => tool.name === name
+        ),
+        name,
+        state,
+        input: request.params.arguments ?? {},
+        meta: request.params._meta,
+        records: c.records,
+        observer,
+      });
+    }
     if (answer?.from === "saved") {
       const realTools = await real.listTools({ signal: ctx.mcpReq.signal });
       const answered = await answerItself({
@@ -176,8 +219,19 @@ export function registerToolHandlers(
           ),
           responses: ctx.mcpReq.inputResponses,
           requestState: ctx.mcpReq.requestState(),
+          startTask: taskStarter(
+            c.tasks,
+            c.revision,
+            ctx,
+            (request.params as { task?: unknown }).task,
+            c.notifierFor(undefined)
+          ),
         },
       });
+      if (isTaskCreated(answered)) {
+        server.holdTask(ctx.mcpReq.id, answered.taskCreated);
+        return { content: [] };
+      }
       if (answered) return answered;
     }
     return forwardCall(c, name, plan, ctx, request.params._meta?.progressToken);

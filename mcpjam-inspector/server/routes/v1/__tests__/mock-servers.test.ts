@@ -194,6 +194,70 @@ describe("POST /mock-servers", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
+  it("refuses a definition that leaves the base's tool impossible to call, naming the field and the fix", async () => {
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", serverId: BASE, definition: { tools: { search: { params: { query: { hidden: true } } } } } },
+    });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect(body.message).toContain("tools.search");
+    expect(body.message).toContain("query");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unknown property type", { inputSchema: { type: "object", properties: { id: { type: "bogus-type" } } } }, "tools.a.inputSchema.properties.id.type", "one of array, boolean"],
+    ["a required list that is a string", { inputSchema: { type: "object", required: "id" } }, "tools.a.inputSchema.required", "required"],
+  ])("refuses a tool with %s, naming the field path and what to change", async (_name, tool, path, phrase) => {
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", definition: { tools: { a: { description: "x", ...tool } } } },
+    });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect(body.message).toContain(phrase);
+    expect(body.details.issues[0]).toMatchObject({ code: "invalid_schema", path });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses an output schema that does not compile, at the tool's outputSchema", async () => {
+    const response = await request("POST", MOCKS, {
+      body: {
+        name: "m",
+        definition: { tools: { a: { description: "x", outputSchema: { type: "object", properties: { n: { type: "numbr" } } } } } },
+      },
+    });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect(body.message).toContain("does not compile");
+    expect(body.details.issues[0]).toMatchObject({ code: "invalid_value", path: "tools.a.outputSchema" });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses an invalid schema in a patch too", async () => {
+    queries["mockServers:getMock"] = () => stored({ tools: { a: { description: "x" } } });
+    const response = await request("POST", `${MOCKS}/${MOCK}/versions`, {
+      body: { patch: { tools: { a: { inputSchema: { type: "object", required: "id" } } } }, expectedVersion: 2 },
+    });
+    expect(response.status).toBe(400);
+    expect((await json(response)).details.issues[0].path).toBe("tools.a.inputSchema.required");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid draft-07 schema and a dialect it cannot judge", async () => {
+    const response = await request("POST", MOCKS, {
+      body: {
+        name: "m",
+        definition: {
+          tools: {
+            a: { description: "x", inputSchema: { $schema: "http://json-schema.org/draft-07/schema#", type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+            b: { description: "y", inputSchema: { $schema: "https://example.com/own-dialect", type: "object", properties: { id: { type: "bogus" } } } },
+          },
+        },
+      },
+    });
+    expect(response.status).toBe(201);
+  });
+
   it("refuses a saved result that breaks its own output schema, naming the case, before the backend is called", async () => {
     const response = await request("POST", MOCKS, {
       body: {
@@ -227,11 +291,93 @@ describe("POST /mock-servers", () => {
     expect((await json(response)).message).toContain("mock-servers-enabled");
   });
 
+  it("checks the caller before the definition, so a caller the backend refuses never reaches the checks", async () => {
+    queries["mockPolicy:getForProject"] = () => {
+      throw refusal("SIGN_IN_REQUIRED", "Sign in to use mock servers.");
+    };
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", definition: { tools: { a: { nope: true } } } },
+    });
+    expect(response.status).toBe(401);
+    expect((await json(response)).message).not.toContain("tools.a");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller with mocks turned off before checking the definition", async () => {
+    queries["mockPolicy:getForProject"] = () => {
+      throw refusal("MOCK_SERVERS_FLAG_OFF", "off", { flag: "mock-servers-enabled" });
+    };
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", definition: { tools: { a: { nope: true } } } },
+    });
+    expect(response.status).toBe(403);
+    expect((await json(response)).message).toContain("mock-servers-enabled");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["create", "mockServers:createMock", `${MOCKS}`, { name: "m", definition: {} }],
+    ["save", "mockServers:saveMockVersion", `${MOCKS}/${MOCK}/versions`, { definition: {}, expectedVersion: 2 }],
+    ["patch", "mockServers:saveMockVersion", `${MOCKS}/${MOCK}/versions`, { patch: { instructions: "x" }, expectedVersion: 2 }],
+  ])("a seed the backend finds too big on %s is the SDK's 400, not a 500", async (_name, fn, path, body) => {
+    mutations[fn] = () => {
+      throw refusal("MOCK_SEED_TOO_MANY_RECORDS", "seed holds 2001 records; at most 2000.");
+    };
+    const response = await request("POST", path, { body });
+    expect(response.status).toBe(400);
+    const out = await json(response);
+    expect(out.details).toMatchObject({
+      code: "MOCK_DEFINITION_INVALID",
+      issues: [{ code: "too_large", path: "seed" }],
+    });
+    expect(out.message).toContain('"seed"');
+    expect(out.message).toContain("2001 records");
+  });
+
   it("answers a name already taken with 409", async () => {
     mutations["mockServers:createMock"] = () => {
       throw refusal("CONFLICT", "A server with that name exists.");
     };
     expect((await request("POST", MOCKS, { body: { name: "m", definition: {} } })).status).toBe(409);
+  });
+});
+
+/** A ticket mock whose declared record result cannot satisfy the tool's own output schema. */
+const BROKEN_RECORDS = {
+  seed: { tickets: { "123": { id: "123", status: "open" } } },
+  tools: {
+    lookup_ticket: {
+      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      outputSchema: { type: "object", properties: { status: { type: "number" } }, required: ["status"] },
+      state: { op: "get", collection: "tickets", key: "{{input.id}}" },
+    },
+  },
+};
+
+describe("a record result is checked against the output schema when a version is saved", () => {
+  it("refuses a create, naming the tool's state path, before the backend is called", async () => {
+    const response = await request("POST", MOCKS, { body: { name: "tickets", definition: BROKEN_RECORDS } });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect(body.message).toContain("tools.lookup_ticket.state");
+    expect(body.message).toContain("output schema");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses a version save the same way", async () => {
+    const response = await request("POST", `${MOCKS}/${MOCK}/versions`, {
+      body: { definition: BROKEN_RECORDS, expectedVersion: 2 },
+    });
+    expect(response.status).toBe(400);
+    expect((await json(response)).message).toContain("tools.lookup_ticket.state");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("accepts the same tool when its seed fits the schema", async () => {
+    const fits = structuredClone(BROKEN_RECORDS);
+    fits.tools.lookup_ticket.outputSchema.properties.status = { type: "string" } as never;
+    const response = await request("POST", MOCKS, { body: { name: "tickets", definition: fits } });
+    expect(response.status).toBe(201);
   });
 });
 
@@ -252,6 +398,43 @@ describe("POST /mock-servers/:mockId/versions", () => {
   it("refuses a patch whose result is not a valid definition, without calling the backend", async () => {
     const response = await request("POST", path, { body: { patch: { tools: { search: { nope: 1 } } }, expectedVersion: 2 } });
     expect(response.status).toBe(400);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("checks a patch against the version's saved listing before saving", async () => {
+    queries["mockServers:getMock"] = () =>
+      stored(
+        { tools: { search: { description: "Find things." } } },
+        { discovery: { visibility: "project", listingJson: JSON.stringify({ tools: [SEARCH] }) } },
+      );
+    const response = await request("POST", path, {
+      body: { patch: { tools: { search: { params: { query: { hidden: true } } } } }, expectedVersion: 2 },
+    });
+    expect(response.status).toBe(400);
+    expect((await json(response)).message).toContain("tools.search");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("leaves a stale save to the backend, even when its patch would leave a tool uncallable", async () => {
+    queries["mockServers:getMock"] = () =>
+      stored(
+        { tools: { search: { description: "Find things." } } },
+        { headVersion: 3, version: 3, discovery: { visibility: "project", listingJson: JSON.stringify({ tools: [SEARCH] }) } },
+      );
+    mutations["mockServers:saveMockVersion"] = () => {
+      throw refusal("MOCK_VERSION_STALE", "The mock is at version 3.", { headVersion: 3 });
+    };
+    const response = await request("POST", path, {
+      body: { patch: { tools: { search: { params: { query: { hidden: true } } } } }, expectedVersion: 2 },
+    });
+    expect(response.status).toBe(409);
+    expect((await json(response)).details).toMatchObject({ code: "MOCK_VERSION_STALE", headVersion: 3 });
+    // The same patch against the current version is still refused before the backend.
+    mocks.mutation.mockClear();
+    const current = await request("POST", path, {
+      body: { patch: { tools: { search: { params: { query: { hidden: true } } } } }, expectedVersion: 3 },
+    });
+    expect(current.status).toBe(400);
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 

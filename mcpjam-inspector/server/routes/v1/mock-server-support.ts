@@ -5,7 +5,16 @@
  * how a backend refusal becomes a public error.
  */
 import type { Tool } from "@modelcontextprotocol/server";
-import { changeEntries, checkSavedOutputs, validateMockDefinition, type MockDefinition, type MockIssue } from "@mcpjam/sdk/mocks";
+import {
+  changeEntries,
+  checkSavedOutputs,
+  checkStateOutputs,
+  findInvalidSchemas,
+  findUncallableInputs,
+  validateMockDefinition,
+  type MockDefinition,
+  type MockIssue,
+} from "@mcpjam/sdk/mocks";
 import type { PlatformMockCounts } from "@mcpjam/sdk/platform";
 import { MOCK_SERVERS_FLAG } from "../../../shared/mock-address.js";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
@@ -67,6 +76,32 @@ export function validatedDefinition(input: unknown): MockDefinition {
 }
 
 /**
+ * Refuses a definition that cannot be served, before the backend sees it:
+ * - a change that leaves a real tool impossible to call (a parameter the real
+ *   tool requires that the client can no longer send, or one it would refuse),
+ *   checked against the listing the version is saved with: the base's on
+ *   create, the version's saved listing on a patch or a save. With no listing
+ *   there is nothing to check this against, so the save goes on;
+ * - a tool whose input or output schema is not valid JSON Schema (named by its
+ *   field path), which no client could read;
+ * - a tool whose declared record result breaks its output schema (checked with
+ *   the seed), so a mistake is named at save and not at the first call.
+ */
+export function assertCallable(definition: MockDefinition, tools: Tool[] | undefined): void {
+  const issues = [
+    ...findInvalidSchemas(definition),
+    ...(tools ? findUncallableInputs(definition, tools) : []),
+    ...checkStateOutputs(definition, tools),
+  ];
+  if (issues.length > 0) throw invalidDefinition(issues);
+}
+
+/** The tools of a saved listing (the text B1 stores with a version), or undefined when there is none. */
+export function savedTools(listingJson: string | undefined): Tool[] | undefined {
+  return listingJson === undefined ? undefined : (JSON.parse(listingJson) as { tools?: Tool[] }).tools;
+}
+
+/**
  * The real server's listing as it is now, for B1 to pin with the version, or
  * undefined when it is over the size B1 accepts even without its secondary
  * lists (then the version has no pinned listing and a blocked mock lists none).
@@ -100,6 +135,9 @@ export function countsOf(definition: MockDefinition): PlatformMockCounts {
   };
 }
 
+/** Open runs one person may hold, when the backend's refusal does not say. */
+const MOCK_RUN_LIMIT = 100;
+
 /** The backend's own mock codes, answered with the status each deserves. */
 function mockRefusal(error: unknown): WebRouteError | undefined {
   const data = convexErrorData(error);
@@ -124,6 +162,31 @@ function mockRefusal(error: unknown): WebRouteError | undefined {
       code,
       ...(typeof headVersion === "number" ? { headVersion } : {}),
     });
+  }
+  // A test run the caller cannot use. Closed and expired runs are a state the run is in, not a missing one.
+  if (code === "MOCK_RUN_NOT_FOUND") return new WebRouteError(404, ErrorCode.NOT_FOUND, message, { code });
+  if (code === "MOCK_RUN_FORBIDDEN") return new WebRouteError(403, ErrorCode.FORBIDDEN, message, { code });
+  if (code === "MOCK_RUN_CLOSED" || code === "MOCK_RUN_EXPIRED" || code === "MOCK_RUN_STALE_EPOCH") {
+    const currentEpoch = (data as { currentEpoch?: unknown } | null)?.currentEpoch;
+    return new WebRouteError(409, ErrorCode.CONFLICT, message, {
+      code,
+      ...(typeof currentEpoch === "number" ? { currentEpoch } : {}),
+    });
+  }
+  // The backend's backstop for a seed the SDK check would have refused: the same 400 the SDK's issue gives.
+  if (code === "MOCK_SEED_TOO_MANY_RECORDS") {
+    return invalidDefinition([{ code: "too_large", path: "seed", message }]);
+  }
+  // A limit on open runs, not a bad request: 409 with the code kept, as `ACTIVE_REQUEST_LIMIT` does for connections.
+  if (code === "MOCK_RUN_LIMIT") {
+    const limit = (data as { limit?: unknown } | null)?.limit;
+    const cap = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? limit : MOCK_RUN_LIMIT;
+    return new WebRouteError(
+      409,
+      ErrorCode.CONFLICT,
+      `You have ${cap} open test runs. Close one, or wait for one to expire; a run lasts 24 hours.`,
+      { code, limit: cap },
+    );
   }
   // A refusal of the caller's role, not of their input: 403, with the backend's code kept in `details`.
   if (code === "MOCK_POLICY_ADMIN_ONLY") {

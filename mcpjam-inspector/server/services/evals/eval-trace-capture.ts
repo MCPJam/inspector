@@ -1,3 +1,5 @@
+import { withToolNotifications } from "../chat-turn/tool-notifications.js";
+import type { ToolNotification } from "../../../shared/tool-notification.js";
 import {
   mockAnswerSpan,
   withMockAnswerSink,
@@ -92,6 +94,8 @@ export type AiSdkEvalTraceContext = {
   prepareStepEverCalled: boolean;
   lastStepClosedEndAt: number;
   recordedResponseMessageCount: number;
+  /** Where the progress and logs a server sends during a tool call go (the chat stream); absent for evals. */
+  onToolNotification?: (notification: ToolNotification) => void;
 };
 
 type BackendStepToolPhase = {
@@ -297,7 +301,14 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         try {
           const result = await withMockAnswerSink(
             (marks) => mockMarks.push(...marks),
-            () => origExecute(input, options),
+            () => {
+              const emit = ctx.onToolNotification;
+              return emit
+                ? withToolNotifications({ toolCallId, serverId, emit }, () =>
+                    origExecute(input, options),
+                  )
+                : origExecute(input, options);
+            },
           );
           policyBlocked = isToolPolicyBlockResult(result);
           if (policyBlocked) return result;
@@ -899,8 +910,13 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         let success = true;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        // What a mock did with this call, read off the connection's responses.
+        const mockMarks: MockCallMark[] = [];
         try {
-          const result = await origExecute(input, options);
+          const result = await withMockAnswerSink(
+            (marks) => mockMarks.push(...marks),
+            () => origExecute(input, options),
+          );
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -957,6 +973,19 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             });
           }
           params.spans.push(toolSpan);
+          if (mockMarks.length > 0) {
+            params.spans.push(
+              mockAnswerSpan(mockMarks, {
+                id: `mock-${toolCallId}`,
+                parentId: toolSpan.id,
+                promptIndex: params.promptIndex,
+                stepIndex: params.stepIndex,
+                ...(raw._serverId ? { serverId: raw._serverId } : {}),
+                startMs: toolSpan.startMs,
+                endMs: toolSpan.endMs,
+              }),
+            );
+          }
           if (!success) {
             params.spans.push({
               id: `backend-tool-err-${toolCallId}`,

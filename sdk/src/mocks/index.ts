@@ -9,6 +9,11 @@ export type { MockCapIssue, MockCapIssueCode } from "./definition-caps.js";
 export * from "./definition-types.js";
 export * from "./validate-definition.js";
 export * from "./output-schema.js";
+export * from "./record-store.js";
+export { MOCK_SEED_MAX_RECORDS } from "./validate-state.js";
+export { checkStateOutputs } from "./state-outputs.js";
+export * from "./uncallable-input.js";
+export { findInvalidSchemas } from "./invalid-schema.js";
 export * from "./mock-errors.js";
 export * from "./build-mock.js";
 export * from "./real-server.js";
@@ -72,7 +77,16 @@ export {
   type MockReadSelector,
   type MockReadSource,
 } from "./read.js";
-export { matchTemplate, templateVariables } from "./uri-template.js";
+export { isTerminalTask, TASKS_EXTENSION_ID } from "./mock-tasks.js";
+export type {
+  MockTaskPatch,
+  MockTaskRecord,
+  MockTaskStatus,
+  MockTaskStore,
+  MockTasks,
+} from "./mock-tasks.js";
+export { MODERN_REVISION } from "../server/revision.js";
+export { matchTemplate, templateVariables } from "../server/uri-template.js";
 export { listMockSkills } from "./mock-skills.js";
 export {
   resolveMockPrompts,
