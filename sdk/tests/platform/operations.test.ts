@@ -2747,6 +2747,21 @@ describe("operation catalog consistency", () => {
     get_chat_session_trace: { sessionId: "cs_1" },
     request_session_export: { swarmRunId: "w" },
     get_session_export: { exportId: "x" },
+    list_export_destinations: { organization: "o" },
+    get_export_destination: { organization: "o", destination: "d" },
+    create_export_destination: {
+      organization: "o",
+      name: "Lake",
+      provider: "s3",
+      credentials: { accessKeyId: "id", secretAccessKey: "secret" },
+    },
+    update_export_destination: {
+      organization: "o",
+      destination: "d",
+      enabled: false,
+    },
+    delete_export_destination: { organization: "o", destination: "d" },
+    test_export_destination: { organization: "o", destination: "d" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -3002,6 +3017,12 @@ describe("operation catalog consistency", () => {
       "observe_chat_session_browser",
       // Starts building a file of transcripts; reading it back is the read.
       "request_session_export",
+      // Export destinations: the credential writes are `exposure`, the test
+      // writes a marker object into the bucket, and the delete removes one.
+      "create_export_destination",
+      "update_export_destination",
+      "delete_export_destination",
+      "test_export_destination",
       // Gate waivers. Both are writes because both persist an audited record
       // and both move a published GitHub Check Run. `get_eval_gate_waiver` is
       // deliberately NOT here — reading whether a gate is waived is available

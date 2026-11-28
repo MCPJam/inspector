@@ -79,6 +79,11 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
     "organizations/:organizationId/observability/:destinationId",
   list_trace_destination_backfills:
     "organizations/:organizationId/observability/:destinationId",
+  // Export destinations have no page in the app yet.
+  list_export_destinations:
+    "organizations/:organizationId/export-destinations/:destinationId",
+  get_export_destination:
+    "organizations/:organizationId/export-destinations/:destinationId",
 };
 
 const VALID_REASONS: ReadonlySet<PlatformNoPermalinkReason> = new Set([

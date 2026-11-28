@@ -55,6 +55,10 @@ const HELD_TOOLS = [
   "start_eval_description_experiment",
   "get_eval_description_experiment",
   "set_eval_suite_schedule",
+  "list_export_destinations",
+  "get_export_destination",
+  "delete_export_destination",
+  "test_export_destination",
 ];
 
 type GuestAccessSetting = "off" | "mixed" | undefined;

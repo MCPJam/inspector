@@ -390,3 +390,62 @@ describe("project preflight", () => {
     expect(isGuestAllowedV1Request(method, path)).toBe(false);
   });
 });
+
+describe("exports written to an export destination", () => {
+  const MANIFEST = "mcp/mcpjam/p/exp1/manifest.json";
+  const IN_BUCKET = {
+    ...READY,
+    destinationId: "dest1",
+    manifestKey: MANIFEST,
+    skipped: [{ sessionId: "s3", reason: "private_session" }],
+    parts: [
+      {
+        index: 0,
+        objectKey: "mcp/mcpjam/p/exp1/part-00000.jsonl",
+        bytes: 20,
+        sessionCount: 2,
+      },
+    ],
+  };
+
+  it("passes the destination on and answers with object keys, no links", async () => {
+    backendAnswers(IN_BUCKET);
+    const res = await post({
+      sessionIds: ["s1", "s3"],
+      destinationId: "dest1",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      destinationId: "dest1",
+      manifestKey: MANIFEST,
+      parts: [IN_BUCKET.parts[0]],
+      skipped: [{ sessionId: "s3", reason: "private_session" }],
+    });
+    expect(JSON.stringify(body.parts)).not.toMatch(/url|expiresAt/);
+    expect(mutationMock).toHaveBeenCalledWith("sessionExports:request", {
+      projectId: PROJECT,
+      sessionIds: ["s1", "s3"],
+      destinationId: "dest1",
+    });
+  });
+
+  it("answers a manifest key of null while the export builds", async () => {
+    backendAnswers({ ...RUNNING, destinationId: "dest1", manifestKey: null });
+    const body = (await (await app().request(EXPORT)).json()) as object;
+    expect(body).toMatchObject({ destinationId: "dest1", manifestKey: null });
+  });
+
+  it("keeps destination_disabled on a conflict", async () => {
+    refuseWith({
+      code: "CONFLICT",
+      message: "This export destination is disabled. Enable it and try again.",
+      reason: "destination_disabled",
+    });
+    const res = await post({ swarmRunId: "sr1", destinationId: "dest1" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      details: { reason: "destination_disabled" },
+    });
+  });
+});
