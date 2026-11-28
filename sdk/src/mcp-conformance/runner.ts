@@ -71,12 +71,14 @@ import {
   pinRefusalResults,
 } from "./version-refusal.js";
 import {
+  adviceSelected,
   collectClientAdvice,
   collectRawAdvice,
   splitReadinessOutcomes,
 } from "./readiness.js";
 import { WireObservationRecorder } from "./wire-observations.js";
 import type { RawHttpResult } from "./raw-http.js";
+import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
   createNegotiationProbeHold,
@@ -131,7 +133,7 @@ const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
 function buildCheckSelection(
   config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
-  if (config.checkIds?.length) {
+  if (config.checkIds !== undefined) {
     return new Set(config.checkIds);
   }
 
@@ -781,12 +783,17 @@ export class MCPConformanceTest {
         ? new Set()
         : selectedCheckIds;
 
+    const runSessionAdvice =
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, SESSION_ID_ADVICE);
     const [
       protocolChecks,
       securityChecks,
       transportChecks,
       modernChecks,
       rawReadiness,
+      sessionProbe,
     ] = await awaitWithSignal(
       Promise.all([
         runProtocolChecks(rawContext, rawSelection),
@@ -797,6 +804,7 @@ export class MCPConformanceTest {
         clientRun.versionRefused
           ? Promise.resolve<MCPReadinessOutcome[]>([])
           : collectRawAdvice(rawContext),
+        runSessionAdvice ? probeSessionId(rawContext) : undefined,
       ]),
       this.config.signal
     );
@@ -811,6 +819,10 @@ export class MCPConformanceTest {
       recorder,
     );
 
+    if (runSessionAdvice) {
+      const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
+      if (advice) rawReadiness.push(advice);
+    }
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,

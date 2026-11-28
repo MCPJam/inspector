@@ -324,12 +324,6 @@ const MODERN_CHECK_METADATA = {
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
   },
-  "modern-no-session-id": {
-    id: "modern-no-session-id",
-    category: "transport",
-    title: "No Session Id Minted",
-    description: "A modern server never mints an Mcp-Session-Id.",
-  },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
     category: "transport",
@@ -491,8 +485,6 @@ function rejectionDetails(
 }
 
 interface ModernRunState {
-  /** Every raw exchange the modern track performed, for cross-cutting checks. */
-  observed: RawHttpResult[];
   /** The `server/discover` probe, run at most once per run. */
   discover?: RawHttpResult;
   /**
@@ -519,20 +511,16 @@ interface ModernRunState {
 /** One raw `tools/list` walk, recorded like every other probe. */
 function toolsWalk(
   ctx: RawHttpCheckContext,
-  state: ModernRunState,
   startId: number
 ): Promise<ToolsListWalk> {
   return walkToolsList({
     startId,
     request: ({ id, cursor }) =>
-      track(
-        state,
-        modernProbe(ctx, {
-          id,
-          method: "tools/list",
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      ),
+      modernProbe(ctx, {
+        id,
+        method: "tools/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      }),
   });
 }
 
@@ -540,7 +528,7 @@ function walkToolsOnce(
   ctx: RawHttpCheckContext,
   state: ModernRunState
 ): Promise<ToolsListWalk> {
-  state.toolsWalk ??= toolsWalk(ctx, state, 7960);
+  state.toolsWalk ??= toolsWalk(ctx, 7960);
   return state.toolsWalk;
 }
 
@@ -552,7 +540,6 @@ const RETRY_ID_OFFSET = 10_000;
  * `Mcp-Param-*` headers the tool's `inputSchema` asks for, and retried once
  * after a fresh `tools/list` when the server refuses them (`-32020`).
  *
- * Every attempt is recorded, so callers do not `track` the result again.
  * `attempts`, when given, receives each answer in order: the returned one is
  * the last, and a check that must not miss anything the server said on the
  * refused first try reads them all.
@@ -570,7 +557,6 @@ async function modernToolCall(
     refreshInputSchema: async () => {
       const walk = await toolsWalk(
         ctx,
-        state,
         7960 + RETRY_ID_OFFSET + state.toolsRelisted * 100
       );
       // Only a listing that was read to the end replaces the one the run
@@ -584,14 +570,11 @@ async function modernToolCall(
       return walk.tools.find((entry) => entry.name === toolName)?.inputSchema;
     },
     send: async (paramHeaders, attempt) => {
-      const result = await track(
-        state,
-        modernProbe(ctx, {
-          ...options,
-          id: options.id + attempt * RETRY_ID_OFFSET,
-          paramHeaders,
-        })
-      );
+      const result = await modernProbe(ctx, {
+        ...options,
+        id: options.id + attempt * RETRY_ID_OFFSET,
+        paramHeaders,
+      });
       attempts?.push(result);
       return result;
     },
@@ -676,23 +659,9 @@ async function discoverOnce(
   state: ModernRunState
 ): Promise<RawHttpResult> {
   if (!state.discover) {
-    state.discover = await track(
-      state,
-      ctx.discover !== undefined
-        ? Promise.resolve(ctx.discover)
-        : probeServerDiscover(ctx)
-    );
+    state.discover = ctx.discover ?? (await probeServerDiscover(ctx));
   }
   return state.discover;
-}
-
-async function track(
-  state: ModernRunState,
-  probe: Promise<RawHttpResult>
-): Promise<RawHttpResult> {
-  const result = await probe;
-  state.observed.push(result);
-  return result;
 }
 
 function advertisedCapabilities(
@@ -801,7 +770,7 @@ async function collectCacheableResults(
   for (const method of cacheableListMethods(advertisedCapabilities(discover))) {
     collected.push({
       method,
-      result: await track(state, modernProbe(ctx, { id: id++, method })),
+      result: await modernProbe(ctx, { id: id++, method }),
     });
   }
 
@@ -986,22 +955,16 @@ async function collectCacheableOperations(
       }
       probes.push({
         method: operation.method,
-        result: await track(
-          state,
-          modernProbe(ctx, {
-            id: id++,
-            method: "resources/read",
-            params: { uri: resourceUri },
-            name: resourceUri,
-          })
-        ),
+        result: await modernProbe(ctx, {
+          id: id++,
+          method: "resources/read",
+          params: { uri: resourceUri },
+          name: resourceUri,
+        }),
       });
       continue;
     }
-    const result = await track(
-      state,
-      modernProbe(ctx, { id: id++, method: operation.method })
-    );
+    const result = await modernProbe(ctx, { id: id++, method: operation.method });
     probes.push({ method: operation.method, result });
 
     if (operation.method === "resources/list") {
@@ -1252,14 +1215,11 @@ async function runCacheScopePaginationCheck(
     // Bounded to a handful of pages: this asserts consistency, not coverage,
     // and a server handing out cursors forever must not hang the run.
     for (let page = 0; page < MAX_CACHE_SCOPE_PAGES; page += 1) {
-      const result = await track(
-        state,
-        modernProbe(ctx, {
-          id: id++,
-          method,
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      );
+      const result = await modernProbe(ctx, {
+        id: id++,
+        method,
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      });
       const payload = jsonRpcResult(result);
       if (!payload) break;
       scopes.push(payload.cacheScope);
@@ -1303,22 +1263,18 @@ async function runCacheScopePaginationCheck(
 }
 
 async function runProtocolVersionHeaderMismatchCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-protocol-version-header-mismatch"];
   const startedAt = Date.now();
   // The envelope claims the negotiated revision; the header names a DIFFERENT
   // one. Only the raw harness can send this — the client transport refuses to
   // let a caller overwrite a reserved header.
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7200,
-      method: "server/discover",
-      headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7200,
+    method: "server/discover",
+    headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1342,19 +1298,15 @@ async function runProtocolVersionHeaderMismatchCheck(
 }
 
 async function runMethodHeaderMismatchCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-method-header-mismatch"];
   const startedAt = Date.now();
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7300,
-      method: "server/discover",
-      headerOverrides: { "Mcp-Method": "tools/list" },
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7300,
+    method: "server/discover",
+    headerOverrides: { "Mcp-Method": "tools/list" },
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1441,15 +1393,12 @@ async function runNameHeaderMismatchCheck(
         );
   }
 
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7400,
-      method: target.method,
-      params: target.params,
-      name: `mcpjam-conformance-mismatch-${target.name}`,
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7400,
+    method: target.method,
+    params: target.params,
+    name: `mcpjam-conformance-mismatch-${target.name}`,
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1472,8 +1421,7 @@ async function runNameHeaderMismatchCheck(
 }
 
 async function runUnsupportedVersionCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-unsupported-version-error"];
   const startedAt = Date.now();
@@ -1482,15 +1430,12 @@ async function runUnsupportedVersionCheck(
   // version negotiation.
   let result: RawHttpResult;
   try {
-    result = await track(
-      state,
-      modernProbe(ctx, {
-        id: 7500,
-        method: "server/discover",
-        envelopeVersion: UNSUPPORTED_WIRE_VERSION,
-        headerOverrides: { "MCP-Protocol-Version": UNSUPPORTED_WIRE_VERSION },
-      })
-    );
+    result = await modernProbe(ctx, {
+      id: 7500,
+      method: "server/discover",
+      envelopeVersion: UNSUPPORTED_WIRE_VERSION,
+      headerOverrides: { "MCP-Protocol-Version": UNSUPPORTED_WIRE_VERSION },
+    });
   } catch (error) {
     // A cancelled run is not a verdict.
     ctx.config.signal?.throwIfAborted();
@@ -1721,19 +1666,15 @@ async function runUndeclaredCapabilityCheck(
  * a side-effecting tool to find that out.
  */
 async function runMissingMethodHeaderCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-missing-method-header-rejected"];
   const startedAt = Date.now();
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7250,
-      method: "server/discover",
-      omitHeaders: ["Mcp-Method"],
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7250,
+    method: "server/discover",
+    omitHeaders: ["Mcp-Method"],
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1776,20 +1717,16 @@ async function runMissingMethodHeaderCheck(
  * the wrong trade; the gap is recorded here rather than closed unsafely.
  */
 async function runHeaderCaseInsensitivityCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-header-names-case-insensitive"];
   const startedAt = Date.now();
 
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7270,
-      method: "server/discover",
-      headerNameTransform: alternatingCase,
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7270,
+    method: "server/discover",
+    headerNameTransform: alternatingCase,
+  });
 
   const payload = jsonRpcResult(result);
   const error = jsonRpcError(result);
@@ -1988,8 +1925,7 @@ export async function drivePromptFixtures(
 }
 
 async function runRemovedMethodsCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-removed-methods-not-found"];
   const startedAt = Date.now();
@@ -1998,7 +1934,7 @@ async function runRemovedMethodsCheck(
 
   let id = 7700;
   for (const method of REMOVED_MODERN_METHODS) {
-    const result = await track(state, modernProbe(ctx, { id: id++, method }));
+    const result = await modernProbe(ctx, { id: id++, method });
     const { problems: methodProblems, error } = checkRejection(result, {
       status: 404,
       code: METHOD_NOT_FOUND,
@@ -2035,15 +1971,12 @@ async function missingResourceProbe(
 ): Promise<{ uri: string; result: RawHttpResult }> {
   if (!state.missingResource) {
     const uri = `mcpjam-conformance://missing/${Date.now()}`;
-    state.missingResource = track(
-      state,
-      modernProbe(ctx, {
-        id: 7800,
-        method: "resources/read",
-        params: { uri },
-        name: uri,
-      })
-    ).then((result) => ({ uri, result }));
+    state.missingResource = modernProbe(ctx, {
+      id: 7800,
+      method: "resources/read",
+      params: { uri },
+      name: uri,
+    }).then((result) => ({ uri, result }));
   }
   return await state.missingResource;
 }
@@ -2163,7 +2096,7 @@ async function captureLogProbe(
       );
       return { response, attempts };
     }
-    const response = await track(state, modernProbe(ctx, options));
+    const response = await modernProbe(ctx, options);
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
@@ -2317,84 +2250,6 @@ async function runLogLevelCheck(
   return details.logNotificationCountWithLevel === 0
     ? failedResult(meta, Date.now() - startedAt, SUPPLIED_TOOL_NO_LOGS, details)
     : passedResult(meta, Date.now() - startedAt, details);
-}
-
-async function runNoSessionIdCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
-): Promise<MCPCheckResult> {
-  const meta = MODERN_CHECK_METADATA["modern-no-session-id"];
-  const startedAt = Date.now();
-  // Inspect every response this run already collected; probe once if this is
-  // the only selected check.
-  if (state.observed.length === 0) {
-    await discoverOnce(ctx, state);
-  }
-
-  const offenders = state.observed
-    .filter((result) => result.headers["mcp-session-id"] !== undefined)
-    .map((result) => ({
-      status: result.status,
-      sessionId: result.headers["mcp-session-id"],
-    }));
-
-  if (offenders.length > 0) {
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      "Server minted an Mcp-Session-Id on a modern response; the 2026 era is sessionless",
-      { offenders, inspectedResponses: state.observed.length }
-    );
-  }
-
-  // A header this run never gave the server a chance to send is not evidence
-  // the server declines to send it.
-  //
-  // Every response here can be a 401 or a rejected handshake — a server that
-  // never completes `server/discover` cannot mint a session id whether or not
-  // it would — and the empty offender list above is then a fact about our
-  // access, not about the server. Passing on it handed a free credit to
-  // exactly the servers that answered nothing, and this check is scored, so
-  // the servers doing worst were the ones it flattered most.
-  //
-  // The bar is one response that actually carried a JSON-RPC result: at that
-  // point the server has completed an exchange it could have attached a
-  // session to, and its silence is a choice. The failing branch above is
-  // deliberately NOT gated on this — a session id on a 401 is still a session
-  // id, and still a violation.
-  // Any 2xx carrying a JSON-RPC `result` member, not `status === 200` alone:
-  // the question here is only "did an exchange complete", and a server that
-  // answers a result on some other 2xx has still processed the call and could
-  // have attached a session header to it. `jsonRpcResult` reads SSE frames as
-  // well as a JSON body, so a streaming server is not mistaken for a dead one.
-  const succeeded = state.observed.filter(
-    (result) =>
-      result.status >= 200 &&
-      result.status < 300 &&
-      jsonRpcResult(result) !== undefined
-  ).length;
-
-  if (succeeded === 0) {
-    // Every answer a 401: the server asked for a login, so the runner turns
-    // this into a setup gap rather than charging the server for it.
-    const allUnauthorized =
-      state.observed.length > 0 &&
-      state.observed.every((result) => result.status === 401);
-    return couldNotRunResult(
-      meta,
-      `No modern exchange succeeded (${state.observed.length} response(s), none carrying a JSON-RPC result), so the server was never in a position to mint a session id and its absence asserts nothing`,
-      {
-        inspectedResponses: state.observed.length,
-        succeededResponses: 0,
-        ...(allUnauthorized ? { httpStatus: 401 } : {}),
-      }
-    );
-  }
-
-  return passedResult(meta, Date.now() - startedAt, {
-    inspectedResponses: state.observed.length,
-    succeededResponses: succeeded,
-  });
 }
 
 /**
@@ -2818,21 +2673,21 @@ async function runModernCheck(
     case "modern-cache-scope-stable-across-pages":
       return await runCacheScopePaginationCheck(ctx, state);
     case "modern-protocol-version-header-mismatch":
-      return await runProtocolVersionHeaderMismatchCheck(ctx, state);
+      return await runProtocolVersionHeaderMismatchCheck(ctx);
     case "modern-method-header-mismatch":
-      return await runMethodHeaderMismatchCheck(ctx, state);
+      return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
     case "modern-missing-method-header-rejected":
-      return await runMissingMethodHeaderCheck(ctx, state);
+      return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":
-      return await runHeaderCaseInsensitivityCheck(ctx, state);
+      return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
-      return await runUnsupportedVersionCheck(ctx, state);
+      return await runUnsupportedVersionCheck(ctx);
     case "modern-undeclared-capability-error":
       return await runUndeclaredCapabilityCheck(ctx, state);
     case "modern-removed-methods-not-found":
-      return await runRemovedMethodsCheck(ctx, state);
+      return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":
       return await runResourceNotFoundCheck(ctx, state);
     case "modern-resource-read-no-empty-contents":
@@ -2848,8 +2703,6 @@ async function runModernCheck(
         : await runToolOutputSchemaCheck(ctx, state);
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
-    case "modern-no-session-id":
-      return blamedOnDiscover(await runNoSessionIdCheck(ctx, state), state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
@@ -2894,14 +2747,11 @@ async function runXMcpHeaderDeclarationsCheck(
   const walk = await walkToolsList({
     startId: 7300,
     request: ({ id, cursor }) =>
-      track(
-        state,
-        modernProbe(ctx, {
-          id,
-          method: "tools/list",
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      ),
+      modernProbe(ctx, {
+        id,
+        method: "tools/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      }),
   });
 
   if (walk.malformedPage && walk.tools.length === 0) {
@@ -3023,7 +2873,7 @@ export async function runModernChecks(
     return results;
   }
 
-  const state: ModernRunState = { observed: [], toolsRelisted: 0 };
+  const state: ModernRunState = { toolsRelisted: 0 };
   let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
   const cacheableProbes = async () => {
     cacheable ??= await collectCacheableResults(ctx, state);
@@ -3037,14 +2887,7 @@ export async function runModernChecks(
     return cacheableOps;
   };
 
-  // `modern-no-session-id` inspects the responses every other modern check
-  // already collected, so it runs last regardless of selection order.
-  const ordered = [
-    ...applicable.filter((id) => id !== "modern-no-session-id"),
-    ...applicable.filter((id) => id === "modern-no-session-id"),
-  ];
-
-  for (const id of ordered) {
+  for (const id of applicable) {
     ctx.config.signal?.throwIfAborted();
     const startedAt = Date.now();
     try {

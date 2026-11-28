@@ -103,10 +103,6 @@ const isModernOnly = (id: MCPCheckId) =>
 // and reports `could-not-run` (see the could-not-run assertion above). Listing
 // it here asserted the opposite — that an unprobed run establishes the MUST —
 // which is exactly the free pass the check used to hand out.
-//
-// `modern-no-session-id` stays: this fixture completes the modern handshake, so
-// its responses are real exchanges the server could have attached a session to,
-// and their silence is a verdict rather than an artifact of a dead session.
 const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-client-handshake",
   "modern-server-discover",
@@ -118,7 +114,6 @@ const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-unsupported-version-error",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
-  "modern-no-session-id",
 ];
 
 // The two-fact rule: a raw rejection check must record the HTTP status AND the
@@ -512,7 +507,6 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
       "modern-server-discover", "modern-result-type-present",
       "modern-cacheable-result-hints", "modern-cache-hint-coverage",
       "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages",
-      "modern-no-session-id",
     ];
     if (mode === "mixed") checkIds.push("capabilities-consistent", "modern-client-handshake");
     const result = await new MCPConformanceTest({
@@ -540,8 +534,7 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
             'server/discover returned "input_required", which the MCP spec forbids for this request',
           );
         }
-      } else if (id === "modern-no-session-id") expect(check.status).toBe("passed");
-      else expect(check.skipReason, id).toBe("could-not-run");
+      } else expect(check.skipReason, id).toBe("could-not-run");
     }
     expect(methods).toEqual(mode === "raw" ? ["server/discover"] : ["server/discover", "server/discover"]);
   });
