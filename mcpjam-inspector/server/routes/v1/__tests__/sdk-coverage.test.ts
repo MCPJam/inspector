@@ -134,6 +134,17 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/server-groups": "listServerGroups",
   "post /projects/{projectId}/server-groups": "createServerGroup",
   "get /projects/{projectId}/servers/{serverId}": "getProjectServer",
+  "post /projects/{projectId}/mock-servers": "createMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/versions": "saveMockServerVersion",
+  "get /projects/{projectId}/mock-servers/{mockId}": "getMockServer",
+  "patch /projects/{projectId}/mock-servers/{mockId}": "patchMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/refresh": "refreshMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs": "openMockRun",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset": "resetMockRun",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close": "closeMockRun",
+  "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy": "getMockForwardingPolicy",
+  "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
+  "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
   "get /projects/{projectId}/servers/{serverId}/revisions":
     "listServerRevisions",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}":

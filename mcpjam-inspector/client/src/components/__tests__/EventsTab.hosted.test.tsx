@@ -66,7 +66,8 @@ vi.mock("convex/react", () => ({
   useQuery: (_ref: unknown, args: unknown) =>
     args === "skip" ? undefined : hostedRows,
   useMutation: (ref: unknown) => {
-    if (!mutations.has(ref)) mutations.set(ref, vi.fn().mockResolvedValue({}));
+    if (!mutations.has(ref))
+      mutations.set(ref, vi.fn().mockResolvedValue(hostedRow));
     return mutations.get(ref);
   },
 }));
@@ -161,6 +162,20 @@ const hostedRow = {
   consecutiveFailures: 0,
 };
 
+async function openWorkspaceView(name: "Occurrences" | "Subscriptions") {
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+  if (name === "Subscriptions") {
+    const list = await screen.findByTestId("subscription-list");
+    fireEvent.click(within(list).getAllByRole("button")[0]!);
+  }
+}
+
+function subscribeButton() {
+  return screen.getByRole("button", {
+    name: "Subscribe",
+  });
+}
+
 describe("EventsTab (hosted)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -215,6 +230,8 @@ describe("EventsTab (hosted)", () => {
       dispatchState: "acked",
       data: { title: "hi" },
     });
+    await openWorkspaceView("Occurrences");
+    fireEvent.click(await screen.findByTestId("select-occurrence-3"));
     const entry = await screen.findByTestId("feed-entry");
     expect(within(entry).getByText("evt_3")).toBeInTheDocument();
     expect(within(entry).getByText("acked")).toBeInTheDocument();
@@ -255,11 +272,14 @@ describe("EventsTab (hosted)", () => {
     );
 
     // The registry row for this server renders, labelled with its client.
+    await screen.findByTestId("events-activity");
+    await openWorkspaceView("Subscriptions");
     const card = await screen.findByTestId("subscription-sub_convex_1");
     expect(within(card).getByTestId("subscription-host")).toHaveTextContent(
       "ChatGPT",
     );
 
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
     fireEvent.click(
       within(await screen.findByTestId("event-types")).getByRole("button", {
         name: /issue\.created/,
@@ -268,9 +288,11 @@ describe("EventsTab (hosted)", () => {
     // Hosted webhooks need no acknowledgement: they use the public inbox.
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
     expect(
-      screen.queryByRole("checkbox", { name: /local development receiver/ }),
+      screen.queryByRole("checkbox", {
+        name: /Allow plain HTTP for local development/,
+      }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Subscribe/ }));
+    fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -302,10 +324,9 @@ describe("EventsTab (hosted)", () => {
 
     // A project-wide hosted subscription never borrows a saved client's
     // identity, and there is no picker to choose one.
-    expect(await screen.findByTestId("events-host-label")).toHaveTextContent(
-      "Client: MCPJam (built-in)",
-    );
+    await screen.findByTestId("event-types");
     expect(screen.queryByLabelText("Events client")).toBeNull();
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
     fireEvent.click(
       within(await screen.findByTestId("event-types")).getByRole("button", {
         name: /issue\.created/,
@@ -314,7 +335,7 @@ describe("EventsTab (hosted)", () => {
     // Built-in receives every mode the hosted runtime supports.
     expect(screen.getByRole("radio", { name: /Poll/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("radio", { name: /Webhook/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Subscribe/ }));
+    fireEvent.click(subscribeButton());
 
     const create = mutations.get(EVENT_SUBSCRIPTIONS_API.create)!;
     await waitFor(() =>
@@ -345,6 +366,7 @@ describe("EventsTab (hosted)", () => {
       />,
     );
 
+    fireEvent.click(await screen.findByRole("tab", { name: /^Events/ }));
     fireEvent.click(
       within(await screen.findByTestId("event-types")).getByRole("button", {
         name: /issue\.created/,
@@ -380,6 +402,11 @@ describe("EventsTab (hosted)", () => {
       />,
     );
 
+    await screen.findByTestId("events-activity");
+    expect(
+      screen.queryByRole("button", { name: /Rejected deliveries/ }),
+    ).not.toBeInTheDocument();
+    await openWorkspaceView("Subscriptions");
     const card = await screen.findByTestId("subscription-sub_convex_1");
     fireEvent.click(within(card).getByRole("button", { name: /Pause/ }));
     const setState = mutations.get(EVENT_SUBSCRIPTIONS_API.setDesiredState)!;
@@ -397,8 +424,9 @@ describe("EventsTab (hosted)", () => {
         subscriptionId: "sub_convex_1",
       }),
     );
+    await openWorkspaceView("Occurrences");
     fireEvent.click(
-      screen.getByRole("button", { name: /Rejected deliveries/ }),
+      await screen.findByRole("button", { name: /Rejected deliveries/ }),
     );
     expect(await screen.findByText("stale_timestamp")).toBeInTheDocument();
   });

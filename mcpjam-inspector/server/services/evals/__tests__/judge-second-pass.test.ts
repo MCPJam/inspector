@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StageAuthoredCase } from "@mcpjam/sdk/contract";
 import {
   LATENCY_BASIS_EVIDENCE_SPAN_UNION,
@@ -48,9 +48,6 @@ import {
 // nothing at `shadow`, nothing for an iteration with no verdict, nothing for a
 // terminal iteration, and never a lifecycle field.
 // =============================================================================
-
-const ENV_KEY = "MCPJAM_GRADING_ENGINE_MODE";
-const originalEnv = process.env[ENV_KEY];
 
 /**
  * The RAW authored case, as the backend's derivation-input route hands it back
@@ -155,20 +152,18 @@ function ports(over: Partial<JudgeSecondPassPorts> = {}) {
   };
 }
 
-beforeEach(() => {
-  process.env[ENV_KEY] = "dual_write";
-});
-
 afterEach(() => {
-  if (originalEnv === undefined) delete process.env[ENV_KEY];
-  else process.env[ENV_KEY] = originalEnv;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("no-op modes settle fanout without grading", () => {
-  test("env off: reads job ids and settles without deriving", async () => {
-    process.env[ENV_KEY] = "off";
-    const { value } = ports();
+  test("the run's snapshot says off: reads job ids and settles without deriving", async () => {
+    const { value } = ports({
+      fetchRun: vi.fn(async () =>
+        runRow({ configSnapshot: { gradingEngine: { mode: "off" } } }),
+      ),
+    });
     const result = await runJudgeSecondPass("run1", value);
     expect(result).toMatchObject({ noop: true, reason: "mode_off", graded: 0 });
     expect(value.fetchRun).toHaveBeenCalledWith("run1");
@@ -181,9 +176,10 @@ describe("no-op modes settle fanout without grading", () => {
     });
   });
 
-  test("an absent env var behaves as off", async () => {
-    delete process.env[ENV_KEY];
-    const { value } = ports();
+  test("an absent stamp behaves as off", async () => {
+    const { value } = ports({
+      fetchRun: vi.fn(async () => runRow({ configSnapshot: {} })),
+    });
     expect(await runJudgeSecondPass("run1", value)).toMatchObject({
       noop: true,
       reason: "mode_off",
@@ -208,7 +204,8 @@ describe("no-op modes settle fanout without grading", () => {
     });
   });
 
-  test("the run's snapshot wins over env: env dual_write, suite off", async () => {
+  test("the process environment cannot raise a stamped off", async () => {
+    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "enforce");
     const { value } = ports({
       fetchRun: vi.fn(async () =>
         runRow({ configSnapshot: { gradingEngine: { mode: "off" } } }),
@@ -219,6 +216,14 @@ describe("no-op modes settle fanout without grading", () => {
       reason: "mode_off",
     });
     expect(value.applyDerivation).not.toHaveBeenCalled();
+  });
+
+  test("the process environment cannot lower a stamped mode", async () => {
+    vi.stubEnv("MCPJAM_GRADING_ENGINE_MODE", "off");
+    const { value } = ports();
+    const result = await runJudgeSecondPass("run1", value);
+    expect(result).toMatchObject({ noop: false, graded: 1 });
+    expect(value.applyDerivation).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -341,6 +346,50 @@ describe("what it declines to grade", () => {
 });
 
 describe("the write it does make", () => {
+  test("projects stored custom grades when the trace is incomplete", async () => {
+    const run = runRow();
+    const iteration = run.iterations[0]!;
+    iteration.traceComplete = false;
+    iteration.metadata = {
+      ...iteration.metadata,
+      customJudgesVerdict: {
+        templateVersion: 1,
+        model: "gpt-x",
+        judges: [{
+          id: "helpful",
+          label: "Helpful",
+          contentDigest: "d-helpful",
+          output: { kind: "score", threshold: 0.7 },
+          status: "scored",
+          value: 0.4,
+          passed: false,
+        }],
+      },
+    };
+    const { value, applied } = ports({ fetchRun: vi.fn(async () => run) });
+
+    expect(await runJudgeSecondPass("run1", value)).toMatchObject({
+      noop: false,
+      outcomes: [{ iterationId: "iter1", outcome: "applied" }],
+    });
+    expect(applied[0]?.body).toMatchObject({
+      goalCompletionJobId: "job1",
+      scores: expect.arrayContaining([
+        expect.objectContaining({ scorerId: "judge:custom:helpful", value: 0.4 }),
+      ]),
+      evaluationConfig: {
+        definitions: expect.arrayContaining([
+          expect.objectContaining({
+            scorerId: "judge:custom:helpful",
+            role: "advisory",
+          }),
+        ]),
+      },
+    });
+    expect(applied[0]?.body).not.toHaveProperty("stageResults");
+    expect(applied[0]?.body).not.toHaveProperty("stageAnalyzerVersion");
+  });
+
   test("posts only allowlisted derivation keys, never status or result", async () => {
     const { value, applied } = ports();
     const result = await runJudgeSecondPass("run1", value);
@@ -1158,7 +1207,6 @@ describe("the second pass keeps its contract with the run and the first pass", (
   test("an off run returns the FULL result shape, not a partial literal", async () => {
     // `JudgeSecondPassResult` requires `metadataAttributionOutcomes`. The
     // off/shadow path built its own literal and omitted it — for most runs.
-    process.env[ENV_KEY] = "dual_write";
     const { value } = ports({
       fetchRun: vi.fn(async () => ({
         ...runRow(),
@@ -1789,6 +1837,34 @@ describe("the second pass declares the tool-call scorers the first pass stored",
       "platform:toolExecution",
       "platform:widgetCheck",
     ]);
+    expect(result.orphans).toEqual([]);
+    expect(result.rowless).toEqual([]);
+  });
+
+  test("keeps the first pass's code evaluator rows joinable (EFTW-90)", async () => {
+    const first = buildHostedScoreContract({
+      codeGrading: {
+        evaluators: [
+          { id: "totals", fileName: "check.py", script: "x", role: "required" },
+          { id: "report", fileName: "report.sh", script: "y", role: "advisory" },
+        ],
+        outcomes: {
+          totals: { kind: "scored", score: 1, output: "", durationMs: 1, exitCode: 0 },
+        },
+      },
+    });
+
+    const result = await judge({
+      evaluationConfig: first.evaluationConfig,
+      scores: first.scores,
+    });
+
+    expect(
+      result.config.definitions
+        .filter((d) => d.scorerId.startsWith("code:"))
+        .map((d) => d.scorerId)
+        .sort(),
+    ).toEqual(["code:report", "code:totals"]);
     expect(result.orphans).toEqual([]);
     expect(result.rowless).toEqual([]);
   });

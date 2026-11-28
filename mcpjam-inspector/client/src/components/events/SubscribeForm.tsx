@@ -4,7 +4,6 @@ import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { cn } from "@mcpjam/design-system/cn";
-import { AlertTriangle } from "lucide-react";
 import {
   describeModeRefusal,
   isEventDeliveryMode,
@@ -12,6 +11,7 @@ import {
 } from "@mcpjam/sdk/browser";
 import { ParametersForm } from "@/components/ui-playground/ParametersForm";
 import type { EventsDeliveryModeView } from "@/shared/events-api";
+import { CallbackField } from "./CallbackField";
 import type { SubscribeForm } from "./use-subscribe-form";
 
 export type { SubscribeFormValue } from "./use-subscribe-form";
@@ -84,6 +84,7 @@ export function SubscribeDelivery({
   hostName,
   hosted,
   replayUnsupported,
+  localCallbackBase,
 }: {
   form: SubscribeForm;
   eventName: string;
@@ -91,6 +92,7 @@ export function SubscribeDelivery({
   availability: SubscribableModes | undefined;
   hostName: string;
   hosted: boolean;
+  localCallbackBase?: string;
   /** A subscription to this event type got `cursor: null` back. */
   replayUnsupported: boolean;
 }) {
@@ -160,28 +162,8 @@ export function SubscribeDelivery({
           down.
         </p>
       ) : null}
-      {form.needsAcknowledgement ? (
-        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
-          <div className="flex items-start gap-2 text-xs text-foreground">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-warning" />
-            <p>
-              Allow the server to reach this machine over plain http. Runs that
-              use a local receiver do not count as passing.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id={`subscribe-${eventName}-ack`}
-              checked={form.acknowledged}
-              onCheckedChange={(checked) =>
-                form.setAcknowledged(checked === true)
-              }
-            />
-            <Label htmlFor={`subscribe-${eventName}-ack`} className="text-xs">
-              Use local development receiver (non-conformant, plain http)
-            </Label>
-          </div>
-        </div>
+      {form.mode === "webhook" && !hosted ? (
+        <CallbackField form={form} localCallbackBase={localCallbackBase} />
       ) : null}
     </fieldset>
   );
@@ -194,9 +176,11 @@ export function SubscribeDelivery({
 export function SubscribeAdvanced({
   form,
   eventName,
+  hosted,
 }: {
   form: SubscribeForm;
   eventName: string;
+  hosted: boolean;
 }) {
   const idPrefix = `subscribe-${eventName}`;
   return (
@@ -230,7 +214,7 @@ export function SubscribeAdvanced({
             value={form.noExpiry ? "" : form.ttlMs}
             disabled={form.noExpiry}
             onChange={(e) => form.setTtlMs(e.target.value)}
-            placeholder={form.noExpiry ? "No expiry" : "Server default"}
+            placeholder={form.noExpiry ? "No expiry" : hosted ? "Server default" : "10 minutes"}
             className="h-8 text-xs"
           />
           <p className="text-[11px] text-muted-foreground">
@@ -250,6 +234,11 @@ export function SubscribeAdvanced({
               No expiry
             </Label>
           </div>
+          {!hosted && form.noExpiry ? (
+            <p className="text-[11px] text-warning">
+              The server can keep sending events after MCPJam closes.
+            </p>
+          ) : null}
         </div>
       ) : null}
       {form.mode ? (
