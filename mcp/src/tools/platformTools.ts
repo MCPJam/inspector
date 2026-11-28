@@ -116,6 +116,8 @@ import {
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
   listEvalSuiteRunsOperation,
@@ -540,6 +542,10 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  // Session exports: the full, uncut transcripts the two reads above shorten,
+  // as files to download. The links are plain JSON fields in the result.
+  requestSessionExportOperation,
+  getSessionExportOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -941,6 +947,8 @@ const ADDITIVE_WRITE_NAMES: ReadonlySet<string> = new Set([
   "import_directory_finding",
   // New eval cases from a package; a case an earlier import made is left alone.
   "import_directory_submission_test_cases",
+  // A new export, or the caller's own earlier one of the same selection.
+  "request_session_export",
   "send_feedback",
 ]);
 

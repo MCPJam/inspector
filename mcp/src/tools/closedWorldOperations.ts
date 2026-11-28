@@ -56,6 +56,8 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "list_chat_sessions",
   "get_chat_session",
   "get_chat_session_trace",
+  "request_session_export",
+  "get_session_export",
   "list_goals",
   "get_goal",
   "create_goal",

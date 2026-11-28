@@ -27,7 +27,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, unlink, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 export type AtomicWriteOptions = {
@@ -48,6 +48,24 @@ export async function writeFileAtomic(
   body: string,
   options: AtomicWriteOptions = {}
 ): Promise<string> {
+  return writeFileAtomicWith(
+    destinationPath,
+    (file) => file.writeFile(body, "utf8"),
+    options
+  );
+}
+
+/**
+ * {@link writeFileAtomic} for content written in pieces, such as a download
+ * too large to hold in memory. `write` gets the temporary file open for
+ * writing; the destination is replaced only once it resolves, and is left
+ * untouched if it throws.
+ */
+export async function writeFileAtomicWith(
+  destinationPath: string,
+  write: (file: FileHandle) => Promise<void>,
+  options: AtomicWriteOptions = {}
+): Promise<string> {
   const resolved = path.resolve(process.cwd(), destinationPath);
   // The random suffix keeps two concurrent writers (a developer and a CI job
   // on the same checkout) from writing the same temp path and corrupting each
@@ -63,16 +81,13 @@ export async function writeFileAtomic(
     if (options.createParents) {
       await mkdir(path.dirname(resolved), { recursive: true });
     }
-    await writeFile(temporary, body, {
-      encoding: "utf8",
-      mode: options.mode ?? 0o644,
-    });
-    // Flush before the rename. Without this the rename can be durable while
-    // the bytes it points at are not, which after a crash leaves a file that
-    // exists and is empty — the failure mode this whole function exists to
-    // prevent, just moved one layer down.
-    const handle = await open(temporary, "r+");
+    const handle = await open(temporary, "wx", options.mode ?? 0o644);
     try {
+      await write(handle);
+      // Flush before the rename. Without this the rename can be durable while
+      // the bytes it points at are not, which after a crash leaves a file that
+      // exists and is empty — the failure mode this whole function exists to
+      // prevent, just moved one layer down.
       await handle.sync();
     } finally {
       await handle.close();

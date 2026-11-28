@@ -135,6 +135,8 @@
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  "request_session_export",
+  "get_session_export",
   "list_goals",
   "list_goal_runs",
   "get_goal_run",
