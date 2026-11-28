@@ -201,6 +201,10 @@ describe("setup evidence and readiness", () => {
     );
     expect(stopped("timeout")).toMatch(/^Setup ran out of time/);
     expect(stopped("transport_failed")).toMatch(/^Setup couldn't reach/);
+    // Not the server's fault, so the sentence does not send anyone to it.
+    expect(stopped("model_failed")).toBe(
+      "Setup couldn't get a reply from the model, so this target's conversations didn't run. Run it again later.",
+    );
     expect(
       setupFailureMessage(
         { ...setup(), status: "failed", reason: "transport_failed" },
@@ -626,5 +630,26 @@ describe("which setup step failed", () => {
 
     expect(error.cause).toBeInstanceOf(UnauthorizedError);
     expect(error.fromTargetServer).toBe(false);
+  });
+
+  it("names a failed model turn instead of a server it never reached", async () => {
+    vi.mocked(prepareChatV2).mockResolvedValue({
+      allTools: {},
+      enhancedSystemPrompt: "sys",
+      resolvedTemperature: undefined,
+    } as never);
+    // What the engine throws when the model call itself fails.
+    vi.mocked(drainAssistantTurn).mockRejectedValueOnce(
+      Object.assign(new Error("Model provider refused the request"), {
+        name: "RecordedAssistantTurnError",
+      }),
+    );
+
+    const error = await run(connected());
+
+    expect(error).toBeInstanceOf(SwarmSetupError);
+    expect(error.partial.reason).toBe("model_failed");
+    expect(error.fromTargetServer).toBe(false);
+    expect(setupFailureMessage(error.partial)).not.toMatch(/MCP server/);
   });
 });

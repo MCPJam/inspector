@@ -107,6 +107,7 @@ export interface SystemLogContext extends CommonLogContext {
   setupReason?:
     | "timeout"
     | "transport_failed"
+    | "model_failed"
     | "no_eligible_write_tools"
     | "invalid_model_report"
     | "model_reported_missing"
