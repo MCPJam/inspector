@@ -17,7 +17,7 @@
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { backendRefusal, generationOf, type LaunchClaim } from "./backend.js";
 import type { RunGroupLaunchPorts } from "./ports.js";
-import { LaunchSession } from "./session.js";
+import { LaunchSession, type FirstItemOutcome } from "./session.js";
 import type {
   PlannedRunGroup,
   RunGroupLaunchAdapter,
@@ -148,11 +148,17 @@ async function runClaimed<P>(
     call.ports,
   );
   session.startHeartbeat();
-  const first = await session.startFirst();
-  if (first.kind === "started") {
-    const record = session.record.snapshot();
-    session.continueInBackground(first.rest);
-    return { status: 202, record };
+  let first: FirstItemOutcome<P>;
+  try {
+    first = await session.startFirst();
+    if (first.kind === "started") {
+      const record = session.record.snapshot();
+      session.continueInBackground(first.rest);
+      return { status: 202, record };
+    }
+  } catch (error) {
+    session.abandon();
+    throw error;
   }
   if (first.kind === "lost") {
     return { status: 202, record: session.record.snapshot() };
