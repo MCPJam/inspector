@@ -13,7 +13,7 @@ const sharedSingleKeywords = [
   "not",
   "propertyNames",
 ];
-const sharedMapKeywords = ["properties", "patternProperties", "definitions", "$defs"];
+const sharedMapKeywords = ["properties", "patternProperties"];
 const sharedArrayKeywords = ["allOf", "anyOf", "oneOf"];
 const dialectKeywords = {
   draft2020: {
@@ -34,7 +34,7 @@ function isObject(value: unknown): value is SchemaObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function* subschemas(
+function* appliedSubschemas(
   schema: SchemaObject,
   dialect: keyof typeof dialectKeywords,
 ): Iterable<unknown> {
@@ -50,6 +50,17 @@ function* subschemas(
   for (const key of keywords.maps) {
     const children = schema[key];
     if (isObject(children)) yield* Object.values(children);
+  }
+}
+
+function* declaredSubschemas(
+  schema: SchemaObject,
+  dialect: keyof typeof dialectKeywords,
+): Iterable<unknown> {
+  if (isObject(schema.definitions)) yield* Object.values(schema.definitions);
+  if (dialect === "draft2020") {
+    if (isObject(schema.$defs)) yield* Object.values(schema.$defs);
+    yield schema.contentSchema;
   }
 }
 
@@ -82,14 +93,17 @@ export function checkSchemaReferences(
 ): SchemaIssue | undefined {
   const resources = new Map<string, SchemaObject>();
   const anchors = new Map<string, SchemaObject>();
+  const bases = new Map<SchemaObject, string>();
+  const reached = new Set<SchemaObject>();
   const refs: Array<{ uri: string; value: string; keyword: string }> = [];
 
-  function visit(schema: unknown, parentUri: string, isRoot = false): void {
-    if (!isObject(schema)) return;
+  function index(schema: unknown, parentUri: string, isRoot = false): void {
+    if (!isObject(schema) || bases.has(schema)) return;
     const id = typeof schema.$id === "string"
       ? resolve(parentUri, schema.$id)
       : undefined;
     const uri = documentUri(id ?? parentUri);
+    bases.set(schema, uri);
     if (isRoot || id === uri || id === `${uri}#`) resources.set(uri, schema);
     if (id !== undefined && id !== uri && id !== `${uri}#`) anchors.set(id, schema);
 
@@ -98,14 +112,26 @@ export function checkSchemaReferences(
         if (typeof anchor === "string") anchors.set(`${uri}#${anchor}`, schema);
       }
     }
+    for (const child of appliedSubschemas(schema, dialect)) index(child, uri);
+    for (const child of declaredSubschemas(schema, dialect)) index(child, uri);
+  }
+
+  function follow(schema: unknown, parentUri: string): void {
+    if (!isObject(schema) || reached.has(schema)) return;
+    reached.add(schema);
+    // A pointer can reach a schema at an unrecognized keyword, such as draft-07 $defs.
+    index(schema, parentUri);
+    const uri = bases.get(schema) ?? parentUri;
     for (const keyword of dialectKeywords[dialect].refs) {
       const value = schema[keyword];
       if (typeof value === "string") refs.push({ uri, value, keyword });
     }
-    for (const child of subschemas(schema, dialect)) visit(child, uri);
+    for (const child of appliedSubschemas(schema, dialect)) follow(child, uri);
   }
 
-  visit(root, "", true);
+  // Definitions and content schemas can supply targets without applying to the input.
+  index(root, "", true);
+  follow(root, "");
 
   // Metaschema validation handles keyword values. Reference lookup uses the
   // submitted document only and does not run Ajv's instance compiler.
@@ -150,6 +176,7 @@ export function checkSchemaReferences(
       }
       validated.add(target);
     }
+    follow(target, document);
   }
   return unavailable;
 }

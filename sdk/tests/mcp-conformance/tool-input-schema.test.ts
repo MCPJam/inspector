@@ -52,6 +52,64 @@ describe("tool input schema grading", () => {
     expect(checkToolInputSchema({ ...schema, $ref: "#/definitions/missing" })?.status).toBe("invalid");
   });
 
+  it.each([
+    ["2020-12", "https://json-schema.org/draft/2020-12/schema", "$defs"],
+    ["draft-07", "http://json-schema.org/draft-07/schema#", "definitions"],
+    ["draft-07", "http://json-schema.org/draft-07/schema#", "$defs"],
+  ])("only follows links in %s %s %s once they are reached", (_draft, $schema, keyword) => {
+    const schema = {
+      type: "object",
+      $schema,
+      [keyword]: {
+        first: { $ref: `#/${keyword}/second` },
+        second: { $ref: `#/${keyword}/missing` },
+        external: { $ref: "https://example.com/unavailable.json" },
+      },
+    };
+    expect(checkToolInputSchema(schema)).toBeUndefined();
+    const reached = { ...schema, properties: { name: { $ref: `#/${keyword}/first` } } };
+    expect(checkToolInputSchema(reached)).toMatchObject({
+      status: "invalid",
+      reason: expect.stringContaining(`#/${keyword}/missing`),
+    });
+  });
+
+  it("resolves a local anchor declared in contentSchema", () => {
+    expect(checkToolInputSchema({
+      type: "object",
+      properties: {
+        encoded: {
+          type: "string",
+          contentMediaType: "application/json",
+          contentSchema: { $anchor: "payload", type: "object" },
+        },
+        decoded: { $ref: "#payload" },
+      },
+    })).toBeUndefined();
+  });
+
+  it("follows references inside contentSchema only when the schema is used as a target", () => {
+    const encoded = {
+      type: "string",
+      contentSchema: { $anchor: "payload", $ref: "#/missing" },
+    };
+    expect(checkToolInputSchema({ type: "object", properties: { encoded } })).toBeUndefined();
+    expect(checkToolInputSchema({
+      type: "object",
+      properties: { encoded, decoded: { $ref: "#payload" } },
+    })?.status).toBe("invalid");
+  });
+
+  it("follows recursive local references without revisiting the same schema", () => {
+    expect(checkToolInputSchema({
+      type: "object",
+      properties: { child: { $ref: "#/$defs/node" } },
+      $defs: {
+        node: { type: "object", properties: { child: { $ref: "#/$defs/node" } } },
+      },
+    })).toBeUndefined();
+  });
+
   it("treats references in sample data as ordinary values", () => {
     expect(checkToolInputSchema({ type: "object", examples: [{ $ref: "#/missing" }] })).toBeUndefined();
   });
