@@ -35,6 +35,7 @@ function fixture(
       entry: EventsFeedEntryView,
     ) => Promise<EventClaimResult | null>;
     loadedAt?: number;
+    advance?: (binding: EventBinding, seq: number) => Promise<unknown>;
   } = {},
 ) {
   const bindings = new Map<string, EventBinding>([
@@ -46,19 +47,31 @@ function fixture(
     blockedReason: null,
     send: vi.fn(async (_text, isCurrent) => isCurrent()),
   };
+  // What the bridge's store does: tells subscribers the agent changed.
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const received = vi.fn();
   const result = vi.fn();
   const dispatcher = createEventDispatcher({
     binding: (id) => bindings.get(id),
     connected: (binding) => !disconnected.has(binding.id),
     agent: () => agent,
+    watch: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     received,
     result,
+    bindings: () => [...bindings.values()],
     ...(options.claim ? { claim: options.claim } : {}),
+    ...(options.advance ? { advance: options.advance } : {}),
     ...(options.loadedAt !== undefined
       ? { loadedAt: () => options.loadedAt }
       : {}),
   });
+  dispatcher.activate();
   const entry: EventsFeedEntryView = {
     seq: 1,
     kind: "event",
@@ -90,6 +103,12 @@ function fixture(
     },
     setAgent: (next: EventAgent | null) => {
       agent = next;
+      notify();
+    },
+    /** Sets the agent's busy reason and tells the dispatcher, as the bridge does. */
+    setBlocked: (reason: string | null) => {
+      agent!.blockedReason = reason;
+      notify();
     },
   };
 }
@@ -142,7 +161,7 @@ describe("queueing instead of skipping", () => {
   it("waits for an admitted turn to finish before starting the next", async () => {
     const f = fixture();
     f.agent().send = vi.fn(async () => {
-      f.agent().blockedReason = BUSY;
+      f.setBlocked(BUSY);
       return true;
     });
     await f.dispatcher.dispatch("binding", { ...f.entry, eventId: "a" });
@@ -153,9 +172,51 @@ describe("queueing instead of skipping", () => {
     });
     await settle(10_000);
     expect(f.send()).toHaveBeenCalledTimes(1);
-    f.agent().blockedReason = null;
+    f.setBlocked(null);
     await settle(10_000);
     expect(f.send()).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't end a turn on another conversation's state", async () => {
+    const f = fixture();
+    f.bindings.set("other", {
+      ...makeBinding("other", "logical-other"),
+      agentScope: "other:client",
+    });
+    f.agent().send = vi.fn(async () => {
+      f.setBlocked(BUSY);
+      return true;
+    });
+    await f.dispatcher.dispatch("binding", f.entry);
+    await settle(1_000);
+    // The user opens another conversation while the event's turn runs.
+    f.setAgent({ ...f.agent(), scope: "other:client", blockedReason: null });
+    await f.dispatcher.dispatch("other", {
+      ...f.entry,
+      seq: 2,
+      eventId: "other-1",
+      logicalSubscriptionId: "logical-other",
+    });
+    await settle(10_000);
+    expect(f.send()).toHaveBeenCalledTimes(1);
+    // Back in the first conversation, the turn shows finished.
+    f.setAgent({ ...f.agent(), scope: "session:client", blockedReason: null });
+    f.setAgent({ ...f.agent(), scope: "other:client", blockedReason: null });
+    await settle(4_000);
+    expect(f.send()).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps inbox order when an earlier entry arrives while a later one waits", async () => {
+    const f = fixture();
+    f.agent().blockedReason = BUSY;
+    await f.dispatcher.dispatch("binding", { ...f.entry, seq: 12, eventId: "b" });
+    await f.dispatcher.dispatch("binding", { ...f.entry, seq: 11, eventId: "a" });
+    f.setBlocked(null);
+    await settle(10_000);
+    expect(f.send().mock.calls.map(([, , event]) => event?.eventId)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("waits while the server is disconnected or another conversation is open", async () => {
@@ -271,7 +332,7 @@ describe("claims on saved connections", () => {
       "Use Try again",
     );
     refuse = false;
-    f.dispatcher.runQueued("binding");
+    f.dispatcher.runQueued("binding", "retry");
     await settle();
     expect(f.outcomes().at(-1)).toEqual(["ping-1", "sent"]);
     expect(f.dispatcher.action("binding")).toBeNull();
@@ -292,9 +353,72 @@ describe("claims on saved connections", () => {
     expect(f.send()).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a refused event's backoff when another event arrives", async () => {
+    const f = fixture();
+    let calls = 0;
+    f.agent().send = vi.fn(async () => (calls += 1) > 1);
+    await f.dispatcher.dispatch("binding", f.entry);
+    await settle(100);
+    expect(f.send()).toHaveBeenCalledTimes(1);
+    await f.dispatcher.dispatch("binding", { ...f.entry, seq: 2, eventId: "b" });
+    await settle(100);
+    expect(f.send()).toHaveBeenCalledTimes(1);
+    await settle(2_000);
+    expect(f.send()).toHaveBeenCalledTimes(2);
+  });
+
+  it("never runs a saved connection's entry without a claim", async () => {
+    const f = fixture({ claim: async () => null });
+    f.binding().saved = true;
+    await f.dispatcher.dispatch("binding", f.entry);
+    await settle();
+    expect(f.send()).not.toHaveBeenCalled();
+    expect(f.result).toHaveBeenLastCalledWith("binding", f.entry, {
+      status: "queued",
+      message: "Couldn't claim this event before running it.",
+    });
+  });
+
+  it("runs with the latest instructions when the connection changes during its claim", async () => {
+    let resolve: (claim: EventClaimResult) => void = () => {};
+    const f = fixture({
+      claim: () =>
+        new Promise<EventClaimResult>((done) => {
+          resolve = done;
+        }),
+    });
+    await f.dispatcher.dispatch("binding", f.entry);
+    await settle(10);
+    f.bindings.set("binding", { ...f.binding(), instructions: "Only urgent" });
+    f.dispatcher.invalidate("binding");
+    resolve({ claimed: true, previousAfterSeq: 0 });
+    await settle();
+    expect(f.send()).toHaveBeenCalledTimes(1);
+    expect(String(f.send().mock.calls[0]![0])).toContain("Only urgent");
+  });
+
+  it("drops an entry whose connection moved to another subscription during its claim", async () => {
+    let resolve: (claim: EventClaimResult) => void = () => {};
+    const f = fixture({
+      claim: () =>
+        new Promise<EventClaimResult>((done) => {
+          resolve = done;
+        }),
+    });
+    await f.dispatcher.dispatch("binding", f.entry);
+    await settle(10);
+    f.bindings.set("binding", { ...f.binding(), logicalId: "logical-new" });
+    f.dispatcher.invalidate("binding");
+    resolve({ claimed: true, previousAfterSeq: 0 });
+    await settle();
+    expect(f.send()).not.toHaveBeenCalled();
+    expect(f.outcomes().at(-1)).toEqual(["ping-1", "skipped"]);
+  });
+
   it.each([
     ["handled", ["ping-1", "sent"]],
     ["paused", ["ping-1", "skipped"]],
+    ["retargeted", ["ping-1", "skipped"]],
   ] as const)(
     "doesn't run an entry whose claim is refused as %s",
     async (reason, last) => {
@@ -353,9 +477,52 @@ describe("limits", () => {
       kind: "catch-up",
       count: CATCH_UP_LIMIT + 1,
     });
-    f.dispatcher.runQueued("binding");
+    f.dispatcher.runQueued("binding", "catch-up");
     await settle(30_000);
     expect(f.send()).toHaveBeenCalledTimes(CATCH_UP_LIMIT + 1);
+  });
+
+  it("holds a backlog entry that arrives after the check, once more than the limit have arrived", async () => {
+    const opened = Date.now();
+    const f = fixture({ loadedAt: opened });
+    for (let seq = 1; seq <= CATCH_UP_LIMIT; seq += 1)
+      await f.dispatcher.dispatch("binding", {
+        ...f.entry,
+        seq,
+        eventId: `away-${seq}`,
+        receivedAt: opened - 60_000,
+      });
+    await settle(30_000);
+    expect(f.send()).toHaveBeenCalledTimes(CATCH_UP_LIMIT);
+    await f.dispatcher.dispatch("binding", {
+      ...f.entry,
+      seq: CATCH_UP_LIMIT + 1,
+      eventId: "away-late",
+      receivedAt: opened - 30_000,
+    });
+    await settle(10_000);
+    expect(f.send()).toHaveBeenCalledTimes(CATCH_UP_LIMIT);
+    expect(f.dispatcher.action("binding")).toEqual({
+      kind: "catch-up",
+      count: 1,
+    });
+  });
+
+  it("doesn't run a held backlog on Try again", async () => {
+    const opened = Date.now();
+    const f = fixture({ loadedAt: opened });
+    for (let seq = 1; seq <= CATCH_UP_LIMIT + 1; seq += 1)
+      await f.dispatcher.dispatch("binding", {
+        ...f.entry,
+        seq,
+        eventId: `away-${seq}`,
+        receivedAt: opened - 60_000,
+      });
+    await settle(10_000);
+    f.dispatcher.runQueued("binding", "retry");
+    await settle(10_000);
+    expect(f.send()).not.toHaveBeenCalled();
+    expect(f.dispatcher.action("binding")?.kind).toBe("catch-up");
   });
 
   it(`runs ${CATCH_UP_LIMIT} or fewer events that waited while away on its own`, async () => {
@@ -630,5 +797,31 @@ describe("the event a dispatched turn records", () => {
     const event = f.send().mock.calls[0]![2];
     expect(event?.origin).toBe("simulation");
     expect(event).not.toHaveProperty("delivery");
+  });
+});
+
+describe("moving quiet saved connections forward", () => {
+  it("moves a quiet saved connection up to the newest entry once the feed settles", async () => {
+    const advance = vi.fn(async () => undefined);
+    const f = fixture({ advance });
+    f.binding().saved = true;
+    f.binding().afterSeq = 10;
+    f.dispatcher.observe(25);
+    await settle(4_000);
+    expect(advance).not.toHaveBeenCalled();
+    await settle(2_000);
+    expect(advance).toHaveBeenCalledWith(f.binding(), 25);
+  });
+
+  it("leaves the position alone while events wait, and for page-memory connections", async () => {
+    const advance = vi.fn(async () => undefined);
+    const f = fixture({ advance });
+    f.bindings.set("memory", makeBinding("memory", "logical-memory"));
+    f.binding().saved = true;
+    f.agent().blockedReason = BUSY;
+    await f.dispatcher.dispatch("binding", { ...f.entry, seq: 3 });
+    f.dispatcher.observe(25);
+    await settle(10_000);
+    expect(advance).not.toHaveBeenCalled();
   });
 });

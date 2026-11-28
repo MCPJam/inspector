@@ -41,7 +41,7 @@ export type SavedEventWatchTarget = {
 export interface EventClaim {
   claimed: boolean;
   previousAfterSeq: number;
-  reason?: "handled" | "paused" | "removed";
+  reason?: "handled" | "paused" | "removed" | "retargeted";
 }
 
 export const EVENT_WATCHES_API = {
@@ -81,7 +81,7 @@ export const EVENT_WATCHES_API = {
   ),
   claimEvent: makeFunctionReference<
     "mutation",
-    { watchId: string; seq: number },
+    { watchId: string; seq: number; subscriptionId?: string },
     EventClaim
   >("eventWatches:claimEvent"),
 };

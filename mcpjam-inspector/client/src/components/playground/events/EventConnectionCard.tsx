@@ -98,7 +98,7 @@ export function EventConnectionCard({
         {action && onRunQueued ? (
           <Button size="sm" variant="outline" onClick={onRunQueued}>
             {action.kind === "catch-up"
-              ? `Run ${action.count} events`
+              ? `Run ${action.count} ${action.count === 1 ? "event" : "events"}`
               : "Try again"}
           </Button>
         ) : null}

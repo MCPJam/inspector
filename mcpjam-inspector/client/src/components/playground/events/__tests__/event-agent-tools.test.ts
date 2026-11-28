@@ -281,9 +281,12 @@ describe("mcpjam_subscribe_to_events", () => {
       EVENT_AGENT_TOOL_NAMES.subscribe,
       subscribeInput,
     );
-    expect(payload(result).message).toContain("also after a reload");
+    expect(payload(result).message).toContain("including after a reload");
     expect(payload(result).message).toContain(
-      "or while the conversation is closed, wait and run in order",
+      "or while it is closed wait and run in order",
+    );
+    expect(payload(result).message).toContain(
+      "More than 3 that waited while it was closed need the user to run them.",
     );
   });
 
@@ -304,6 +307,18 @@ describe("mcpjam_subscribe_to_events", () => {
       tripId: "t1",
       flightId: "MJ204",
     });
+    // Subscribing again with the same arguments updates that saved watch.
+    await runEventAgentTool(runtime, EVENT_AGENT_TOOL_NAMES.subscribe, {
+      ...subscribeInput,
+      triggers: [
+        {
+          event: "flight.status_changed",
+          params: { tripId: "t1", flightId: "MJ204" },
+        },
+      ],
+    });
+    expect(runtime.edit).toHaveBeenCalled();
+    expect(runtime.add).not.toHaveBeenCalled();
   });
 
   it("refuses params that miss the inputSchema before contacting the server", async () => {

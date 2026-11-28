@@ -147,7 +147,19 @@ function BindingDialog({
   const submit = async () => {
     if (!runtime) return;
     if (mode === "edit") {
-      await runtime.edit(binding.id, { instructions: value.trim() });
+      setBusy(true);
+      try {
+        await runtime.edit(binding.id, { instructions: value.trim() });
+      } catch (thrown) {
+        setError(
+          thrown instanceof Error
+            ? thrown.message
+            : "Couldn't save the instructions. Try again.",
+        );
+        return;
+      } finally {
+        setBusy(false);
+      }
       onClose();
       return;
     }

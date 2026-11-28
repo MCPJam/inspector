@@ -161,16 +161,58 @@ describe("saved event connections", () => {
     expect(result.current.bindings).toHaveLength(1);
   });
 
-  it("claims only saved connections", async () => {
+  it("claims only saved connections, for the subscription each follows", async () => {
     mocks.rows = [row()];
     mocks.claim.mockResolvedValue({ claimed: true, previousAfterSeq: 7 });
     const { result } = renderHook(() => useWatchStore(options));
-    await expect(result.current.claim("page-memory", 9)).resolves.toBeNull();
-    await expect(result.current.claim("watch-1", 9)).resolves.toEqual({
-      claimed: true,
-      previousAfterSeq: 7,
+    await expect(
+      result.current.claim(
+        { id: "page-memory", saved: false, subscriptionId: "sub-x" },
+        9,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      result.current.claim(
+        { id: "watch-1", saved: true, subscriptionId: "sub-1" },
+        9,
+      ),
+    ).resolves.toEqual({ claimed: true, previousAfterSeq: 7 });
+    expect(mocks.claim).toHaveBeenCalledWith({
+      watchId: "watch-1",
+      seq: 9,
+      subscriptionId: "sub-1",
     });
-    expect(mocks.claim).toHaveBeenCalledWith({ watchId: "watch-1", seq: 9 });
+  });
+
+  it("claims a connection saved a moment ago, before the query shows it", async () => {
+    mocks.rows = [];
+    mocks.claim.mockResolvedValue({ claimed: true, previousAfterSeq: 3 });
+    const { result } = renderHook(() => useWatchStore(options));
+    await expect(
+      result.current.claim(
+        { id: "watch-new", saved: true, subscriptionId: "sub-2" },
+        4,
+      ),
+    ).resolves.toEqual({ claimed: true, previousAfterSeq: 3 });
+  });
+
+  it("keeps a delete hidden until its own conversation's rows confirm it", async () => {
+    mocks.rows = [row()];
+    mocks.remove.mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook((props) => useWatchStore(props), {
+      initialProps: options,
+    });
+    act(() => {
+      void result.current.remove("watch-1");
+    });
+    expect(result.current.bindings).toHaveLength(0);
+    // Another conversation's rows don't contain the watch: that isn't the
+    // confirmation, so coming back still hides it.
+    mocks.rows = [row({ _id: "other-watch", chatSessionId: "chat-2" })];
+    rerender({ ...options, conversationId: "chat-2" });
+    mocks.rows = [row()];
+    rerender(options);
+    expect(result.current.bindings).toHaveLength(0);
   });
 
   it("remembers when the conversation's connections loaded", () => {

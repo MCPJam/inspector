@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { EventsSupportHost } from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
+import { useServerActionsOptional } from "@/state/server-actions-context";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   EVENT_SUBSCRIPTIONS_API,
@@ -37,7 +38,7 @@ import {
 import { withArrival, withOutcome, type RecentEvent } from "./recent-events";
 import { useWatchStore } from "./use-watch-store";
 import { feedWatermark, loadServerCatalog } from "./events-catalog-io";
-import { useWatchRecovery } from "./use-watch-recovery";
+import { reconnectWatched, withWatchNotices } from "./watch-recovery";
 
 export interface PlaygroundEventBinding extends EventBinding {
   event: EventDescriptorView;
@@ -101,21 +102,6 @@ function useRuntime(
     setBindings([]);
     setCatalogs([]);
   }, [scope]);
-  useEffect(() => {
-    if (agentScope === undefined) return;
-    setBindings((previous) =>
-      previous.map((binding) =>
-        binding.enabled && binding.agentScope !== agentScope
-          ? {
-              ...binding,
-              enabled: false,
-              notice:
-                "Agent or conversation changed. Resume to connect this event here.",
-            }
-          : binding,
-      ),
-    );
-  }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const store = useWatchStore({
     projectId: enabled ? savedProjectId : null,
@@ -175,6 +161,7 @@ function useRuntime(
       binding: (id) =>
         current.current.bindings.find((binding) => binding.id === id),
       agent: () => useEventAgentBridge.getState().agent,
+      watch: (listener) => useEventAgentBridge.subscribe(listener),
       connected: (binding) =>
         current.current.servers[binding.serverName]?.connectionStatus ===
         "connected",
@@ -187,13 +174,15 @@ function useRuntime(
         patchLive(id, (fields) => ({
           recentEvents: withOutcome(fields.recentEvents, entry, outcome),
         })),
-      claim: (binding, entry) => storeRef.current.claim(binding.id, entry.seq),
+      claim: (binding, entry) => storeRef.current.claim(binding, entry.seq),
       loadedAt: (binding) => {
         const live = current.current.bindings.find(
           (candidate) => candidate.id === binding.id,
         );
         return live ? storeRef.current.loadedAt(live) : undefined;
       },
+      bindings: () => current.current.bindings,
+      advance: (binding, seq) => storeRef.current.claim(binding, seq),
       changed: () => setQueueVersion((version) => version + 1),
     });
   const updateSubscriptions = (subscriptions: EventsSubscriptionView[]) => {
@@ -259,6 +248,11 @@ function useRuntime(
         for (const binding of current.current.bindings) {
           void dispatcher.current?.dispatch(binding.id, entry);
         }
+      const newest = entries.reduce(
+        (max, entry) => Math.max(max, entry.seq),
+        -Infinity,
+      );
+      if (Number.isFinite(newest)) dispatcher.current?.observe(newest);
     },
   });
 
@@ -691,29 +685,32 @@ function useRuntime(
     // A local test never enters a shared inbox or fires a saved background rule.
     return dispatcher.current?.dispatch(binding.id, entry, true) ?? false;
   };
-  // Run what can run whenever the agent, a server or a connection changes.
-  useEffect(
-    () => useEventAgentBridge.subscribe(() => dispatcher.current?.pump()),
-    [],
-  );
+  // When a server or a connection changes: run what can run, and in hosted
+  // mode reconnect a saved connection's server that a reload left
+  // disconnected. The dispatcher hears about agent changes itself.
+  const serverActions = useServerActionsOptional();
+  const reconnectTried = useRef(new Set<string>());
+  const reconnect = useRef(() => {});
+  reconnect.current = () =>
+    reconnectWatched({
+      hosted,
+      conversationId: agent?.conversationId,
+      bindings: current.current.bindings,
+      servers: current.current.servers,
+      tried: reconnectTried.current,
+      ensure: serverActions?.ensureServersReady,
+      openConversation: () =>
+        useEventAgentBridge.getState().agent?.conversationId,
+      notice: (id, notice) => patchLive(id, () => ({ notice })),
+    });
   const runKey = bindings
     .map((binding) => `${binding.id}:${binding.enabled}:${binding.afterSeq}`)
     .join("\n");
   useEffect(() => {
     dispatcher.current?.pump();
+    reconnect.current();
   }, [connectedServers, runKey]);
-  useWatchRecovery({
-    hosted,
-    conversationId: agent?.conversationId,
-    bindings,
-    servers: state.servers,
-    localSubscriptions,
-    gaps: feed.gaps ?? [],
-    head: feed.entries?.at(-1)?.seq,
-    queued: (id) => dispatcher.current?.queued(id) ?? 0,
-    notice: (id, notice) => patchLive(id, () => ({ notice })),
-    advance: (id, seq) => storeRef.current.claim(id, seq),
-  });
+  const gaps = feed.gaps ?? [];
   return {
     projectId,
     host,
@@ -722,8 +719,11 @@ function useRuntime(
     saving: store.saving,
     queued: (id: string) => dispatcher.current?.queued(id) ?? 0,
     queueAction: (id: string) => dispatcher.current?.action(id) ?? null,
-    runQueued: (id: string) => dispatcher.current?.runQueued(id),
-    bindings,
+    runQueued: (id: string) => {
+      const action = dispatcher.current?.action(id);
+      if (action) dispatcher.current?.runQueued(id, action.kind);
+    },
+    bindings: withWatchNotices(bindings, { hosted, localSubscriptions, gaps }),
     catalogs,
     loading,
     refresh,

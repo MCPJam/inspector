@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type {
   EventDescriptorView,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/apis/event-watches-api";
 import type { SubscribeFormValue } from "@/components/events/use-subscribe-form";
 import { logicalIdOf } from "@/components/events/event-utils";
-import type { EventClaimResult } from "./event-dispatch";
+import type { EventBinding, EventClaimResult } from "./event-dispatch";
 import type { PlaygroundEventBinding } from "./PlaygroundEventsProvider";
 
 /** What a page knows about a saved watch that the row doesn't hold. */
@@ -37,23 +37,50 @@ function savedSubscribe(
   }
 }
 
+/**
+ * A write this page made that the query may not show yet: the saved row, or
+ * null for a delete. It belongs to one conversation and is matched only
+ * against that conversation's rows.
+ */
+interface PendingWrite {
+  chatSessionId: string;
+  row: SavedEventWatch | null;
+}
+
 /** Rows as the query has them, with this page's writes it hasn't caught up to. */
 function withPending(
   rows: readonly SavedEventWatch[],
-  pending: Record<string, SavedEventWatch | null>,
+  pending: Record<string, PendingWrite>,
   chatSessionId: string,
 ): SavedEventWatch[] {
   const merged = new Map(rows.map((row) => [row._id, row]));
   for (const [id, write] of Object.entries(pending)) {
+    if (write.chatSessionId !== chatSessionId) continue;
     const current = merged.get(id);
-    if (write === null) merged.delete(id);
-    else if (
-      write.chatSessionId === chatSessionId &&
-      (!current || current.updatedAt < write.updatedAt)
-    )
-      merged.set(id, write);
+    if (write.row === null) merged.delete(id);
+    else if (!current || current.updatedAt < write.row.updatedAt)
+      merged.set(id, write.row);
   }
   return [...merged.values()];
+}
+
+/** `pending` without the writes that `rows`, of the same conversation, show. */
+function withoutCaughtUp(
+  pending: Record<string, PendingWrite>,
+  rows: readonly SavedEventWatch[],
+  chatSessionId: string,
+): Record<string, PendingWrite> {
+  let next: Record<string, PendingWrite> | null = null;
+  for (const [id, write] of Object.entries(pending)) {
+    if (write.chatSessionId !== chatSessionId) continue;
+    const row = rows.find((candidate) => candidate._id === id);
+    const caughtUp =
+      write.row === null ? !row : !!row && row.updatedAt >= write.row.updatedAt;
+    if (!caughtUp) continue;
+    next ??= { ...pending };
+    delete next[id];
+  }
+  return next ?? pending;
 }
 
 /**
@@ -88,9 +115,7 @@ export function useWatchStore(options: {
   const updateRow = useMutation(EVENT_WATCHES_API.update);
   const removeRow = useMutation(EVENT_WATCHES_API.remove);
   const claimRow = useMutation(EVENT_WATCHES_API.claimEvent);
-  const [pending, setPending] = useState<
-    Record<string, SavedEventWatch | null>
-  >({});
+  const [pending, setPending] = useState<Record<string, PendingWrite>>({});
   const [live, setLive] = useState<Record<string, LiveFields>>({});
   const [views, setViews] = useState<Record<string, EventsSubscriptionView>>(
     {},
@@ -104,21 +129,17 @@ export function useWatchStore(options: {
   if (rows !== undefined && conversationId && opened.current.at === undefined)
     opened.current.at = Date.now();
 
-  // Drop writes the query has caught up to.
-  useEffect(() => {
-    if (!rows) return;
-    setPending((previous) => {
-      const next = { ...previous };
-      for (const [id, write] of Object.entries(previous)) {
-        const row = rows.find((candidate) => candidate._id === id);
-        if (write === null ? !row : row && row.updatedAt >= write.updatedAt)
-          delete next[id];
-      }
-      return Object.keys(next).length === Object.keys(previous).length
-        ? previous
-        : next;
-    });
-  }, [rows]);
+  // Drop the writes new rows show, during render rather than in an effect.
+  const [rowsSeen, setRowsSeen] = useState(rows);
+  if (rows !== rowsSeen) {
+    setRowsSeen(rows);
+    if (rows && conversationId)
+      setPending((previous) =>
+        withoutCaughtUp(previous, rows, conversationId),
+      );
+  }
+  // Ids saved by this page, before the render that shows them.
+  const recentlySaved = useRef(new Set<string>());
 
   const toBinding = (row: SavedEventWatch): PlaygroundEventBinding => {
     const view = views[row.subscriptionId];
@@ -156,7 +177,11 @@ export function useWatchStore(options: {
 
   /** Records a write so renders before the query catches up still show it. */
   const remember = (row: SavedEventWatch) => {
-    setPending((previous) => ({ ...previous, [row._id]: row }));
+    recentlySaved.current.add(row._id);
+    setPending((previous) => ({
+      ...previous,
+      [row._id]: { chatSessionId: row.chatSessionId, row },
+    }));
     return toBinding(row);
   };
   const recordViews = (subscriptions: EventsSubscriptionView[]) =>
@@ -202,7 +227,7 @@ export function useWatchStore(options: {
     /** False until the open conversation's saved connections have loaded. */
     loaded: !saving || rows !== undefined,
     bindings,
-    isSaved: (id: string) => savedIds.has(id),
+    isSaved: (id: string) => savedIds.has(id) || recentlySaved.current.has(id),
     /** When the binding's conversation was last opened in this page. */
     loadedAt: (binding: PlaygroundEventBinding) =>
       binding.saved && opened.current.conversationId === conversationId
@@ -253,7 +278,8 @@ export function useWatchStore(options: {
       return { ...binding, event: to.event, subscription: to.subscription };
     },
     async remove(id: string) {
-      setPending((previous) => ({ ...previous, [id]: null }));
+      const chatSessionId = conversationId ?? "";
+      setPending((previous) => ({ ...previous, [id]: { chatSessionId, row: null } }));
       try {
         await removeRow({ watchId: id });
       } catch (error) {
@@ -266,13 +292,21 @@ export function useWatchStore(options: {
       }
     },
     /**
-     * Claims entry `seq` (also used to move a quiet watch's position forward,
-     * since a claim only moves it forward). Null for a binding that isn't
-     * saved: it needs no claim.
+     * Claims entry `seq` for the subscription the binding follows (also used
+     * to move a quiet watch's position forward, since a claim only moves it
+     * forward). Null for a binding that isn't saved: it needs no claim. The
+     * binding says so itself, so one saved a moment ago is claimed too.
      */
-    async claim(id: string, seq: number): Promise<EventClaimResult | null> {
-      if (!savedIds.has(id)) return null;
-      return claimRow({ watchId: id, seq });
+    async claim(
+      binding: Pick<EventBinding, "id" | "saved" | "subscriptionId">,
+      seq: number,
+    ): Promise<EventClaimResult | null> {
+      if (!binding.saved) return null;
+      return claimRow({
+        watchId: binding.id,
+        seq,
+        subscriptionId: binding.subscriptionId,
+      });
     },
   };
 }

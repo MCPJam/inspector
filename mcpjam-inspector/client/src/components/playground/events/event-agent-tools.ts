@@ -397,7 +397,7 @@ async function subscribe(
   // The server confirms a new watch after this returns, so say it is on its way
   // rather than leave the model to read "not listening yet" as a problem.
   const when = runtime.saving
-    ? "New events start a turn here whenever this conversation is open in the Playground, also after a reload. Events that arrive during another turn, or while the conversation is closed, wait and run in order."
+    ? "Events run here while this conversation is open, including after a reload. Events that arrive during another turn or while it is closed wait and run in order. More than 3 that waited while it was closed need the user to run them."
     : "New events start a turn here while this conversation is open in the Playground. Events that arrive during another turn wait and run in order.";
   const message =
     subscription.status === "connecting"

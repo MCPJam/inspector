@@ -143,6 +143,24 @@ describe("EventConnectionCard", () => {
     expect(onRunQueued).toHaveBeenCalledOnce();
   });
 
+  it("says event, not events, when one waits", () => {
+    render(
+      <EventConnectionCard
+        binding={binding()}
+        status="Listening"
+        connected
+        hosted={false}
+        onTrigger={vi.fn()}
+        onEdit={vi.fn()}
+        onTogglePause={vi.fn()}
+        queued={1}
+        action={{ kind: "catch-up", count: 1 }}
+        onRunQueued={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run 1 event" })).toBeInTheDocument();
+  });
+
   it("offers Try again for an event that couldn't start", () => {
     render(
       <EventConnectionCard

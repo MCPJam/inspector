@@ -177,9 +177,10 @@ describe("Playground Events lifecycle", () => {
     unmount();
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
-  it("pauses a page-memory connection on a conversation change, but not on a page restore", async () => {
+  it("keeps a page-memory connection on through a conversation change and a page restore", async () => {
     render(tree());
     await act(add);
+    // Its events wait while another conversation is open; nothing pauses it.
     act(() =>
       useEventAgentBridge.getState().set({
         scope: "other-chat:client",
@@ -187,11 +188,8 @@ describe("Playground Events lifecycle", () => {
         send: async () => true,
       }),
     );
-    await waitFor(() => expect(runtime?.bindings[0].enabled).toBe(false));
-    await act(async () => {
-      await runtime?.edit(runtime.bindings[0].id, { enabled: true });
-    });
     expect(runtime?.bindings[0].enabled).toBe(true);
+    expect(runtime?.bindings[0].notice).toBeUndefined();
     // The feed picks up from its last entry after a restore, so nothing is lost.
     act(() => {
       window.dispatchEvent(new Event("pagehide"));
