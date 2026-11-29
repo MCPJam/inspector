@@ -93,6 +93,8 @@ export async function uploadGradingArchive(
   }
   const log = { runId: upload.runId, iterationId: upload.iterationId };
   try {
+    // Started first, so building the archive counts against the same bound.
+    const timeout = AbortSignal.timeout(upload.timeoutMs);
     const archive = buildGradingArchive(upload.input);
     if (!archive) {
       logger.warn("[evals] grading archive is over 64 MB; not stored", log);
@@ -100,7 +102,6 @@ export async function uploadGradingArchive(
     }
     // Inside the `try`: a renewing bearer the backend stopped renewing throws.
     const bearer = upload.bearer();
-    const timeout = AbortSignal.timeout(upload.timeoutMs);
     const signal = upload.signal
       ? AbortSignal.any([upload.signal, timeout])
       : timeout;
