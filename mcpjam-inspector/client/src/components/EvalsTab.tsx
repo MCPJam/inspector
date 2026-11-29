@@ -158,9 +158,9 @@ function EvalsTabContent({
   ensureServersReady,
   handleConnect,
 }: EvalsTabProps) {
-  const codeEvaluatorsEnabled =
-    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true &&
-    useEvaluatorLibraryEnabled();
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-dialog uses `hostsEnabled` as both a feature gate AND a
@@ -507,7 +507,8 @@ function EvalsTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
-          codeEvaluatorsEnabled,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         toast.success("Suite created");

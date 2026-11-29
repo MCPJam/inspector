@@ -198,9 +198,9 @@ function EvaluateTabContent({
   ensureServersReady,
   handleConnect,
 }: EvaluateTabProps) {
-  const codeEvaluatorsEnabled =
-    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true &&
-    useEvaluatorLibraryEnabled();
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-page uses `hostsEnabled` as both a feature gate AND a
@@ -601,7 +601,8 @@ function EvaluateTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
-          codeEvaluatorsEnabled,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         track("eval_suite_created", {

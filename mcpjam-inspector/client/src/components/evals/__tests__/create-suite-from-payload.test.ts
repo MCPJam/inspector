@@ -22,6 +22,8 @@ describe("createSuiteFromPayload", () => {
       createTestSuite,
       setSuiteEnvironments,
       oneCall: true,
+      codeEvaluatorsFlagEnabled: false,
+      evaluatorLibraryEnabled: false,
     });
     expect(created._id).toBe("suite-1");
     // No legacy client, group or server list rides along.
@@ -46,6 +48,8 @@ describe("createSuiteFromPayload", () => {
       createTestSuite,
       setSuiteEnvironments,
       oneCall: false,
+      codeEvaluatorsFlagEnabled: false,
+      evaluatorLibraryEnabled: false,
     });
     expect(createTestSuite).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -66,6 +70,8 @@ describe("createSuiteFromPayload", () => {
       createTestSuite: vi.fn().mockResolvedValue({ _id: "suite-1" }),
       setSuiteEnvironments: vi.fn().mockRejectedValue(new Error("boom")),
       oneCall: false,
+      codeEvaluatorsFlagEnabled: false,
+      evaluatorLibraryEnabled: false,
     });
     expect(created._id).toBe("suite-1");
     expect(toastError).toHaveBeenCalled();
@@ -79,6 +85,8 @@ describe("createSuiteFromPayload", () => {
       createTestSuite,
       setSuiteEnvironments: vi.fn(),
       oneCall: true,
+      codeEvaluatorsFlagEnabled: false,
+      evaluatorLibraryEnabled: false,
     });
     expect(createTestSuite).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -95,7 +103,8 @@ describe("createSuiteFromPayload", () => {
       createTestSuite,
       setSuiteEnvironments: vi.fn(),
       oneCall: false,
-      codeEvaluatorsEnabled: true,
+      codeEvaluatorsFlagEnabled: true,
+      evaluatorLibraryEnabled: true,
     });
 
     expect(createTestSuite).toHaveBeenCalledWith({
@@ -104,6 +113,48 @@ describe("createSuiteFromPayload", () => {
       environment: { servers: [] },
       verdictPolicyVersion: 2,
       verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+    });
+  });
+
+  it("creates current-policy fields on the one-call environment path", async () => {
+    const createTestSuite = vi.fn().mockResolvedValue({ _id: "suite-1" });
+    await createSuiteFromPayload({
+      projectId: "project-1",
+      payload: { name: "Code evaluators", environmentIds: ["env-1"] },
+      createTestSuite,
+      setSuiteEnvironments: vi.fn(),
+      oneCall: true,
+      codeEvaluatorsFlagEnabled: true,
+      evaluatorLibraryEnabled: true,
+    });
+
+    expect(createTestSuite).toHaveBeenCalledWith({
+      projectId: "project-1",
+      name: "Code evaluators",
+      environmentIds: ["env-1"],
+      verdictPolicyVersion: 2,
+      verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+    });
+  });
+
+  it.each([
+    { codeEvaluatorsFlagEnabled: true, evaluatorLibraryEnabled: false },
+    { codeEvaluatorsFlagEnabled: false, evaluatorLibraryEnabled: true },
+  ])("keeps legacy suite defaults when only one flag is enabled", async (flags) => {
+    const createTestSuite = vi.fn().mockResolvedValue({ _id: "suite-1" });
+    await createSuiteFromPayload({
+      projectId: "project-1",
+      payload: { name: "Code evaluators" },
+      createTestSuite,
+      setSuiteEnvironments: vi.fn(),
+      oneCall: false,
+      ...flags,
+    });
+
+    expect(createTestSuite).toHaveBeenCalledWith({
+      projectId: "project-1",
+      name: "Code evaluators",
+      environment: { servers: [] },
     });
   });
 });

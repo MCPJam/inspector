@@ -31,16 +31,18 @@ export async function createSuiteFromPayload(args: {
   setSuiteEnvironments: SetSuiteEnvironments;
   /** `createSuiteWithEnvironments` confirmed by the backend. */
   oneCall: boolean;
-  codeEvaluatorsEnabled?: boolean;
+  codeEvaluatorsFlagEnabled: boolean;
+  evaluatorLibraryEnabled: boolean;
 }): Promise<{ _id: string } & Record<string, unknown>> {
   const { payload, projectId } = args;
   const environmentIds = payload.environmentIds ?? [];
-  const verdictPolicy = args.codeEvaluatorsEnabled
-    ? {
-        verdictPolicyVersion: 2,
-        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
-      }
-    : {};
+  const verdictPolicy =
+    args.codeEvaluatorsFlagEnabled && args.evaluatorLibraryEnabled
+      ? {
+          verdictPolicyVersion: 2,
+          verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+        }
+      : {};
   if (args.oneCall && environmentIds.length > 0) {
     const created = await args.createTestSuite({
       projectId,
