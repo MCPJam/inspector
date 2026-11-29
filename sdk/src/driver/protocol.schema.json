@@ -6154,6 +6154,78 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "functions.buildMuseClassificationSheet": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DirectoryToolEvidence"
+            }
+          },
+          "declared": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "sensitive-write"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tools"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "DirectoryToolEvidence": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "annotations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "inputSchema": {},
+              "outputSchema": {},
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "securitySchemes": {}
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.computeBindingKey": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8059,6 +8131,790 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "functions.finalizePassedForEval": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "params": {
+            "$ref": "#/$defs/FinalizeEvalPassedParams"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "FinalizeEvalPassedParams": {
+            "type": "object",
+            "properties": {
+              "matchPassed": {
+                "type": "boolean"
+              },
+              "trace": {
+                "$ref": "#/$defs/EvalTraceInput"
+              },
+              "iterationError": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "predicateResults": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "predicate": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "gating",
+                            "advisory",
+                            "required"
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "passed"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "matchPassed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalTraceInput": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {}
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "boolean"
+      }
+    },
+    "functions.formatMuseClassificationSheet": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MuseClassificationRow"
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "MuseClassificationRow": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "suggested": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write",
+                  "sensitive-write"
+                ]
+              },
+              "basis": {
+                "type": "string",
+                "enum": [
+                  "annotation",
+                  "combined-operations",
+                  "default"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "declared": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write",
+                  "sensitive-write"
+                ]
+              }
+            },
+            "required": [
+              "tool",
+              "suggested",
+              "basis",
+              "reasons"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "string"
+      }
+    },
+    "functions.gatherMuseReadinessEvidence": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "options": {
+            "$ref": "#/$defs/GatherMuseReadinessEvidenceOptions"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "GatherMuseReadinessEvidenceOptions": {
+            "type": "object",
+            "properties": {
+              "enteredUrl": {
+                "type": "string"
+              },
+              "dial": {
+                "type": "boolean"
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "dns"
+                  ]
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/DirectoryToolEvidence"
+                }
+              },
+              "submissionProfile": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MuseSubmissionProfile"
+                  },
+                  {}
+                ]
+              },
+              "evidenceSources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "maxRedirects": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "mcpHeaders": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "maxListPages": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "maxListEntries": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enteredUrl"
+            ],
+            "additionalProperties": false
+          },
+          "DirectoryToolEvidence": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "annotations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "inputSchema": {},
+              "outputSchema": {},
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "securitySchemes": {}
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          },
+          "MuseSubmissionProfile": {
+            "type": "object",
+            "properties": {
+              "overview": {
+                "type": "object",
+                "properties": {
+                  "intendedUsers": {
+                    "type": "string"
+                  },
+                  "supportedTasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "browserImprovement": {
+                    "type": "string"
+                  },
+                  "restrictions": {
+                    "type": "string"
+                  }
+                }
+              },
+              "privacyPolicyUrl": {
+                "type": "string"
+              },
+              "termsUrl": {
+                "type": "string"
+              },
+              "supportContact": {
+                "type": "string"
+              },
+              "securityContact": {
+                "type": "string"
+              },
+              "documentationUrl": {
+                "type": "string"
+              },
+              "documentationCovers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "setup-instructions",
+                    "inputs-and-outputs",
+                    "read-write-classifications",
+                    "sensitive-designations",
+                    "permissions",
+                    "side-effects",
+                    "status-handling",
+                    "errors",
+                    "rate-limits"
+                  ]
+                }
+              },
+              "authentication": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "oauth",
+                      "api-key",
+                      "none",
+                      "other"
+                    ]
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "readOnlyScopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "readOnlyNotPossibleReason": {
+                    "type": "string"
+                  },
+                  "credentialsEnvironment": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "production"
+                    ]
+                  }
+                },
+                "required": [
+                  "method"
+                ]
+              },
+              "testAccount": {
+                "type": "object",
+                "properties": {
+                  "signInInstructions": {
+                    "type": "string"
+                  },
+                  "requiredPermissions": {
+                    "type": "string"
+                  },
+                  "representativeTestData": {
+                    "type": "string"
+                  },
+                  "limits": {
+                    "type": "string"
+                  },
+                  "accessibleThroughoutReview": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "transactions": {
+                "type": "object",
+                "properties": {
+                  "hasTransactionTools": {
+                    "type": "boolean"
+                  },
+                  "noChargeTestPath": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hasTransactionTools"
+                ]
+              },
+              "toolClassifications": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "sensitive-write"
+                  ]
+                }
+              },
+              "attestations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "businessVerificationProvided",
+                    "brandAssetsAuthorized",
+                    "maintainerNamed",
+                    "dataProcessingQuestionnaireCompleted",
+                    "acceptsDeveloperTerms"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.gradeMuseReadiness": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/MuseReadinessInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "MuseReadinessInput": {
+            "type": "object",
+            "properties": {
+              "enteredUrl": {
+                "type": "string"
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "dns"
+                  ]
+                }
+              },
+              "startedAt": {
+                "type": "string"
+              },
+              "evaluatedAt": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "endpoint": {
+                "type": "object",
+                "properties": {
+                  "enteredUrl": {
+                    "type": "string"
+                  },
+                  "redirectChain": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "number"
+                        },
+                        "location": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "redirectLimitHit": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enteredUrl"
+                ],
+                "additionalProperties": false
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/DirectoryToolEvidence"
+                }
+              },
+              "toolListingComplete": {
+                "type": "boolean"
+              },
+              "toolListingError": {
+                "type": "string"
+              },
+              "submissionProfile": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MuseSubmissionProfile"
+                  },
+                  {}
+                ]
+              },
+              "evidenceSources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "enteredUrl",
+              "capabilities",
+              "startedAt",
+              "evaluatedAt",
+              "durationMs",
+              "endpoint"
+            ],
+            "additionalProperties": false
+          },
+          "DirectoryToolEvidence": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "annotations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "inputSchema": {},
+              "outputSchema": {},
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "securitySchemes": {}
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          },
+          "MuseSubmissionProfile": {
+            "type": "object",
+            "properties": {
+              "overview": {
+                "type": "object",
+                "properties": {
+                  "intendedUsers": {
+                    "type": "string"
+                  },
+                  "supportedTasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "browserImprovement": {
+                    "type": "string"
+                  },
+                  "restrictions": {
+                    "type": "string"
+                  }
+                }
+              },
+              "privacyPolicyUrl": {
+                "type": "string"
+              },
+              "termsUrl": {
+                "type": "string"
+              },
+              "supportContact": {
+                "type": "string"
+              },
+              "securityContact": {
+                "type": "string"
+              },
+              "documentationUrl": {
+                "type": "string"
+              },
+              "documentationCovers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "setup-instructions",
+                    "inputs-and-outputs",
+                    "read-write-classifications",
+                    "sensitive-designations",
+                    "permissions",
+                    "side-effects",
+                    "status-handling",
+                    "errors",
+                    "rate-limits"
+                  ]
+                }
+              },
+              "authentication": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "oauth",
+                      "api-key",
+                      "none",
+                      "other"
+                    ]
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "readOnlyScopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "readOnlyNotPossibleReason": {
+                    "type": "string"
+                  },
+                  "credentialsEnvironment": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "production"
+                    ]
+                  }
+                },
+                "required": [
+                  "method"
+                ]
+              },
+              "testAccount": {
+                "type": "object",
+                "properties": {
+                  "signInInstructions": {
+                    "type": "string"
+                  },
+                  "requiredPermissions": {
+                    "type": "string"
+                  },
+                  "representativeTestData": {
+                    "type": "string"
+                  },
+                  "limits": {
+                    "type": "string"
+                  },
+                  "accessibleThroughoutReview": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "transactions": {
+                "type": "object",
+                "properties": {
+                  "hasTransactionTools": {
+                    "type": "boolean"
+                  },
+                  "noChargeTestPath": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "hasTransactionTools"
+                ]
+              },
+              "toolClassifications": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "sensitive-write"
+                  ]
+                }
+              },
+              "attestations": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "businessVerificationProvided",
+                    "brandAssetsAuthorized",
+                    "maintainerNamed",
+                    "dataProcessingQuestionnaireCompleted",
+                    "acceptsDeveloperTerms"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.isInvalidRedirectUriRejection": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8088,6 +8944,23 @@
             "additionalProperties": false
           }
         }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "boolean"
+      }
+    },
+    "functions.isMuseReadinessResult": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -11704,6 +12577,55 @@
             "max"
           ]
         }
+      }
+    },
+    "functions.traceIndicatesToolExecutionFailure": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "trace": {
+            "$ref": "#/$defs/EvalTraceInput"
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "EvalTraceInput": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {}
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "boolean"
       }
     },
     "functions.traceMessagePartIndicatesToolFailure": {

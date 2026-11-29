@@ -1558,6 +1558,18 @@ class functionsApplySubscriptionPatchOutcome(_Model):
     next_action_at: float = Field(alias="nextActionAt")
 
 
+class DirectoryToolEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    title: str | None = Field(default=None)
+    description: str | None = Field(default=None)
+    annotations: dict[str, Any] | None = Field(default=None)
+    input_schema: Any | None = Field(default=None, alias="inputSchema")
+    output_schema: Any | None = Field(default=None, alias="outputSchema")
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+    security_schemes: Any | None = Field(default=None, alias="securitySchemes")
+
+
 class EventBinding(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     server_id: str = Field(alias="serverId")
@@ -1886,6 +1898,135 @@ class EvaluateToolCallsOptions(_Model):
     argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
     _nullable: ClassVar[frozenset[str]] = frozenset({"max_extra_tool_calls"})
+
+
+class EvalTraceInput1Item(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    role: str
+    content: Any
+
+
+class FinalizeEvalPassedParamsPredicateResultsItemPredicate(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    role: Literal["gating", "advisory", "required"] | None = Field(default=None)
+
+
+class FinalizeEvalPassedParamsPredicateResultsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    passed: bool
+    predicate: FinalizeEvalPassedParamsPredicateResultsItemPredicate | None = Field(default=None)
+
+
+class FinalizeEvalPassedParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    match_passed: bool = Field(alias="matchPassed")
+    trace: EvalTraceInput | None = Field(default=None)
+    iteration_error: str | None | None = Field(default=None, alias="iterationError")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    predicate_results: list[FinalizeEvalPassedParamsPredicateResultsItem] | None = Field(default=None, alias="predicateResults")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"iteration_error"})
+
+
+class MuseClassificationRow(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool: str
+    suggested: Literal["read", "write", "sensitive-write"]
+    basis: Literal["annotation", "combined-operations", "default"]
+    reasons: list[str]
+    declared: Literal["read", "write", "sensitive-write"] | None = Field(default=None)
+
+
+class MuseSubmissionProfileOverview(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    intended_users: str | None = Field(default=None, alias="intendedUsers")
+    supported_tasks: list[str] | None = Field(default=None, alias="supportedTasks")
+    browser_improvement: str | None = Field(default=None, alias="browserImprovement")
+    restrictions: str | None = Field(default=None)
+
+
+class MuseSubmissionProfileAuthentication(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    method: Literal["oauth", "api-key", "none", "other"]
+    scopes: list[str] | None = Field(default=None)
+    read_only_scopes: list[str] | None = Field(default=None, alias="readOnlyScopes")
+    read_only_not_possible_reason: str | None = Field(default=None, alias="readOnlyNotPossibleReason")
+    credentials_environment: Literal["test", "production"] | None = Field(default=None, alias="credentialsEnvironment")
+
+
+class MuseSubmissionProfileTestAccount(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    sign_in_instructions: str | None = Field(default=None, alias="signInInstructions")
+    required_permissions: str | None = Field(default=None, alias="requiredPermissions")
+    representative_test_data: str | None = Field(default=None, alias="representativeTestData")
+    limits: str | None = Field(default=None)
+    accessible_throughout_review: bool | None = Field(default=None, alias="accessibleThroughoutReview")
+
+
+class MuseSubmissionProfileTransactions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    has_transaction_tools: bool = Field(alias="hasTransactionTools")
+    no_charge_test_path: str | None = Field(default=None, alias="noChargeTestPath")
+
+
+class MuseSubmissionProfile(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    overview: MuseSubmissionProfileOverview | None = Field(default=None)
+    privacy_policy_url: str | None = Field(default=None, alias="privacyPolicyUrl")
+    terms_url: str | None = Field(default=None, alias="termsUrl")
+    support_contact: str | None = Field(default=None, alias="supportContact")
+    security_contact: str | None = Field(default=None, alias="securityContact")
+    documentation_url: str | None = Field(default=None, alias="documentationUrl")
+    documentation_covers: list[Literal["setup-instructions", "inputs-and-outputs", "read-write-classifications", "sensitive-designations", "permissions", "side-effects", "status-handling", "errors", "rate-limits"]] | None = Field(default=None, alias="documentationCovers")
+    authentication: MuseSubmissionProfileAuthentication | None = Field(default=None)
+    test_account: MuseSubmissionProfileTestAccount | None = Field(default=None, alias="testAccount")
+    transactions: MuseSubmissionProfileTransactions | None = Field(default=None)
+    tool_classifications: dict[str, Literal["read", "write", "sensitive-write"]] | None = Field(default=None, alias="toolClassifications")
+    attestations: dict[str, bool] | None = Field(default=None)
+
+
+class GatherMuseReadinessEvidenceOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    entered_url: str = Field(alias="enteredUrl")
+    dial: bool | None = Field(default=None)
+    capabilities: list[Literal["dns"]] | None = Field(default=None)
+    tools: list[DirectoryToolEvidence] | None = Field(default=None)
+    submission_profile: MuseSubmissionProfile | Any | None = Field(default=None, alias="submissionProfile")
+    evidence_sources: list[str] | None = Field(default=None, alias="evidenceSources")
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    max_redirects: int | None = Field(default=None, alias="maxRedirects")
+    mcp_headers: dict[str, str] | None = Field(default=None, alias="mcpHeaders")
+    headers: dict[str, str] | None = Field(default=None)
+    max_list_pages: int | None = Field(default=None, alias="maxListPages")
+    max_list_entries: int | None = Field(default=None, alias="maxListEntries")
+
+
+class MuseReadinessInputEndpointRedirectChainItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    url: str
+    status: float
+    location: str | None = Field(default=None)
+
+
+class MuseReadinessInputEndpoint(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    entered_url: str = Field(alias="enteredUrl")
+    redirect_chain: list[MuseReadinessInputEndpointRedirectChainItem] | None = Field(default=None, alias="redirectChain")
+    redirect_limit_hit: bool | None = Field(default=None, alias="redirectLimitHit")
+
+
+class MuseReadinessInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    entered_url: str = Field(alias="enteredUrl")
+    capabilities: list[Literal["dns"]]
+    started_at: str = Field(alias="startedAt")
+    evaluated_at: str = Field(alias="evaluatedAt")
+    duration_ms: float = Field(alias="durationMs")
+    endpoint: MuseReadinessInputEndpoint
+    tools: list[DirectoryToolEvidence] | None = Field(default=None)
+    tool_listing_complete: bool | None = Field(default=None, alias="toolListingComplete")
+    tool_listing_error: str | None = Field(default=None, alias="toolListingError")
+    submission_profile: MuseSubmissionProfile | Any | None = Field(default=None, alias="submissionProfile")
+    evidence_sources: list[str] | None = Field(default=None, alias="evidenceSources")
 
 
 class RegistrationResponse(_Model):
@@ -2486,6 +2627,9 @@ ScopeRequestEvidenceValue = ScopeRequestEvidenceValueOmit | ScopeRequestEvidence
 
 
 OAuthProfile = OAuthProfileV1 | OAuthProfileV2
+
+
+EvalTraceInput = str | list[EvalTraceInput1Item] | dict[str, Any]
 
 
 RunConformanceConfigOauthAuth = RunConformanceConfigOauthAuthInteractive | RunConformanceConfigOauthAuthHeadless | RunConformanceConfigOauthAuthClientCredentials
@@ -3458,6 +3602,17 @@ async def apply_subscription_patch(record: SubscriptionRecord | Mapping[str, Any
     )
 
 
+async def build_muse_classification_sheet(tools: Sequence[DirectoryToolEvidence | Mapping[str, Any]], declared: dict[str, Literal["read", "write", "sensitive-write"]] | None = None) -> Any:
+    """Calls ``functions.buildMuseClassificationSheet`` on the driver."""
+    return await call_function(
+        "buildMuseClassificationSheet",
+        {
+        "tools": [coerce(item, (DirectoryToolEvidence,)) for item in tools],
+        "declared": declared,
+        },
+    )
+
+
 async def compute_binding_key(binding: EventBinding | Mapping[str, Any]) -> Any:
     """Calls ``functions.computeBindingKey`` on the driver."""
     return await call_function(
@@ -3556,12 +3711,62 @@ async def evaluate_tool_calls(expected: Sequence[EvalToolCall | Mapping[str, Any
     )
 
 
+async def finalize_passed_for_eval(params: FinalizeEvalPassedParams | Mapping[str, Any]) -> Any:
+    """Calls ``functions.finalizePassedForEval`` on the driver."""
+    return await call_function(
+        "finalizePassedForEval",
+        {
+        "params": coerce(params, (FinalizeEvalPassedParams,)),
+        },
+    )
+
+
+async def format_muse_classification_sheet(rows: Sequence[MuseClassificationRow | Mapping[str, Any]]) -> Any:
+    """Calls ``functions.formatMuseClassificationSheet`` on the driver."""
+    return await call_function(
+        "formatMuseClassificationSheet",
+        {
+        "rows": [coerce(item, (MuseClassificationRow,)) for item in rows],
+        },
+    )
+
+
+async def gather_muse_readiness_evidence(options: GatherMuseReadinessEvidenceOptions | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gatherMuseReadinessEvidence`` on the driver."""
+    return await call_function(
+        "gatherMuseReadinessEvidence",
+        {
+        "options": coerce(options, (GatherMuseReadinessEvidenceOptions,)),
+        },
+    )
+
+
+async def grade_muse_readiness(input: MuseReadinessInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gradeMuseReadiness`` on the driver."""
+    return await call_function(
+        "gradeMuseReadiness",
+        {
+        "input": coerce(input, (MuseReadinessInput,)),
+        },
+    )
+
+
 async def is_invalid_redirect_uri_rejection(response: RegistrationResponse | Mapping[str, Any]) -> Any:
     """Calls ``functions.isInvalidRedirectUriRejection`` on the driver."""
     return await call_function(
         "isInvalidRedirectUriRejection",
         {
         "response": coerce(response, (RegistrationResponse,)),
+        },
+    )
+
+
+async def is_muse_readiness_result(value: Any) -> Any:
+    """Calls ``functions.isMuseReadinessResult`` on the driver."""
+    return await call_function(
+        "isMuseReadinessResult",
+        {
+        "value": value,
         },
     )
 
@@ -3732,6 +3937,16 @@ async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Ma
     )
 
 
+async def trace_indicates_tool_execution_failure(trace: EvalTraceInput | None = None) -> Any:
+    """Calls ``functions.traceIndicatesToolExecutionFailure`` on the driver."""
+    return await call_function(
+        "traceIndicatesToolExecutionFailure",
+        {
+        "trace": trace,
+        },
+    )
+
+
 async def trace_message_part_indicates_tool_failure(part: Any) -> Any:
     """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
     return await call_function(
@@ -3769,4 +3984,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_oauth_emulation", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "is_invalid_redirect_uri_rejection", "parse_llm_string", "plan_completion_safe_redirects", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_emulated_oauth_preflight", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "build_muse_classification_sheet", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_oauth_emulation", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "finalize_passed_for_eval", "format_muse_classification_sheet", "gather_muse_readiness_evidence", "grade_muse_readiness", "is_invalid_redirect_uri_rejection", "is_muse_readiness_result", "parse_llm_string", "plan_completion_safe_redirects", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_emulated_oauth_preflight", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_indicates_tool_execution_failure", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")

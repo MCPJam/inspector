@@ -35,6 +35,7 @@ from .._generated.protocol import (
     CompletionSafeRedirectInput,
     ConnectionFacts,
     CustomProviderInput,
+    DirectoryToolEvidence,
     EmulatedOAuthPreflightConfig,
     EvalMatchOptions,
     EvalResultInput,
@@ -47,6 +48,7 @@ from .._generated.protocol import (
     EvalTestConfig,
     EvalTestRunOptions,
     EvalToolCall,
+    EvalTraceInput,
     EvaluateAllHostsOptions,
     EvaluateToolCallsOptions,
     EventBinding,
@@ -59,6 +61,8 @@ from .._generated.protocol import (
     EventsRequestOptions,
     EventsSubscribeParams,
     EventsUnsubscribeParams,
+    FinalizeEvalPassedParams,
+    GatherMuseReadinessEvidenceOptions,
     HostCompatProfile,
     HostCompatToolsInput,
     HostRunnerConfig,
@@ -74,6 +78,8 @@ from .._generated.protocol import (
     MCPConformanceConfig,
     MCPConformanceSuiteConfig,
     MemoryInboxOptions,
+    MuseClassificationRow,
+    MuseReadinessInput,
     OAuthConformanceConfig,
     OAuthConformanceSuiteConfig,
     OAuthProfile,
@@ -100,6 +106,7 @@ from .._generated.protocol import (
 from ..host_compat import HostCompatBridge
 from .._generated.protocol import all_gating_scorers_passed as _async_all_gating_scorers_passed
 from .._generated.protocol import apply_subscription_patch as _async_apply_subscription_patch
+from .._generated.protocol import build_muse_classification_sheet as _async_build_muse_classification_sheet
 from .._generated.protocol import compute_binding_key as _async_compute_binding_key
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from ..events import create_manager_push_port as _async_create_manager_push_port
@@ -109,7 +116,12 @@ from ..host_compat import detect_host_compat_bridge_from_meta as _async_detect_h
 from ..host_compat import evaluate_all_hosts as _async_evaluate_all_hosts
 from .._generated.protocol import evaluate_host_compat as _async_evaluate_host_compat
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
+from .._generated.protocol import finalize_passed_for_eval as _async_finalize_passed_for_eval
+from .._generated.protocol import format_muse_classification_sheet as _async_format_muse_classification_sheet
+from .._generated.protocol import gather_muse_readiness_evidence as _async_gather_muse_readiness_evidence
+from .._generated.protocol import grade_muse_readiness as _async_grade_muse_readiness
 from .._generated.protocol import is_invalid_redirect_uri_rejection as _async_is_invalid_redirect_uri_rejection
+from .._generated.protocol import is_muse_readiness_result as _async_is_muse_readiness_result
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
 from .._generated.protocol import plan_completion_safe_redirects as _async_plan_completion_safe_redirects
 from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
@@ -126,6 +138,9 @@ from .._generated.protocol import scan_widget_meta as _async_scan_widget_meta
 from .._generated.protocol import scan_widget_source as _async_scan_widget_source
 from ..events import start_events_conformance_receiver as _async_start_events_conformance_receiver
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
+from .._generated.protocol import (
+    trace_indicates_tool_execution_failure as _async_trace_indicates_tool_execution_failure,
+)
 from .._generated.protocol import (
     trace_message_part_indicates_tool_failure as _async_trace_message_part_indicates_tool_failure,
 )
@@ -941,6 +956,14 @@ def apply_subscription_patch(
     return default_driver_sync().run_coroutine(_async_apply_subscription_patch(record, outcome)).result()
 
 
+def build_muse_classification_sheet(
+    tools: Sequence[DirectoryToolEvidence | Mapping[str, Any]],
+    declared: dict[str, Literal["read", "write", "sensitive-write"]] | None = None,
+) -> Any:
+    """Calls ``functions.buildMuseClassificationSheet`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_build_muse_classification_sheet(tools, declared)).result()
+
+
 def compute_binding_key(binding: EventBinding | Mapping[str, Any]) -> Any:
     """Calls ``functions.computeBindingKey`` on the driver."""
     return default_driver_sync().run_coroutine(_async_compute_binding_key(binding)).result()
@@ -1009,9 +1032,34 @@ def evaluate_tool_calls(
     return default_driver_sync().run_coroutine(_async_evaluate_tool_calls(expected, actual, options)).result()
 
 
+def finalize_passed_for_eval(params: FinalizeEvalPassedParams | Mapping[str, Any]) -> Any:
+    """Calls ``functions.finalizePassedForEval`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_finalize_passed_for_eval(params)).result()
+
+
+def format_muse_classification_sheet(rows: Sequence[MuseClassificationRow | Mapping[str, Any]]) -> Any:
+    """Calls ``functions.formatMuseClassificationSheet`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_format_muse_classification_sheet(rows)).result()
+
+
+def gather_muse_readiness_evidence(options: GatherMuseReadinessEvidenceOptions | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gatherMuseReadinessEvidence`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_gather_muse_readiness_evidence(options)).result()
+
+
+def grade_muse_readiness(input: MuseReadinessInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.gradeMuseReadiness`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_grade_muse_readiness(input)).result()
+
+
 def is_invalid_redirect_uri_rejection(response: RegistrationResponse | Mapping[str, Any]) -> Any:
     """Calls ``functions.isInvalidRedirectUriRejection`` on the driver."""
     return default_driver_sync().run_coroutine(_async_is_invalid_redirect_uri_rejection(response)).result()
+
+
+def is_muse_readiness_result(value: Any) -> Any:
+    """Calls ``functions.isMuseReadinessResult`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_is_muse_readiness_result(value)).result()
 
 
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
@@ -1117,6 +1165,11 @@ def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[
     return default_driver_sync().run_coroutine(_async_supported_reasoning_efforts(input)).result()
 
 
+def trace_indicates_tool_execution_failure(trace: EvalTraceInput | None = None) -> Any:
+    """Calls ``functions.traceIndicatesToolExecutionFailure`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_trace_indicates_tool_execution_failure(trace)).result()
+
+
 def trace_message_part_indicates_tool_failure(part: Any) -> Any:
     """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
     return default_driver_sync().run_coroutine(_async_trace_message_part_indicates_tool_failure(part)).result()
@@ -1158,6 +1211,7 @@ __all__ = [
     "ToolList",
     "all_gating_scorers_passed",
     "apply_subscription_patch",
+    "build_muse_classification_sheet",
     "compute_binding_key",
     "create_custom_provider",
     "create_manager_push_port",
@@ -1167,7 +1221,12 @@ __all__ = [
     "evaluate_all_hosts",
     "evaluate_host_compat",
     "evaluate_tool_calls",
+    "finalize_passed_for_eval",
+    "format_muse_classification_sheet",
+    "gather_muse_readiness_evidence",
+    "grade_muse_readiness",
     "is_invalid_redirect_uri_rejection",
+    "is_muse_readiness_result",
     "parse_llm_string",
     "plan_completion_safe_redirects",
     "reasoning_effort_provider_options",
@@ -1184,6 +1243,7 @@ __all__ = [
     "scan_widget_source",
     "start_events_conformance_receiver",
     "supported_reasoning_efforts",
+    "trace_indicates_tool_execution_failure",
     "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
 ]

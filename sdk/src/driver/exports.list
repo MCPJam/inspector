@@ -497,7 +497,7 @@
 .:buildJwtBearerRequest	app-internal
 .:buildMcpInitializeRequest	not-applicable undocumented
 .:buildMcpParamHeaders	not-applicable undocumented
-.:buildMuseClassificationSheet	deferred PS-1
+.:buildMuseClassificationSheet	python
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
@@ -712,7 +712,7 @@
 .:fetchOpenAIDomainVerification	not-applicable undocumented
 .:finalizeConformanceRun	not-applicable undocumented
 .:finalizeEvaluatorResult	not-applicable undocumented
-.:finalizePassedForEval	deferred PS-1
+.:finalizePassedForEval	python
 .:finalizeScoreResult	not-applicable undocumented
 .:findDecisionCandidates	app-internal
 .:findListedResource	app-internal
@@ -728,7 +728,7 @@
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
 .:formatLocalEvalRunSummary	python
-.:formatMuseClassificationSheet	deferred PS-1
+.:formatMuseClassificationSheet	python
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
 .:formatRunSummaryTable	app-internal
@@ -741,7 +741,7 @@
 .:gateToolsToActiveSubset	app-internal
 .:gatherClaudeReadinessEvidence	app-internal
 .:gatherDirectoryReviewerPath	app-internal
-.:gatherMuseReadinessEvidence	deferred PS-1
+.:gatherMuseReadinessEvidence	python
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
 .:generateRandomString	app-internal
@@ -766,7 +766,7 @@
 .:gradeDecisionAnswers	not-applicable undocumented
 .:gradeDirectoryReviewerPath	not-applicable undocumented
 .:gradeMCPApps	app-internal
-.:gradeMuseReadiness	deferred PS-1
+.:gradeMuseReadiness	python
 .:gradeOpenAIReadiness	app-internal
 .:gradingPolicyForReportedRun	not-applicable undocumented
 .:gradingPolicyFromLoadedSuiteFile	not-applicable undocumented
@@ -844,7 +844,7 @@
 .:isMissingInputCheck	not-applicable undocumented
 .:isModelSelection	not-applicable undocumented
 .:isMusePolicyCorpusVerified	not-applicable undocumented
-.:isMuseReadinessResult	deferred PS-1
+.:isMuseReadinessResult	python
 .:isNegativeTestMode	not-applicable undocumented
 .:isNonRetryableMarkedError	app-internal
 .:isNormalizedError	app-internal
@@ -1220,7 +1220,7 @@
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
-.:traceIndicatesToolExecutionFailure	deferred PS-1
+.:traceIndicatesToolExecutionFailure	python
 .:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
