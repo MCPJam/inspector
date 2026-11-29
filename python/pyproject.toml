@@ -32,6 +32,10 @@ path = "hatch_build.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcpjam"]
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+# Platform wheels: see scripts/build_wheels.py.
+path = "hatch_build.py"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

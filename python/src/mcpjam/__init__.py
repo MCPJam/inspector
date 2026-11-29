@@ -76,6 +76,7 @@ from ._runtime.errors import (
     ProtocolMismatchError,
     SuiteFileRunError,
 )
+from ._runtime.locate import engine_version as _engine_version
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
 from .elicitation import select_elicitation_form_schema
@@ -109,6 +110,9 @@ try:
     __version__ = _metadata.version("mcpjam")
 except _metadata.PackageNotFoundError:
     __version__ = "0.0.0"
+
+#: The ``@mcpjam/sdk`` engine this package's driver was built from.
+__engine_version__ = _engine_version()
 
 __all__ = [
     "CallbackFailedError",
@@ -167,6 +171,7 @@ __all__ = [
     "TokenUsage",
     "ToolCall",
     "ToolList",
+    "__engine_version__",
     "__version__",
     "all_gating_scorers_passed",
     "assert_call_tool_result",

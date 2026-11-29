@@ -7,6 +7,7 @@ Node older than the major it was built for.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -29,6 +30,16 @@ def driver_path() -> Path:
             "or set MCPJAM_DRIVER_PATH to a driver.mjs built with `npm run build:driver -w @mcpjam/sdk`."
         )
     return path
+
+
+def engine_version() -> str:
+    """The ``@mcpjam/sdk`` version the driver was built from."""
+    for candidate in (_BUNDLED / "ENGINE_VERSION", _PACKAGE.parent.parent.parent / "sdk" / "package.json"):
+        if candidate.name == "ENGINE_VERSION" and candidate.is_file():
+            return candidate.read_text().strip()
+        if candidate.is_file():
+            return str(json.loads(candidate.read_text())["version"])
+    return "0.0.0"
 
 
 def required_node_major() -> int:
