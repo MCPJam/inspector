@@ -33,6 +33,13 @@ export function isCaniuseLandingHost(hostname: string): boolean {
   return CANIUSE_LANDING_HOSTS.has(hostname.toLowerCase());
 }
 
+/** caniuse.dev's own pages, which boot without the full app. */
+export function isCaniuseSitePage(hostname: string, pathname: string): boolean {
+  if (!isCaniuseLandingHost(hostname)) return false;
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return path === "/" || /^\/capabilities(\/[^/]+)?$/.test(path);
+}
+
 /**
  * Whether this page should boot WITHOUT minting a guest session.
  *

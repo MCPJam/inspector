@@ -11,7 +11,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { appRoot } from "./app-root";
 import LoadingScreen from "./components/LoadingScreen";
 import CaniuseLoadingScreen from "./components/CaniuseLoadingScreen";
-import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
+import {
+  isCaniuseLandingHost,
+  isCaniuseSitePage,
+} from "./lib/vanity-landing-hosts";
 import { Button } from "@mcpjam/design-system/button";
 // Bundled rather than fetched from Google Fonts, which would send every
 // visitor's IP address to Google before any consent.
@@ -176,7 +179,13 @@ if (electronMcpReturnUrl) {
       <LoadingScreen />
     ),
   );
-  void import("./app-bootstrap").catch((error: unknown) => {
+  const bootstrap = isCaniuseSitePage(
+    window.location.hostname,
+    window.location.pathname,
+  )
+    ? import("./caniuse-bootstrap")
+    : import("./app-bootstrap");
+  void bootstrap.catch((error: unknown) => {
     console.error("MCPJam app bootstrap failed", error);
     dismissOAuthBootScreen();
     appRoot.render(
