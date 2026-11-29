@@ -120,7 +120,7 @@ const COULDNT_RUN_TITLE: Record<ScriptSlot, string> = {
 function nextStep(setup: boolean, couldntRun: boolean): string {
   if (couldntRun) {
     return setup
-      ? "Run the suite again. If the script still can't start, contact support."
+      ? "Run the suite again. If the script still can't run, contact support."
       : "Nothing to change. The next run cleans up as usual.";
   }
   return setup
