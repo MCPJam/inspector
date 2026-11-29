@@ -126,6 +126,22 @@ verdict, and a report that `render_structured_run_json`,
 inference (`"inference": {"mode": "byok", "provider_keys": {...}}`). For
 MCPJam-hosted inference, pass a `resolve_mcpjam` function.
 
+## Conformance, events and more
+
+The rest of `@mcpjam/sdk` is here too, under the same names in snake_case:
+
+- **Conformance:** `run_conformance` checks a server against the MCP spec,
+  OAuth, MCP Apps and Tasks; `run_events_conformance` checks MCP Events.
+- **Events:** the manager's `*_server_events` methods, `EventsCoordinator`,
+  `MemoryEventInbox` and `EventsPushRuntime` subscribe by poll, push or webhook.
+- **Host compatibility:** `derive_server_requirements`, `evaluate_host_compat`
+  and `evaluate_all_hosts` say which hosts can run a server's widgets.
+- **OAuth emulation:** `derive_oauth_emulation` and
+  `run_emulated_oauth_preflight` run the OAuth flow a host's profile describes
+  against a server.
+- **Muse readiness:** `gather_muse_readiness_evidence` and
+  `grade_muse_readiness` grade a server for submission.
+
 ## Errors
 
 - **Engine errors:** raised as `mcpjam.EngineError` subclasses, such as
@@ -141,6 +157,10 @@ MCPJam-hosted inference, pass a `resolve_mcpjam` function.
   last run to convert, not the run's result object.
 - `mcpjam.__engine_version__` names the `@mcpjam/sdk` version inside the
   package, and `mcpjam.__version__` the package's own version.
+- `None` in an option means it isn't set. Only a field that takes null, such
+  as an events poll's `cursor`, sends `None` as null.
+- `gather_muse_readiness_evidence` dials the server only when you pass
+  `"dial": True`, where TypeScript takes `fetchFn: fetch`.
 
 ## Without a wheel
 
