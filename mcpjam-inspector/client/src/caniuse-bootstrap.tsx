@@ -1,7 +1,10 @@
 // The caniuse.dev pages are public and fetch only public endpoints, so they
 // boot without the app's auth, Convex and project providers.
 import { StrictMode } from "react";
-import { createBrowserRouter, RouterProvider, useParams } from "react-router";
+import { createBrowserRouter, useParams, useRouteError } from "react-router";
+// The DOM provider, so `setSearchParams(..., { flushSync })` commits inside
+// the input event and controlled search inputs keep their caret.
+import { RouterProvider } from "react-router/dom";
 import { appRoot } from "./app-root";
 import { initSentry } from "./lib/sentry";
 import { reportCaught } from "./lib/error-reporting";
@@ -17,17 +20,28 @@ function CapabilityRoute() {
   return <CaniuseCapabilityPage capabilitySlug={capabilitySlug} />;
 }
 
+// The data router catches render errors itself; hand them to the
+// ErrorBoundary below so it reports them and shows its fallback.
+function RethrowRouteError(): never {
+  throw useRouteError();
+}
+
 const router = createBrowserRouter([
-  { path: "/", element: <CaniuseComparePage /> },
-  { path: "/capabilities/:capabilitySlug?", element: <CapabilityRoute /> },
   {
-    // Any other page belongs to the full app, which a full page load boots.
-    path: "*",
-    loader: ({ request }) => {
-      window.location.assign(request.url);
-      return new Promise<never>(() => {});
-    },
-    element: <CaniuseLoadingScreen />,
+    errorElement: <RethrowRouteError />,
+    children: [
+      { path: "/", element: <CaniuseComparePage /> },
+      { path: "/capabilities/:capabilitySlug?", element: <CapabilityRoute /> },
+      {
+        // Any other page belongs to the full app, which a full page load boots.
+        path: "*",
+        loader: ({ request }) => {
+          window.location.assign(request.url);
+          return new Promise<never>(() => {});
+        },
+        element: <CaniuseLoadingScreen />,
+      },
+    ],
   },
 ]);
 
