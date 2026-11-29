@@ -290,8 +290,8 @@ async function stopGoalRun(
 // POST /v1/projects/:projectId/swarm-runs/:swarmRunId/stop
 //
 // The launch first, so its loop starts no more goals while the running ones
-// stop. A goal starting at that moment can still start; stopping again stops
-// it.
+// stop. A goal whose run is being created at that moment is refused by the
+// backend, which will not create a run for a stopped launch.
 swarmRunLaunch.post(
   "/projects/:projectId/swarm-runs/:swarmRunId/stop",
   async (c) => {
