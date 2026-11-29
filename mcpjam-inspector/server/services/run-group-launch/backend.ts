@@ -151,6 +151,18 @@ export function backendRefusal(error: unknown): WebRouteError | null {
       { code },
     );
   }
+  // Only a project member reaches the creator-only refusal (the backend checks
+  // membership first), so naming it leaks nothing, and a member told "not
+  // found" would go looking for a launch that is in front of them.
+  if (code === "FORBIDDEN") {
+    return new WebRouteError(
+      403,
+      ErrorCode.FORBIDDEN,
+      message ??
+        "Only the person who started this launch can change it. Start a new launch instead.",
+      { code },
+    );
+  }
   if (code === IDEMPOTENCY_KEY_REUSED_CODE) {
     return new WebRouteError(
       409,

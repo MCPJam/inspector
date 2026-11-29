@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +20,7 @@ vi.mock("../../evals/route-helpers.js", () => ({
   },
 }));
 
-import { convexRunGroupLaunchBackend } from "../backend.js";
+import { backendRefusal, convexRunGroupLaunchBackend } from "../backend.js";
 
 /**
  * The fields each `runGroupLaunches` function declares. Convex refuses an
@@ -107,4 +108,22 @@ describe("the run group launch backend's arguments", () => {
       expect(sent).toEqual([...required, ...optional].sort());
     },
   );
+});
+
+describe("the run group launch backend's refusals", () => {
+  it("answers a member's change to someone else's launch with 403 and the backend's sentence", () => {
+    const refusal = backendRefusal(
+      new ConvexError({
+        code: "FORBIDDEN",
+        message:
+          "Only the person who started this launch can change it. Start a new launch instead.",
+      }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 403,
+      message:
+        "Only the person who started this launch can change it. Start a new launch instead.",
+    });
+  });
 });
