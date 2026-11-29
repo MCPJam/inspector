@@ -88,8 +88,16 @@ def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
     return cast(Any, value)
 
 
+def _given(params: Mapping[str, Any]) -> dict[str, Any]:
+    """A call's params without the arguments left as ``None`` (not passed)."""
+    return {key: value for key, value in params.items() if value is not None}
+
+
 async def encode(value: Any, driver: Driver) -> Any:
-    """Turns Remote objects into handle refs and functions into callback refs."""
+    """Turns Remote objects into handle refs and functions into callback refs.
+
+    ``None`` inside a value is null: models have already left out the fields
+    ``None`` stands for absence in (see ``_Model._keep_nulls``)."""
     # A sync-API wrapper stands for the async object it wraps.
     inner = getattr(value, "_mcpjam_async", None)
     if isinstance(inner, Remote):
@@ -100,7 +108,7 @@ async def encode(value: Any, driver: Driver) -> Any:
         return await encode(value.model_dump(by_alias=True, exclude_none=True), driver)
     if isinstance(value, Mapping):
         mapping = cast(Mapping[Any, Any], value)
-        return {str(key): await encode(item, driver) for key, item in mapping.items() if item is not None}
+        return {str(key): await encode(item, driver) for key, item in mapping.items()}
     if isinstance(value, (list, tuple)):
         items = cast(list[Any] | tuple[Any, ...], value)
         return [await encode(item, driver) for item in items]
@@ -112,7 +120,7 @@ async def encode(value: Any, driver: Driver) -> Any:
 async def call_function(name: str, params: dict[str, Any]) -> Any:
     """Calls a stateless engine function (``functions.<name>``) on the default driver."""
     driver = await default_driver()
-    return await driver.call(f"functions.{name}", await encode(params, driver))
+    return await driver.call(f"functions.{name}", await encode(_given(params), driver))
 
 
 class Remote:
@@ -146,7 +154,7 @@ class Remote:
         async with self._creating:
             if self._handle is None:
                 driver = await self._driver_for_call()
-                params = await encode(self._new_params(), driver)
+                params = await encode(_given(self._new_params()), driver)
                 result = await driver.call(f"{self._constructor_kind or self._kind}.new", params)
                 self._handle = str(result["handle"])
         return self._handle
@@ -165,7 +173,7 @@ class Remote:
         ``HostExecutor`` methods."""
         handle = await self._ensure()
         driver = await self._driver_for_call()
-        encoded = await encode(params, driver)
+        encoded = await encode(_given(params), driver)
         return await driver.call(method, {"self": {"$handle": handle}, **encoded})
 
 

@@ -86,9 +86,28 @@ class SuiteFileRunError(EngineError):
         return self._field("partialResult")
 
 
+class MCPEventsWireError(EngineError):
+    """An events request went to a server that doesn't declare MCP Events.
+    Mirrors ``MCPEventsWireError``. ``handshake_observed`` is false when the
+    connection's handshake wasn't seen, so the capability is unknown."""
+
+    @property
+    def method(self) -> str | None:
+        return self._field("method")
+
+    @property
+    def server_id(self) -> str | None:
+        return self._field("serverId")
+
+    @property
+    def handshake_observed(self) -> bool | None:
+        return self._field("handshakeObserved")
+
+
 #: Engine errors that get their own class, by their JavaScript name.
 _ENGINE_ERRORS: dict[str, type[EngineError]] = {
     "EvalReportingError": EvalReportingError,
+    "MCPEventsWireError": MCPEventsWireError,
     "SuiteFileRunError": SuiteFileRunError,
 }
 
