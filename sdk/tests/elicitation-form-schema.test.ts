@@ -127,6 +127,12 @@ describe("validateRoundResponses with a form schema selector", () => {
       })
     ).toThrow("refused");
   });
+
+  it("stays synchronous and refuses a selector that returns a promise", () => {
+    expect(() =>
+      validateRoundResponses(state, answer, strictKeys, async () => extended)
+    ).toThrow(/returned a promise/);
+  });
 });
 
 describe("runInputRequiredOperation with a form schema selector", () => {
@@ -183,5 +189,58 @@ describe("runInputRequiredOperation with a form schema selector", () => {
         return selected.schema;
       })
     ).rejects.toThrow(MrtrInputValidationError);
+  });
+
+  const selectExtension = (params: Record<string, unknown> | undefined) => {
+    const selected = selectElicitationFormSchema(params, {
+      extensionForms: true,
+    });
+    if (selected.kind === "unsupported") throw new Error(selected.reason);
+    return selected.schema;
+  };
+
+  it("awaits a selector that returns a promise before validating", async () => {
+    await expect(
+      run(async (params) => selectExtension(params))
+    ).rejects.toThrow(MrtrInputValidationError);
+  });
+
+  it("accepts an answer that the awaited schema allows", async () => {
+    const collectRefs = async () => ({
+      form: { action: "accept", content: { refs: ["fixture://a"] } },
+    });
+    await expect(
+      runInputRequiredOperation({
+        method: "tools/call",
+        params: { name: "t" },
+        sender: sender(),
+        collectInput: collectRefs,
+        validateContent: requiresRefs,
+        selectFormSchema: async (params) => selectExtension(params),
+      })
+    ).resolves.toEqual({ content: [{ type: "text", text: "done" }] });
+  });
+
+  it("lets an async selector refuse the round by rejecting", async () => {
+    await expect(
+      run(async () => {
+        throw new Error("refused async");
+      })
+    ).rejects.toThrow("refused async");
+  });
+
+  it("still reports a missing response before a selector failure", async () => {
+    await expect(
+      runInputRequiredOperation({
+        method: "tools/call",
+        params: { name: "t" },
+        sender: sender(),
+        collectInput: async () => ({}),
+        validateContent: requiresRefs,
+        selectFormSchema: async () => {
+          throw new Error("selector should not win");
+        },
+      })
+    ).rejects.toThrow(/Missing response for embedded input "form"/);
   });
 });

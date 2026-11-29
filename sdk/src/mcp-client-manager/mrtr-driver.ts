@@ -63,6 +63,7 @@ import {
 } from "@modelcontextprotocol/client";
 
 import type { ManagedMcpClient } from "./managed-mcp-client.js";
+import { isPromiseLike, resolveFormSchemas } from "./mrtr-form-schema.js";
 
 // Re-export the upstream primitives through the sdk so consumers do not need a
 // direct dependency on `@modelcontextprotocol/client` for the common path.
@@ -192,11 +193,17 @@ export type ElicitationContentValidator = (
  * Picks the schema an accepted form answer is validated against from the
  * request's params. Defaults to the core `requestedSchema`; a host whose forms
  * carry their schema elsewhere (see `selectElicitationFormSchema`) injects
- * this so retry validation matches what the user was shown. Throws to refuse.
+ * this so retry validation matches what the user was shown. Throws (or
+ * rejects) to refuse.
+ *
+ * It may return a promise: `executeInputRequiredLeg` awaits it before
+ * validating, so a selector that lives across a process boundary (the Python
+ * SDK's driver) can answer asynchronously. `validateRoundResponses` itself
+ * stays synchronous and refuses a selector that returns a promise.
  */
 export type ElicitationFormSchemaSelector = (
   params: Record<string, unknown> | undefined
-) => unknown;
+) => unknown | PromiseLike<unknown>;
 
 /** Collects responses for one round's embedded requests. */
 export type MrtrInputCollector = (request: {
@@ -453,6 +460,11 @@ export function validateRoundResponses(
     const requestedSchema = selectFormSchema
       ? selectFormSchema(req.params)
       : req.params?.requestedSchema;
+    if (isPromiseLike(requestedSchema)) {
+      throw new MrtrInputValidationError(
+        `The form-schema selector returned a promise for "${key}"; validateRoundResponses is synchronous, so resolve the schema first (executeInputRequiredLeg does).`
+      );
+    }
     // URL-mode consent carries no content schema.
     if (requestedSchema === undefined || validateContent === undefined) {
       continue;
@@ -527,7 +539,13 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
       state,
       currentRoundResponses,
       validateContent,
-      selectFormSchema
+      selectFormSchema === undefined
+        ? undefined
+        : await resolveFormSchemas(
+            state,
+            currentRoundResponses,
+            selectFormSchema
+          )
     );
   } else if (Object.keys(state.pendingInputRequests).length > 0) {
     throw new MrtrInputValidationError(
