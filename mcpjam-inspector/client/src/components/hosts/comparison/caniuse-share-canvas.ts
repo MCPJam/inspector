@@ -24,7 +24,9 @@ export async function prepareShareCanvas(
   signal: AbortSignal,
 ) {
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas is unavailable");
+  if (!context) {
+    throw new Error("Couldn't create the share image. Try again.");
+  }
   const ctx = context;
   const sources = [...new Set([
     "/caniuse-jar.webp",
