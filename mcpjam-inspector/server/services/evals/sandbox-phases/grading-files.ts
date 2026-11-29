@@ -65,8 +65,11 @@ export function archiveRoot(declared: string): string {
 }
 
 /**
- * The entry's path if it may be copied: relative, without `..` or empty
- * segments, and inside one of `roots`. `undefined` otherwise.
+ * The entry's path if it may be copied: relative, without `..`, empty
+ * segments or control characters, and inside one of `roots`. `undefined`
+ * otherwise. A control character is refused because a name with a newline
+ * can't round-trip through a stored archive's long-name record, so it could
+ * come back under a shortened name.
  */
 export function admittedPath(
   raw: string,
@@ -74,6 +77,9 @@ export function admittedPath(
 ): string | undefined {
   const path = raw.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
   if (!path || path.startsWith("/")) return undefined;
+  if ([...path].some((ch) => ch.charCodeAt(0) < 0x20 || ch === "\u007f")) {
+    return undefined;
+  }
   const segments = path.split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) {
     return undefined;
