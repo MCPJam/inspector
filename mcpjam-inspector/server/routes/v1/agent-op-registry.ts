@@ -39,6 +39,8 @@ import {
   renderServerWidgetOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
   observeChatSessionBrowserOperation,
@@ -187,6 +189,11 @@ import {
   updateSwarmOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
+  getSwarmRunOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -229,6 +236,12 @@ import {
   derivePermalinksFor,
   type PlatformApiClient,
 } from "@mcpjam/sdk/platform";
+import {
+  describeSwarmRunLaunch,
+  describeSwarmRunResume,
+  describeSwarmRunStop,
+  swarmRunTarget,
+} from "./swarm-run-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -2029,6 +2042,8 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     operation: getChatSessionTraceOperation,
     tier: "direct",
   },
+  { operation: compileRecordedAppCaseOperation, tier: "direct" },
+  { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",
@@ -2477,6 +2492,14 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     ],
   },
   {
+    operation: getSwarmRunOperation,
+    tier: "direct",
+    promptNotes: [
+      "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
+    ],
+  },
+  { operation: planSwarmRunOperation, tier: "direct" },
+  {
     operation: getSwarmOverviewOperation,
     tier: "direct",
     promptNotes: [
@@ -2533,6 +2556,43 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       // cost, so leaving this absent would warn about spend on the one action
       // that reduces it.
       confirmSeverity: "none",
+    },
+  },
+  {
+    operation: launchSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunLaunch,
+      buttonLabel: "Launch it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+    ],
+  },
+  {
+    operation: stopSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunStop,
+      buttonLabel: "Stop the run",
+      kind: "cancel",
+      // Stopping saves money, as cancel_goal_run's does.
+      confirmSeverity: "none",
+      target: swarmRunTarget,
+    },
+  },
+  {
+    operation: resumeSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunResume,
+      buttonLabel: "Resume it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
     },
   },
   {
@@ -2935,6 +2995,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // the CLI and MCP, where the caller is asking for them explicitly.
   list_goal_run_sessions:
     "Session bodies are conversations; reading them is not a turn concern. Available on REST/CLI/MCP.",
+  list_swarm_run_sessions:
+    "The sessions of every goal run in a swarm run, with first-message previews: conversations, not a turn concern. Available on REST/CLI/MCP.",
   // User testing: session listings and transcripts. PRIVACY, not risk — real
   // visitors' conversations, and a chat surface that can page them is a
   // transcript reader. Mirrors the `list_chat_sessions` precedent below.

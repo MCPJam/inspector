@@ -19,8 +19,6 @@ const pr = (files) => ciScope({ isPullRequest: true, files, workspaces });
 const full = {
   inspector: "full",
   rest: "full",
-  packaging: true,
-  app: true,
   code: true,
   build: true,
 };
@@ -51,8 +49,6 @@ test("an Inspector-only change runs only the Inspector tests it affects", () => 
   assert.deepEqual(pr(["mcpjam-inspector/client/src/a.tsx"]), {
     inspector: "changed",
     rest: "checks",
-    packaging: false,
-    app: true,
     code: true,
     build: true,
   });
@@ -79,29 +75,24 @@ test("a change to an Inspector dependency runs the whole Inspector suite", () =>
   const scope = pr(["design-system/src/button.tsx"]);
   assert.equal(scope.inspector, "full");
   assert.equal(scope.rest, "full");
-  assert.equal(scope.packaging, false);
 });
 
 test("a workspace the Inspector does not use skips the Inspector suite", () => {
   const scope = pr(["slack-app/src/index.ts"]);
   assert.equal(scope.inspector, "skip");
-  assert.equal(scope.app, false);
   assert.equal(scope.rest, "full");
 });
 
-test("an SDK change runs packaging, everything that uses the SDK, and the app", () => {
+test("an SDK change runs everything that uses the SDK", () => {
   const scope = pr(["sdk/src/index.ts"]);
   assert.equal(scope.inspector, "full");
-  assert.equal(scope.packaging, true);
-  assert.equal(scope.app, true);
+  assert.equal(scope.rest, "full");
 });
 
-test("docs-only runs the docs-reading tests and skips build and the app", () => {
+test("docs-only runs the docs-reading tests and skips build", () => {
   assert.deepEqual(pr(["docs/guide.mdx", "internal-docs/x.md"]), {
     inspector: "docs",
     rest: "full",
-    packaging: false,
-    app: false,
     code: false,
     build: false,
   });

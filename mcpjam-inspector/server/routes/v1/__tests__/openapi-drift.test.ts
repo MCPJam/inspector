@@ -43,6 +43,11 @@ const BODYLESS_WRITES = new Set([
   "post /projects/{projectId}/eval-runs/{runId}/cancel",
   // Same shape on the swarm side, for the same reason.
   "post /projects/{projectId}/goal-runs/{runId}/cancel",
+  // A whole swarm run: the path names it, and a resume takes its goals'
+  // values from the launch record rather than from a body that could change
+  // them.
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume",
   // And the same on readiness. There is nothing to say about a cancellation
   // beyond which run — the executing node learns about it on its next
   // heartbeat, and a body could only be a place to pass options a cancellation

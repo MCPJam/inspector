@@ -163,6 +163,9 @@ import {
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -354,6 +357,9 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -417,6 +423,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Launching spends model credits across a whole fan-out. The Swarms tab puts the journey, its targets and its session count in front of you first; a chat tool would start all of it from an id.",
   cancel_goal_run:
     "The Swarms tab has a Stop control with the run in front of you; a chat tool would cancel by id with none of that context.",
+  launch_swarm_run:
+    "Launching spends model credits on every goal of a swarm run. The swarm run page's Run again starts it with the run in front of you; a chat tool would start every goal from an id.",
+  stop_swarm_run:
+    "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
+  resume_swarm_run:
+    "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by
@@ -525,6 +537,10 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  compile_recorded_app_case:
+    "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
+  summarize_recorded_app_actions:
+    "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",

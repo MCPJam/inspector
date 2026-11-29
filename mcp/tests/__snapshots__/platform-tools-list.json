@@ -197,114 +197,6 @@
     "spendNotice": false
   },
   {
-    "name": "create_mock_server",
-    "annotations": {
-      "title": "Create a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "update_mock_server",
-    "annotations": {
-      "title": "Update a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_mock_server",
-    "annotations": {
-      "title": "Get a mock server",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "patch_mock_server",
-    "annotations": {
-      "title": "Patch one path of a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "refresh_mock_server",
-    "annotations": {
-      "title": "Refresh a mock server from its real server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "open_mock_run",
-    "annotations": {
-      "title": "Open a test run of a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "reset_mock_run",
-    "annotations": {
-      "title": "Reset a test run of a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "close_mock_run",
-    "annotations": {
-      "title": "Close a test run of a mock server",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_mock_forwarding_policy",
-    "annotations": {
-      "title": "Get the mock forwarding policy",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "set_mock_forwarding_policy",
-    "annotations": {
-      "title": "Set the mock forwarding policy",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
     "name": "list_server_accounts",
     "annotations": {
       "title": "List a server's accounts",
@@ -516,319 +408,6 @@
     "name": "get_readiness_report",
     "annotations": {
       "title": "Get a directory readiness report",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "list_directory_flows",
-    "annotations": {
-      "title": "List directory submission flows",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_flow",
-    "annotations": {
-      "title": "Get a directory submission flow",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "create_directory_submission",
-    "annotations": {
-      "title": "Create a directory submission",
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "list_directory_submissions",
-    "annotations": {
-      "title": "List directory submissions",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission",
-    "annotations": {
-      "title": "Get a directory submission",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "update_directory_submission",
-    "annotations": {
-      "title": "Save answers to a directory submission",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "delete_directory_submission",
-    "annotations": {
-      "title": "Delete a directory submission",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "start_directory_submission_run",
-    "annotations": {
-      "title": "Run a directory submission's checks",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_results",
-    "annotations": {
-      "title": "Get a directory submission's results",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "create_reviewer_attempt",
-    "annotations": {
-      "title": "Start a reviewer sign-in attempt",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "list_reviewer_attempts",
-    "annotations": {
-      "title": "List reviewer sign-in attempts",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_reviewer_attempt",
-    "annotations": {
-      "title": "Get a reviewer sign-in attempt",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "resume_reviewer_attempt",
-    "annotations": {
-      "title": "Resume a reviewer sign-in attempt",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "cancel_reviewer_attempt",
-    "annotations": {
-      "title": "Cancel a reviewer sign-in attempt",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_handoff",
-    "annotations": {
-      "title": "Get a directory submission's handoff summary",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "list_directory_submission_findings",
-    "annotations": {
-      "title": "List a directory submission's findings",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_finding",
-    "annotations": {
-      "title": "Get one directory submission finding",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "export_directory_submission",
-    "annotations": {
-      "title": "Export a directory submission",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "list_directory_submission_events",
-    "annotations": {
-      "title": "List a directory submission's events",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "record_directory_submission_status",
-    "annotations": {
-      "title": "Record a directory submission's status",
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "record_directory_submission_snapshot",
-    "annotations": {
-      "title": "Record a directory submission snapshot",
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "import_directory_finding",
-    "annotations": {
-      "title": "Import what a directory said",
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_test_plan",
-    "annotations": {
-      "title": "Get a directory submission's test plan",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "draft_directory_submission_test_plan",
-    "annotations": {
-      "title": "Draft a directory submission's test plan",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "save_directory_submission_test_plan",
-    "annotations": {
-      "title": "Save a directory submission's test plan",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_tool_tests",
-    "annotations": {
-      "title": "Get a directory submission's tool tests",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "get_directory_submission_evals",
-    "annotations": {
-      "title": "Get a directory submission's evals",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "set_directory_submission_evals",
-    "annotations": {
-      "title": "Link a directory submission's evals",
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "import_directory_submission_test_cases",
-    "annotations": {
-      "title": "Import a plugin's test cases into a directory submission's evals",
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true
-    },
-    "spendNotice": false
-  },
-  {
-    "name": "export_directory_submission_test_cases",
-    "annotations": {
-      "title": "Export a directory submission's test cases",
       "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": true
@@ -1378,20 +957,19 @@
     "spendNotice": false
   },
   {
-    "name": "request_session_export",
+    "name": "compile_recorded_app_case",
     "annotations": {
-      "title": "Request an MCPJam session export",
-      "readOnlyHint": false,
+      "title": "Compile a recorded MCP App into an eval case",
+      "readOnlyHint": true,
       "destructiveHint": false,
-      "idempotentHint": false,
       "openWorldHint": false
     },
     "spendNotice": false
   },
   {
-    "name": "get_session_export",
+    "name": "summarize_recorded_app_actions",
     "annotations": {
-      "title": "Get an MCPJam session export",
+      "title": "Summarize persona app actions across goal-run sessions",
       "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": false
@@ -1618,6 +1196,69 @@
       "openWorldHint": true
     },
     "spendNotice": false
+  },
+  {
+    "name": "get_swarm_run",
+    "annotations": {
+      "title": "Get one MCPJam swarm run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "list_swarm_run_sessions",
+    "annotations": {
+      "title": "List the sessions of an MCPJam swarm run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "plan_swarm_run",
+    "annotations": {
+      "title": "Plan an MCPJam swarm run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "launch_swarm_run",
+    "annotations": {
+      "title": "Launch an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
+  },
+  {
+    "name": "stop_swarm_run",
+    "annotations": {
+      "title": "Stop an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "resume_swarm_run",
+    "annotations": {
+      "title": "Resume an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
   },
   {
     "name": "list_swarms",

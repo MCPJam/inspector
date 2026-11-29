@@ -180,7 +180,8 @@ import {
   type HeaderSurface,
 } from "./hooks/useHiddenHeaderServers";
 import { hasDebuggerHeaderServers } from "./lib/debugger-header-servers";
-import { usePostHog, useFeatureFlagEnabled } from "posthog-js/react";
+import { usePostHog } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { usePostHogIdentify } from "./hooks/usePostHogIdentify";
 import { useSessionRecordingPathGuard } from "./hooks/useSessionRecordingPathGuard";
 import { useSessionPrivacy } from "./hooks/useSessionPrivacy";

@@ -1,3 +1,5 @@
+import type { RecordedAppTrace } from "../contract/recorded-app-trace.js";
+import type { ClientActionReceipt } from "../contract/client-action-receipt.js";
 import type { PlatformReadinessStartBody } from "./readiness-start-types.js";
 export type {
   PlatformReadinessStartBody,
@@ -61,6 +63,7 @@ import type {
   BrowserAgentResult,
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
+import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -162,6 +165,7 @@ export type PlatformSessionBrowserOperationResult =
   | { url: string; mediaType?: string }
   | { ok: boolean };
 import type { CaseSource } from "../contract/case-source.js";
+import type { InputAnswer } from "../contract/input-answers.js";
 /**
  * Wire DTOs for the MCPJam Platform API (`/api/v1`).
  *
@@ -863,7 +867,16 @@ export interface PlatformChatSessionTraceEvent {
   triggerId?: string;
 }
 
+export interface RecordedAppOpening {
+  promptIndex: number;
+  toolCallIds: string[];
+  arguments?: Record<string, unknown>;
+}
+
 export interface PlatformChatSessionTrace {
+  recordedAppOpening?: RecordedAppOpening;
+  appRecording?: RecordedAppTrace;
+  clientActions?: ClientActionReceipt[];
   projectId?: string | null;
   chatSessionId?: string;
   sessionId: string;
@@ -2486,6 +2499,8 @@ export interface PlatformEvalCaseBase {
   import?: PlatformEvalCaseImportClaim;
   /** Source of an AI-assisted Markdown case. */
   source?: CaseSource;
+  /** What the run answers when a server asks a question mid-run. */
+  inputAnswers?: InputAnswer[];
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -5090,6 +5105,11 @@ export interface PlatformSwarmOverviewRun {
 /** Project-wide roll-up across recent runs. */
 export interface PlatformSwarmOverview {
   runs: PlatformSwarmOverviewRun[];
+  /**
+   * The same runs grouped by swarm run, each with its state. Absent from
+   * servers that predate the grouping.
+   */
+  swarmRuns?: PlatformSwarmOverviewSwarmRun[];
   runsConsidered: number;
   goalCompletion: {
     gradedCount: number;

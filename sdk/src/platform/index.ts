@@ -185,6 +185,10 @@ export type { SessionExportSelectionInput } from "./session-export-client.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export type * from "./mock-types.js";
+export * from "./swarm-run-read-operations.js";
+export type * from "./swarm-run-read-types.js";
+export * from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-types.js";
 
 export {
   computeRunTargets,
@@ -215,6 +219,7 @@ export type {
   PlatformWidgetRender,
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
+  RecordedAppOpening,
   PlatformChatMessage,
   PlatformChatTurn,
   PlatformToolMode,
@@ -1208,3 +1213,5 @@ export type {
   JudgeBacktestReport,
 } from "../contract/judge-backtest.js";
 export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
+
+export * from "./recorded-app-operations.js";

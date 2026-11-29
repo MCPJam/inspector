@@ -10,7 +10,10 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
-import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
+import {
+  compactModelCatalogForModel,
+  HELD_OPERATION_NAMES,
+} from "@mcpjam/sdk/internal/mcp-surface";
 import {
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
@@ -313,6 +316,8 @@ const PLAIN_TOOLS = [
   // Session exports: status, counts and download links, as JSON.
   "request_session_export",
   "get_session_export",
+  "compile_recorded_app_case",
+  "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
   "get_capabilities",
@@ -336,6 +341,12 @@ const PLAIN_TOOLS = [
   "list_goal_run_sessions",
   "launch_goal_run",
   "cancel_goal_run",
+  "get_swarm_run",
+  "list_swarm_run_sessions",
+  "plan_swarm_run",
+  "launch_swarm_run",
+  "stop_swarm_run",
+  "resume_swarm_run",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -517,16 +528,6 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
-      "create_mock_server",
-      "update_mock_server",
-      "get_mock_server",
-      "patch_mock_server",
-      "refresh_mock_server",
-      "open_mock_run",
-      "reset_mock_run",
-      "close_mock_run",
-      "get_mock_forwarding_policy",
-      "set_mock_forwarding_policy",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -548,36 +549,6 @@ describe("platform tool registration", () => {
       "cancel_readiness_run",
       "resume_readiness_run",
       "get_readiness_report",
-      "list_directory_flows",
-      "get_directory_flow",
-      "create_directory_submission",
-      "list_directory_submissions",
-      "get_directory_submission",
-      "update_directory_submission",
-      "delete_directory_submission",
-      "start_directory_submission_run",
-      "get_directory_submission_results",
-      "create_reviewer_attempt",
-      "list_reviewer_attempts",
-      "get_reviewer_attempt",
-      "resume_reviewer_attempt",
-      "cancel_reviewer_attempt",
-      "get_directory_submission_handoff",
-      "list_directory_submission_findings",
-      "get_directory_submission_finding",
-      "export_directory_submission",
-      "list_directory_submission_events",
-      "record_directory_submission_status",
-      "record_directory_submission_snapshot",
-      "import_directory_finding",
-      "get_directory_submission_test_plan",
-      "draft_directory_submission_test_plan",
-      "save_directory_submission_test_plan",
-      "get_directory_submission_tool_tests",
-      "get_directory_submission_evals",
-      "set_directory_submission_evals",
-      "import_directory_submission_test_cases",
-      "export_directory_submission_test_cases",
       "start_conformance_run",
       "get_conformance_run",
       "list_conformance_runs",
@@ -632,6 +603,8 @@ describe("platform tool registration", () => {
       "get_chat_session_trace",
       "request_session_export",
       "get_session_export",
+      "compile_recorded_app_case",
+      "summarize_recorded_app_actions",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -653,6 +626,12 @@ describe("platform tool registration", () => {
       "list_goal_run_sessions",
       "launch_goal_run",
       "cancel_goal_run",
+      "get_swarm_run",
+      "list_swarm_run_sessions",
+      "plan_swarm_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -800,8 +779,10 @@ describe("platform tool registration", () => {
       "import_directory_submission_test_cases",
     ]);
     const names = new Set(registrations.map((registration) => registration.name));
+    // A held tool keeps its claim here for the day it is released.
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
-      expect(names, `${name} is not a registered tool`).toContain(name);
+      const known = names.has(name) || HELD_OPERATION_NAMES.has(name);
+      expect(known, `${name} is neither registered nor held`).toBe(true);
     }
 
     // The ones the directory review named, and the ones the audit moved.
@@ -813,6 +794,9 @@ describe("platform tool registration", () => {
       "run_eval_suite",
       "run_eval_case",
       "launch_goal_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "send_chat_message",
       "update_project",
       "update_project_server",
@@ -1730,5 +1714,49 @@ describe("list_models on this surface", () => {
   it("leaves a payload without items alone", () => {
     const payload = { error: "x" };
     expect(compactModelCatalogForModel(payload)).toBe(payload);
+  });
+});
+
+describe("swarm run launch tools", () => {
+  function registered(name: string): CapturedRegistration {
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext());
+    const registration = registrations.find((entry) => entry.name === name);
+    if (!registration) throw new Error(`${name} is not registered`);
+    return registration;
+  }
+
+  type Schema = { safeParse(value: unknown): { success: boolean } };
+
+  it("lists launch_swarm_run with its idempotency key required", () => {
+    const input = registered("launch_swarm_run").config.inputSchema as Schema;
+    const request = { project: "p1", swarmRun: "sr_1" };
+    // A model retries a call it believes failed: without a key the retry
+    // would start a second swarm run.
+    expect(input.safeParse(request).success).toBe(false);
+    expect(input.safeParse({ ...request, idempotencyKey: "k1" }).success).toBe(
+      true
+    );
+    // The SDK operation itself still takes a launch without one.
+    expect(
+      ALL_OPERATIONS.find(
+        (operation) => operation.name === "launch_swarm_run"
+      )?.inputSchema.safeParse(request).success
+    ).toBe(true);
+  });
+
+  it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
+    expect(registered("plan_swarm_run").config.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: false,
+    });
+    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+      expect(registered(name).config.description, name).toContain(
+        "COSTS MONEY"
+      );
+    }
+    expect(registered("stop_swarm_run").config.description).not.toContain(
+      "COSTS MONEY"
+    );
   });
 });
