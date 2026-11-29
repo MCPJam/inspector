@@ -54,7 +54,7 @@ describe("AuthUpperArea", () => {
     expect(names.slice(-3)).toEqual(["Star", "Sign in", "Create account"]);
   });
 
-  it("keeps guest actions visible and adapts Star to available header width", () => {
+  it("keeps guest actions visible and wraps them in a narrow header", () => {
     const { container } = render(<AuthUpperArea />);
 
     const connect = screen.getByRole("button", { name: "Connect your agent" });
@@ -64,24 +64,25 @@ describe("AuthUpperArea", () => {
     });
 
     expect(container.firstElementChild).toHaveClass(
-      "@container/auth-upper-area",
+      "@max-[650px]/header:contents",
+    );
+    expect(container.firstElementChild?.firstElementChild).toHaveClass(
+      "@max-[650px]/header:hidden",
     );
     expect(connect.parentElement).toHaveClass(
       "gap-2",
-      "@max-[600px]/auth-upper-area:gap-0.5",
+      "@max-[650px]/header:flex-wrap",
+      "@max-[650px]/header:min-w-0",
     );
     expect(star.parentElement).toHaveClass(
       "flex",
-      "@max-[860px]/auth-upper-area:hidden",
+      "@max-[860px]/header:hidden",
     );
     expect(connect).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Sign in" }),
-    ).toHaveClass("px-3", "@max-[600px]/auth-upper-area:px-2");
-    expect(createAccount).toHaveClass(
-      "px-3",
-      "@max-[600px]/auth-upper-area:px-2",
-    );
+    ).toHaveClass("px-3");
+    expect(createAccount).toHaveClass("px-3");
   });
 });
