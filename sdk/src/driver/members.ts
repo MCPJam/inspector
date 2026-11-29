@@ -6,6 +6,7 @@
  * table. Values use the same vocabulary as `exports.list`.
  */
 import type { EvalReportingError } from "../errors.js";
+import type { SuiteFileRunError } from "../suite-file-run/errors.js";
 import type { EvalSuite } from "../EvalSuite.js";
 import type { EvalTest } from "../EvalTest.js";
 import type { HostRunner } from "../HostRunner.js";
@@ -24,15 +25,35 @@ const UNDOCUMENTED = "not-applicable undocumented";
 const AI_SDK = "not-applicable Vercel AI SDK tool objects";
 
 const JS_ERROR = "not-applicable JavaScript Error internals";
+const ENGINE_CODE =
+  "not-applicable shadowed by DriverError.code; read engine_code";
 
 export const memberClassifications = {
+  SuiteFileRunError: {
+    instance: {
+      category: PYTHON,
+      cause: JS_ERROR,
+      code: ENGINE_CODE,
+      details: PYTHON,
+      message: PYTHON,
+      name: PYTHON,
+      partialResult: PYTHON,
+      phase: PYTHON,
+      stack: JS_ERROR,
+    } satisfies Classified<SuiteFileRunError>,
+    static: {
+      captureStackTrace: JS_ERROR,
+      prepareStackTrace: JS_ERROR,
+      stackTraceLimit: JS_ERROR,
+    } satisfies Statics<typeof SuiteFileRunError>,
+  },
   EvalReportingError: {
     instance: {
       attemptCount: PYTHON,
       cause: JS_ERROR,
       // Python's DriverError.code is the driver protocol's code; the engine's
       // code arrives in `.data["code"]`.
-      code: "not-applicable shadowed by DriverError.code; see .data",
+      code: ENGINE_CODE,
       endpoint: PYTHON,
       isBillingLimitReached: PYTHON,
       isReportingBackendIncompatible: PYTHON,
@@ -63,7 +84,7 @@ export const memberClassifications = {
       precision: PYTHON,
       recall: PYTHON,
       run: PYTHON,
-      runWithClient: DEFERRED,
+      runWithClient: PYTHON,
       size: PYTHON,
       subset: UNDOCUMENTED,
       truePositiveRate: PYTHON,
@@ -102,7 +123,7 @@ export const memberClassifications = {
     instance: {
       getApiKey: UNDOCUMENTED,
       getHostPolicy: UNDOCUMENTED,
-      getHostSnapshot: DEFERRED,
+      getHostSnapshot: PYTHON,
       getLastResult: UNDOCUMENTED,
       getMaxSteps: UNDOCUMENTED,
       getModel: UNDOCUMENTED,
@@ -110,7 +131,7 @@ export const memberClassifications = {
       getParsedProvider: UNDOCUMENTED,
       getPromptHistory: UNDOCUMENTED,
       getReasoningEffort: PYTHON,
-      getServerReplayConfigs: DEFERRED,
+      getServerReplayConfigs: PYTHON,
       getSystemPrompt: UNDOCUMENTED,
       getTemperature: UNDOCUMENTED,
       getTools: UNDOCUMENTED,
@@ -158,7 +179,7 @@ export const memberClassifications = {
       getPrompt: PYTHON,
       getServerCapabilities: UNDOCUMENTED,
       getServerConfig: UNDOCUMENTED,
-      getServerReplayConfigs: DEFERRED,
+      getServerReplayConfigs: PYTHON,
       getServerSkill: UNDOCUMENTED,
       getServerSkillResult: UNDOCUMENTED,
       getServerSummaries: UNDOCUMENTED,

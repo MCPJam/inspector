@@ -1,3 +1,5 @@
+import { toWire } from "./wire.js";
+
 /**
  * Stable error codes the driver puts on JSON-RPC errors. Clients (the Python
  * SDK) key their exception classes on these numbers, so they never change
@@ -55,7 +57,7 @@ export function toRpcError(error: unknown): {
   }
   const err = error instanceof Error ? error : new Error(String(error));
   const code = (err as { code?: unknown }).code;
-  const fields = scalarFields(err);
+  const fields = ownFields(err);
   return {
     code: DriverErrorCode.EngineError,
     message: err.message,
@@ -68,20 +70,17 @@ export function toRpcError(error: unknown): {
 }
 
 /**
- * An engine error's own scalar fields (`EvalReportingError.statusCode`,
- * `isBillingLimitReached` and the like), so the client can expose them.
+ * An engine error's own fields (`EvalReportingError.statusCode`,
+ * `SuiteFileRunError.phase` and `details`, and the like), as JSON, so the
+ * client can expose them.
  */
-function scalarFields(err: Error): Record<string, string | number | boolean> {
-  const fields: Record<string, string | number | boolean> = {};
+function ownFields(err: Error): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(err)) {
-    if (key === "code" || key === "cause") continue;
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      fields[key] = value;
+    if (key === "code" || key === "cause" || typeof value === "function") {
+      continue;
     }
+    fields[key] = toWire(value);
   }
   return fields;
 }

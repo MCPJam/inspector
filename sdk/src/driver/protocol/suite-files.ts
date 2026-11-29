@@ -1,0 +1,135 @@
+import { z } from "zod";
+
+import type { EvalSuiteClientOptions } from "../../saved-client-runner.js";
+import type {
+  RunSuiteFileOptions,
+  SuiteFileServerBinding,
+} from "../../suite-file-run/types.js";
+import {
+  callbackRef,
+  handleRef,
+  type Expect,
+  type KeysCovered,
+} from "./common.js";
+import { evalSuiteRunOptions } from "./evals.js";
+import { serverConfig } from "./mcp-client-manager.js";
+
+const binding = z
+  .object({ config: serverConfig, source: z.string().optional() })
+  .strict()
+  .meta({ id: "SuiteFileServerBinding" });
+
+type _BindingKeys = Expect<
+  KeysCovered<z.infer<typeof binding>, SuiteFileServerBinding, never>
+>;
+
+export const runSuiteFileOptions = z
+  .object({
+    servers: z.record(z.string(), binding),
+    caseIds: z.array(z.string()).optional(),
+    /**
+     * `resolveMcpjam` stays out: it answers with a JavaScript `getAuth`
+     * function. MCPJam identity comes from `MCPJAM_API_KEY`, as for the CLI.
+     */
+    inference: z
+      .object({
+        mode: z.enum(["auto", "byok", "mcpjam"]).optional(),
+        providerKeys: z.record(z.string(), z.string()).optional(),
+        baseUrls: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .meta({ id: "SuiteFileInferenceOptions" }),
+    hostTemplateId: z.string().optional(),
+    importApprovals: z
+      .array(z.object({ caseId: z.string(), reason: z.string() }).strict())
+      .optional(),
+    concurrency: z.number().int().positive().optional(),
+    iterationTimeoutMs: z.number().int().positive().optional(),
+    maxSteps: z.number().int().positive().optional(),
+    setupTimeoutMs: z.number().int().positive().optional(),
+    /** Called with each setup, case and iteration event; not waited on. */
+    onProgress: callbackRef.optional(),
+  })
+  .strict()
+  .meta({ id: "RunSuiteFileOptions" });
+
+/**
+ * Not carried: `signal` can't cross a process boundary; `surface` and
+ * `clientVersion` label the caller for telemetry, and the driver sets them.
+ */
+type _RunSuiteFileKeys = Expect<
+  KeysCovered<
+    z.infer<typeof runSuiteFileOptions>,
+    RunSuiteFileOptions,
+    "signal" | "surface" | "clientVersion"
+  >
+>;
+
+const clientOptions = z
+  .object({
+    client: z.union([z.string(), z.array(z.string())]),
+    projectId: z.string(),
+    apiKey: z.string(),
+    /** A handle from `MCPClientManager.new`. */
+    manager: handleRef,
+    baseUrl: z.string().optional(),
+  })
+  .strict()
+  .meta({ id: "EvalSuiteClientOptions" });
+
+type _ClientKeys = Expect<
+  KeysCovered<z.infer<typeof clientOptions>, EvalSuiteClientOptions, never>
+>;
+
+const record = z.record(z.string(), z.unknown());
+const query = {
+  params: z.object({ self: handleRef }).strict(),
+  result: z.unknown(),
+};
+
+export const suiteFileMethods = {
+  /**
+   * The result's `report` comes back as `{ handle, data }`: the renderers
+   * below are methods on that handle, so the engine renders its own report.
+   */
+  "functions.runSuiteFile": {
+    params: z
+      .object({ sourceText: z.string(), options: runSuiteFileOptions })
+      .strict(),
+    result: z.unknown(),
+  },
+  "StructuredRunReport.renderJson": query,
+  "StructuredRunReport.renderJunitXml": query,
+  "StructuredRunReport.renderHtml": query,
+  "StructuredRunReport.formatLocalSummary": query,
+  "functions.traceMessagePartIndicatesToolFailure": {
+    params: z.object({ part: z.unknown() }).strict(),
+    result: z.boolean(),
+  },
+  /** Validated against the engine's own score and snapshot schemas. */
+  "functions.allGatingScorersPassed": {
+    params: z.object({ scores: z.array(record), config: record }).strict(),
+    result: z.unknown(),
+  },
+  "HostRunner.getHostSnapshot": query,
+  "HostRunner.getServerReplayConfigs": query,
+  "MCPClientManager.getServerReplayConfigs": query,
+  /** Runs the suite with a saved client's settings, fetched from MCPJam. */
+  "EvalSuite.runWithClient": {
+    params: z
+      .object({
+        self: handleRef,
+        client: clientOptions,
+        options: evalSuiteRunOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+} as const;
+
+/** Compile-time drift checks; see `KeysCovered`. */
+export type SuiteFileDriftChecks = [
+  _BindingKeys,
+  _RunSuiteFileKeys,
+  _ClientKeys,
+];

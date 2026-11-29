@@ -13,6 +13,7 @@ from .._api import HostExecutor as AsyncHostExecutor
 from .._api import HostRunner as AsyncHostRunner
 from .._api import MCPClientManager as AsyncMCPClientManager
 from .._api import PromptResult as AsyncPromptResult
+from ..suite_files import StructuredRunReport as AsyncStructuredRunReport
 from .._api import ToolList as AsyncToolList
 from .._api import ServerConfig
 from .._generated.protocol import (
@@ -22,6 +23,7 @@ from .._generated.protocol import (
     EvalRunReporterAddFromPromptOverrides,
     EvalRunReporterInput,
     EvalRunReporterRecordFromPromptOverrides,
+    EvalSuiteClientOptions,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
@@ -40,6 +42,7 @@ from .._generated.protocol import (
     PromptResultData,
     ReportEvalResultsInput,
     RequestOptions,
+    RunSuiteFileOptions,
     RunToEvalResultsOptions,
     SuiteRunToEvalResultsOptions,
     SupportedReasoningEffortsInput,
@@ -47,6 +50,7 @@ from .._generated.protocol import (
     ToolCall,
     UploadEvalArtifactInput,
 )
+from .._generated.protocol import all_gating_scorers_passed as _async_all_gating_scorers_passed
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
@@ -55,7 +59,11 @@ from .._generated.protocol import release_mcpjam_model_leases as _async_release_
 from .._generated.protocol import report_eval_results as _async_report_eval_results
 from .._generated.protocol import report_eval_results_safely as _async_report_eval_results_safely
 from .._generated.protocol import resolve_match_options as _async_resolve_match_options
+from ..suite_files import run_suite_file as _async_run_suite_file
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
+from .._generated.protocol import (
+    trace_message_part_indicates_tool_failure as _async_trace_message_part_indicates_tool_failure,
+)
 from ..reporting import upload_eval_artifact as _async_upload_eval_artifact
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
@@ -195,6 +203,14 @@ class EvalSuite(SyncObject[AsyncEvalSuite]):
         """Calls ``EvalSuite.run`` on the driver."""
         return self._run(self._mcpjam_async.run(self._remote(executor), options))
 
+    def run_with_client(
+        self,
+        client: EvalSuiteClientOptions | Mapping[str, Any],
+        options: EvalSuiteRunOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``EvalSuite.runWithClient`` on the driver."""
+        return self._run(self._mcpjam_async.run_with_client(client, options))
+
     def size(self) -> int:
         return self._mcpjam_async.size()
 
@@ -294,9 +310,17 @@ class HostRunner(SyncObject[AsyncHostRunner]):
         driver = default_driver_sync()
         super().__init__(AsyncHostRunner(config, driver=driver), driver)
 
+    def get_host_snapshot(self) -> Any:
+        """Calls ``HostRunner.getHostSnapshot`` on the driver."""
+        return self._run(self._mcpjam_async.get_host_snapshot())
+
     def get_reasoning_effort(self) -> Any:
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
         return self._run(self._mcpjam_async.get_reasoning_effort())
+
+    def get_server_replay_configs(self) -> Any:
+        """Calls ``HostRunner.getServerReplayConfigs`` on the driver."""
+        return self._run(self._mcpjam_async.get_server_replay_configs())
 
     def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> PromptResult:
         """Calls ``HostExecutor.run`` on the driver."""
@@ -353,6 +377,10 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     ) -> Any:
         """Calls ``MCPClientManager.getPrompt`` on the driver."""
         return self._run(self._mcpjam_async.get_prompt(server_id, params, options))
+
+    def get_server_replay_configs(self) -> Any:
+        """Calls ``MCPClientManager.getServerReplayConfigs`` on the driver."""
+        return self._run(self._mcpjam_async.get_server_replay_configs())
 
     def get_tools(self, server_ids: list[str] | None = None) -> ToolList:
         """Calls ``MCPClientManager.getTools`` on the driver."""
@@ -509,6 +537,30 @@ class PromptResult(SyncObject[AsyncPromptResult]):
         return self._mcpjam_async.total_tokens()
 
 
+class StructuredRunReport(SyncObject[AsyncStructuredRunReport]):
+    """A suite-file run's report. ``data`` holds it as the engine validated it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def format_local_summary(self) -> Any:
+        """Calls ``StructuredRunReport.formatLocalSummary`` on the driver."""
+        return self._run(self._mcpjam_async.format_local_summary())
+
+    def render_html(self) -> Any:
+        """Calls ``StructuredRunReport.renderHtml`` on the driver."""
+        return self._run(self._mcpjam_async.render_html())
+
+    def render_json(self) -> Any:
+        """Calls ``StructuredRunReport.renderJson`` on the driver."""
+        return self._run(self._mcpjam_async.render_json())
+
+    def render_junit_xml(self) -> Any:
+        """Calls ``StructuredRunReport.renderJunitXml`` on the driver."""
+        return self._run(self._mcpjam_async.render_junit_xml())
+
+
 class ToolList(SyncObject[AsyncToolList]):
     """Tools from ``MCPClientManager.get_tools``; pass it to ``HostRunner``."""
 
@@ -524,6 +576,11 @@ class ToolList(SyncObject[AsyncToolList]):
 
     def names(self) -> list[str]:
         return self._mcpjam_async.names()
+
+
+def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingScorersPassed`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_all_gating_scorers_passed(scores, config)).result()
 
 
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
@@ -580,9 +637,19 @@ def resolve_match_options(
     return default_driver_sync().run_coroutine(_async_resolve_match_options(suite, test_case, run_override)).result()
 
 
+def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
+    """Runs a suite file's cases locally and decides them with the v2 verdict policy."""
+    return default_driver_sync().run_coroutine(_async_run_suite_file(source_text, options)).result()
+
+
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
     return default_driver_sync().run_coroutine(_async_supported_reasoning_efforts(input)).result()
+
+
+def trace_message_part_indicates_tool_failure(part: Any) -> Any:
+    """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_trace_message_part_indicates_tool_failure(part)).result()
 
 
 def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
@@ -602,7 +669,9 @@ __all__ = [
     "HostRunner",
     "MCPClientManager",
     "PromptResult",
+    "StructuredRunReport",
     "ToolList",
+    "all_gating_scorers_passed",
     "create_custom_provider",
     "evaluate_tool_calls",
     "parse_llm_string",
@@ -611,6 +680,8 @@ __all__ = [
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_suite_file",
     "supported_reasoning_efforts",
+    "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
 ]

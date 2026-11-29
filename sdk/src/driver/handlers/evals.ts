@@ -20,7 +20,7 @@ type RunOptionParams = {
 };
 
 /** Turns the run options' callbacks into hooks the engine doesn't wait on. */
-function runOptions<T extends RunOptionParams>(
+export function runOptions<T extends RunOptionParams>(
   ctx: DriverContext,
   { onProgress, onFailure, ...rest }: T
 ) {

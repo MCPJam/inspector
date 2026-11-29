@@ -30,6 +30,7 @@ type Schema = {
 type Protocol = {
   protocolVersion: string;
   methods: Record<string, { params: Schema; result: Schema }>;
+  constants?: Record<string, unknown>;
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -275,6 +276,7 @@ export function generate(protocol: Protocol): string {
     "# ruff: noqa: E501",
     "from __future__ import annotations",
     "",
+    "import json as _json",
     "from collections.abc import Callable, Mapping, Sequence",
     "from typing import Any, Literal",
     "",
@@ -292,6 +294,10 @@ export function generate(protocol: Protocol): string {
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
     ...[...unionAliases.values()].map((alias) => `${alias}\n\n`),
     ...methodClasses.map((source) => `${source}\n\n`),
+    ...Object.entries(protocol.constants ?? {}).map(
+      ([name, value]) =>
+        `#: \`\`${name}\`\` from \`\`@mcpjam/sdk\`\`, as data.\n${name}: Any = _json.loads(${JSON.stringify(JSON.stringify(value))})\n\n`
+    ),
     "#: The module-level functions above; the sync API mirrors each one.",
     `FUNCTIONS = (${functionNames.map((name) => JSON.stringify(name)).join(", ")}${functionNames.length === 1 ? "," : ""})`,
   ]
