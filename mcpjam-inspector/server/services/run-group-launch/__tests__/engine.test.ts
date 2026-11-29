@@ -285,7 +285,6 @@ describe("the launch", () => {
     expect(fakes.callsTo("finish")[0]).toMatchObject({
       bearer: RUN_BEARER,
       args: {
-        kind: "swarm",
         runGroupId: "sr_new",
         generation: 1,
         state: "launched",
@@ -451,7 +450,7 @@ describe("the launch", () => {
     await vi.waitFor(() =>
       expect(env.fakes.callsTo("heartbeat")[0]).toMatchObject({
         bearer: RUN_BEARER,
-        args: { kind: "swarm", runGroupId: "sr_new", generation: 1 },
+        args: { runGroupId: "sr_new", generation: 1 },
       }),
     );
     env.launcher.release("b");
@@ -656,7 +655,7 @@ describe("replays and resuming", () => {
     expect(outcome.status).toBe(202);
     expect(env.fakes.callsTo("resume")[0]).toMatchObject({
       bearer: REQUEST_BEARER,
-      args: { kind: "swarm", projectId: "project-1", runGroupId: "sr_new" },
+      args: { projectId: "project-1", runGroupId: "sr_new" },
     });
     expect(env.launcher.keys()).toEqual(["b", "c"]);
     expect(env.fakes.lastFinish()).toMatchObject({ state: "launched" });
