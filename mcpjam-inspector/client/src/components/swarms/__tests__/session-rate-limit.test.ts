@@ -94,7 +94,7 @@ describe("describeSwarmAttemptFailure", () => {
           "Your provider",
         ),
       ).toMatchObject({
-        title: "Couldn't confirm sponsorship",
+        title: "Couldn't complete the session",
         oneLine: message,
         nextSteps: [],
         rawMessage: message,

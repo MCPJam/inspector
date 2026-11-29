@@ -222,7 +222,6 @@ export function describeSwarmAttemptFailure(
   if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
     return {
       ...fallback,
-      title: "Couldn't confirm sponsorship",
       oneLine:
         info.message === SPONSORSHIP_REJECTED_MESSAGE
           ? SPONSORSHIP_REJECTED_MESSAGE
