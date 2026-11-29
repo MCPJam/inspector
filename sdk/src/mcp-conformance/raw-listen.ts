@@ -279,6 +279,8 @@ export async function observeListenStream(
     requestedFilter: options.filter,
   };
 
+  ctx.recorder?.recordResponseHeaders(LISTEN_METHOD, base.headers);
+
   if (!base.contentType.includes("text/event-stream") || !response.body) {
     let text = "";
     try {

@@ -192,6 +192,9 @@ export type {
   PlatformExportDestinationTest,
 } from "./export-destination-types.js";
 export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
+export * from "./mock-operations.js";
+export * from "./mock-run-operations.js";
+export type * from "./mock-types.js";
 
 export {
   computeRunTargets,

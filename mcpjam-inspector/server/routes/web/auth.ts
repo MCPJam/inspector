@@ -1,6 +1,5 @@
 import type { chatPreparationRequest } from "../../services/chat-turn/resolve-chat-turn.js";
 import { bindWarmApprovalConnection } from "../../utils/harness/warm-approval-binding";
-import { hostedWarmAgentEnabled } from "../../utils/harness/harness-flags";
 import { setManagerResourceSnapshots, setManagerResourceHostConfig, type ManagerResourceSnapshot } from "../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../shared/task-owner.js";
 import {
@@ -59,6 +58,7 @@ import type {
 } from "@mcpjam/sdk";
 import { HOSTED_MODE, WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { observeConnectionFetch } from "../../services/connection-failure-context.js";
+import { reportToolProgress } from "../../services/chat-turn/tool-notifications.js";
 import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
 import { hostedMcpBackpressureFetch } from "../../utils/mcp-backpressure.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
@@ -158,6 +158,8 @@ import {
 import { getConfidentialCimdProviderForOrg } from "../../services/xaa-confidential-cimd.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
+import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
+import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
   deliveryContractHeaders,
   hostedCredentialDeliveryHeaders,
@@ -310,6 +312,8 @@ export const toolsExecuteSchema = projectServerSchema
   .extend({
     toolName: z.string().min(1),
     parameters: z.record(z.string(), z.unknown()).default({}),
+    // Makes a retried write to a mock's records apply once (1 to 256 characters).
+    operationKey: z.string().min(1).max(256).optional(),
     taskOptions: taskOptionsSchema.optional(),
     // Extension wire: the client only declares that a task response is
     // acceptable; the server decides whether to create one.
@@ -573,6 +577,8 @@ export type ConvexAuthorizeResponse = {
     authMethod?: "auto" | "oauth" | "xaa" | "bearer" | "none";
     registrationMode?: "auto" | "preregistered" | "cimd" | "dcr";
     xaaClientAuth?: "none" | "private_key_jwt";
+    /** Present for a mock server's id: dial it in process, whatever its address says. */
+    mock?: MockAuthorizeEntry;
   };
   internalLogContext?: InternalLogContext;
 };
@@ -584,6 +590,8 @@ export type ClientSafeAuthorizeResponse = Omit<
 
 type AuthorizedServerConfigHolder = {
   serverConfig: ConvexAuthorizeResponse["serverConfig"];
+  /** For a mock's id, the grant. */
+  oauthAccessToken?: string | null;
 };
 
 export type ConvexBatchAuthorizeFailure = {
@@ -1267,6 +1275,8 @@ export function toHttpConfig(
    * function — is the reachability gate.
    */
   pluginRuntime?: PluginStdioHttpTarget,
+  /** The dialer's own auth context, for a mock's id; see `utils/mock-servers.ts`. */
+  mockDial?: MockDial,
 ): HttpServerConfig {
   if (authResponse.serverConfig.transportType !== "http") {
     if (pluginRuntime) {
@@ -1353,7 +1363,7 @@ export function toHttpConfig(
     headers["Authorization"] = `Bearer ${oauthAccessToken}`;
   }
 
-  return {
+  const config: HttpServerConfig = {
     url: authResponse.serverConfig.url,
     capabilities: clientCapabilities,
     clientCapabilities: clientCapabilities,
@@ -1414,6 +1424,8 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  // A mock's saved address is a placeholder: dial the mock route instead.
+  return dialMockOr(config, authResponse, { timeoutMs, clientCapabilities, initializePins }, mockDial);
 }
 
 export interface AuthorizedManagerResult {
@@ -1789,6 +1801,13 @@ export async function createAuthorizedManager(
      * bench, simulations and other automated runs are MCPJam's own traffic.
      */
     observeFeatures?: boolean;
+    /**
+     * Leave out the card's progress handler. It replaces the SDK client's own
+     * progress dispatch, so a caller's per-call `onprogress` never fires on a
+     * manager that has it; a mock's forward needs that callback to pass a
+     * real tool's progress on.
+     */
+    ownsProgress?: boolean;
   },
 ): Promise<AuthorizedManagerResult> {
   const serverNamesById =
@@ -1845,6 +1864,19 @@ export async function createAuthorizedManager(
       accessVersion: options?.accessVersion,
     },
   );
+  // A mock's dialer authorizes it again for a fresh grant.
+  const mockDialFor = (serverId: string): MockDial => ({
+    caller,
+    bearerToken: bearerNow(bearerToken),
+    projectId,
+    xaaIssuer: options?.xaaIssuer,
+    reauthorize: async () =>
+      (await authorizeBatch(caller, bearerNow(bearerToken), projectId, [serverId], {
+        accessScope: options?.accessScope,
+        scenarioId: options?.scenarioId,
+        accessVersion: options?.accessVersion,
+      })).results[serverId],
+  });
   // An uploaded account's token is read again when a refresh can't renew it
   // (`uploaded-account-recovery.ts`).
   const uploadedRecoveries = uploadedAccountRecoveries((id, connectionId) => {
@@ -2801,6 +2833,7 @@ export async function createAuthorizedManager(
             connectOnUnauthorized,
             effectiveInitializePins,
             pluginRuntime,
+            mockDialFor(serverId),
           ),
         ] as const;
       } catch (error) {
@@ -2962,7 +2995,13 @@ export async function createAuthorizedManager(
           id,
           {
             ...connectionConfig,
-            baseFetch: observeConnectionFetch(withServerCheckSignal(fetchFn)),
+            // A mock dialed at its address marks its calls on a response header.
+            baseFetch: carryMockTransport(
+              config,
+              observeConnectionFetch(
+                observeMockAnswered(withServerCheckSignal(fetchFn)),
+              ),
+            ),
           },
         ],
       ];
@@ -3008,6 +3047,10 @@ export async function createAuthorizedManager(
         }
       : {}),
     httpLogger: options?.httpLogger,
+    // Sends a progress token with each tool call, and hands what comes back to the call's card.
+    ...(options?.ownsProgress
+      ? {}
+      : { progressHandler: (event) => void reportToolProgress(event) }),
     retryPolicy: INSPECTOR_MCP_RETRY_POLICY,
     extensionRequestHandlers: options?.extensionRequestHandlers,
     // THE FIX FOR MJ-001. Every server in this batch carries a URL a caller
@@ -3083,7 +3126,8 @@ export async function createAuthorizedManager(
     setManagerConnections(manager, connectionsByServerId);
   setManagerAuthorizedCredentials(manager, Object.fromEntries(Object.entries(batch.results).flatMap(([serverId, auth]) => auth.ok && auth.oauthCredentialId ? [[serverId, auth.oauthCredentialId]] : [])));
   const resourceSnapshots = new Map<string, ManagerResourceSnapshot>();
-  const bindWarmAccounts = hostedWarmAgentEnabled(batch.organizationId ?? undefined);
+  // Warm reuse needs the organization the backend verified (`admitWarmChatManager`).
+  const bindWarmAccounts = Boolean(batch.organizationId);
   for (const [key, config] of connectionEntries) {
     const connection = connectionsByKey.get(key);
     const serverId = connection?.serverId ?? key;
