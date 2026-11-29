@@ -3214,6 +3214,8 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // Public pages render without the app's startup screens.
+  const skipsAppStartup = isHostedChatRoute || isCaniuseSite;
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
@@ -3998,7 +4000,7 @@ export default function App() {
     activeTab === "home" || activeTab === "servers" || activeTab === "clients";
   const shouldHoldHostedDefaultRouteForAuth =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isHostedDefaultRoute &&
     hostedShellGateState === "auth-loading";
   // Auth is done and nobody is signed in: the guest was refused, its
@@ -4010,7 +4012,7 @@ export default function App() {
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     activeTab === "home" &&
     effectiveHostedShellGateState === "ready" &&
     !isSettledSignedOut &&
@@ -6361,7 +6363,7 @@ export default function App() {
     return <LoadingScreen />;
   }
 
-  if (isLoading && !isHostedChatRoute && !isFirstRunOAuthReturnActive) {
+  if (isLoading && !skipsAppStartup && !isFirstRunOAuthReturnActive) {
     return <StartupScreen />;
   }
 
@@ -6380,7 +6382,7 @@ export default function App() {
   }
 
   if (
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isAuthenticated &&
     !isFirstRunOAuthReturnActive &&
     (currentUser === undefined ||

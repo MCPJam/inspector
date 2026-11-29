@@ -511,6 +511,10 @@ function buildRouteChildren() {
   //    wrong project's screen can never flash.
   const legacyChildren = projectRoutes.map((route) => {
     const rendered = elementFor(route);
+    // caniuse.dev's root is the public Compare page; it has no project.
+    if (route.path === "/" && isCaniuseLandingHost(window.location.hostname)) {
+      return routeChildFor(route, rendered);
+    }
     if (rendered.loader) {
       // A redirect renders nothing of its own, so there is nothing to hold
       // back: let it rewrite the path, and the normalizer for the target

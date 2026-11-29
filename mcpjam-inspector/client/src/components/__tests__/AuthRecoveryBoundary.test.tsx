@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   convexAuth: { isLoading: false, isAuthenticated: false },
   refusal: null as null | { until: number; reason: "guest_access_disabled" },
+  caniuse: false,
 }));
 
 vi.mock("convex/react", () => ({ useConvexAuth: () => state.convexAuth }));
@@ -16,6 +17,10 @@ vi.mock("../session-refresh-banner", () => ({
 }));
 vi.mock("../guest-session-refused-banner", () => ({
   GuestSessionRefusedBanner: () => <div data-testid="guest-refused-banner" />,
+}));
+vi.mock("@/lib/vanity-landing-hosts", () => ({
+  isCaniuseLandingHost: () => state.caniuse,
+  shouldSkipGuestSession: () => state.caniuse,
 }));
 vi.mock("@/lib/error-reporting", () => ({ reportCaught: vi.fn() }));
 vi.mock("@/lib/PosthogUtils", () => ({ detectPlatform: () => "web" }));
@@ -47,6 +52,7 @@ describe("AuthRecoveryBoundary", () => {
   beforeEach(() => {
     state.convexAuth = { isLoading: false, isAuthenticated: false };
     state.refusal = null;
+    state.caniuse = false;
     resetStartupStatusForTests();
     useSessionRefreshStore.setState({
       status: "idle",
@@ -79,6 +85,19 @@ describe("AuthRecoveryBoundary", () => {
     renderBoundary();
     expect(screen.queryByTestId("startup-recovery-card")).toBeNull();
     expect(screen.getByText("Loading")).toBeInTheDocument();
+  });
+
+  it("shows nothing instead of the spinner on caniuse.dev while auth loads", () => {
+    state.caniuse = true;
+    state.convexAuth = { isLoading: true, isAuthenticated: false };
+    const { container } = renderBoundary();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders caniuse.dev for a signed-out visitor without a guest", () => {
+    state.caniuse = true;
+    renderBoundary();
+    expect(screen.getByTestId("app")).toBeInTheDocument();
   });
 
   it("renders the app once authenticated", () => {

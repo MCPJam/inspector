@@ -35,6 +35,12 @@ describe("caniuse-meta-tags", () => {
     expect(html).toContain('<meta name="twitter:image"');
   });
 
+  it("paints the page dark before the app loads", () => {
+    const html = getCaniuseMetaTagsHtml();
+    expect(html).toContain('<meta name="color-scheme" content="dark" />');
+    expect(html).toContain("<style>html,body{background:#000}</style>");
+  });
+
   it("uses an absolute HTTPS URL for the OG/Twitter image", () => {
     const html = getCaniuseMetaTagsHtml();
     expect(html).toContain(
