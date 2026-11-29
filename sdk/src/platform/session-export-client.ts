@@ -2,7 +2,7 @@
  * The session export methods of `PlatformApiClient`, kept out of `client.ts`
  * like the server account and directory submission methods.
  */
-import { MockServerClient } from "./mock-client.js";
+import { SwarmRunLaunchClient } from "./swarm-run-launch-client.js";
 import {
   sessionExportsPath,
   type PlatformSessionExport,
@@ -18,7 +18,7 @@ export type SessionExportSelectionInput = {
   sessionIds?: string[];
 };
 
-export abstract class SessionExportClient extends MockServerClient {
+export abstract class SessionExportClient extends SwarmRunLaunchClient {
   /**
    * Ask for an export, or get back your earlier one of the same selection
    * (`reused`). `waitSeconds`, up to 25, waits for it to finish first.
