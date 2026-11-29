@@ -17,7 +17,7 @@ vi.mock("@/components/ui/github-star-button", () => ({
   GitHubStarButton: () => <button type="button">Star</button>,
 }));
 vi.mock("@/components/mcpjam-agent/AgentSidePanelTrigger", () => ({
-  AgentSidePanelTrigger: () => null,
+  AgentSidePanelTrigger: () => <button type="button">Ask</button>,
 }));
 vi.mock("@/components/onboard-agent/OnboardAgentButton", () => ({
   OnboardAgentButton: () => <button type="button">Connect your agent</button>,
@@ -52,5 +52,24 @@ describe("AuthUpperArea", () => {
     render(<AuthUpperArea />);
     const names = screen.getAllByRole("button").map((b) => b.textContent);
     expect(names.slice(-3)).toEqual(["Star", "Sign in", "Create account"]);
+  });
+
+  it("keeps guest actions visible and hides GitHub Star at narrow widths", () => {
+    render(<AuthUpperArea />);
+
+    const connect = screen.getByRole("button", { name: "Connect your agent" });
+    const star = screen.getByRole("button", { name: "Star" });
+    const createAccount = screen.getByRole("button", {
+      name: "Create account",
+    });
+
+    expect(connect.parentElement).toHaveClass("gap-0.5", "sm:gap-2");
+    expect(star.parentElement).toHaveClass("hidden", "sm:flex");
+    expect(connect).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Sign in" }),
+    ).toHaveClass("px-2", "sm:px-3");
+    expect(createAccount).toHaveClass("px-2", "sm:px-3");
   });
 });

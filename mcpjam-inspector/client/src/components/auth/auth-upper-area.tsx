@@ -41,15 +41,18 @@ export function AuthUpperArea({
       ) : (
         <div className="flex-1 min-w-0 h-full pr-2" />
       )}
-      <div className="ml-auto flex items-center gap-2 shrink-0">
+      <div className="ml-auto flex items-center gap-0.5 shrink-0 sm:gap-2">
         <OnboardAgentButton />
         <AgentSidePanelTrigger />
-        <GitHubStarButton location="header" prompt />
+        <div className="hidden sm:flex">
+          <GitHubStarButton location="header" prompt />
+        </div>
         {!user && !isLoading && (
           <>
             <Button
               variant="chrome"
               size="sm"
+              className="px-2 sm:px-3"
               onClick={() => {
                 track("login_button_clicked", { location: "header" });
                 // Remember where they were, so WorkOS returns them to this
@@ -63,6 +66,7 @@ export function AuthUpperArea({
             </Button>
             <Button
               size="sm"
+              className="px-2 sm:px-3"
               onClick={() => {
                 track("sign_up_button_clicked", { location: "header" });
                 // Same return as sign-in: a first-time visitor arriving on a
