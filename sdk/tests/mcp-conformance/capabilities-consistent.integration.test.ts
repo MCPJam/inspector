@@ -8,6 +8,7 @@
  * feature it did not declare (catalog 5.F1).
  */
 
+import { createFixtureHandler } from "../support/dual-era-fixture.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MCPConformanceTest,
@@ -95,12 +96,58 @@ describe("capabilities-consistent on 2025-11-25", () => {
     }
   );
 
-  it("does not fail a declared listing that errors: only 2026-07-28 requires the answer", async () => {
-    const { check } = await run({
+  it("warns on a declared listing that errors on 2025", async () => {
+    const { check, sent } = await run({
       capabilities: { tools: {} },
       listErrors: { "tools/list": -32603 },
     });
 
-    expect(check.status).toBe("passed");
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(sent("tools/list")).toBe(1);
   });
 });
+
+it.each([
+  ["error", "failed"],
+  ["method not found", "failed"],
+  ["missing array", "failed"],
+  ["empty array", "passed"],
+] as const)(
+  "grades the first 2026 tools/list reply: %s",
+  async (reply, status) => {
+    const handler = createFixtureHandler();
+    let attempts = 0;
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds: [ID],
+      readinessIds: [],
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        const response = await handler.fetch(request);
+        if (request.headers.get("Mcp-Method") !== "tools/list") return response;
+        if (++attempts > 1) return response;
+        const body = await response.json();
+        if (reply === "error" || reply === "method not found") {
+          delete body.result;
+          body.error =
+            reply === "error"
+              ? { code: -32603, message: "Listing failed" }
+              : { code: -32601, message: "Method not found: tools/list" };
+        } else if (reply === "missing array") {
+          delete body.result.tools;
+        } else {
+          body.result.tools = [];
+        }
+        return Response.json(body, { headers: response.headers });
+      },
+    }).run();
+    expect(result.checks[0]?.status, result.checks[0]?.error?.message).toBe(
+      status
+    );
+    expect(attempts).toBe(1);
+  }
+);

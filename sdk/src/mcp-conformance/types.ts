@@ -726,6 +726,7 @@ export interface MCPClientCheckContext {
   initializationInfo: ReturnType<MCPClientManager["getInitializationInfo"]>;
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
+  listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
   availableResources: string[];

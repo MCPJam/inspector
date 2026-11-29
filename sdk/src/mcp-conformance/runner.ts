@@ -24,6 +24,7 @@ import {
 import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import {
+  type ListToolsParams,
   listPrompts,
   listResources,
   listTools,
@@ -258,54 +259,6 @@ async function safeListResourceTemplates(
   }
 }
 
-async function safeListTools(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listTools(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      tools: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListPrompts(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listPrompts(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      prompts: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListResources(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listResources(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      resources: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
 async function runClientChecks(
   config: NormalizedMCPConformanceConfig,
   selectedCheckIds: Set<MCPCheckId>,
@@ -430,21 +383,33 @@ async function runClientChecks(
         // A listing that failed is not an empty listing: checks that would
         // call "nothing to test" on an empty one must know the difference.
         const unlisted: SurfaceListing[] = [];
+        const listingErrors = new Map<SurfaceListing, unknown>();
+        async function readListing<T>(
+          listing: SurfaceListing,
+          read: (manager: MCPClientCheckContext["manager"], params: ListToolsParams) => Promise<T>
+        ) {
+          try {
+            return await read(manager, {
+              serverId,
+              signal: config.signal,
+              cacheMode: "bypass",
+              onMethodUnavailable: (error) => listingErrors.set(listing, error),
+            });
+          } catch (error) {
+            listingErrors.set(listing, error);
+            unlisted.push(listing);
+            return undefined;
+          }
+        }
         const [
           toolsResult,
           promptsResult,
           resourcesResult,
           availableResourceTemplates,
         ] = await Promise.all([
-          safeListTools({ manager, serverId }, config.signal, () =>
-            unlisted.push("tools")
-          ),
-          safeListPrompts({ manager, serverId }, config.signal, () =>
-            unlisted.push("prompts")
-          ),
-          safeListResources({ manager, serverId }, config.signal, () =>
-            unlisted.push("resources")
-          ),
+          readListing("tools", listTools),
+          readListing("prompts", listPrompts),
+          readListing("resources", listResources),
           safeListResourceTemplates({ manager, serverId }, config.signal, () =>
             unlisted.push("resourceTemplates")
           ),
@@ -478,6 +443,7 @@ async function runClientChecks(
           config: effectiveConfig,
           initializationInfo,
           connectDurationMs,
+          listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
           availableResources: surface.resourceUris,

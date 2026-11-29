@@ -25,12 +25,6 @@ type Capability = (typeof LISTINGS)[number]["capability"];
 /** What one listing request got back. */
 export type ListingAnswer =
   | { outcome: "listed"; count: number }
-  /**
-   * The server answered with a result the client could not read (a missing
-   * `cacheScope` or `resultType` on 2026-07-28, a listing that is not an
-   * array). It answered, so this check has its answer; the shape is the list
-   * checks' and `wire-schema-valid`'s to grade.
-   */
   | { outcome: "unreadable"; message: string }
   | { outcome: "refused"; code?: number; httpStatus?: number; message: string }
   | { outcome: "no-answer"; message: string };
@@ -55,7 +49,9 @@ function isNoVerdictStatus(status: number): boolean {
 /** `SdkErrorCode.InvalidResult`, matched by its string value. */
 const INVALID_RESULT_CODE = "INVALID_RESULT";
 
-function classify(error: unknown): ListingAnswer {
+function classify(
+  error: unknown
+): Exclude<ListingAnswer, { outcome: "listed" }> {
   const message = errorMessage(error);
   if (isRequestTimeoutError(error)) return { outcome: "no-answer", message };
   if ((error as { code?: unknown } | null)?.code === INVALID_RESULT_CODE) {
@@ -84,12 +80,14 @@ async function ask(
     // The client's own list methods return an empty list for a capability the
     // server did not declare, without sending anything. This asks anyway.
     const result = await ctx.client.requestWithSchema(
-      { method, params: {} } as never,
+      { method, params: {} },
       ANY_RESULT,
-      { timeout: ctx.config.checkTimeout, signal: ctx.config.signal } as never
+      { timeout: ctx.config.checkTimeout, signal: ctx.config.signal }
     );
     const items = (result as Record<string, unknown>)[key];
-    return { outcome: "listed", count: Array.isArray(items) ? items.length : 0 };
+    return Array.isArray(items)
+      ? { outcome: "listed", count: items.length }
+      : { outcome: "unreadable", message: `Expected an array in ${key}` };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
     return classify(error);
@@ -126,43 +124,34 @@ export async function askUndeclaredListings(
   return { answers, mismatches };
 }
 
-/**
- * 2026-07-28 only: a server that declares a capability MUST answer its
- * listing (server/tools.mdx:62, catalog 5.F2). The run's own listing does not
- * say why it came back empty: the client turns Method not found into an empty
- * list, and any other error into a failed listing. So a declared listing that
- * failed or came back empty is asked once more, to see the answer.
- */
-export async function askEmptyDeclaredListings(
+/** Grade the original list attempt, including errors normalized to empty by the client manager. */
+export function gradeDeclaredListings(
   ctx: MCPClientCheckContext,
   caps: Record<string, unknown>
-): Promise<{
-  answers: Record<string, ListingAnswer>;
-  mismatches: string[];
-}> {
+) {
   const answers: Record<string, ListingAnswer> = {};
   const mismatches: string[] = [];
-  const listed: Record<Capability, number> = {
-    tools: ctx.availableTools.length,
-    prompts: ctx.availablePrompts.length,
-    resources: ctx.availableResources.length,
-  };
-  for (const { capability, method, key } of LISTINGS) {
-    if (method === "resources/templates/list") continue;
-    if (!declares(caps, capability)) continue;
-    const failed = ctx.unlisted?.includes(capability) ?? false;
-    if (!failed && listed[capability] > 0) continue;
-    const answer = await ask(ctx, method, key);
+  for (const { capability, method } of LISTINGS) {
+    if (method === "resources/templates/list" || !declares(caps, capability))
+      continue;
+    if (!ctx.listingErrors?.has(capability)) continue;
+
+    const answer = classify(ctx.listingErrors.get(capability));
     answers[method] = answer;
-    if (answer.outcome === "refused") {
-      mismatches.push(
-        `the server advertises capabilities.${capability} but ${method} answered with ${
-          answer.code !== undefined
-            ? `error ${answer.code}`
-            : `HTTP ${answer.httpStatus}`
-        }`
-      );
+    if (answer.outcome === "no-answer") continue;
+    if (ctx.config.era === "legacy") {
+      answers[method] = { outcome: "no-answer", message: answer.message };
+      continue;
     }
+    const reason =
+      answer.outcome === "refused"
+        ? answer.code !== undefined
+          ? `error ${answer.code}`
+          : `HTTP ${answer.httpStatus}`
+        : answer.message;
+    mismatches.push(
+      `the server advertises capabilities.${capability} but ${method} answered with ${reason}`
+    );
   }
   return { answers, mismatches };
 }
@@ -172,7 +161,7 @@ export function firstUnanswered(
   answers: Record<string, ListingAnswer>
 ): { method: string; message: string } | undefined {
   for (const [method, answer] of Object.entries(answers)) {
-    if (answer.outcome === "no-answer") {
+    if (answer.outcome === "no-answer" || answer.outcome === "unreadable") {
       return { method, message: answer.message };
     }
   }

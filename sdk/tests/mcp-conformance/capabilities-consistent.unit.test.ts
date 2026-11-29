@@ -10,7 +10,9 @@ import { describe, expect, it } from "vitest";
 import { CORE_CHECKS } from "../../src/mcp-conformance/checks/core.js";
 import type { MCPClientCheckContext } from "../../src/mcp-conformance/types.js";
 
-const CHECK = CORE_CHECKS.find((entry) => entry.id === "capabilities-consistent")!;
+const CHECK = CORE_CHECKS.find(
+  (entry) => entry.id === "capabilities-consistent"
+)!;
 
 type Answer =
   | { items: number }
@@ -28,6 +30,7 @@ function context(options: {
   era: "legacy" | "modern";
   capabilities: Record<string, unknown>;
   answers?: Record<string, Answer>;
+  listingErrors?: Record<string, Error>;
   listed?: Partial<Record<"tools" | "prompts" | "resources", number>>;
   unlisted?: Array<"tools" | "prompts" | "resources" | "resourceTemplates">;
 }) {
@@ -59,13 +62,19 @@ function context(options: {
       if ("httpStatus" in answer) {
         throw Object.assign(
           new Error(`Error POSTing to endpoint (HTTP ${answer.httpStatus})`),
-          { code: "CLIENT_HTTP_NOT_IMPLEMENTED", data: { status: answer.httpStatus } }
+          {
+            code: "CLIENT_HTTP_NOT_IMPLEMENTED",
+            data: { status: answer.httpStatus },
+          }
         );
       }
       return {
-        [keyOf[request.method]]: Array.from({ length: answer.items }, (_, i) => ({
-          name: `item-${i}`,
-        })),
+        [keyOf[request.method]]: Array.from(
+          { length: answer.items },
+          (_, i) => ({
+            name: `item-${i}`,
+          })
+        ),
       };
     },
   };
@@ -80,6 +89,7 @@ function context(options: {
     availablePrompts: names(options.listed?.prompts),
     availableResources: names(options.listed?.resources),
     availableResourceTemplates: [],
+    listingErrors: new Map(Object.entries(options.listingErrors ?? {})),
     unlisted: options.unlisted ?? [],
   } as unknown as MCPClientCheckContext;
   return { ctx, sent };
@@ -191,7 +201,7 @@ describe("capabilities-consistent: a listing MCPJam got no answer to (5.W1)", ()
       "could-not-run",
     ]);
     expect(noAnswer.result.error?.message).toMatch(
-      /^prompts\/list got no answer to compare with the declaration/
+      /^prompts\/list got no usable list to compare with the declaration/
     );
   });
 
@@ -219,7 +229,8 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
         capabilities: ALL,
         listed,
         unlisted: [...unlisted],
-        answers: { [method]: { code: -32603 } },
+        listingErrors: { [capability]: rpcError(-32603) },
+        answers: { [method]: { items: 1 } },
       });
 
       expect(result.status).toBe("failed");
@@ -230,13 +241,12 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
   );
 
   it("fails a declared listing that answers Method not found", async () => {
-    // The client turns -32601 into an empty list, so the listing is asked
-    // again whenever a declared one came back empty.
+    // The manager records the error before returning its empty fallback.
     const { result } = await grade({
       era: "modern",
       capabilities: ALL,
       listed: { prompts: 1, resources: 1 },
-      answers: { "tools/list": { code: -32601 } },
+      listingErrors: { tools: rpcError(-32601) },
     });
 
     expect(result.status).toBe("failed");
@@ -245,17 +255,20 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
     );
   });
 
-  it("passes a declared listing the server answered with a malformed result", async () => {
-    // It answered, which is all 5.F2 asks. The shape is the list checks'.
+  it("fails a declared listing the server answered with a malformed result", async () => {
     const { result } = await grade({
       era: "modern",
       capabilities: ALL,
       listed: { prompts: 1, resources: 1 },
       unlisted: ["tools"],
-      answers: { "tools/list": "invalid" },
+      listingErrors: {
+        tools: Object.assign(new Error("Missing tools array"), {
+          code: "INVALID_RESULT",
+        }),
+      },
     });
 
-    expect(result.status).toBe("passed");
+    expect(result.status).toBe("failed");
     expect(result.details).toMatchObject({
       declaredListings: { "tools/list": { outcome: "unreadable" } },
     });
@@ -282,16 +295,19 @@ describe("capabilities-consistent: a declared listing that errors (5.F2, 2026-07
     expect(sent).toEqual([]);
   });
 
-  it("does not fail an erroring declared listing on 2025: the rule is 2026-07-28's", async () => {
+  it("warns on a declared listing error on 2025 without retrying", async () => {
     const { result, sent } = await grade({
       era: "legacy",
       capabilities: ALL,
       listed: { prompts: 1, resources: 1 },
       unlisted: ["tools"],
-      answers: { "tools/list": { code: -32603 } },
+      listingErrors: { tools: rpcError(-32603) },
     });
 
     expect(sent).toEqual([]);
-    expect(result.status).toBe("passed");
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
   });
 });

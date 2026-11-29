@@ -3,7 +3,7 @@ import type {
   MCPClientCheckDefinition,
 } from "../types.js";
 import {
-  askEmptyDeclaredListings,
+  gradeDeclaredListings,
   askUndeclaredListings,
   firstUnanswered,
 } from "./capability-listings.js";
@@ -321,10 +321,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       checkCapabilityConsistency(caps, ctx, mismatches);
       const undeclared = await askUndeclaredListings(ctx, caps);
       mismatches.push(...undeclared.mismatches);
-      const declared =
-        ctx.config.era === "modern"
-          ? await askEmptyDeclaredListings(ctx, caps)
-          : { answers: {}, mismatches: [] };
+      const declared = gradeDeclaredListings(ctx, caps);
       mismatches.push(...declared.mismatches);
       const details = {
         advertisedCapabilities: Object.keys(caps),
@@ -343,8 +340,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         );
       }
 
-      // A listing that got no answer (a timeout, a gateway, a login wall) was
-      // never compared with the declaration, so there is no pass to give.
+      // Without a usable list, a declaration alone cannot establish a pass.
       const unanswered = firstUnanswered({
         ...undeclared.answers,
         ...declared.answers,
@@ -352,7 +348,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       if (unanswered) {
         return couldNotRunResult(
           this,
-          `${unanswered.method} got no answer to compare with the declaration (${unanswered.message}), so this check could not run`,
+          `${unanswered.method} got no usable list to compare with the declaration (${unanswered.message}), so this check could not run`,
           details,
         );
       }
