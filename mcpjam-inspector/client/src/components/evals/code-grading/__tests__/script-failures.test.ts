@@ -86,7 +86,7 @@ describe("Setup failed", () => {
       "Couldn't set up this iteration: MCPJam couldn't run the script. Run the suite again.",
     );
     expect(setup.error.nextSteps).toEqual([
-      "Run the suite again. If the script still can't start, contact support.",
+      "Run the suite again. If the script still can't run, contact support.",
     ]);
     expect(setup.error.origin).toBe("mcpjam");
 
