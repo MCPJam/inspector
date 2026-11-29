@@ -138,6 +138,20 @@ import {
   listServerRevisionsOperation,
 } from "./server-revision-operations.js";
 import {
+  createMockServerOperation,
+  getMockForwardingPolicyOperation,
+  getMockServerOperation,
+  patchMockServerOperation,
+  refreshMockServerOperation,
+  setMockForwardingPolicyOperation,
+  updateMockServerOperation,
+} from "./mock-operations.js";
+import {
+  closeMockRunOperation,
+  openMockRunOperation,
+  resetMockRunOperation,
+} from "./mock-run-operations.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -1287,6 +1301,15 @@ const callServerToolInput = serverScopedInput.extend({
     .record(z.string(), z.unknown())
     .optional()
     .describe("Tool arguments matching the tool's input schema."),
+  operationKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe(
+      "A key that makes a write to a mock server's records safe to retry: sent with the same call again, it returns the first outcome and writes once. A different call with the same key is refused. Ignored by other servers."
+    ),
 });
 
 export type CallServerToolInput = z.infer<typeof callServerToolInput>;
@@ -1442,6 +1465,7 @@ export const callServerToolOperation: PlatformOperation<
         body: {
           toolName: input.toolName,
           parameters: input.parameters ?? {},
+          ...(input.operationKey !== undefined && { operationKey: input.operationKey }),
         },
       },
       { signal }
@@ -19441,6 +19465,18 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listServerRevisionsOperation,
   getServerRevisionOperation,
   diffServerRevisionsOperation,
+  // Mock servers: a saved server (or nothing) with a definition laid over it,
+  // and the policy for whether a mock may call its real server.
+  createMockServerOperation,
+  updateMockServerOperation,
+  getMockServerOperation,
+  patchMockServerOperation,
+  refreshMockServerOperation,
+  openMockRunOperation,
+  resetMockRunOperation,
+  closeMockRunOperation,
+  getMockForwardingPolicyOperation,
+  setMockForwardingPolicyOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no
