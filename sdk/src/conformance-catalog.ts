@@ -81,7 +81,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "protocol-invalid-method-error": {
     title: "Invalid Method Error",
     description:
-      "Server returns a valid JSON-RPC error for an unrecognized method name.",
+      "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
   "localhost-host-rebinding-rejected": {
     title: "Reject Evil Host Header",
@@ -104,7 +104,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "notification-post-accepted": {
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -124,7 +124,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-client-handshake": {
     title: "Modern Client Handshake",
     description:
-      "The official client negotiates the modern revision and receives the server identity and capabilities.",
+      "The official client negotiates the modern revision and receives the server's capabilities.",
   },
   "modern-server-discover": {
     title: "Modern Server Discovery",
@@ -172,7 +172,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
-      "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+      "An unsupported envelope protocol version is rejected with HTTP 400 and JSON-RPC -32022, whose data names the supported versions and the requested one.",
   },
   "modern-missing-method-header-rejected": {
     title: "Missing Mcp-Method Header Rejected",
@@ -188,10 +188,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
-  },
-  "modern-no-session-id": {
-    title: "No Session Id Minted",
-    description: "A modern server never mints an Mcp-Session-Id.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -299,7 +295,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-shape": {
     title: "TTL And Poll Interval Shapes",
     description:
-      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl` / `pollInterval` on the legacy wire.",
+      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl: number|null` / `pollInterval` on the legacy wire.",
   },
   "tasks-inline-result": {
     title: "Completed Task Carries Its Result",
@@ -367,6 +363,16 @@ export const READINESS_CATALOG = {
   "readiness-protocol-version-header-required": {
     title: "Protocol Version Header Required",
     description: "A POST without the MCP-Protocol-Version header is rejected.",
+  },
+  "readiness-server-identity": {
+    title: "Server Identity",
+    description:
+      "Results carry the server's name and version, so a client can show which server answered.",
+  },
+  "readiness-no-session-id": {
+    title: "No Session Id",
+    description:
+      "A 2026-07-28 server sends no Mcp-Session-Id: that revision has no protocol-level sessions.",
   },
   "readiness-tool-name-conventions": {
     title: "Tool Name Conventions",

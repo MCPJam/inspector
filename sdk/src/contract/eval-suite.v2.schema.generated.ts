@@ -233,6 +233,87 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
           },
           additionalProperties: false,
         },
+        codeEvaluators: {
+          maxItems: 10,
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "string",
+                pattern: "^[A-Za-z0-9_-]{1,64}$",
+                description: "Stable id; the score row is code:<id>.",
+              },
+              name: { type: "string", minLength: 1, maxLength: 100 },
+              fileName: {
+                type: "string",
+                pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\.(sh|py|ts|js)$",
+                description: "The extension picks the interpreter.",
+              },
+              script: {
+                type: "string",
+                description:
+                  'Reads the iteration from $MCPJAM_ITERATION and writes {"score": 0 to 1, "reason": "..."} to $MCPJAM_RESULT.',
+              },
+              role: {
+                description:
+                  "Required gates the iteration; advisory only reports. Default advisory.",
+                type: "string",
+                enum: ["required", "advisory"],
+              },
+              threshold: {
+                description: "The score an iteration needs to pass. Default 1.",
+                type: "number",
+                exclusiveMinimum: 0,
+                maximum: 1,
+              },
+              evaluator: {
+                type: "object",
+                properties: {
+                  id: { type: "string", minLength: 1, maxLength: 64 },
+                  version: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 9007199254740991,
+                  },
+                },
+                required: ["id", "version"],
+                additionalProperties: false,
+              },
+            },
+            required: ["id", "fileName", "script"],
+            additionalProperties: false,
+          },
+        },
+        scripts: {
+          type: "object",
+          properties: {
+            runSetup: { type: "string" },
+            iterationSetup: { type: "string" },
+            iterationCleanup: { type: "string" },
+            runCleanup: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        grading: {
+          type: "object",
+          properties: {
+            files: {
+              description:
+                "Files or folders from the agent's box to copy into the grading box.",
+              maxItems: 20,
+              type: "array",
+              items: { type: "string" },
+            },
+            network: {
+              description:
+                "none (default): evaluators can't reach the network.",
+              type: "string",
+              enum: ["none", "web"],
+            },
+          },
+          additionalProperties: false,
+        },
         passThreshold: { type: "number", minimum: 0, maximum: 1 },
         validity: {
           type: "object",
@@ -344,6 +425,12 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                       propertyNames: { type: "string" },
                       additionalProperties: {},
                     },
+                    approval: { type: "string", enum: ["approve", "deny"] },
+                    expectedQuestions: {
+                      type: "integer",
+                      minimum: 1,
+                      maximum: 20,
+                    },
                     renderTimeoutMs: {
                       type: "integer",
                       exclusiveMinimum: 0,
@@ -374,6 +461,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -416,6 +504,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -524,6 +613,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -566,6 +656,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -605,6 +696,7 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -3161,6 +3253,36 @@ export const evalSuiteFileV2JsonSchema: Record<string, unknown> = {
           },
           expectedOutput: { type: "string" },
           isNegativeTest: { type: "boolean" },
+          inputAnswers: {
+            maxItems: 20,
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                server: { type: "string", minLength: 1, maxLength: 200 },
+                tool: { type: "string", minLength: 1, maxLength: 256 },
+                message: { type: "string", minLength: 1, maxLength: 500 },
+                action: {
+                  type: "string",
+                  enum: ["accept", "decline", "cancel"],
+                },
+                content: {
+                  type: "object",
+                  propertyNames: { type: "string" },
+                  additionalProperties: {
+                    anyOf: [
+                      { type: "string" },
+                      { type: "number" },
+                      { type: "boolean" },
+                      { type: "array", items: { type: "string" } },
+                    ],
+                  },
+                },
+              },
+              required: ["action"],
+              additionalProperties: false,
+            },
+          },
           model: { type: "string", minLength: 1 },
           iterations: { type: "integer", minimum: 1, maximum: 100 },
           passThreshold: { type: "number", minimum: 0, maximum: 1 },

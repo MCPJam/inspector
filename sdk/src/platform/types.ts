@@ -1,3 +1,5 @@
+import type { RecordedAppTrace } from "../contract/recorded-app-trace.js";
+import type { ClientActionReceipt } from "../contract/client-action-receipt.js";
 import type { PlatformReadinessStartBody } from "./readiness-start-types.js";
 export type {
   PlatformReadinessStartBody,
@@ -42,6 +44,11 @@ import type {
   SwarmReport,
 } from "../contract/index.js";
 import type { CaseJudgeSettings } from "../contract/judge-settings.js";
+import type {
+  CodeEvaluatorInput,
+  SuiteGradingInput,
+  SuiteScriptsInput,
+} from "../contract/code-evaluators.js";
 import type { PlatformGoalJudge } from "./goal-judge.js";
 export type {
   PlatformGoalJudge,
@@ -157,6 +164,7 @@ export type PlatformSessionBrowserOperationResult =
   | { url: string; mediaType?: string }
   | { ok: boolean };
 import type { CaseSource } from "../contract/case-source.js";
+import type { InputAnswer } from "../contract/input-answers.js";
 /**
  * Wire DTOs for the MCPJam Platform API (`/api/v1`).
  *
@@ -823,7 +831,16 @@ export interface PlatformChatSessionTraceEvent {
   triggerId?: string;
 }
 
+export interface RecordedAppOpening {
+  promptIndex: number;
+  toolCallIds: string[];
+  arguments?: Record<string, unknown>;
+}
+
 export interface PlatformChatSessionTrace {
+  recordedAppOpening?: RecordedAppOpening;
+  appRecording?: RecordedAppTrace;
+  clientActions?: ClientActionReceipt[];
   projectId?: string | null;
   chatSessionId?: string;
   sessionId: string;
@@ -1531,9 +1548,12 @@ export type PlatformEvalLlmTouchpointId =
   | "goalCompletion"
   | "groundedness"
   | "rubricChecks"
+  | "customJudges"
   | "serverQuality"
   | "runInsights"
   | "runGroupQuality"
+  | "metadataAttribution"
+  | "suspectedCondition"
   | "evalFindingsPipeline";
 
 export type PlatformDisclosureFires =
@@ -2023,6 +2043,12 @@ export interface PlatformEvalSuiteSettingsBase {
      */
     groundedness?: PlatformEvalSuiteGroundednessJudge;
   };
+  /** Code evaluators as stored (EFTW-90). Absent from older deployments. */
+  codeEvaluators?: CodeEvaluatorInput[];
+  /** Setup and cleanup scripts, `null` when the suite has none. */
+  scripts?: SuiteScriptsInput | null;
+  /** Grading box settings, `null` when unset. */
+  grading?: SuiteGradingInput | null;
   /**
    * The stored spelling of which criterion decides this suite's runs.
    *
@@ -2437,6 +2463,8 @@ export interface PlatformEvalCaseBase {
   import?: PlatformEvalCaseImportClaim;
   /** Source of an AI-assisted Markdown case. */
   source?: CaseSource;
+  /** What the run answers when a server asks a question mid-run. */
+  inputAnswers?: InputAnswer[];
   createdAt: number | null;
   updatedAt: number | null;
 }

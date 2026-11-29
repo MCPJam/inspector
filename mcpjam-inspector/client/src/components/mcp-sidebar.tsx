@@ -29,7 +29,7 @@ import {
   Radio,
   ClipboardCheck,
 } from "lucide-react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
@@ -888,6 +888,11 @@ export function MCPSidebar({
               onExplorePlans={() =>
                 appNavigate(
                   buildOrganizationPath(activeOrganizationId, "plans"),
+                )
+              }
+              onBuyCredits={() =>
+                appNavigate(
+                  `${buildOrganizationPath(activeOrganizationId, "billing")}?topup=open`,
                 )
               }
             />

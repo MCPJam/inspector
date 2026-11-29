@@ -112,7 +112,6 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
-  "modern-no-session-id": "read-only",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",

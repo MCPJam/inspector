@@ -36,6 +36,8 @@
  *     boundary checks a reported derivation against.
  */
 
+export * from "./client-action-receipt.js";
+
 export type {
   EvaluationConfigSnapshot,
   ResolvedScoreDefinition,
@@ -1196,6 +1198,7 @@ export * from "./standard-check-ids.js";
 export * from "./standard-checks.js";
 export * from "./goal-completion.js";
 export * from "./judge-settings.js";
+export * from "./code-evaluators.js";
 export * from "./swarm-session-verdict.js";
 export {
   ITERATION_ERROR_SCORER_ID,
@@ -1213,3 +1216,7 @@ export * from "./eval-authoring.js";
 export * from "./eval-authoring-review.js";
 export * from "./swarm-finding.js";
 export * from "./eval-lifecycle.js";
+
+export * from "./recorded-app-case.js";
+export * from "./recorded-app-trace.js";
+export * from "./input-answers.js";

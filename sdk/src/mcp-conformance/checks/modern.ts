@@ -28,7 +28,12 @@
  * -32602 without specifying an HTTP status.
  */
 
-import { DiscoveryResultError, requireCompleteDiscovery } from "../../discovery-result.js";
+import {
+  DiscoveryResultError,
+  discoveryErrorMessage,
+  discoveryFieldProblems,
+  requireCompleteDiscovery,
+} from "../../discovery-result.js";
 import type {
   MCPCheckSkipReason,
   MCPCheckId,
@@ -36,6 +41,14 @@ import type {
   RawHttpCheckContext,
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
+import { gradeToolOutputSchemas } from "./tool-output-schema.js";
+import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
+import { readUnsupportedVersionData } from "./unsupported-version-data.js";
+import {
+  SERVER_INFO_META_KEY,
+  isWellFormedIdentity,
+  readServerIdentity,
+} from "../server-identity.js";
 import {
   blockedResult,
   errorMessage,
@@ -70,7 +83,6 @@ import {
   checkToolArgs,
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
-import { DialectAwareJsonSchemaValidator } from "../../mcp-client-manager/dialect-aware-json-schema-validator.js";
 import {
   compareAcknowledgedFilter,
   filterRequests,
@@ -247,7 +259,7 @@ const MODERN_CHECK_METADATA = {
     category: "protocol",
     title: "Unsupported Envelope Version",
     description:
-      "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+      "An unsupported envelope protocol version is rejected with HTTP 400 and JSON-RPC -32022, whose data names the supported versions and the requested one.",
   },
   "modern-undeclared-capability-error": {
     id: "modern-undeclared-capability-error",
@@ -311,12 +323,6 @@ const MODERN_CHECK_METADATA = {
     title: "Logs Require A Log Level",
     description:
       "No log notifications are emitted for a request that carried no modern log level.",
-  },
-  "modern-no-session-id": {
-    id: "modern-no-session-id",
-    category: "transport",
-    title: "No Session Id Minted",
-    description: "A modern server never mints an Mcp-Session-Id.",
   },
   "modern-subscription-ack-precedes-notifications": {
     id: "modern-subscription-ack-precedes-notifications",
@@ -479,8 +485,6 @@ function rejectionDetails(
 }
 
 interface ModernRunState {
-  /** Every raw exchange the modern track performed, for cross-cutting checks. */
-  observed: RawHttpResult[];
   /** The `server/discover` probe, run at most once per run. */
   discover?: RawHttpResult;
   /**
@@ -507,20 +511,16 @@ interface ModernRunState {
 /** One raw `tools/list` walk, recorded like every other probe. */
 function toolsWalk(
   ctx: RawHttpCheckContext,
-  state: ModernRunState,
   startId: number
 ): Promise<ToolsListWalk> {
   return walkToolsList({
     startId,
     request: ({ id, cursor }) =>
-      track(
-        state,
-        modernProbe(ctx, {
-          id,
-          method: "tools/list",
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      ),
+      modernProbe(ctx, {
+        id,
+        method: "tools/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      }),
   });
 }
 
@@ -528,7 +528,7 @@ function walkToolsOnce(
   ctx: RawHttpCheckContext,
   state: ModernRunState
 ): Promise<ToolsListWalk> {
-  state.toolsWalk ??= toolsWalk(ctx, state, 7960);
+  state.toolsWalk ??= toolsWalk(ctx, 7960);
   return state.toolsWalk;
 }
 
@@ -540,7 +540,6 @@ const RETRY_ID_OFFSET = 10_000;
  * `Mcp-Param-*` headers the tool's `inputSchema` asks for, and retried once
  * after a fresh `tools/list` when the server refuses them (`-32020`).
  *
- * Every attempt is recorded, so callers do not `track` the result again.
  * `attempts`, when given, receives each answer in order: the returned one is
  * the last, and a check that must not miss anything the server said on the
  * refused first try reads them all.
@@ -558,7 +557,6 @@ async function modernToolCall(
     refreshInputSchema: async () => {
       const walk = await toolsWalk(
         ctx,
-        state,
         7960 + RETRY_ID_OFFSET + state.toolsRelisted * 100
       );
       // Only a listing that was read to the end replaces the one the run
@@ -572,14 +570,11 @@ async function modernToolCall(
       return walk.tools.find((entry) => entry.name === toolName)?.inputSchema;
     },
     send: async (paramHeaders, attempt) => {
-      const result = await track(
-        state,
-        modernProbe(ctx, {
-          ...options,
-          id: options.id + attempt * RETRY_ID_OFFSET,
-          paramHeaders,
-        })
-      );
+      const result = await modernProbe(ctx, {
+        ...options,
+        id: options.id + attempt * RETRY_ID_OFFSET,
+        paramHeaders,
+      });
       attempts?.push(result);
       return result;
     },
@@ -664,23 +659,9 @@ async function discoverOnce(
   state: ModernRunState
 ): Promise<RawHttpResult> {
   if (!state.discover) {
-    state.discover = await track(
-      state,
-      ctx.discover !== undefined
-        ? Promise.resolve(ctx.discover)
-        : probeServerDiscover(ctx)
-    );
+    state.discover = ctx.discover ?? (await probeServerDiscover(ctx));
   }
   return state.discover;
-}
-
-async function track(
-  state: ModernRunState,
-  probe: Promise<RawHttpResult>
-): Promise<RawHttpResult> {
-  const result = await probe;
-  state.observed.push(result);
-  return result;
 }
 
 function advertisedCapabilities(
@@ -714,32 +695,6 @@ function cacheableListMethods(capabilities: Record<string, unknown>): string[] {
   return methods;
 }
 
-/**
- * Where a 2026 server states its identity.
- *
- * `DiscoverResult` has no `serverInfo` member — the 2026 encode seam stamps
- * identity into `_meta` on EVERY result instead (spec PR #3002), so demanding
- * a top-level `serverInfo` here failed every spec-correct server, including
- * ones built on the official server SDK. The top-level read is kept as a
- * lenient fallback: a server that also mirrors it there is not wrong, and a
- * conformance check should not punish the more informative answer.
- */
-const SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo";
-
-function readServerIdentity(
-  payload: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  const meta = payload._meta as Record<string, unknown> | undefined;
-  const stamped = meta?.[SERVER_INFO_META_KEY];
-  if (stamped !== null && typeof stamped === "object") {
-    return stamped as Record<string, unknown>;
-  }
-  const topLevel = payload.serverInfo;
-  return topLevel !== null && typeof topLevel === "object"
-    ? (topLevel as Record<string, unknown>)
-    : undefined;
-}
-
 async function runServerDiscoverCheck(
   ctx: RawHttpCheckContext,
   state: ModernRunState
@@ -750,13 +705,14 @@ async function runServerDiscoverCheck(
   const payload = jsonRpcResult(result);
 
   if (result.status !== 200 || !payload) {
+    const rpcError = jsonRpcError(result);
     return failedResult(
       meta,
       Date.now() - startedAt,
-      `server/discover did not return a result (HTTP ${result.status})`,
+      discoveryErrorMessage(result.status, rpcError),
       {
         httpStatus: result.status,
-        jsonRpcCode: jsonRpcError(result)?.code,
+        jsonRpcCode: rpcError?.code,
       }
     );
   }
@@ -764,28 +720,10 @@ async function runServerDiscoverCheck(
   requireCompleteDiscovery(payload);
   const supportedVersions = payload.supportedVersions;
   const serverInfo = readServerIdentity(payload);
-  const problems: string[] = [];
-
-  if (
-    !Array.isArray(supportedVersions) ||
-    supportedVersions.length === 0 ||
-    supportedVersions.some((version) => typeof version !== "string")
-  ) {
-    problems.push("supportedVersions must be a non-empty array of strings");
-  }
-  if (
-    payload.capabilities === null ||
-    typeof payload.capabilities !== "object"
-  ) {
-    problems.push("capabilities must be an object");
-  }
+  const problems = discoveryFieldProblems(payload);
   // Identity is a SHOULD (spec PR #3002), not a member of the result: a
   // present-but-malformed stamp is a real defect, an absent one is not.
-  if (
-    serverInfo !== undefined &&
-    (typeof serverInfo.name !== "string" ||
-      typeof serverInfo.version !== "string")
-  ) {
+  if (serverInfo !== undefined && !isWellFormedIdentity(serverInfo)) {
     problems.push(
       `${SERVER_INFO_META_KEY} must carry a string name and a string version`
     );
@@ -832,7 +770,7 @@ async function collectCacheableResults(
   for (const method of cacheableListMethods(advertisedCapabilities(discover))) {
     collected.push({
       method,
-      result: await track(state, modernProbe(ctx, { id: id++, method })),
+      result: await modernProbe(ctx, { id: id++, method }),
     });
   }
 
@@ -1017,22 +955,16 @@ async function collectCacheableOperations(
       }
       probes.push({
         method: operation.method,
-        result: await track(
-          state,
-          modernProbe(ctx, {
-            id: id++,
-            method: "resources/read",
-            params: { uri: resourceUri },
-            name: resourceUri,
-          })
-        ),
+        result: await modernProbe(ctx, {
+          id: id++,
+          method: "resources/read",
+          params: { uri: resourceUri },
+          name: resourceUri,
+        }),
       });
       continue;
     }
-    const result = await track(
-      state,
-      modernProbe(ctx, { id: id++, method: operation.method })
-    );
+    const result = await modernProbe(ctx, { id: id++, method: operation.method });
     probes.push({ method: operation.method, result });
 
     if (operation.method === "resources/list") {
@@ -1283,14 +1215,11 @@ async function runCacheScopePaginationCheck(
     // Bounded to a handful of pages: this asserts consistency, not coverage,
     // and a server handing out cursors forever must not hang the run.
     for (let page = 0; page < MAX_CACHE_SCOPE_PAGES; page += 1) {
-      const result = await track(
-        state,
-        modernProbe(ctx, {
-          id: id++,
-          method,
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      );
+      const result = await modernProbe(ctx, {
+        id: id++,
+        method,
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      });
       const payload = jsonRpcResult(result);
       if (!payload) break;
       scopes.push(payload.cacheScope);
@@ -1334,22 +1263,18 @@ async function runCacheScopePaginationCheck(
 }
 
 async function runProtocolVersionHeaderMismatchCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-protocol-version-header-mismatch"];
   const startedAt = Date.now();
   // The envelope claims the negotiated revision; the header names a DIFFERENT
   // one. Only the raw harness can send this — the client transport refuses to
   // let a caller overwrite a reserved header.
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7200,
-      method: "server/discover",
-      headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7200,
+    method: "server/discover",
+    headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1373,19 +1298,15 @@ async function runProtocolVersionHeaderMismatchCheck(
 }
 
 async function runMethodHeaderMismatchCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-method-header-mismatch"];
   const startedAt = Date.now();
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7300,
-      method: "server/discover",
-      headerOverrides: { "Mcp-Method": "tools/list" },
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7300,
+    method: "server/discover",
+    headerOverrides: { "Mcp-Method": "tools/list" },
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1472,15 +1393,12 @@ async function runNameHeaderMismatchCheck(
         );
   }
 
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7400,
-      method: target.method,
-      params: target.params,
-      name: `mcpjam-conformance-mismatch-${target.name}`,
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7400,
+    method: target.method,
+    params: target.params,
+    name: `mcpjam-conformance-mismatch-${target.name}`,
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1503,44 +1421,75 @@ async function runNameHeaderMismatchCheck(
 }
 
 async function runUnsupportedVersionCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-unsupported-version-error"];
   const startedAt = Date.now();
   // Header and envelope agree on the unsupported version: they must, or the
   // header-mismatch rung (-32020) answers first and the probe never reaches
   // version negotiation.
-  const result = await track(
-    state,
-    modernProbe(ctx, {
+  let result: RawHttpResult;
+  try {
+    result = await modernProbe(ctx, {
       id: 7500,
       method: "server/discover",
       envelopeVersion: UNSUPPORTED_WIRE_VERSION,
       headerOverrides: { "MCP-Protocol-Version": UNSUPPORTED_WIRE_VERSION },
-    })
-  );
+    });
+  } catch (error) {
+    // A cancelled run is not a verdict.
+    ctx.config.signal?.throwIfAborted();
+    // A timeout or a dropped connection: nothing was answered to judge.
+    return couldNotRunResult(
+      meta,
+      `The request did not complete (${errorMessage(error)}), so no answer to an unsupported version was observed to judge`
+    );
+  }
+
+  // A non-2xx with no JSON-RPC error was not written by the MCP server: a
+  // gateway or proxy page, a rate limiter, a login wall. The rule binds the
+  // server, so there is nothing to grade (the shared "W" rows of the catalog).
+  // Same reading as `post-response-content-type`.
+  if (
+    (result.status < 200 || result.status >= 300) &&
+    jsonRpcError(result) === undefined
+  ) {
+    return couldNotRunResult(
+      meta,
+      `server/discover returned HTTP ${result.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,
+      { httpStatus: result.status }
+    );
+  }
+
+  // HeaderMismatch is the rung before the version one. This probe sends the
+  // same version in the header and the body, so a server that answers it
+  // never reached the rule under test (catalog 31.W1).
+  if (jsonRpcError(result)?.code === HEADER_MISMATCH) {
+    const mismatch = jsonRpcError(result);
+    return couldNotRunResult(
+      meta,
+      "The server answered HeaderMismatch (-32020) before it checked the protocol version, so the unsupported-version rule was not reached. This probe sends the same version in MCP-Protocol-Version and in the body.",
+      rejectionDetails(result, mismatch)
+    );
+  }
 
   const { problems, error } = checkRejection(result, {
     status: 400,
     code: UNSUPPORTED_PROTOCOL_VERSION,
   });
 
-  const data = error?.data as Record<string, unknown> | undefined;
-  const supported = data?.supported ?? data?.supportedVersions;
-  if (
-    !Array.isArray(supported) ||
-    supported.length === 0 ||
-    supported.some((version) => typeof version !== "string")
-  ) {
-    problems.push(
-      "error data must name the supported protocol versions as a non-empty array of strings"
-    );
-  }
+  // The schema requires both `data.supported` and `data.requested`, and
+  // `requested` is the version this probe asked for. Without an error object
+  // there is no data to read, and that is already a problem.
+  const data = error
+    ? readUnsupportedVersionData(error.data, UNSUPPORTED_WIRE_VERSION)
+    : undefined;
+  problems.push(...(data?.problems ?? []));
 
   const details = {
     ...rejectionDetails(result, error),
-    supportedVersions: supported,
+    supportedVersions: data?.supported,
+    requestedVersion: data?.requested,
   };
 
   return problems.length > 0
@@ -1717,19 +1666,15 @@ async function runUndeclaredCapabilityCheck(
  * a side-effecting tool to find that out.
  */
 async function runMissingMethodHeaderCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-missing-method-header-rejected"];
   const startedAt = Date.now();
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7250,
-      method: "server/discover",
-      omitHeaders: ["Mcp-Method"],
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7250,
+    method: "server/discover",
+    omitHeaders: ["Mcp-Method"],
+  });
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1772,20 +1717,16 @@ async function runMissingMethodHeaderCheck(
  * the wrong trade; the gap is recorded here rather than closed unsafely.
  */
 async function runHeaderCaseInsensitivityCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-header-names-case-insensitive"];
   const startedAt = Date.now();
 
-  const result = await track(
-    state,
-    modernProbe(ctx, {
-      id: 7270,
-      method: "server/discover",
-      headerNameTransform: alternatingCase,
-    })
-  );
+  const result = await modernProbe(ctx, {
+    id: 7270,
+    method: "server/discover",
+    headerNameTransform: alternatingCase,
+  });
 
   const payload = jsonRpcResult(result);
   const error = jsonRpcError(result);
@@ -1881,276 +1822,31 @@ async function runToolOutputSchemaCheck(
   }
 
   const { schemas: declared, complete } = await toolOutputSchemas(ctx, state);
-  if (fixtures.length === 0) {
-    // "No tool declares one" holds only over the whole listing: a walk cut
-    // short may have stopped before the tool that does.
-    return declared.size === 0 && complete
-      ? notApplicableResult(
-          meta,
-          "No tool declares an outputSchema, so there is no structured result to check"
-        )
-      : couldNotRunResult(
-          meta,
-          declared.size === 0
-            ? "The tools/list walk did not finish, so it could not show that no tool declares an outputSchema, and no tools/call fixture was configured"
-            : `${declared.size} tool(s) declare an outputSchema, but no tools/call fixture was configured: set fixtures.toolCalls to a tool that is safe to execute so its result can be checked against the schema`,
-          {
-            declaredOutputSchemas: [...declared.keys()],
-            ...(declared.size > 0 ? { missingInput: "toolCallProbe" } : {}),
-          }
-        );
-  }
-  // The validator accepts every value under a dialect it does not support, so
-  // a result "validated" against such a schema was never checked. Remember
-  // those dialects: the default handler would only console.warn, and a
-  // conformance run reports, it does not print.
-  const unsupportedDialects = new Set<string>();
-  const validator = new DialectAwareJsonSchemaValidator({
-    onUnknownDialect: (dialect) => {
-      unsupportedDialects.add(dialect);
-    },
-  });
-
-  const problems: string[] = [];
-  /** Results that an output schema binds but this check could not validate. */
-  const unvalidated: UnvalidatedToolResult[] = [];
-  // `schemaBound` is the load-bearing field, not the prose: it records whether
-  // an output schema actually GRADED this result. Deriving that from the
-  // outcome text would make a reworded message silently change the verdict.
-  const graded: Array<{
-    tool: string;
-    outcome: string;
-    schemaBound: boolean;
-  }> = [];
-  /**
-   * Fixtures that never produced a gradeable result. These are reported as an
-   * UNEXERCISED requirement, not as a server violation — see the JSON-RPC-error
-   * branch below.
-   */
-  const unexercised: string[] = [];
-  /**
-   * Who a fixture that produced nothing gradeable points at: the caller's
-   * setup (no output schema on the tool, or arguments its own schema rejects)
-   * or the server (the tool failed on arguments that fit). Only a server-side
-   * miss keeps this check yellow at a cost; the rest is setup to change.
-   */
-  let serverMiss = false;
-  let badArgsMessage: string | undefined;
-  const classifyFailedCall = async (
-    toolName: string,
-    args: Record<string, unknown> | undefined,
-    httpStatus: number
-  ) => {
-    const badArgs = await badArgsResult(
-      ctx,
-      state,
-      meta,
-      toolName,
-      args,
-      "toolCallProbe",
-      httpStatus
-    );
-    if (badArgs) badArgsMessage ??= badArgs.error?.message;
-    else serverMiss = true;
-  };
-  let id = 7950;
-
-  for (const fixture of fixtures) {
-    const outputSchema = declared.get(fixture.toolName);
-    const result = await modernToolCall(ctx, state, {
-      id: id++,
-      method: "tools/call",
-      params: {
+  return await gradeToolOutputSchemas(meta, startedAt, {
+    fixtures,
+    declared,
+    complete,
+    callTool: (fixture, id) =>
+      modernToolCall(ctx, state, {
+        id,
+        method: "tools/call",
+        params: {
+          name: fixture.toolName,
+          arguments: fixture.arguments ?? {},
+        },
         name: fixture.toolName,
-        arguments: fixture.arguments ?? {},
-      },
-      name: fixture.toolName,
-    });
-
-    if (outputSchema === undefined) {
-      // Still worth calling: the frame reaches the run-wide wire record, so
-      // `wire-schema-valid` grades it against `CallToolResult` — a result shape
-      // an unfixtured run never observes at all.
-      graded.push({
-        tool: fixture.toolName,
-        outcome: "no outputSchema declared; nothing to validate against",
-        schemaBound: false,
-      });
-      continue;
-    }
-
-    const payload = jsonRpcResult(result);
-    if (!payload) {
-      const error = jsonRpcError(result);
-      // NOT a server violation. A JSON-RPC error here means the call never
-      // produced a result to grade — and the likeliest cause is the FIXTURE:
-      // arguments the operator supplied that the tool's inputSchema rejects
-      // (`-32602`), a tool name that does not resolve (`-32601`), an auth
-      // scope the run lacks. Counting it as a `problem` would fail the check —
-      // "tool results do not honor their declared output schemas" — and brand
-      // the server nonconformant for correctly refusing a request this suite
-      // built badly. The requirement simply went untested, which is what
-      // `unexercised` reports; the `isError: true` branch below draws the same
-      // line for the tool-level case.
-      unexercised.push(
-        `${fixture.toolName} produced no result to validate (HTTP ${result.status}${
-          error ? `, JSON-RPC ${error.code}: ${error.message}` : ""
-        }); check the fixture's tool name and arguments against the tool's inputSchema`
-      );
-      await classifyFailedCall(fixture.toolName, fixture.arguments, result.status);
-      continue;
-    }
-    // An `isError: true` result reports a TOOL failure, which is a normal
-    // outcome the server is entitled to return — and the spec's own example of
-    // one carries no `structuredContent`. Grading it against the output schema
-    // would fail servers for correctly reporting that the weather API was down.
-    if (payload.isError === true) {
-      graded.push({
-        tool: fixture.toolName,
-        outcome: "tool reported isError: true; output schema does not bind",
-        schemaBound: false,
-      });
-      await classifyFailedCall(fixture.toolName, fixture.arguments, result.status);
-      continue;
-    }
-
-    const structured = payload.structuredContent;
-    if (structured === undefined) {
-      problems.push(
-        `${fixture.toolName} declares an outputSchema but returned no structuredContent`
-      );
-      continue;
-    }
-
-    const validate = validator.getValidator(
-      outputSchema as Parameters<typeof validator.getValidator>[0]
-    );
-    const dialect = declaredDialect(outputSchema);
-    if (dialect !== undefined && unsupportedDialects.has(dialect)) {
-      unvalidated.push({ tool: fixture.toolName, dialect });
-      graded.push({
-        tool: fixture.toolName,
-        outcome: `outputSchema declares JSON Schema dialect ${dialect}, which this check cannot validate; result not checked`,
-        schemaBound: false,
-      });
-      continue;
-    }
-    const outcome = validate(structured);
-    if (!outcome.valid) {
-      problems.push(
-        `${fixture.toolName} structuredContent does not conform to its declared outputSchema: ${
-          outcome.errorMessage ?? "validation failed"
-        }`
-      );
-      continue;
-    }
-    graded.push({
-      tool: fixture.toolName,
-      outcome: "structuredContent conforms",
-      schemaBound: true,
-    });
-  }
-
-  const withSchema = graded.filter((entry) => entry.schemaBound).length;
-  const details = {
-    graded,
-    problems,
-    fixtureCount: fixtures.length,
-    ...(unexercised.length > 0 ? { unexercised } : {}),
-  };
-
-  if (problems.length > 0) {
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      `Tool results do not honor their declared output schemas: ${problems.join("; ")}`,
-      details
-    );
-  }
-
-  // A result whose schema this check cannot read was never checked. The server
-  // did nothing wrong (a schema MAY declare another dialect), so it costs no
-  // point; and nothing showed the result conforms, so it is not a pass either,
-  // even when another fixture was graded.
-  if (unvalidated.length > 0) {
-    const text = unsupportedDialectMessage(unvalidated);
-    return couldNotRunResult(meta, text, {
-      ...details,
-      unsupportedDialects: unvalidated,
-      ...needsSetupDetails("toolCallProbe", text),
-    });
-  }
-
-  // Nothing was gradeable AND at least one fixture failed to execute: the
-  // requirement went untested for a reason that points at the fixture, so say
-  // so rather than reporting the generic never-bound message.
-  // Nothing gradeable, and nothing the server is to blame for: the fixtures
-  // picked tools with no output schema, or gave arguments their own schema
-  // rejects. That is setup to change, so it costs no point.
-  if (withSchema === 0 && !serverMiss) {
-    const text =
-      badArgsMessage ??
-      "Your test tools have no output schema, so there was nothing to check. Pick a tool that has one, then run again.";
-    return couldNotRunResult(
-      meta,
-      unexercised.length > 0
-        ? `No tool fixture produced a gradeable result: ${unexercised.join("; ")}`
-        : `None of the ${fixtures.length} configured tool fixture(s) produced a result bound by a declared outputSchema, so the requirement was never exercised (${graded
-            .map((entry) => `${entry.tool}: ${entry.outcome}`)
-            .join("; ")}). Their results still widened the wire-schema coverage.`,
-      { ...details, ...needsSetupDetails("toolCallProbe", text) }
-    );
-  }
-
-  if (withSchema === 0 && unexercised.length > 0) {
-    return couldNotRunResult(
-      meta,
-      `No tool fixture produced a gradeable result: ${unexercised.join("; ")}`,
-      details
-    );
-  }
-
-  if (withSchema === 0) {
-    // Every fixture ran and nothing was ever BOUND by an output schema —
-    // because none declared one, or because the ones that did reported
-    // `isError: true`, which the schema does not bind. A pass would claim the
-    // MUST was established when it was never exercised.
-    return couldNotRunResult(
-      meta,
-      `None of the ${fixtures.length} configured tool fixture(s) produced a result bound by a declared outputSchema, so the requirement was never exercised (${graded
-        .map((entry) => `${entry.tool}: ${entry.outcome}`)
-        .join("; ")}). Their results still widened the wire-schema coverage.`,
-      details
-    );
-  }
-
-  return passedResult(meta, Date.now() - startedAt, details);
-}
-
-interface UnvalidatedToolResult {
-  tool: string;
-  dialect: string;
-}
-
-/** The `$schema` a tool's output schema declares, exactly as written. */
-function declaredDialect(outputSchema: unknown): string | undefined {
-  if (outputSchema === null || typeof outputSchema !== "object") {
-    return undefined;
-  }
-  const dialect = (outputSchema as { $schema?: unknown }).$schema;
-  return typeof dialect === "string" ? dialect : undefined;
-}
-
-/** The plain fix shown when a picked tool's output schema could not be read. */
-function unsupportedDialectMessage(
-  unvalidated: UnvalidatedToolResult[]
-): string {
-  const tools = unvalidated
-    .map(({ tool, dialect }) => `"${tool}" (${dialect})`)
-    .join(", ");
-  return `This check reads output schemas written in JSON Schema 2020-12 or draft-07. It could not read the output schema of ${tools}, so ${
-    unvalidated.length === 1 ? "that result was" : "those results were"
-  } not checked. Pick a tool whose output schema uses 2020-12 or draft-07, then run again.`;
+      }),
+    badArgs: (toolName, args, httpStatus) =>
+      badArgsResult(
+        ctx,
+        state,
+        meta,
+        toolName,
+        args,
+        "toolCallProbe",
+        httpStatus
+      ),
+  });
 }
 
 /**
@@ -2229,8 +1925,7 @@ export async function drivePromptFixtures(
 }
 
 async function runRemovedMethodsCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-removed-methods-not-found"];
   const startedAt = Date.now();
@@ -2239,7 +1934,7 @@ async function runRemovedMethodsCheck(
 
   let id = 7700;
   for (const method of REMOVED_MODERN_METHODS) {
-    const result = await track(state, modernProbe(ctx, { id: id++, method }));
+    const result = await modernProbe(ctx, { id: id++, method });
     const { problems: methodProblems, error } = checkRejection(result, {
       status: 404,
       code: METHOD_NOT_FOUND,
@@ -2276,15 +1971,12 @@ async function missingResourceProbe(
 ): Promise<{ uri: string; result: RawHttpResult }> {
   if (!state.missingResource) {
     const uri = `mcpjam-conformance://missing/${Date.now()}`;
-    state.missingResource = track(
-      state,
-      modernProbe(ctx, {
-        id: 7800,
-        method: "resources/read",
-        params: { uri },
-        name: uri,
-      })
-    ).then((result) => ({ uri, result }));
+    state.missingResource = modernProbe(ctx, {
+      id: 7800,
+      method: "resources/read",
+      params: { uri },
+      name: uri,
+    }).then((result) => ({ uri, result }));
   }
   return await state.missingResource;
 }
@@ -2404,7 +2096,7 @@ async function captureLogProbe(
       );
       return { response, attempts };
     }
-    const response = await track(state, modernProbe(ctx, options));
+    const response = await modernProbe(ctx, options);
     attempts.push(response);
     return { response, attempts };
   } catch (error) {
@@ -2451,7 +2143,6 @@ function unavailableLogProbe(
   return undefined;
 }
 
-const SUPPLIED_TOOL_NO_LOGS = "the supplied tool produced no logs.";
 
 async function runLogLevelCheck(
   ctx: RawHttpCheckContext,
@@ -2520,8 +2211,10 @@ async function runLogLevelCheck(
     );
   }
 
-  // Supplying the tool is the caller's assertion that it logs. A completed
-  // requested call with no records breaks that assertion and fails the test.
+  // The same tool asking for logs. What it sends is reported, not graded:
+  // with a level the server "MAY send" `notifications/message` (2026-07-28
+  // `server/utilities/logging.mdx`), so none at all is allowed. The
+  // `readiness-log-level-filtering` advice is where a silent tool shows up.
   const requested = await captureLogProbe(ctx, state, meta, {
     id: 7901,
     method: "tools/call",
@@ -2555,87 +2248,7 @@ async function runLogLevelCheck(
     requestedLogLevel: "debug",
     logNotificationCountWithLevel: logRecords(requested.response).length,
   };
-  return details.logNotificationCountWithLevel === 0
-    ? failedResult(meta, Date.now() - startedAt, SUPPLIED_TOOL_NO_LOGS, details)
-    : passedResult(meta, Date.now() - startedAt, details);
-}
-
-async function runNoSessionIdCheck(
-  ctx: RawHttpCheckContext,
-  state: ModernRunState
-): Promise<MCPCheckResult> {
-  const meta = MODERN_CHECK_METADATA["modern-no-session-id"];
-  const startedAt = Date.now();
-  // Inspect every response this run already collected; probe once if this is
-  // the only selected check.
-  if (state.observed.length === 0) {
-    await discoverOnce(ctx, state);
-  }
-
-  const offenders = state.observed
-    .filter((result) => result.headers["mcp-session-id"] !== undefined)
-    .map((result) => ({
-      status: result.status,
-      sessionId: result.headers["mcp-session-id"],
-    }));
-
-  if (offenders.length > 0) {
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      "Server minted an Mcp-Session-Id on a modern response; the 2026 era is sessionless",
-      { offenders, inspectedResponses: state.observed.length }
-    );
-  }
-
-  // A header this run never gave the server a chance to send is not evidence
-  // the server declines to send it.
-  //
-  // Every response here can be a 401 or a rejected handshake — a server that
-  // never completes `server/discover` cannot mint a session id whether or not
-  // it would — and the empty offender list above is then a fact about our
-  // access, not about the server. Passing on it handed a free credit to
-  // exactly the servers that answered nothing, and this check is scored, so
-  // the servers doing worst were the ones it flattered most.
-  //
-  // The bar is one response that actually carried a JSON-RPC result: at that
-  // point the server has completed an exchange it could have attached a
-  // session to, and its silence is a choice. The failing branch above is
-  // deliberately NOT gated on this — a session id on a 401 is still a session
-  // id, and still a violation.
-  // Any 2xx carrying a JSON-RPC `result` member, not `status === 200` alone:
-  // the question here is only "did an exchange complete", and a server that
-  // answers a result on some other 2xx has still processed the call and could
-  // have attached a session header to it. `jsonRpcResult` reads SSE frames as
-  // well as a JSON body, so a streaming server is not mistaken for a dead one.
-  const succeeded = state.observed.filter(
-    (result) =>
-      result.status >= 200 &&
-      result.status < 300 &&
-      jsonRpcResult(result) !== undefined
-  ).length;
-
-  if (succeeded === 0) {
-    // Every answer a 401: the server asked for a login, so the runner turns
-    // this into a setup gap rather than charging the server for it.
-    const allUnauthorized =
-      state.observed.length > 0 &&
-      state.observed.every((result) => result.status === 401);
-    return couldNotRunResult(
-      meta,
-      `No modern exchange succeeded (${state.observed.length} response(s), none carrying a JSON-RPC result), so the server was never in a position to mint a session id and its absence asserts nothing`,
-      {
-        inspectedResponses: state.observed.length,
-        succeededResponses: 0,
-        ...(allUnauthorized ? { httpStatus: 401 } : {}),
-      }
-    );
-  }
-
-  return passedResult(meta, Date.now() - startedAt, {
-    inspectedResponses: state.observed.length,
-    succeededResponses: succeeded,
-  });
+  return passedResult(meta, Date.now() - startedAt, details);
 }
 
 /**
@@ -3059,31 +2672,36 @@ async function runModernCheck(
     case "modern-cache-scope-stable-across-pages":
       return await runCacheScopePaginationCheck(ctx, state);
     case "modern-protocol-version-header-mismatch":
-      return await runProtocolVersionHeaderMismatchCheck(ctx, state);
+      return await runProtocolVersionHeaderMismatchCheck(ctx);
     case "modern-method-header-mismatch":
-      return await runMethodHeaderMismatchCheck(ctx, state);
+      return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
     case "modern-missing-method-header-rejected":
-      return await runMissingMethodHeaderCheck(ctx, state);
+      return await runMissingMethodHeaderCheck(ctx);
     case "modern-header-names-case-insensitive":
-      return await runHeaderCaseInsensitivityCheck(ctx, state);
+      return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
-      return await runUnsupportedVersionCheck(ctx, state);
+      return await runUnsupportedVersionCheck(ctx);
     case "modern-undeclared-capability-error":
       return await runUndeclaredCapabilityCheck(ctx, state);
     case "modern-removed-methods-not-found":
-      return await runRemovedMethodsCheck(ctx, state);
+      return await runRemovedMethodsCheck(ctx);
     case "modern-resource-not-found-invalid-params":
       return await runResourceNotFoundCheck(ctx, state);
     case "modern-resource-read-no-empty-contents":
       return await runResourceEmptyContentsCheck(ctx, state);
     case "modern-tool-output-schema-conformant":
-      return await runToolOutputSchemaCheck(ctx, state);
+      // The one check here that also runs on the 2025 revisions, with a probe
+      // that speaks their wire.
+      return ctx.config.era === "legacy"
+        ? await runLegacyToolOutputSchemaCheck(
+            ctx,
+            MODERN_CHECK_METADATA["modern-tool-output-schema-conformant"]
+          )
+        : await runToolOutputSchemaCheck(ctx, state);
     case "modern-logs-require-log-level":
       return await runLogLevelCheck(ctx, state);
-    case "modern-no-session-id":
-      return blamedOnDiscover(await runNoSessionIdCheck(ctx, state), state);
     case "modern-subscription-ack-precedes-notifications":
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
@@ -3128,14 +2746,11 @@ async function runXMcpHeaderDeclarationsCheck(
   const walk = await walkToolsList({
     startId: 7300,
     request: ({ id, cursor }) =>
-      track(
-        state,
-        modernProbe(ctx, {
-          id,
-          method: "tools/list",
-          ...(cursor !== undefined ? { params: { cursor } } : {}),
-        })
-      ),
+      modernProbe(ctx, {
+        id,
+        method: "tools/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      }),
   });
 
   if (walk.malformedPage && walk.tools.length === 0) {
@@ -3257,7 +2872,7 @@ export async function runModernChecks(
     return results;
   }
 
-  const state: ModernRunState = { observed: [], toolsRelisted: 0 };
+  const state: ModernRunState = { toolsRelisted: 0 };
   let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
   const cacheableProbes = async () => {
     cacheable ??= await collectCacheableResults(ctx, state);
@@ -3271,14 +2886,7 @@ export async function runModernChecks(
     return cacheableOps;
   };
 
-  // `modern-no-session-id` inspects the responses every other modern check
-  // already collected, so it runs last regardless of selection order.
-  const ordered = [
-    ...applicable.filter((id) => id !== "modern-no-session-id"),
-    ...applicable.filter((id) => id === "modern-no-session-id"),
-  ];
-
-  for (const id of ordered) {
+  for (const id of applicable) {
     ctx.config.signal?.throwIfAborted();
     const startedAt = Date.now();
     try {
