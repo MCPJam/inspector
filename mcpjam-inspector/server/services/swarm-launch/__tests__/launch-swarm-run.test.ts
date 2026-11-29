@@ -402,7 +402,6 @@ describe("replays and resuming", () => {
     );
     await fakes.settle();
     expect(fakes.callsTo("resume")[0]?.args).toEqual({
-      kind: "swarm",
       projectId: "project-1",
       runGroupId: "sr_new",
     });
