@@ -46,7 +46,7 @@ const baseServerConfig = {
  * the capability fields aren't documented, the loggers are undocumented
  * callbacks, and `baseFetch` can't cross a process boundary.
  */
-type BaseOmitted =
+export type BaseOmitted =
   | "eventsWireProfile"
   | "capabilities"
   | "clientCapabilities"
@@ -117,7 +117,7 @@ export const httpServerConfig = z
  * HTTP fields not carried: `eventSourceInit` holds a JavaScript fetch
  * override, and `onTokensRotated` isn't documented.
  */
-type HttpOmitted = "eventSourceInit" | "onTokensRotated";
+export type HttpOmitted = "eventSourceInit" | "onTokensRotated";
 
 type _HttpKeys = Expect<
   KeysCovered<

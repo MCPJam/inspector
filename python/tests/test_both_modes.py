@@ -130,6 +130,19 @@ async def test_an_error_result_converts_to_an_eval_result(api: Api) -> None:
     assert converted["passed"] is False
 
 
+async def test_to_eval_result_options_take_snake_case_and_drop_none(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    result = await api.call(runner.run, "please confirm")
+    options = {"case_id": "c_x", "passed": False, "query": None, "is_negative_test": True}
+    converted = await api.call(result.to_eval_result, options)
+    assert converted["caseId"] == "c_x"
+    assert converted["passed"] is False
+    assert converted["query"] == "please confirm"
+    assert converted["isNegativeTest"] is True
+    await api.call(manager.disconnect_all_servers)
+
+
 async def test_engine_functions(api: Api) -> None:
     assert await api.call(api.ns.parse_llm_string, "anthropic/claude-x") == {
         "type": "builtin",
