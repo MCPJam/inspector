@@ -45,7 +45,7 @@ export interface SwarmLaunchNoticeProps {
 // Module-local: tests assert the copy with their own literals.
 const NOT_LAUNCHER_LINE =
   "Only the person who started this launch can resume it.";
-const RESUME_FAILED = "Couldn't resume the launch.";
+const RESUME_FAILED = "Couldn't resume the launch. Try again.";
 
 /** Whether the page shows the notice for this launch. */
 export function launchNoticeShown(launch: SwarmLaunchNoticeLaunch): boolean {
@@ -71,13 +71,13 @@ export function SwarmLaunchNotice({
   const reason = launchStopMessage(launch, now);
   // Resume would only be refused again, and the reason says what to do.
   const resumable = !stopBlocksResume(launch.stopReason);
-  // A refusal that repeats the reason above adds only that the resume failed.
+  // A refusal that repeats the reason above adds only that the resume failed, and to try again.
   const failure =
     resumeError === null
       ? null
       : resumeError === reason || resumeError === launch.stopReason?.message
         ? RESUME_FAILED
-        : `${RESUME_FAILED} ${resumeError}`;
+        : `Couldn't resume the launch. ${resumeError}`;
   return (
     <div
       role="status"

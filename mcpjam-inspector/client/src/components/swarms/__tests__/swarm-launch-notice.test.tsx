@@ -236,7 +236,7 @@ describe("SwarmLaunchNotice", () => {
     expect(button()!.hasAttribute("disabled")).toBe(false);
   });
 
-  it("says only that the resume failed when the refusal repeats the reason", () => {
+  it("says to try again when the refusal repeats the reason", () => {
     renderNotice({
       launch: launchOf({
         stopReason: { status: 403, message: "Not allowed here." },
@@ -244,7 +244,7 @@ describe("SwarmLaunchNotice", () => {
       resumeError: "Not allowed here.",
     });
     expect(screen.getByRole("alert").textContent).toBe(
-      "Couldn't resume the launch.",
+      "Couldn't resume the launch. Try again.",
     );
   });
 
