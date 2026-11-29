@@ -13,6 +13,22 @@ const events = hostConfigField("eventsDeliveryModes");
 const protocol = hostConfigField("supportedProtocolVersions");
 
 describe("comparison image rows", () => {
+  it("shows measured client versions and style values when those rows are selected", () => {
+    const version = hostConfigField("clientInfo.version");
+    const radius = hostConfigField("styles.--border-radius-md");
+    const rows = comparisonImageRows([
+      { ...version, read: (config) => config === clients[0].config ? "2.1" : "2.0" },
+      { ...radius, read: () => ({ raw: "8px", same: "8px" }) },
+    ], clients);
+
+    expect(rows[0].cells.map(({ label, status }) => [label, status])).toEqual([
+      ["2.1", "value"], ["2.0", "value"], ["2.0", "value"],
+    ]);
+    expect(comparisonImageRows(
+      [{ ...radius, read: () => ({ light: "8px", dark: "4px" }) }], clients,
+    )[0].cells[0]).toEqual({ label: "Light 8px\nDark 4px", status: "value" });
+  });
+
   it("puts published differences ahead of gaps in test coverage", () => {
     const rows = comparisonImageRows(
       [

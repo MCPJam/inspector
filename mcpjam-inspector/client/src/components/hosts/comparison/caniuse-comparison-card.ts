@@ -1,4 +1,4 @@
-import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
+import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
 import { CARD_INSET, CARD_RIGHT, prepareShareCanvas } from "./caniuse-share-canvas";
@@ -7,27 +7,49 @@ import { isSupportField } from "./support-level";
 const MAX_CLIENTS = 4;
 const MAX_ROWS = 5;
 
+function scalarCell(value: unknown, field: HostConfigFieldDef) {
+  if (value === undefined || value === NOT_SUPPORTED) {
+    const status = value === undefined ? "unknown" : "unsupported";
+    return { status, label: getCaniuseSupportLabel(status, field.id) };
+  }
+  if (field.kind.kind === "style-variable" && value && typeof value === "object") {
+    const label = "same" in value
+      ? String(value.same)
+      : `Light ${"light" in value ? value.light ?? "—" : "—"}\nDark ${"dark" in value ? value.dark ?? "—" : "—"}`;
+    return { status: "value" as const, label };
+  }
+  return { status: "value" as const, label: value === "" ? '""' : String(value) };
+}
+
+function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string) {
+  const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
+    ? clients.map(({ config }) => {
+        const value = field.read(config);
+        if (value === undefined) return "unknown";
+        return value === true ? "supported" : "unsupported";
+      })
+    : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
+  return values.map((status) => ({ status, label: getCaniuseSupportLabel(status, field.id) }));
+}
+
 export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clients: readonly HostComparisonSubject[]) {
-  const rows = fields.filter(isSupportField).flatMap((field) => {
+  const rows = fields.flatMap((field) => {
+    const support = isSupportField(field);
     const slices = field.kind.kind === "mode-set" ? field.kind.modes : [undefined];
     return slices.map((slice) => {
-      const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
-        ? clients.map(({ config }) => {
-            const value = field.read(config);
-            if (value === undefined) return "unknown";
-            return value === true ? "supported" : "unsupported";
-          })
-        : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
-      const labels = values.map((status) => getCaniuseSupportLabel(status, field.id));
-      const known = new Set(labels.filter((_, i) => values[i] !== "unknown"));
-      const difference = known.size > 1 ? 2 : known.size && values.includes("unknown") ? 1 : 0;
+      const cells = support
+        ? supportCells(field, clients, slice)
+        : clients.map(({ config }) => scalarCell(field.read(config), field));
+      const published = cells.filter(({ status }) => status !== "unknown");
+      const known = new Set(published.map(({ label, status }) => `${status}:${label}`));
+      const difference = known.size > 1 ? 2 : known.size && published.length < cells.length ? 1 : 0;
       const label = slice ? `${field.label} · ${slice[0].toUpperCase()}${slice.slice(1)}` : field.label;
-      return { label, difference, known: known.size > 0, cells: values.map((status, i) => ({ status, label: labels[i] })) };
+      return { label, support, difference, known: known.size > 0, cells };
     });
   });
   const differences = rows.filter((row) => row.difference > 0);
   return differences.length
-    ? differences.sort((a, b) => b.difference - a.difference)
+    ? differences.sort((a, b) => b.difference - a.difference || Number(b.support) - Number(a.support))
     : rows.filter((row) => row.known);
 }
 
@@ -49,7 +71,9 @@ export async function drawCaniuseComparisonCard(
   const subtitle = difference
     ? "Where the clients differ"
     : rows.length && clients.length > 1
-      ? "Matching support across these clients"
+      ? rows.every((row) => row.support)
+        ? "Matching support across these clients"
+        : "Matching results across these clients"
       : "Capability support";
   text(subtitle, CARD_INSET, 193, 26, 600, "--primary");
   if (query) fit(`Search: ${query}`, 593, 193, 559, 23, 500, muted);
@@ -67,7 +91,7 @@ export async function drawCaniuseComparisonCard(
   });
   divider(275);
 
-  if (!rows.length) text("No published support results match this comparison.", CARD_INSET, 340, 29, 600, muted);
+  if (!rows.length) text("No published results match this comparison.", CARD_INSET, 340, 29, 600, muted);
   rows.slice(0, MAX_ROWS).forEach((row, i) => {
     const y = 280 + i * 50;
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
@@ -76,10 +100,16 @@ export async function drawCaniuseComparisonCard(
       const x = clientX(index);
       const color = status === "supported" ? "--success"
         : status === "partial" ? "--warning"
-          : status === "unknown" ? muted
-            : "--destructive";
+          : status === "value" ? "--foreground"
+            : status === "unknown" ? muted : "--destructive";
       rect(x, y + 7, Math.min(163, clientWidth - 12), 34, 8, "--card", "--border");
-      fit(label, x + 10, y + 30, Math.min(143, clientWidth - 30), 19, 650, color);
+      const width = Math.min(143, clientWidth - 30);
+      const lines = label.split("\n", 2);
+      if (lines.length === 2) {
+        lines.forEach((line, index) => fit(line, x + 10, y + 21 + index * 15, width, 14, 650, color));
+      } else {
+        fit(label, x + 10, y + 30, width, 19, 650, color);
+      }
     });
     divider(y + 49);
   });
