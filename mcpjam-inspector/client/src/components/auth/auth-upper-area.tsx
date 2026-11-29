@@ -42,7 +42,7 @@ export function AuthUpperArea({
         <div className="flex-1 min-w-0 h-full pr-2" />
       )}
       <div className="ml-auto flex items-center gap-2 shrink-0">
-        {user && <OnboardAgentButton />}
+        <OnboardAgentButton />
         <AgentSidePanelTrigger />
         <GitHubStarButton location="header" prompt />
         {!user && !isLoading && (

@@ -20,7 +20,7 @@ vi.mock("@/components/mcpjam-agent/AgentSidePanelTrigger", () => ({
   AgentSidePanelTrigger: () => null,
 }));
 vi.mock("@/components/onboard-agent/OnboardAgentButton", () => ({
-  OnboardAgentButton: () => <button type="button">Onboard</button>,
+  OnboardAgentButton: () => <button type="button">Connect your agent</button>,
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
@@ -31,16 +31,20 @@ describe("AuthUpperArea", () => {
     authState.user = null;
   });
 
-  it("hides the Onboard button when signed out", () => {
+  it("shows Connect your agent when signed out", () => {
     render(<AuthUpperArea />);
-    expect(screen.queryByRole("button", { name: "Onboard" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Connect your agent" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  it("shows the Onboard button when signed in", () => {
+  it("shows Connect your agent when signed in", () => {
     authState.user = { id: "user_1" };
     render(<AuthUpperArea />);
-    expect(screen.getByRole("button", { name: "Onboard" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Connect your agent" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
