@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ERROR_CATALOG } from "@mcpjam/sdk/browser";
+import { humanizeSwarmAttemptError } from "@/shared/swarm-attempt-error";
 import {
   SPONSORSHIP_REJECTED_MESSAGE,
   SPONSORSHIP_UNCONFIRMED_MESSAGE,
@@ -175,6 +176,22 @@ describe("describeSwarmAttemptFailure", () => {
       title: "Couldn't complete the session",
       rawMessage: "",
     });
+  });
+
+  it("keeps the named tool visible after the runner stores the diagnosis", () => {
+    const stored = humanizeSwarmAttemptError(
+      "Model tried to call unavailable tool 'list_products' (provider_empty_response)",
+    );
+    const card = describeSwarmAttemptFailure(
+      stored.message,
+      stored.code,
+      "Your provider",
+    );
+
+    expect(card.oneLine).toBe(
+      "The model called `list_products`, which was unavailable in this step.",
+    );
+    expect(card.rawCode).toBe("provider_empty_response");
   });
 });
 

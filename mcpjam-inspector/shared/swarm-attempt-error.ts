@@ -62,6 +62,8 @@ const ENGINE_DETAIL_SUFFIX =
  * of every available tool.
  */
 const UNAVAILABLE_TOOL_CALL = /Model tried to call unavailable tool '([^']+)'/;
+const STORED_UNAVAILABLE_TOOL_CALL =
+  /^The model called `([^`]+)`, which was unavailable in this step\.$/;
 
 export const SPEND_REFUSAL_REASONS = [
   "holds_committed",
@@ -513,7 +515,10 @@ export function humanizeSwarmAttemptError(
   }
   if (!input) return { message: "The session failed for an unknown reason." };
 
-  const unavailableTool = UNAVAILABLE_TOOL_CALL.exec(input)?.[1];
+  // The runner stores the humanized sentence on failed attempts.
+  const unavailableTool =
+    UNAVAILABLE_TOOL_CALL.exec(input)?.[1] ??
+    STORED_UNAVAILABLE_TOOL_CALL.exec(input)?.[1];
   if (unavailableTool !== undefined) {
     // The runner stores `info.code` when it has no reason of its own, so keep
     // the engine's "(provider_empty_response)" suffix code rather than drop it.
