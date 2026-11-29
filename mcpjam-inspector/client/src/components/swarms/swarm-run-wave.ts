@@ -48,7 +48,9 @@ export function swarmRunWave(
  * swarm is named for it; one without a name keeps the name its runs carry.
  */
 export function overviewWaves(overview: SwarmOverview): SwarmWave[] {
-  return overview.swarmRuns.map((swarmRun) =>
+  // A backend that has not shipped `swarmRuns` yet answers without it: an
+  // empty list is better than a page that throws.
+  return (overview.swarmRuns ?? []).map((swarmRun) =>
     swarmRunWave(
       swarmRun,
       swarmRun.runIds,
