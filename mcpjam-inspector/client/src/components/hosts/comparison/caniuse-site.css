@@ -188,10 +188,10 @@
   }
   .caniuse-intro[data-leaving] {
     pointer-events: none;
-    animation: caniuse-intro-exit 900ms ease-in-out both;
+    animation: caniuse-intro-exit 600ms ease-out 300ms both;
   }
   .caniuse-intro[data-leaving] .caniuse-prompt {
-    animation: caniuse-prompt-exit 450ms ease-in both;
+    animation: caniuse-prompt-exit 360ms ease-in both;
   }
 }
 
