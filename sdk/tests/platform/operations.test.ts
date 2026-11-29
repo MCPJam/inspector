@@ -2591,6 +2591,12 @@ describe("operation catalog consistency", () => {
     list_goal_run_sessions: { run: "r" },
     launch_goal_run: { goalId: "j" },
     cancel_goal_run: { run: "r" },
+    get_swarm_run: { swarmRun: "sr" },
+    list_swarm_run_sessions: { swarmRun: "sr" },
+    plan_swarm_run: { swarmRun: "sr" },
+    launch_swarm_run: { swarmRun: "sr" },
+    stop_swarm_run: { swarmRun: "sr" },
+    resume_swarm_run: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2772,6 +2778,15 @@ describe("operation catalog consistency", () => {
     },
     delete_export_destination: { organization: "o", destination: "d" },
     test_export_destination: { organization: "o", destination: "d" },
+    compile_recorded_app_case: {
+      sessionId: "cs_1",
+      toolCallId: "call_1",
+      caseId: "case-1",
+      title: "Replay a recorded form",
+      serverName: "server",
+      assertions: [{ kind: "textVisible", toolName: "open_form", text: "Saved" }],
+    },
+    summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -2935,6 +2950,11 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
+      // A whole swarm run: launching and resuming spend, stopping settles
+      // its goal runs. Planning one is a read.
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "stop_swarm_run",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",

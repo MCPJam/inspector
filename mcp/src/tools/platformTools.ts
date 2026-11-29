@@ -115,6 +115,8 @@ import {
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
   listEvalSuiteRunsOperation,
@@ -182,6 +184,13 @@ import {
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  launchSwarmRunKeyedInput,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -334,8 +343,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getServerSkillOperation,
   readServerSkillFileOperation,
   checkHostCompatibilityOperation,
-  // Directory readiness: in beta, yet listed for every caller. The backend refuses
-  // an organization outside the beta with the reason, and each description says so.
+  // Readiness runs: listed for every caller, since only a run that grades a
+  // directory submission is in the beta. The submission tools below are held.
   startClaudeReadinessRunOperation,
   startOpenAIReadinessRunOperation,
   startMuseReadinessRunOperation,
@@ -506,6 +515,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -550,6 +561,12 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -834,6 +851,17 @@ export const PLATFORM_TOOL_WIDGET_VIEWS: Readonly<
   [getStudyOperation.name]: "scenario",
 };
 
+/**
+ * Inputs this catalog takes in place of an operation's own schema. A model
+ * retries a call it believes failed, so a launch it can repeat must carry the
+ * key that makes the repeat answer with the same launch.
+ */
+export const MCP_INPUT_SCHEMAS: Readonly<
+  Partial<Record<string, PlatformOperation<any, any>["inputSchema"]>>
+> = {
+  [launchSwarmRunOperation.name]: launchSwarmRunKeyedInput,
+};
+
 export function registerPlatformCatalogTools(
   registrar: SessionToolRegistrar,
   context: PlatformToolContext
@@ -849,7 +877,8 @@ export function registerPlatformCatalogTools(
       {
         title: operation.title,
         description: operationDescription(operation),
-        inputSchema: operation.inputSchema,
+        inputSchema:
+          MCP_INPUT_SCHEMAS[operation.name] ?? operation.inputSchema,
         annotations: operationAnnotations(operation),
       },
       async (input) =>

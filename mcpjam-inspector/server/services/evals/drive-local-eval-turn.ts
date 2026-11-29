@@ -190,6 +190,7 @@ export type LocalModelCallSettled = {
 };
 
 export type DriveLocalEvalTurnParams = {
+  expectedQuestions?: number;
   promptIndex: number;
   promptTurn: PromptTurn;
   acc: LocalEvalTurnAcc;
@@ -293,6 +294,7 @@ export async function driveLocalEvalTurn(
       browser,
       promptIndex,
       toolPolicyGate,
+      expectedQuestions: params.expectedQuestions,
     });
     const accounting = buildPinnedTurnAccounting(pinned, pinnedResult);
     acc.conversationMessages.push(
@@ -309,7 +311,7 @@ export async function driveLocalEvalTurn(
     acc.pinnedToolErrors.push(...accounting.toolErrors);
     if (accounting.iterationError && !acc.iterationError) {
       acc.iterationError = accounting.iterationError;
-      acc.pinnedSetupFailure = true;
+      acc.pinnedSetupFailure = pinnedResult.setupFailure === true;
     }
     sinks?.onPinnedTurn?.({
       prompt: accounting.prompt,
@@ -365,6 +367,15 @@ export async function driveLocalEvalTurn(
   const toolsForTurn = toolPolicyGate
     ? toolPolicyGate.wrap(mergedTools)
     : mergedTools;
+  // This driver always runs MCPJam's own engine, which reads only the prompt.
+  // A case whose host names a harness was prepared for that harness, so its
+  // prompt leaves the server instructions out: add them here.
+  const enginePrompt = [
+    prepared.enhancedSystemPrompt ?? "",
+    prepared.serverInstructionsInPrompt ? "" : prepared.serverInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const admittedModel = await params.beforeModelCall?.({
     tools: toolsForTurn,
     messages: acc.activePromptInputMessages,
@@ -415,10 +426,10 @@ export async function driveLocalEvalTurn(
     // (system prompt only: no transcript/matcher/persistence impact).
     systemPrompt: EVAL_WIDGET_MODEL_CONTEXT
       ? withWidgetContextSystemPrompt(
-          prepared.enhancedSystemPrompt ?? "",
+          enginePrompt,
           browser.browserInteractionSteps
         )
-      : prepared.enhancedSystemPrompt ?? "",
+      : enginePrompt,
     ...(prepared.resolvedTemperature == null
       ? {}
       : { temperature: prepared.resolvedTemperature }),

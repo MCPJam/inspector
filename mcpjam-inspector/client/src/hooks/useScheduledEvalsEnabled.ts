@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const SCHEDULED_EVALS_FEATURE_FLAG = "scheduled-evals-enabled";
 

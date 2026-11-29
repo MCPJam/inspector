@@ -515,6 +515,16 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "requestSwarmRunInsights",
   "delete /projects/{projectId}/swarm-runs/{swarmRunId}/insights":
     "cancelSwarmRunInsights",
+  // One swarm run, and its sessions across its goal runs.
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
+    "listSwarmRunSessions",
+  // Launching, planning, stopping and resuming a whole swarm run.
+  "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
+  "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
+    "resumeSwarmRun",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",

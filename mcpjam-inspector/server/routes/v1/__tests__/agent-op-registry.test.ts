@@ -309,6 +309,25 @@ describe("agent op registry", () => {
     );
   });
 
+  it("names what a swarm launch starts, never a count, and its swarm run", () => {
+    const launch = proposalMetaFor("launch_swarm_run");
+    expect(launch.description({ swarmRun: "sr_1" })).toBe(
+      "Launch swarm run sr_1 again",
+    );
+    expect(launch.description({ swarm: "swarm_1" })).toBe(
+      "Launch swarm swarm_1",
+    );
+    expect(
+      launch.description({ goals: [{ goalId: "g1" }, { goalId: "g2" }] }),
+    ).toBe("Launch 2 goals as a swarm run");
+    expect(launch.kind).toBe("start");
+    expect(proposalMetaFor("resume_swarm_run").kind).toBe("start");
+    expect(
+      proposalMetaFor("stop_swarm_run").description({ swarmRun: "sr_1" }),
+    ).toBe("Stop swarm run sr_1");
+    expect(proposalMetaFor("stop_swarm_run").kind).toBe("cancel");
+  });
+
   it("reads only the selector the operation's schema actually declares", () => {
     // `describe` runs on VALIDATED input, so an alternate key could never be
     // the one present — listing one would advertise a selector the operation
@@ -1890,6 +1909,13 @@ describe("tier derives from operation.risk", () => {
         "approvable, even though cancellation kills in-flight sessions " +
         "irreversibly.",
     },
+    stop_swarm_run: {
+      tier: "gated",
+      reason:
+        "The same spend-stopper as cancel_goal_run, for a whole swarm run: " +
+        "the agent can propose launch_swarm_run, so it must be able to " +
+        "propose stopping what that launched.",
+    },
     publish_study: {
       tier: "excluded",
       reason:
@@ -2474,9 +2500,11 @@ const EXPECTED_PROMPT_NOTES = [
   "- Delivery mode matters when you reason about a workflow: a `brokered` secret is injected by the sandbox's egress proxy and is NOT an environment variable in the box (so `echo $NAME` will be empty and a CLI that reads env vars will not see it), while a `materialized` one is.",
   "- A goal run produces `targets x iterations` conversations, and that total is what spends. Read `get_goal` before proposing a launch so the number in your proposal is the real one.",
   "- After a launch is approved, poll `get_goal_run`. It leaves `running` once every attempt has settled; `canceled` and `stale` are separate booleans, so a deliberate stop and a runner that went silent do not both read as failure.",
+  "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
   "- `get_swarms_overview` is the right first read for 'how are our swarms doing'. Every rate in it is over GRADED sessions, never attempted ones, and `passRate: null` means nothing has been graded yet — it does not mean everything failed.",
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
+  "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
   "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
   "- For user testing, read `get_study_metrics` and `list_study_findings` first. They answer how a study is going without pulling real visitors' conversations into the turn, which is both the privacy-preserving move and the cheaper one.",
