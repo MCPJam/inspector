@@ -6,6 +6,7 @@ import {
   PLATFORM_FEATURES,
   PLATFORM_FEATURE_KEYS,
   disabledOperations,
+  featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
   type PlatformFeatureKey,
@@ -293,5 +294,21 @@ describe("disabledOperations", () => {
     expect(disabledOperations({ ...allOn, computers: false })).toEqual([
       "reset_computer",
     ]);
+  });
+});
+
+describe("featureAvailabilityFromReport", () => {
+  it("turns on the reported keys this SDK knows and drops the rest", () => {
+    expect(
+      featureAvailabilityFromReport({
+        enabled: ["skills", "not-a-feature-this-sdk-knows"],
+      })
+    ).toEqual({ skills: true });
+  });
+
+  it("reads an empty report as nothing on", () => {
+    const features = featureAvailabilityFromReport({ enabled: [] });
+    expect(features).toEqual({});
+    expect(isOperationAvailable("list_project_skills", features)).toBe(false);
   });
 });

@@ -92,6 +92,10 @@ const BODYLESS_WRITES = new Set([
 // The test enforces both directions — a new undocumented route fails, and a
 // baselined route that gets documented (or deleted) must lose its entry here.
 const KNOWN_UNDOCUMENTED = new Set([
+  // Plumbing: the MCP server, the CLI and the chat tools read it to decide
+  // what to list. Its values are the names of per-organization betas, which
+  // `docs/README.md` keeps out of the reference until each flag comes off.
+  "get /me/features",
   // Mock servers answer to the `mock-servers-enabled` flag, which the backend
   // checks on every call. The SDK client carries the surface in the meantime.
   // Document these routes when the flag comes off.

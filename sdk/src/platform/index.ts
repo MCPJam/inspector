@@ -28,11 +28,13 @@ export {
   PLATFORM_FEATURES,
   PLATFORM_FEATURE_KEYS,
   disabledOperations,
+  featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
   type FeatureAvailability,
   type OperationFeature,
   type PlatformFeatureKey,
+  type PlatformFeatureReport,
 } from "./features.js";
 
 export { CLIENT_DECLARATION_HEADER } from "./client-declaration.js";

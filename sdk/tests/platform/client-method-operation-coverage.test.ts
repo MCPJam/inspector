@@ -30,6 +30,8 @@ const PLATFORM_DIR = join(SDK_SRC, "platform");
 /** Methods no operation calls, each with why. Remove an entry when an
  * operation starts calling the method; the test fails until you do. */
 const CLIENT_METHODS_WITHOUT_OPERATION: Readonly<Record<string, string>> = {
+  getMyFeatures:
+    "Plumbing: the MCP server, the CLI and the chat tools read it to decide what to list; it is not a tool itself.",
   browserSession:
     "CLI only: `mcpjam browser` drives a browser session directly; agents use the chat session browser operations.",
   syncFileOwnedEvalSuite:
