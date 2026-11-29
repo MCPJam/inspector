@@ -15,6 +15,9 @@
  *                 rest become `not_started`, so a replay or resume can start
  *                 them
  *
+ * A fault of the engine's own in the background (an adapter call that throws)
+ * stops the launch the same way, with an internal-error reason.
+ *
  * Before the reply the backend is reached with the request's bearer, after it
  * with a run bearer minted per call, since the request's token can expire long
  * before a large launch ends. Every write carries the record's generation; a
@@ -24,6 +27,7 @@
  * interrupted only once this process stopped working on it.
  */
 import type { LaunchError } from "../../../shared/run-group-launch.js";
+import { ErrorCode } from "../../routes/web/errors.js";
 import { logger } from "../../utils/logger.js";
 import { isLeaseLost, type RunGroupLaunchBackend } from "./backend.js";
 import type { RunGroupLaunchPorts } from "./ports.js";
@@ -54,6 +58,14 @@ export const RETRY_BASE_MS = 1_000;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_CODE_LENGTH = 64;
 const MAX_REASON_LENGTH = 200;
+
+/** Why a launch stopped on a fault of its own rather than an item's refusal. */
+const INTERNAL_STOP: LaunchError = {
+  status: 500,
+  code: ErrorCode.INTERNAL_ERROR,
+  message:
+    "MCPJam stopped this launch on an internal error before every run started. Launch it again to start the rest.",
+};
 
 function bounded(error: LaunchError): LaunchError {
   return {
@@ -224,8 +236,11 @@ export class LaunchSession<P> {
       let failure: ItemFailure;
       let cause: unknown;
       try {
+        const bearer = await this.bearer();
+        // Minting a run bearer waits; a stop or lost lease can land meanwhile.
+        if (this.lost || this.stopped) return { kind: "halted" };
         const result = await this.adapter.launchItem(item, {
-          bearer: await this.bearer(),
+          bearer,
           phase: this.afterReply ? "background" : "request",
           runGroupId: this.record.runGroupId,
         });
@@ -253,13 +268,7 @@ export class LaunchSession<P> {
         });
         return { kind: "failed", cause };
       }
-      // Not started rather than failed, so resuming the launch starts it.
-      await this.recordItem(item.itemKey, {
-        status: "not_started",
-        error: decision.error,
-        reason: decision.error.message.slice(0, MAX_REASON_LENGTH),
-      });
-      return {
+      const stop: ItemStop = {
         kind: "stop",
         error: decision.error,
         cause,
@@ -267,6 +276,15 @@ export class LaunchSession<P> {
           ? { retryAfterAt: decision.retryAfterAt }
           : {}),
       };
+      // Set before the write, so no worker picks up another item meanwhile.
+      this.stopped ??= stop;
+      // Not started rather than failed, so resuming the launch starts it.
+      await this.recordItem(item.itemKey, {
+        status: "not_started",
+        error: decision.error,
+        reason: decision.error.message.slice(0, MAX_REASON_LENGTH),
+      });
+      return stop;
     }
   }
 
@@ -320,13 +338,23 @@ export class LaunchSession<P> {
 
   /** Launch `items` after the reply, holding the drain until they settle. */
   continueInBackground(items: RunGroupLaunchItem<P>[]): void {
-    this.afterReply = true;
     const { concurrency } = this.adapter;
     const parallel =
       typeof concurrency === "number"
         ? concurrency
         : concurrency(this.record.items());
+    // From here the background owns the launch, its heartbeat included.
+    this.afterReply = true;
     this.ports.holdDrain(this.launchRest(items, Math.max(1, parallel)));
+  }
+
+  /**
+   * The request failed before the background took the launch. Nothing will
+   * finish it, so its heartbeat stops: the backend's sweep then marks it
+   * interrupted, and a replay or resume can claim it.
+   */
+  abandon(): void {
+    if (!this.afterReply) this.stopHeartbeat();
   }
 
   private async launchRest(
@@ -335,18 +363,35 @@ export class LaunchSession<P> {
   ): Promise<void> {
     try {
       let next = 0;
+      // Once the launch stops, here or elsewhere, no worker picks up another
+      // item and the items already starting settle. A worker that throws
+      // stops it the same way, so the drain is held until the others settle.
       const worker = async () => {
-        while (next < items.length && !this.stopped && !this.lost) {
-          const item = items[next];
-          next += 1;
-          const outcome = await this.startItem(item);
-          // Items already starting settle; nothing new is picked up.
-          if (outcome.kind === "stop") this.stopped ??= outcome;
+        try {
+          while (next < items.length && !this.stopped && !this.lost) {
+            const item = items[next];
+            next += 1;
+            await this.startItem(item);
+          }
+        } catch (error) {
+          this.stopped ??= { kind: "stop", error: INTERNAL_STOP, cause: error };
+          throw error;
         }
       };
-      await Promise.all(
+      const workers = await Promise.allSettled(
         Array.from({ length: Math.min(parallel, items.length) }, worker),
       );
+      const fault = workers.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+      if (fault) {
+        logger.error(
+          "[run-group-launch] background launch stopped on an internal error",
+          fault.reason,
+          { runGroupId: this.record.runGroupId },
+        );
+      }
       if (this.stopped) {
         await this.finish(
           "stopped",

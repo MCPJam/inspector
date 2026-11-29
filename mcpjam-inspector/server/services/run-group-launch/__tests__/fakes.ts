@@ -52,6 +52,11 @@ export interface FakeBackendOptions<P> {
   ) => Awaited<ReturnType<RunGroupLaunchBackend<P>["resume"]>>;
   /** Makes a write throw. */
   failWrite?: (fn: string, args: Record<string, unknown>) => Error | undefined;
+  /** Makes a write wait for the returned promise before it lands. */
+  holdWrite?: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<void> | undefined;
 }
 
 /** The ports with a recording backend and hand-driven timers. */
@@ -63,6 +68,8 @@ export function createFakePorts<P>(options: FakeBackendOptions<P> = {}) {
     (fn: string, bearer: string) =>
     async (args: Record<string, unknown>): Promise<void> => {
       calls.push({ fn, bearer, args });
+      const held = options.holdWrite?.(fn, args);
+      if (held) await held;
       const failure = options.failWrite?.(fn, args);
       if (failure) throw failure;
     };
