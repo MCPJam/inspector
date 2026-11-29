@@ -21,7 +21,7 @@ import {
 import { SCRIPT_TEXT_CLASS } from "./setup-cleanup-row";
 
 export const GRADING_HINT =
-  "Code evaluators run in a grading box of their own. Choose the files it gets from the agent's box, and whether it can reach the web.";
+  "Code evaluators run in their own grading sandbox. Choose which files it gets from the agent's sandbox, and whether it can reach the web.";
 
 /**
  * "Grading" on the Default evaluators tab: what the grading box gets, saved
@@ -78,8 +78,9 @@ export function GradingRow({
                   id={`${filesId}-note`}
                   className="text-xs text-muted-foreground"
                 >
-                  From the agent's box into the grading box, on runs where the
-                  agent works in one. One path per line, up to 25 MB each.
+                  Files copied from the agent's sandbox into the grading
+                  sandbox, on runs where the agent works in one. One path per
+                  line, up to 25 MB each.
                 </p>
               </div>
               {gate.canEdit ? null : (
