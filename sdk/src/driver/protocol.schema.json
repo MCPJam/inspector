@@ -6311,6 +6311,1094 @@
         "additionalProperties": false
       }
     },
+    "functions.deriveServerRequirements": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "toolsData": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/HostCompatToolsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "widgetUsage": {
+            "$ref": "#/$defs/WidgetUsage"
+          },
+          "connectionFacts": {
+            "$ref": "#/$defs/ConnectionFacts"
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "HostCompatToolsInput": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/HostCompatTool"
+                }
+              },
+              "toolsMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "tools"
+            ],
+            "additionalProperties": false
+          },
+          "HostCompatTool": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "securitySchemes": {}
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          },
+          "WidgetUsage": {
+            "type": "object",
+            "properties": {
+              "serverTools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverResources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "openLinks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "downloadFile": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "updateModelContext": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "message": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "logging": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cspFrameDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionTools": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConnectionFacts": {
+            "type": "object",
+            "properties": {
+              "protocolVersion": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.detectHostCompatBridgeFromMeta": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "toolMeta": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "mcp-apps",
+              "openai-sdk",
+              "openai-sdk-and-mcp-apps"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "functions.evaluateAllHosts": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "toolsData": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/HostCompatToolsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/HostCompatProfile"
+            }
+          },
+          "options": {
+            "$ref": "#/$defs/EvaluateAllHostsOptions"
+          }
+        },
+        "required": [
+          "profiles"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HostCompatToolsInput": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/HostCompatTool"
+                }
+              },
+              "toolsMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "tools"
+            ],
+            "additionalProperties": false
+          },
+          "HostCompatTool": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "securitySchemes": {}
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          },
+          "HostCompatProfile": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string",
+                "enum": [
+                  "observed",
+                  "vendor-doc",
+                  "probe",
+                  "assumed"
+                ]
+              },
+              "verifiedAt": {
+                "type": "number"
+              },
+              "rendersMcpApps": {
+                "type": "boolean"
+              },
+              "rendersOpenAiApps": {
+                "type": "boolean"
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "$ref": "#/$defs/McpAppsCapabilities"
+              },
+              "sandboxPermissionAllow": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              },
+              "imageSupport": {
+                "type": "object",
+                "properties": {
+                  "toolImageContent": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "embeddedResourceImages": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "resourceLinkImages": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "placement": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "collapsed",
+                      "inline"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolImageContent",
+                  "embeddedResourceImages",
+                  "resourceLinkImages",
+                  "placement"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "provenance",
+              "rendersMcpApps",
+              "rendersOpenAiApps"
+            ],
+            "additionalProperties": false
+          },
+          "McpAppsCapabilities": {
+            "type": "object",
+            "properties": {
+              "availableDisplayModes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "inline",
+                    "fullscreen",
+                    "pip"
+                  ]
+                }
+              },
+              "toolInputPartial": {
+                "type": "boolean"
+              },
+              "toolCancelled": {
+                "type": "boolean"
+              },
+              "hostContextChanged": {
+                "type": "boolean"
+              },
+              "resourceTeardown": {
+                "type": "boolean"
+              },
+              "toolInfo": {
+                "type": "boolean"
+              },
+              "openLinks": {
+                "type": "boolean"
+              },
+              "serverTools": {
+                "type": "boolean"
+              },
+              "serverResources": {
+                "type": "boolean"
+              },
+              "logging": {
+                "type": "boolean"
+              },
+              "updateModelContext": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "boolean"
+              },
+              "sandboxPermissions": {
+                "type": "boolean"
+              },
+              "cspFrameDomains": {
+                "type": "boolean"
+              },
+              "cspBaseUriDomains": {
+                "type": "boolean"
+              },
+              "cspConnectDomains": {
+                "type": "object",
+                "properties": {
+                  "fetch": {
+                    "type": "boolean"
+                  },
+                  "xhr": {
+                    "type": "boolean"
+                  },
+                  "websocket": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "cspResourceDomains": {
+                "type": "object",
+                "properties": {
+                  "script": {
+                    "type": "boolean"
+                  },
+                  "stylesheet": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "font": {
+                    "type": "boolean"
+                  },
+                  "media": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "resourceCacheTtl": {
+                "type": "boolean"
+              },
+              "toolResult": {
+                "type": "object",
+                "properties": {
+                  "structuredContent": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "boolean"
+                      },
+                      "image": {
+                        "type": "boolean"
+                      },
+                      "audio": {
+                        "type": "boolean"
+                      },
+                      "resource": {
+                        "type": "boolean"
+                      },
+                      "resourceLink": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "resourcePrefersBorder": {
+                "type": "boolean"
+              },
+              "downloadFile": {
+                "type": "boolean"
+              },
+              "requestTeardown": {
+                "type": "boolean"
+              },
+              "safeAreaInsets": {
+                "type": "boolean"
+              },
+              "widgetDisplayModeRequests": {
+                "type": "string",
+                "enum": [
+                  "accept",
+                  "user-initiated-only",
+                  "decline"
+                ]
+              }
+            }
+          },
+          "EvaluateAllHostsOptions": {
+            "type": "object",
+            "properties": {
+              "widgetUsage": {
+                "$ref": "#/$defs/WidgetUsage"
+              },
+              "connectionFacts": {
+                "$ref": "#/$defs/ConnectionFacts"
+              },
+              "toolsTruncated": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "WidgetUsage": {
+            "type": "object",
+            "properties": {
+              "serverTools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverResources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "openLinks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "downloadFile": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "updateModelContext": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "message": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "logging": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cspFrameDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionTools": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConnectionFacts": {
+            "type": "object",
+            "properties": {
+              "protocolVersion": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.evaluateHostCompat": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "requirements": {
+            "$ref": "#/$defs/ServerRequirements"
+          },
+          "profile": {
+            "$ref": "#/$defs/HostCompatProfile"
+          }
+        },
+        "required": [
+          "requirements",
+          "profile"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ServerRequirements": {
+            "type": "object",
+            "properties": {
+              "widgets": {
+                "type": "object",
+                "properties": {
+                  "mcpAppsOnly": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "openaiAppsOnly": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "dual": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "mcpAppsOnly",
+                  "openaiAppsOnly",
+                  "dual"
+                ],
+                "additionalProperties": false
+              },
+              "appOnlyWidgets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hasWidgets": {
+                "type": "boolean"
+              },
+              "widgetUsage": {
+                "$ref": "#/$defs/WidgetUsage"
+              },
+              "connectionFacts": {
+                "$ref": "#/$defs/ConnectionFacts"
+              },
+              "unknownDimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "widgets",
+              "appOnlyWidgets",
+              "hasWidgets",
+              "unknownDimensions"
+            ],
+            "additionalProperties": false
+          },
+          "WidgetUsage": {
+            "type": "object",
+            "properties": {
+              "serverTools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverResources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "openLinks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "downloadFile": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "updateModelContext": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "message": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "logging": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cspFrameDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sandboxPermissionTools": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConnectionFacts": {
+            "type": "object",
+            "properties": {
+              "protocolVersion": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "HostCompatProfile": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string",
+                "enum": [
+                  "observed",
+                  "vendor-doc",
+                  "probe",
+                  "assumed"
+                ]
+              },
+              "verifiedAt": {
+                "type": "number"
+              },
+              "rendersMcpApps": {
+                "type": "boolean"
+              },
+              "rendersOpenAiApps": {
+                "type": "boolean"
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "$ref": "#/$defs/McpAppsCapabilities"
+              },
+              "sandboxPermissionAllow": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              },
+              "imageSupport": {
+                "type": "object",
+                "properties": {
+                  "toolImageContent": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "embeddedResourceImages": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "resourceLinkImages": {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "boolean"
+                      },
+                      "ui": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "ui"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "placement": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "collapsed",
+                      "inline"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolImageContent",
+                  "embeddedResourceImages",
+                  "resourceLinkImages",
+                  "placement"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "provenance",
+              "rendersMcpApps",
+              "rendersOpenAiApps"
+            ],
+            "additionalProperties": false
+          },
+          "McpAppsCapabilities": {
+            "type": "object",
+            "properties": {
+              "availableDisplayModes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "inline",
+                    "fullscreen",
+                    "pip"
+                  ]
+                }
+              },
+              "toolInputPartial": {
+                "type": "boolean"
+              },
+              "toolCancelled": {
+                "type": "boolean"
+              },
+              "hostContextChanged": {
+                "type": "boolean"
+              },
+              "resourceTeardown": {
+                "type": "boolean"
+              },
+              "toolInfo": {
+                "type": "boolean"
+              },
+              "openLinks": {
+                "type": "boolean"
+              },
+              "serverTools": {
+                "type": "boolean"
+              },
+              "serverResources": {
+                "type": "boolean"
+              },
+              "logging": {
+                "type": "boolean"
+              },
+              "updateModelContext": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "boolean"
+              },
+              "sandboxPermissions": {
+                "type": "boolean"
+              },
+              "cspFrameDomains": {
+                "type": "boolean"
+              },
+              "cspBaseUriDomains": {
+                "type": "boolean"
+              },
+              "cspConnectDomains": {
+                "type": "object",
+                "properties": {
+                  "fetch": {
+                    "type": "boolean"
+                  },
+                  "xhr": {
+                    "type": "boolean"
+                  },
+                  "websocket": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "cspResourceDomains": {
+                "type": "object",
+                "properties": {
+                  "script": {
+                    "type": "boolean"
+                  },
+                  "stylesheet": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": "boolean"
+                  },
+                  "font": {
+                    "type": "boolean"
+                  },
+                  "media": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "resourceCacheTtl": {
+                "type": "boolean"
+              },
+              "toolResult": {
+                "type": "object",
+                "properties": {
+                  "structuredContent": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "boolean"
+                      },
+                      "image": {
+                        "type": "boolean"
+                      },
+                      "audio": {
+                        "type": "boolean"
+                      },
+                      "resource": {
+                        "type": "boolean"
+                      },
+                      "resourceLink": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              },
+              "resourcePrefersBorder": {
+                "type": "boolean"
+              },
+              "downloadFile": {
+                "type": "boolean"
+              },
+              "requestTeardown": {
+                "type": "boolean"
+              },
+              "safeAreaInsets": {
+                "type": "boolean"
+              },
+              "widgetDisplayModeRequests": {
+                "type": "string",
+                "enum": [
+                  "accept",
+                  "user-initiated-only",
+                  "decline"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.evaluateToolCalls": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9423,6 +10511,45 @@
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.scanWidgetMeta": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "meta": {}
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "functions.scanWidgetSource": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       }
     },
     "functions.startEventsConformanceReceiver": {
@@ -16486,6 +17613,11 @@
   },
   "constants": {
     "DRAFT_PROFILE_ID": "draft@28ec35e",
+    "HostCompatBridge": {
+      "MCP_APPS": "mcp-apps",
+      "OPENAI_SDK": "openai-sdk",
+      "OPENAI_SDK_AND_MCP_APPS": "openai-sdk-and-mcp-apps"
+    },
     "MCP_APPS_READINESS_IDS": [
       "apps-readiness-deprecated-resource-uri"
     ],
