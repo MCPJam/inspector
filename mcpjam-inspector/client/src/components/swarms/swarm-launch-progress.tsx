@@ -23,6 +23,7 @@ import {
   type SwarmRunLaunchView,
 } from "@/lib/swarm-api";
 import { SWARM_FUNDING_CHANGED_CODE } from "@/shared/swarm-sponsorship";
+import { STOPPED_BY_USER_CODE } from "./swarm-launch-notice-copy";
 import { cn } from "@/lib/utils";
 
 export type SwarmLaunchRow = {
@@ -192,9 +193,6 @@ export function launchedRunsOf(
   });
 }
 
-/** `stopReason.code` when a project member stopped the launch. */
-const STOPPED_BY_USER = "STOPPED_BY_USER";
-
 /**
  * What the Running step says, until dismissed, about a launch that ended
  * without starting every goal, or null. `creationIssue` is why a persona or
@@ -220,7 +218,7 @@ export function swarmLaunchNotice({
   }
   const stop = launch.stopReason;
   // Stopped on purpose: the stop already said so.
-  if (stop?.code === STOPPED_BY_USER) return null;
+  if (stop?.code === STOPPED_BY_USER_CODE) return null;
   const total = launch.goals.length;
   const launched = launch.goals.filter(
     (goal) => goal.status === "started",

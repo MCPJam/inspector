@@ -5,7 +5,10 @@
  * A still-running wave with no `?tab=` opens Run — the same matrix +
  * stream as the create wizard. Findings is the default once the wave has
  * settled. The live strip under the header is only for work in flight
- * (progress + Stop).
+ * (progress + Stop). A launch that stopped before every goal started says so
+ * in a notice under it, with Resume launch.
+ *
+ * The state and counts are the server's (`swarmRuns:getSwarmRun`).
  */
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -34,7 +37,6 @@ import {
 } from "@/components/swarms/swarm-stop-run";
 import {
   SWARM_QUERIES,
-  type SwarmOverview,
   type SwarmOverviewFinding,
   type SwarmWaveSignals,
 } from "@/lib/swarm-api";
@@ -44,14 +46,9 @@ import { useRunInsights } from "@/hooks/use-run-insights";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { InsightsWorkbench } from "@/components/shared/usage-insights/InsightsWorkbench";
 import {
-  groupRunsIntoSwarmWaves,
-  resolveSwarmWave,
-  swarmWaveRouteId,
   swarmWaveRunStateChipClass,
   swarmWaveRunStateLabel,
   waveEnvironmentNames,
-  waveLiveProgress,
-  waveRunState,
   waveTargets,
 } from "@/components/swarms/swarm-overview-panel";
 import { SwarmFindingsTab } from "@/components/swarms/findings/swarm-findings-tab";
@@ -65,8 +62,14 @@ import {
   DETAIL_TAB_OPTIONS,
   launchedRunsFromWave,
   resolveSwarmRunDetailTab,
+  swarmRunLiveProgress,
+  swarmRunScope,
 } from "@/components/swarms/swarm-run-detail-model";
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
+import { SwarmLaunchNotice } from "./swarm-launch-notice";
+import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
+import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
+import { useSwarmRunDetail } from "./use-swarm-run-detail";
 
 /** What Run again relaunches: the swarm run, and its goals. */
 export interface SwarmRerunRequest {
@@ -141,26 +144,21 @@ export function SwarmRunDetail({
   const [runAgainBusy, setRunAgainBusy] = useState(false);
 
   const queryable = shouldQueryProjectId(projectId);
-  const overview = useQuery(
-    SWARM_QUERIES.getSwarmOverview as any,
-    (queryable ? { projectId } : "skip") as any,
-  ) as SwarmOverview | undefined;
+  const { view, wave } = useSwarmRunDetail(projectId, swarmId);
+  // Run ids and names from the server's view; the overview's rows only where
+  // it holds them (it holds the project's most recent goal runs).
+  const scope = useMemo(
+    () => (view && wave ? swarmRunScope(view, wave) : null),
+    [view, wave],
+  );
 
-  const waves = useMemo(
-    () => groupRunsIntoSwarmWaves(overview?.runs ?? []),
-    [overview],
-  );
-  const wave = useMemo(
-    () => (overview === undefined ? null : resolveSwarmWave(waves, swarmId)),
-    [overview, waves, swarmId],
-  );
   const launchedRuns = useMemo(
     () => (wave ? launchedRunsFromWave(wave.runs, personas) : []),
     [personas, wave],
   );
   const liveProgress = useMemo(
-    () => (wave ? waveLiveProgress(wave.runs) : null),
-    [wave],
+    () => (view ? swarmRunLiveProgress(view) : null),
+    [view],
   );
   const tab = resolveSwarmRunDetailTab({
     parsed: parsedTab,
@@ -172,7 +170,11 @@ export function SwarmRunDetail({
   // The Findings tab consumes this alongside the wave data. Keep the
   // subscription at the detail-page level so switching tabs does not discard
   // the signal state.
-  const waveGroupId = wave?.runs[0]?.swarmRunGroupId;
+  const waveGroupId =
+    wave?.runs[0]?.swarmRunGroupId ??
+    (scope?.rowsMissing && wave?.runs.length === 0
+      ? view?.swarmRunId
+      : undefined);
   const waveSignals = useQuery(
     SWARM_QUERIES.getWaveSignals as any,
     (queryable && waveGroupId
@@ -203,7 +205,7 @@ export function SwarmRunDetail({
   const findingsEnvelope = useInsightsEnvelope({
     kind: "journey_run",
     projectId,
-    runId: wave?.anchor.runId,
+    runId: wave?.anchor?.runId,
   });
 
   const handleTabChange = useCallback(
@@ -291,14 +293,7 @@ export function SwarmRunDetail({
     [navigate, sessionParam, swarmId, tab],
   );
 
-  const launchableJourneyIds = useMemo(() => {
-    if (!wave) return [];
-    return [
-      ...new Set(
-        wave.runs.filter((r) => !r.journeyArchived).map((r) => r.journeyRefId),
-      ),
-    ];
-  }, [wave]);
+  const launchableJourneyIds = useMemo(() => scope?.goalIds ?? [], [scope]);
 
   const handleRunAgain = useCallback(async () => {
     if (launchableJourneyIds.length === 0) return;
@@ -336,26 +331,29 @@ export function SwarmRunDetail({
     }
   }, [launchableJourneyIds, navigate, onRunAgain, waveGroupId]);
 
-  const runningRunIds = useMemo(() => {
-    if (!wave) return [];
-    return wave.runs
-      .filter(
-        (run) =>
-          !run.cancelRequested &&
-          (run.status === "running" || run.status === "pending"),
-      )
-      .map((run) => run.runId);
-  }, [wave]);
-  const {
-    stop: handleStopRun,
-    busy: stopBusy,
-    stoppedRunIds,
-  } = useStopSwarmRun(
+  const runningRunIds = useMemo(
+    () =>
+      (view?.runs ?? [])
+        .filter((run) => !run.cancelRequested && run.status === "running")
+        .map((run) => run.runId),
+    [view],
+  );
+  // The launch is stopped with the swarm run it started: a launch, or goal
+  // runs launched one by one under a swarm run id of their own.
+  const launchedGroupId = view?.launch?.swarmRunId ?? waveGroupId;
+  const { stop: handleStopRun, busy: stopBusy } = useStopSwarmRun(
     runningRunIds,
-    projectId && waveGroupId ? { projectId, swarmRunId: waveGroupId } : null,
+    projectId && launchedGroupId
+      ? { projectId, swarmRunId: launchedGroupId }
+      : null,
+  );
+  const resume = useResumeSwarmLaunch(
+    projectId,
+    view?.launch?.swarmRunId ?? null,
   );
 
-  if (overview === undefined) {
+  // The swarm run, then the overview rows its goal runs read from.
+  if (view === undefined || (view !== null && wave === null)) {
     return (
       <div
         className="flex h-full items-center justify-center text-sm text-muted-foreground"
@@ -367,7 +365,7 @@ export function SwarmRunDetail({
     );
   }
 
-  if (!wave) {
+  if (!view || !wave || !scope) {
     return (
       <div
         className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
@@ -392,12 +390,7 @@ export function SwarmRunDetail({
     hosts.map((host) => [host.name.trim(), host.hostStyle]),
   );
   const live = liveProgress;
-  const dataRunState = waveRunState(
-    wave.runs.map((run) => ({
-      ...run,
-      cancelRequested: run.cancelRequested || stoppedRunIds.includes(run.runId),
-    })),
-  );
+  const dataRunState = view.state;
   const showRunState =
     dataRunState !== "complete" && (!live || dataRunState === "stopping");
   /**
@@ -426,17 +419,16 @@ export function SwarmRunDetail({
   const hasHostedExecution = wave.runs.some(
     (run) => run.executionVenue !== "local",
   );
-  const runIds = wave.runs.map((r) => r.runId);
-  const runLabels = new Map(wave.runs.map((r) => [r.runId, r.journeyName]));
-  const goalLabels = new Map(
-    wave.runs.map((r) => [r.journeyRefId, r.journeyName]),
-  );
+  const { runIds, runLabels, goalLabels } = scope;
+  // Findings and Run read the overview's rows. With none of this swarm run's
+  // in the overview they have nothing to show, so the notice stands alone.
+  const rowTabsEmpty = scope.rowsMissing && wave.runs.length === 0;
 
   return (
     <div
       className="flex h-full min-h-0 flex-col"
       data-testid="swarm-run-detail"
-      data-swarm-id={swarmWaveRouteId(wave)}
+      data-swarm-id={view.swarmRunId}
     >
       <DetailPageHeader
         backLabel="Swarms"
@@ -567,7 +559,11 @@ export function SwarmRunDetail({
           {/* Confirmed, because a stop cannot be undone: the sessions still
               queued never run, so their results never exist. */}
           <StopSwarmRunButton
-            runningCount={runningRunIds.length}
+            // A launch still starting goals can be stopped with no run
+            // running.
+            runningCount={
+              runningRunIds.length || (view.state === "launching" ? 1 : 0)
+            }
             busy={stopBusy}
             onConfirm={() => void handleStopRun()}
             testIdPrefix="swarm-run-detail"
@@ -586,6 +582,15 @@ export function SwarmRunDetail({
           ) : null}
         </div>
       ) : null}
+
+      {/* A launch that stopped before every goal started: why, and Resume. */}
+      <SwarmLaunchNotice
+        launch={view.launch}
+        onResume={() => void resume.resume()}
+        resuming={resume.resuming}
+        resumeError={resume.error}
+        className="mx-3 mt-4 sm:mx-8"
+      />
 
       {/* What the viewer followed in on. Without this, clicking a finding
           handed over a transcript with the claim removed — the evidence, minus
@@ -611,7 +616,10 @@ export function SwarmRunDetail({
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {tab === "run" && projectId ? (
+        {(tab === "run" || tab === "findings") && scope.rowsMissing ? (
+          <SwarmRunWindowNotice className="mx-3 mt-4 shrink-0 sm:mx-8" />
+        ) : null}
+        {tab === "run" && projectId && !rowTabsEmpty ? (
           <NewSwarmRunningStep
             organizationId={organizationId}
             projectId={projectId}
@@ -628,7 +636,7 @@ export function SwarmRunDetail({
             Sign in to watch this run.
           </div>
         ) : null}
-        {tab === "findings" ? (
+        {tab === "findings" && !rowTabsEmpty ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
             <SwarmFindingsTab
               wave={wave}
