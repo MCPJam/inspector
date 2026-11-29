@@ -21,8 +21,13 @@ from .._generated.protocol import (
     EvalTestRunOptions,
     HostRunnerConfig,
     HttpServerConfig,
-    MCPClientManagerNewOptions,
+    MCPClientManagerGetPromptParams,
+    MCPClientManagerListPromptsParams,
+    MCPClientManagerListResourcesParams,
+    MCPClientManagerOptions,
+    MCPClientManagerReadResourceParams,
     PromptOptions,
+    RequestOptions,
     StdioServerConfig,
 )
 from .._runtime.remote import default_driver_sync
@@ -91,10 +96,14 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     def __init__(
         self,
         servers: Mapping[str, ServerConfig] | None = None,
-        options: MCPClientManagerNewOptions | Mapping[str, Any] | None = None,
+        options: MCPClientManagerOptions | Mapping[str, Any] | None = None,
     ) -> None:
         driver = default_driver_sync()
         super().__init__(AsyncMCPClientManager(servers, options, driver=driver), driver)
+
+    def clear_mrtr_input_collector(self, server_id: str) -> Any:
+        """Calls ``MCPClientManager.clearMrtrInputCollector`` on the driver."""
+        return self._run(self._mcpjam_async.clear_mrtr_input_collector(server_id))
 
     def connect_to_server(
         self, server_id: str, config: StdioServerConfig | HttpServerConfig | Mapping[str, Any]
@@ -110,13 +119,46 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         """Calls ``MCPClientManager.disconnectServer`` on the driver."""
         return self._run(self._mcpjam_async.disconnect_server(server_id))
 
-    def execute_tool(self, server_id: str, tool_name: str, args: dict[str, Any] | None = None) -> Any:
+    def execute_tool(
+        self,
+        server_id: str,
+        tool_name: str,
+        args: dict[str, Any] | None = None,
+        options: RequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
         """Calls ``MCPClientManager.executeTool`` on the driver."""
-        return self._run(self._mcpjam_async.execute_tool(server_id, tool_name, args))
+        return self._run(self._mcpjam_async.execute_tool(server_id, tool_name, args, options))
+
+    def get_prompt(
+        self,
+        server_id: str,
+        params: MCPClientManagerGetPromptParams | Mapping[str, Any],
+        options: RequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.getPrompt`` on the driver."""
+        return self._run(self._mcpjam_async.get_prompt(server_id, params, options))
 
     def get_tools(self, server_ids: list[str] | None = None) -> ToolList:
         """Calls ``MCPClientManager.getTools`` on the driver."""
         return ToolList._wrap(self._run(self._mcpjam_async.get_tools(server_ids)), self._driver)
+
+    def list_prompts(
+        self,
+        server_id: str,
+        params: MCPClientManagerListPromptsParams | Mapping[str, Any] | None = None,
+        options: RequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.listPrompts`` on the driver."""
+        return self._run(self._mcpjam_async.list_prompts(server_id, params, options))
+
+    def list_resources(
+        self,
+        server_id: str,
+        params: MCPClientManagerListResourcesParams | Mapping[str, Any] | None = None,
+        options: RequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.listResources`` on the driver."""
+        return self._run(self._mcpjam_async.list_resources(server_id, params, options))
 
     def list_servers(self) -> Any:
         """Calls ``MCPClientManager.listServers`` on the driver."""
@@ -125,6 +167,19 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     def list_tools(self, server_id: str) -> Any:
         """Calls ``MCPClientManager.listTools`` on the driver."""
         return self._run(self._mcpjam_async.list_tools(server_id))
+
+    def ping_server(self, server_id: str, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.pingServer`` on the driver."""
+        return self._run(self._mcpjam_async.ping_server(server_id, options))
+
+    def read_resource(
+        self,
+        server_id: str,
+        params: MCPClientManagerReadResourceParams | Mapping[str, Any],
+        options: RequestOptions | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``MCPClientManager.readResource`` on the driver."""
+        return self._run(self._mcpjam_async.read_resource(server_id, params, options))
 
     def set_mrtr_input_collector(
         self,

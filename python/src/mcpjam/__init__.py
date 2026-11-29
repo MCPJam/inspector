@@ -24,7 +24,10 @@ from ._generated.protocol import (
     EvalTestRunOptions,
     HostRunnerConfig,
     HttpServerConfig,
+    MCPClientManagerOptions,
     PromptOptions,
+    RequestOptions,
+    RetryPolicy,
     StdioServerConfig,
 )
 from ._runtime.driver import Driver
@@ -44,6 +47,7 @@ from ._runtime.errors import (
 )
 from ._runtime.remote import close_default_driver as close
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
+from .results import assert_call_tool_result, is_call_tool_result
 
 try:
     __version__ = _metadata.version("mcpjam")
@@ -76,15 +80,20 @@ __all__ = [
     "InProcessServerError",
     "InvalidParamsError",
     "MCPClientManager",
+    "MCPClientManagerOptions",
     "MCPJamError",
     "NodeVersionError",
     "PromptOptions",
     "PromptResult",
     "ProtocolMismatchError",
+    "RequestOptions",
+    "RetryPolicy",
     "StdioServerConfig",
     "ToolList",
     "__version__",
+    "assert_call_tool_result",
     "close",
+    "is_call_tool_result",
     "serve_in_process",
     "serve_in_process_sync",
 ]

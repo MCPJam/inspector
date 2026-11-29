@@ -2,7 +2,9 @@ import { z } from "zod";
 
 import { MCP_PROTOCOL_VERSIONS } from "../../mcp-client-manager/mcp-protocol-version.js";
 import type {
+  ClientRequestOptions,
   HttpServerConfig,
+  MCPClientManagerOptions,
   StdioServerConfig,
 } from "../../mcp-client-manager/types.js";
 import { VERSION_NEGOTIATION_PREFERENCES } from "../../mcp-client-manager/version-negotiation.js";
@@ -94,17 +96,25 @@ export const httpServerConfig = z
     disableSseFallback: z.boolean().optional(),
     mcpProtocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     versionNegotiation: z.enum(VERSION_NEGOTIATION_PREFERENCES).optional(),
+    reconnectionOptions: z
+      .object({
+        maxReconnectionDelay: z.number(),
+        initialReconnectionDelay: z.number(),
+        reconnectionDelayGrowFactor: z.number(),
+        maxRetries: z.number().int(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .meta({ id: "HttpServerConfig" });
 
-/** HTTP fields not carried yet: OAuth objects and callbacks (plan step 6). */
+/**
+ * HTTP fields not carried: the OAuth objects and callbacks are plan step 6;
+ * `eventSourceInit` holds a JavaScript fetch override.
+ */
 type HttpOmitted =
-  | "eventSourceInit"
-  | "authProvider"
-  | "onTokensRotated"
-  | "onUnauthorized"
-  | "reconnectionOptions";
+  "eventSourceInit" | "authProvider" | "onTokensRotated" | "onUnauthorized";
 
 type _HttpKeys = Expect<
   KeysCovered<
@@ -119,19 +129,110 @@ type _HttpPasses = Expect<
 
 export const serverConfig = z.union([stdioServerConfig, httpServerConfig]);
 
+const retryPolicy = z
+  .object({ retries: z.number().int().min(0), retryDelayMs: z.number().min(0) })
+  .strict()
+  .meta({ id: "RetryPolicy" });
+
+/** Per-call options. Converted: none; every field passes to the engine. */
+export const requestOptions = z
+  .object({
+    timeout: z.number().positive().optional(),
+    resetTimeoutOnProgress: z.boolean().optional(),
+    maxTotalTimeout: z.number().positive().optional(),
+    cacheMode: z.enum(["use", "refresh", "bypass"]).optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+    allowInputRequired: z.boolean().optional(),
+  })
+  .strict()
+  .meta({ id: "RequestOptions" });
+
+/**
+ * Request-option fields not carried: signals can't cross a process boundary,
+ * and the progress, stream and resumption hooks aren't documented.
+ */
+type RequestOmitted =
+  | "signal"
+  | "requestSignal"
+  | "onprogress"
+  | "onRequestStreamEnd"
+  | "relatedRequestId"
+  | "resumptionToken"
+  | "onresumptiontoken";
+
+type _RequestKeys = Expect<
+  KeysCovered<
+    z.infer<typeof requestOptions>,
+    ClientRequestOptions,
+    RequestOmitted
+  >
+>;
+type _RequestPasses = Expect<
+  PassesThrough<z.infer<typeof requestOptions>, ClientRequestOptions>
+>;
+
+/** Manager options. Converted: the three loggers, which are callbacks. */
+const managerOptions = z
+  .object({
+    defaultClientName: z.string().optional(),
+    defaultClientVersion: z.string().optional(),
+    defaultClientInfoExtras: z.record(z.string(), z.unknown()).optional(),
+    defaultSupportedProtocolVersions: z.array(z.string()).optional(),
+    defaultTimeout: z.number().int().positive().optional(),
+    defaultLogJsonRpc: z.boolean().optional(),
+    retryPolicy: retryPolicy.optional(),
+    lazyConnect: z.boolean().optional(),
+    negotiationOutcomeLogger: callbackRef.optional(),
+    cacheEventLogger: callbackRef.optional(),
+    rpcLogger: callbackRef.optional(),
+  })
+  .strict()
+  .meta({ id: "MCPClientManagerOptions" });
+
+/**
+ * Manager options not carried: capabilities, extension handlers and the
+ * elicitation timeout are plan step 6; `baseFetch` can't cross a process
+ * boundary; the other observers aren't documented.
+ */
+type ManagerOmitted =
+  | "extensionRequestHandlers"
+  | "defaultCapabilities"
+  | "elicitationTimeoutExtensionMs"
+  | "baseFetch"
+  | "featureObserver"
+  | "httpLogger"
+  | "progressHandler"
+  | "traceContextProvider";
+
+type _ManagerKeys = Expect<
+  KeysCovered<
+    z.infer<typeof managerOptions>,
+    MCPClientManagerOptions,
+    ManagerOmitted
+  >
+>;
+type _ManagerPasses = Expect<
+  PassesThrough<
+    z.infer<typeof managerOptions>,
+    MCPClientManagerOptions,
+    "negotiationOutcomeLogger" | "cacheEventLogger" | "rpcLogger"
+  >
+>;
+
+/** MCP request params: the documented keys, plus any others passed through. */
+const meta = z.record(z.string(), z.unknown()).optional();
+const cursorParams = z
+  .object({ cursor: z.string().optional(), _meta: meta })
+  .catchall(z.unknown());
+
+const serverCall = { self: handleRef, serverId: z.string() };
+
 export const mcpClientManagerMethods = {
   "MCPClientManager.new": {
     params: z
       .object({
         servers: z.record(z.string(), serverConfig).optional(),
-        options: z
-          .object({
-            defaultClientName: z.string().optional(),
-            defaultClientVersion: z.string().optional(),
-            defaultTimeout: z.number().int().positive().optional(),
-          })
-          .strict()
-          .optional(),
+        options: managerOptions.optional(),
       })
       .strict(),
     result: handleResult,
@@ -163,6 +264,61 @@ export const mcpClientManagerMethods = {
         serverId: z.string(),
         toolName: z.string(),
         args: z.record(z.string(), z.unknown()).optional(),
+        options: requestOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+  "MCPClientManager.pingServer": {
+    params: z
+      .object({ ...serverCall, options: requestOptions.optional() })
+      .strict(),
+    result: z.unknown(),
+  },
+  "MCPClientManager.listResources": {
+    params: z
+      .object({
+        ...serverCall,
+        params: cursorParams.optional(),
+        options: requestOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+  "MCPClientManager.readResource": {
+    params: z
+      .object({
+        ...serverCall,
+        params: z
+          .object({ uri: z.string(), _meta: meta })
+          .catchall(z.unknown()),
+        options: requestOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+  "MCPClientManager.listPrompts": {
+    params: z
+      .object({
+        ...serverCall,
+        params: cursorParams.optional(),
+        options: requestOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+  "MCPClientManager.getPrompt": {
+    params: z
+      .object({
+        ...serverCall,
+        params: z
+          .object({
+            name: z.string(),
+            arguments: z.record(z.string(), z.string()).optional(),
+            _meta: meta,
+          })
+          .catchall(z.unknown()),
+        options: requestOptions.optional(),
       })
       .strict(),
     result: z.unknown(),
@@ -179,6 +335,10 @@ export const mcpClientManagerMethods = {
       .strict(),
     result: z.null(),
   },
+  "MCPClientManager.clearMrtrInputCollector": {
+    params: z.object(serverCall).strict(),
+    result: z.null(),
+  },
   "MCPClientManager.disconnectServer": {
     params: z.object({ self: handleRef, serverId: z.string() }).strict(),
     result: z.null(),
@@ -190,4 +350,13 @@ export const mcpClientManagerMethods = {
 } as const;
 
 /** Compile-time drift checks; see `KeysCovered` and `PassesThrough`. */
-export type DriftChecks = [_StdioKeys, _StdioPasses, _HttpKeys, _HttpPasses];
+export type DriftChecks = [
+  _StdioKeys,
+  _StdioPasses,
+  _HttpKeys,
+  _HttpPasses,
+  _RequestKeys,
+  _RequestPasses,
+  _ManagerKeys,
+  _ManagerPasses,
+];

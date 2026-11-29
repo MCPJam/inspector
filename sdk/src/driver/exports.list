@@ -456,7 +456,7 @@
 .:argumentConsistency	not-applicable undocumented
 .:assembleEvalRunDecisionSummary	not-applicable undocumented
 .:assertBackgroundSafeCheck	app-internal
-.:assertCallToolResult	deferred PS-1
+.:assertCallToolResult	python
 .:assertCreateTaskExtResult	not-applicable undocumented
 .:assertDirectoryReadResult	not-applicable undocumented
 .:assertGate	app-internal
@@ -797,7 +797,7 @@
 .:isAuthError	app-internal
 .:isAuthorizationRequiredCheck	not-applicable undocumented
 .:isBackgroundSafeCheck	app-internal
-.:isCallToolResult	deferred PS-1
+.:isCallToolResult	python
 .:isCallToolResultError	deferred PS-1
 .:isChatGPTAppTool	app-internal
 .:isConformanceCheckRef	app-internal

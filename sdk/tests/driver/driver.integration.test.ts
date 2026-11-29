@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DriverErrorCode } from "../../src/driver/errors.js";
 import { DRIVER_PROTOCOL_VERSION } from "../../src/driver/protocol/index.js";
@@ -256,6 +256,49 @@ describe("driver over the MRTR fixture", () => {
       )
     ).rejects.toMatchObject({ code: DriverErrorCode.Timeout });
     h.close();
+  });
+
+  it("forwards manager loggers to client callbacks without waiting on them", async () => {
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    const h = connectDriver();
+    await h.hello();
+    const outcomes: unknown[] = [];
+    const { handle } = (await h.call("MCPClientManager.new", {
+      options: {
+        negotiationOutcomeLogger: h.callback((event) => {
+          outcomes.push(event);
+        }),
+        rpcLogger: h.callback(() => {
+          throw new Error("logger broke");
+        }),
+      },
+    })) as HandleResult;
+    const self = { $handle: handle };
+    await h.call("MCPClientManager.connectToServer", {
+      self,
+      serverId: "fixture",
+      config: { url: mrtr.url, timeout: 10_000 },
+    });
+    await h.call("MCPClientManager.pingServer", {
+      self,
+      serverId: "fixture",
+      options: { timeout: 5_000 },
+    });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    expect(outcomes[0]).toMatchObject({
+      serverId: "fixture",
+      transport: "http",
+      outcome: "connected",
+    });
+    // A throwing logger is reported and never fails the call it observed.
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith(
+        expect.stringContaining("the rpcLogger callback failed: logger broke")
+      )
+    );
+    await h.call("MCPClientManager.disconnectAllServers", { self });
+    h.close();
+    reported.mockRestore();
   });
 });
 
