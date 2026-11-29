@@ -6311,6 +6311,571 @@
         "additionalProperties": false
       }
     },
+    "functions.deriveOAuthEmulation": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/$defs/OAuthProfile"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "OAuthProfile": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/OAuthProfileV1"
+              },
+              {
+                "$ref": "#/$defs/OAuthProfileV2"
+              }
+            ]
+          },
+          "OAuthProfileV1": {
+            "type": "object",
+            "properties": {
+              "profileVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "sendsResourceIndicator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SendsResourceIndicatorEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "oauthSpecVersion": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OAuthSpecVersionEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "protocolVersionPinning": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ProtocolVersionPinningEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "dcrIdentity": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DcrIdentityEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "authModel": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AuthModelEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "extensions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "profileVersion"
+            ],
+            "additionalProperties": false
+          },
+          "SendsResourceIndicatorEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthEvidenceUnverifiable": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "unverifiable"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthSpecVersionEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "basis": {
+                        "type": "string",
+                        "const": "constant"
+                      },
+                      "revisions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "basis",
+                      "revisions"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "basis": {
+                        "type": "string",
+                        "const": "behavioral"
+                      },
+                      "minimumRevision": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "basis",
+                      "minimumRevision"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "ProtocolVersionPinningEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "pinned"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "negotiated"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "DcrIdentityEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "properties": {
+                  "clientName": {
+                    "type": "string"
+                  },
+                  "redirectUris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "userAgent": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "AuthModelEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "oauth2-dcr",
+                    "oauth2-cimd",
+                    "oauth2-preregistered",
+                    "api-key",
+                    "none"
+                  ]
+                }
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthProfileV2": {
+            "type": "object",
+            "properties": {
+              "profileVersion": {
+                "type": "number",
+                "const": 2
+              },
+              "sendsResourceIndicator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SendsResourceIndicatorEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "oauthSpecVersion": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OAuthSpecVersionEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "protocolVersionPinning": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ProtocolVersionPinningEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "dcrIdentity": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DcrIdentityEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "authModel": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AuthModelEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "extensions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "scopeRequest": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ScopeRequestEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              },
+              "tokenEndpointAuthMethod": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TokenEndpointAuthMethodEvidence"
+                  },
+                  {
+                    "$ref": "#/$defs/OAuthEvidenceUnverifiable"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "profileVersion"
+            ],
+            "additionalProperties": false
+          },
+          "ScopeRequestEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "omit"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "fixed"
+                      },
+                      "scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "scopes"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "challenge"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "all-supported"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "TokenEndpointAuthMethodEvidence": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "refuted"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "client_secret_basic",
+                  "client_secret_post"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "capturedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "value",
+              "source",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.deriveServerRequirements": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7494,6 +8059,41 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "functions.isInvalidRedirectUriRejection": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "response": {
+            "$ref": "#/$defs/RegistrationResponse"
+          }
+        },
+        "required": [
+          "response"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "RegistrationResponse": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "number"
+              },
+              "body": {}
+            },
+            "required": [
+              "status",
+              "body"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "boolean"
+      }
+    },
     "functions.parseLLMString": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7513,6 +8113,44 @@
           "llmString"
         ],
         "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.planCompletionSafeRedirects": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/CompletionSafeRedirectInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "CompletionSafeRedirectInput": {
+            "type": "object",
+            "properties": {
+              "capturedRedirectUris": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "callbackUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "callbackUrl"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -9748,6 +10386,395 @@
             "required": [
               "clientMetadata",
               "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.runEmulatedOAuthPreflight": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "config": {
+            "$ref": "#/$defs/EmulatedOAuthPreflightConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "EmulatedOAuthPreflightConfig": {
+            "type": "object",
+            "properties": {
+              "serverUrl": {
+                "type": "string"
+              },
+              "serverName": {
+                "type": "string"
+              },
+              "emulation": {
+                "$ref": "#/$defs/DerivedOAuthEmulation"
+              },
+              "callbackUrl": {
+                "type": "string"
+              },
+              "clientIdMetadataUrl": {
+                "type": "string"
+              },
+              "preregistered": {
+                "type": "object",
+                "properties": {
+                  "clientId": {
+                    "type": "string"
+                  },
+                  "clientSecret": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "additionalProperties": false
+              },
+              "staticCredential": {
+                "type": "object",
+                "properties": {
+                  "headerName": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "headerName",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              "customHeaders": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "customScopes": {
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "maxSteps": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "completeAuthorization": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "requestExecutor": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "allowLoopbackMetadataFetch": {
+                "type": "boolean"
+              },
+              "allowPrivateMetadataFetch": {
+                "type": "boolean"
+              },
+              "resourceIndicatorEnforcement": {
+                "type": "string",
+                "enum": [
+                  "warn",
+                  "reject",
+                  "reject-rfc9728"
+                ]
+              }
+            },
+            "required": [
+              "serverUrl",
+              "emulation",
+              "callbackUrl"
+            ],
+            "additionalProperties": false
+          },
+          "DerivedOAuthEmulation": {
+            "type": "object",
+            "properties": {
+              "protocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "emulation": {
+                "$ref": "#/$defs/OAuthEmulationConfig"
+              },
+              "authAttempts": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "oauth"
+                        },
+                        "registrationPreference": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "cimd",
+                              "dcr",
+                              "preregistered"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "registrationPreference"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "api-key"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "none"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "capturedRedirectUris": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "coverage": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "sendsResourceIndicator",
+                    "oauthSpecVersion",
+                    "protocolVersionPinning",
+                    "scopeRequest",
+                    "dcrIdentity",
+                    "tokenEndpointAuthMethod",
+                    "authModel"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "modeled",
+                    "not_modeled"
+                  ]
+                },
+                "required": [
+                  "sendsResourceIndicator",
+                  "oauthSpecVersion",
+                  "protocolVersionPinning",
+                  "scopeRequest",
+                  "dcrIdentity",
+                  "tokenEndpointAuthMethod",
+                  "authModel"
+                ]
+              },
+              "coverageSummary": {
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "partial"
+                ]
+              },
+              "divergences": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/OAuthEmulationDivergence"
+                }
+              }
+            },
+            "required": [
+              "protocolVersion",
+              "emulation",
+              "authAttempts",
+              "coverage",
+              "coverageSummary",
+              "divergences"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthEmulationConfig": {
+            "type": "object",
+            "properties": {
+              "sendResourceIndicator": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string"
+              },
+              "scopeRequest": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "omit"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "fixed"
+                      },
+                      "scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "scopes"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "challenge"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "all-supported"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "dcrClientName": {
+                "type": "string"
+              },
+              "userAgent": {
+                "type": "string"
+              },
+              "tokenEndpointAuthMethod": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "client_secret_basic",
+                  "client_secret_post"
+                ]
+              },
+              "dcrRedirectUris": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "OAuthEmulationDivergence": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "version-narrowed",
+                  "redirect-uri-appended",
+                  "dcr-retried",
+                  "identity-substituted",
+                  "not-enforced"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              },
+              "requested": {
+                "type": "string"
+              },
+              "used": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "detail"
             ],
             "additionalProperties": false
           },

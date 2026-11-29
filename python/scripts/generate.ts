@@ -52,6 +52,8 @@ const PYTHON_RESERVED = new Set([
 export const snake = (name: string) =>
   name
     .replace(/^[$_]+/, "")
+    // One word in Python names: `deriveOAuthEmulation` is `derive_oauth_emulation`.
+    .replace(/OAuth/g, "Oauth")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .toLowerCase();
@@ -84,11 +86,13 @@ const unionAliases = new Map<string, string>();
  * per variant, named from its literal discriminator (`kind: "judge"` gives
  * `<Name>Judge`), plus a `<Name>` alias for the union.
  */
+function variantHint(name: string, variant: Schema, index: number): string {
+  const literal = Object.values(variant.properties ?? {}).find((prop) => typeof prop.const === "string")?.const;
+  return `${name}${typeof literal === "string" ? pascal(literal) : index}`;
+}
+
 function unionOf(name: string, variants: Schema[]): string {
-  const parts = variants.map((variant, index) => {
-    const literal = Object.values(variant.properties ?? {}).find((prop) => typeof prop.const === "string")?.const;
-    return typeOf(variant, `${name}${typeof literal === "string" ? pascal(literal) : index}`);
-  });
+  const parts = variants.map((variant, index) => typeOf(variant, variantHint(name, variant, index)));
   unionAliases.set(name, `${name} = ${parts.join(" | ")}`);
   return name;
 }
@@ -148,8 +152,10 @@ function modelsOf(schema: Schema, nameHint: string): string[] {
   if (schema.$ref) {
     const name = refName(schema.$ref);
     if (name === HANDLE || name === CALLBACK) return [];
-    // A named `anyOf` coerces into whichever variant model fits.
-    const variants = defs[name]?.anyOf;
+    // A named union coerces into whichever variant model fits.
+    const target = defs[name];
+    if (target?.oneOf) return target.oneOf.flatMap((s, i) => modelsOf(s, variantHint(name, s, i)));
+    const variants = target?.anyOf;
     return variants ? variants.flatMap((s, i) => modelsOf(s, `${name}${i}`)) : [name];
   }
   if (schema.anyOf) return schema.anyOf.flatMap((s, i) => modelsOf(s, `${nameHint}${i}`));

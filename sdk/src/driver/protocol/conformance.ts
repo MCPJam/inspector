@@ -129,13 +129,17 @@ type _McpSuiteKeys = Expect<
   >
 >;
 
-const OAUTH_PROTOCOL_VERSIONS = [
+export const OAUTH_PROTOCOL_VERSIONS = [
   "2025-03-26",
   "2025-06-18",
   "2025-11-25",
   "2026-07-28",
 ] as const;
-const REGISTRATION_STRATEGIES = ["cimd", "dcr", "preregistered"] as const;
+export const REGISTRATION_STRATEGIES = [
+  "cimd",
+  "dcr",
+  "preregistered",
+] as const;
 
 type _OAuthEnums = [
   Expect<Equal<(typeof OAUTH_PROTOCOL_VERSIONS)[number], OAuthProtocolVersion>>,

@@ -1577,6 +1577,144 @@ class CustomProviderInput(_Model):
     use_chat_completions: bool | None = Field(default=None, alias="useChatCompletions")
 
 
+class SendsResourceIndicatorEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: bool
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class OAuthEvidenceUnverifiable(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["unverifiable"]
+    reason: str
+    captured_at: str | None = Field(default=None, alias="capturedAt")
+
+
+class OAuthSpecVersionEvidenceValueConstant(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    basis: Literal["constant"]
+    revisions: list[str]
+
+
+class OAuthSpecVersionEvidenceValueBehavioral(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    basis: Literal["behavioral"]
+    minimum_revision: str = Field(alias="minimumRevision")
+
+
+class OAuthSpecVersionEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: OAuthSpecVersionEvidenceValue
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class ProtocolVersionPinningEvidenceValuePinned(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["pinned"]
+    version: str
+
+
+class ProtocolVersionPinningEvidenceValueNegotiated(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["negotiated"]
+
+
+class ProtocolVersionPinningEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: ProtocolVersionPinningEvidenceValue
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class DcrIdentityEvidenceValue(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_name: str | None = Field(default=None, alias="clientName")
+    redirect_uris: list[str] | None = Field(default=None, alias="redirectUris")
+    user_agent: str | None = Field(default=None, alias="userAgent")
+
+
+class DcrIdentityEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: DcrIdentityEvidenceValue
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class AuthModelEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: list[Literal["oauth2-dcr", "oauth2-cimd", "oauth2-preregistered", "api-key", "none"]]
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class OAuthProfileV1(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile_version: Literal[1] = Field(alias="profileVersion")
+    sends_resource_indicator: SendsResourceIndicatorEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="sendsResourceIndicator")
+    oauth_spec_version: OAuthSpecVersionEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="oauthSpecVersion")
+    protocol_version_pinning: ProtocolVersionPinningEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="protocolVersionPinning")
+    dcr_identity: DcrIdentityEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="dcrIdentity")
+    auth_model: AuthModelEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="authModel")
+    extensions: dict[str, Any] | None = Field(default=None)
+
+
+class ScopeRequestEvidenceValueOmit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["omit"]
+
+
+class ScopeRequestEvidenceValueFixed(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["fixed"]
+    scopes: list[str]
+
+
+class ScopeRequestEvidenceValueChallenge(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["challenge"]
+
+
+class ScopeRequestEvidenceValueAllSupported(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["all-supported"]
+
+
+class ScopeRequestEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: ScopeRequestEvidenceValue
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class TokenEndpointAuthMethodEvidence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: Literal["verified", "refuted"]
+    value: Literal["none", "client_secret_basic", "client_secret_post"]
+    source: str
+    captured_at: str = Field(alias="capturedAt")
+
+
+class OAuthProfileV2(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    profile_version: Literal[2] = Field(alias="profileVersion")
+    sends_resource_indicator: SendsResourceIndicatorEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="sendsResourceIndicator")
+    oauth_spec_version: OAuthSpecVersionEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="oauthSpecVersion")
+    protocol_version_pinning: ProtocolVersionPinningEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="protocolVersionPinning")
+    dcr_identity: DcrIdentityEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="dcrIdentity")
+    auth_model: AuthModelEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="authModel")
+    extensions: dict[str, Any] | None = Field(default=None)
+    scope_request: ScopeRequestEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="scopeRequest")
+    token_endpoint_auth_method: TokenEndpointAuthMethodEvidence | OAuthEvidenceUnverifiable | None = Field(default=None, alias="tokenEndpointAuthMethod")
+
+
 class HostCompatTool(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     name: str
@@ -1748,6 +1886,18 @@ class EvaluateToolCallsOptions(_Model):
     argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
     _nullable: ClassVar[frozenset[str]] = frozenset({"max_extra_tool_calls"})
+
+
+class RegistrationResponse(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    status: float
+    body: Any
+
+
+class CompletionSafeRedirectInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    captured_redirect_uris: list[str] | None = Field(default=None, alias="capturedRedirectUris")
+    callback_url: str = Field(alias="callbackUrl")
 
 
 class ReportEvalResultsInputTransport(_Model):
@@ -2064,6 +2214,105 @@ class RunConformanceConfig(_Model):
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
+class OAuthEmulationConfigScopeRequestOmit(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["omit"]
+
+
+class OAuthEmulationConfigScopeRequestFixed(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["fixed"]
+    scopes: list[str]
+
+
+class OAuthEmulationConfigScopeRequestChallenge(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["challenge"]
+
+
+class OAuthEmulationConfigScopeRequestAllSupported(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["all-supported"]
+
+
+class OAuthEmulationConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    send_resource_indicator: bool | None = Field(default=None, alias="sendResourceIndicator")
+    mcp_protocol_version: str | None = Field(default=None, alias="mcpProtocolVersion")
+    scope_request: OAuthEmulationConfigScopeRequest | None = Field(default=None, alias="scopeRequest")
+    dcr_client_name: str | None = Field(default=None, alias="dcrClientName")
+    user_agent: str | None = Field(default=None, alias="userAgent")
+    token_endpoint_auth_method: Literal["none", "client_secret_basic", "client_secret_post"] | None = Field(default=None, alias="tokenEndpointAuthMethod")
+    dcr_redirect_uris: list[str] | None = Field(default=None, alias="dcrRedirectUris")
+
+
+class DerivedOAuthEmulationAuthAttemptsItemOauth(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["oauth"]
+    registration_preference: list[Literal["cimd", "dcr", "preregistered"]] = Field(alias="registrationPreference")
+
+
+class DerivedOAuthEmulationAuthAttemptsItemApiKey(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["api-key"]
+
+
+class DerivedOAuthEmulationAuthAttemptsItemNone(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["none"]
+
+
+class OAuthEmulationDivergence(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["version-narrowed", "redirect-uri-appended", "dcr-retried", "identity-substituted", "not-enforced"]
+    detail: str
+    requested: str | None = Field(default=None)
+    used: str | None = Field(default=None)
+
+
+class DerivedOAuthEmulation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] = Field(alias="protocolVersion")
+    emulation: OAuthEmulationConfig
+    auth_attempts: list[DerivedOAuthEmulationAuthAttemptsItem] = Field(alias="authAttempts")
+    captured_redirect_uris: list[str] | None = Field(default=None, alias="capturedRedirectUris")
+    coverage: dict[str, Literal["modeled", "not_modeled"]]
+    coverage_summary: Literal["complete", "partial"] = Field(alias="coverageSummary")
+    divergences: list[OAuthEmulationDivergence]
+
+
+class EmulatedOAuthPreflightConfigPreregistered(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client_id: str = Field(alias="clientId")
+    client_secret: str | None = Field(default=None, alias="clientSecret")
+
+
+class EmulatedOAuthPreflightConfigStaticCredential(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    header_name: str = Field(alias="headerName")
+    value: str
+
+
+class EmulatedOAuthPreflightConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_url: str = Field(alias="serverUrl")
+    server_name: str | None = Field(default=None, alias="serverName")
+    emulation: DerivedOAuthEmulation
+    callback_url: str = Field(alias="callbackUrl")
+    client_id_metadata_url: str | None = Field(default=None, alias="clientIdMetadataUrl")
+    preregistered: EmulatedOAuthPreflightConfigPreregistered | None = Field(default=None)
+    static_credential: EmulatedOAuthPreflightConfigStaticCredential | None = Field(default=None, alias="staticCredential")
+    custom_headers: dict[str, str] | None = Field(default=None, alias="customHeaders")
+    custom_scopes: str | None = Field(default=None, alias="customScopes")
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    max_steps: int | None = Field(default=None, alias="maxSteps")
+    complete_authorization: Any | None = Field(default=None, alias="completeAuthorization")
+    request_executor: Any | None = Field(default=None, alias="requestExecutor")
+    allow_loopback_metadata_fetch: bool | None = Field(default=None, alias="allowLoopbackMetadataFetch")
+    allow_private_metadata_fetch: bool | None = Field(default=None, alias="allowPrivateMetadataFetch")
+    resource_indicator_enforcement: Literal["warn", "reject", "reject-rfc9728"] | None = Field(default=None, alias="resourceIndicatorEnforcement")
+
+
 class EventStepInputEvent(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     event_id: str | None = Field(default=None, alias="eventId")
@@ -2227,7 +2476,25 @@ OAuthConformanceSuiteConfigFlowsItemAuth = OAuthConformanceSuiteConfigFlowsItemA
 OAuthConformanceConfigAuth = OAuthConformanceConfigAuthInteractive | OAuthConformanceConfigAuthHeadless | OAuthConformanceConfigAuthClientCredentials
 
 
+OAuthSpecVersionEvidenceValue = OAuthSpecVersionEvidenceValueConstant | OAuthSpecVersionEvidenceValueBehavioral
+
+
+ProtocolVersionPinningEvidenceValue = ProtocolVersionPinningEvidenceValuePinned | ProtocolVersionPinningEvidenceValueNegotiated
+
+
+ScopeRequestEvidenceValue = ScopeRequestEvidenceValueOmit | ScopeRequestEvidenceValueFixed | ScopeRequestEvidenceValueChallenge | ScopeRequestEvidenceValueAllSupported
+
+
+OAuthProfile = OAuthProfileV1 | OAuthProfileV2
+
+
 RunConformanceConfigOauthAuth = RunConformanceConfigOauthAuthInteractive | RunConformanceConfigOauthAuthHeadless | RunConformanceConfigOauthAuthClientCredentials
+
+
+OAuthEmulationConfigScopeRequest = OAuthEmulationConfigScopeRequestOmit | OAuthEmulationConfigScopeRequestFixed | OAuthEmulationConfigScopeRequestChallenge | OAuthEmulationConfigScopeRequestAllSupported
+
+
+DerivedOAuthEmulationAuthAttemptsItem = DerivedOAuthEmulationAuthAttemptsItemOauth | DerivedOAuthEmulationAuthAttemptsItemApiKey | DerivedOAuthEmulationAuthAttemptsItemNone
 
 
 class ConformanceReportMethods(Remote):
@@ -3222,6 +3489,16 @@ async def create_manager_push_port(manager: Remote, server_id: str) -> Any:
     )
 
 
+async def derive_oauth_emulation(profile: OAuthProfile | Mapping[str, Any]) -> Any:
+    """Calls ``functions.deriveOAuthEmulation`` on the driver."""
+    return await call_function(
+        "deriveOAuthEmulation",
+        {
+        "profile": coerce(profile, (OAuthProfileV1, OAuthProfileV2,)),
+        },
+    )
+
+
 async def derive_server_requirements(tools_data: HostCompatToolsInput | None | Mapping[str, Any] | None = None, widget_usage: WidgetUsage | Mapping[str, Any] | None = None, connection_facts: ConnectionFacts | Mapping[str, Any] | None = None) -> Any:
     """Calls ``functions.deriveServerRequirements`` on the driver."""
     return await call_function(
@@ -3279,6 +3556,16 @@ async def evaluate_tool_calls(expected: Sequence[EvalToolCall | Mapping[str, Any
     )
 
 
+async def is_invalid_redirect_uri_rejection(response: RegistrationResponse | Mapping[str, Any]) -> Any:
+    """Calls ``functions.isInvalidRedirectUriRejection`` on the driver."""
+    return await call_function(
+        "isInvalidRedirectUriRejection",
+        {
+        "response": coerce(response, (RegistrationResponse,)),
+        },
+    )
+
+
 async def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
     return await call_function(
@@ -3286,6 +3573,16 @@ async def parse_llm_string(llm_string: str, custom_provider_names: list[str] | N
         {
         "llmString": llm_string,
         "customProviderNames": custom_provider_names,
+        },
+    )
+
+
+async def plan_completion_safe_redirects(input: CompletionSafeRedirectInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.planCompletionSafeRedirects`` on the driver."""
+    return await call_function(
+        "planCompletionSafeRedirects",
+        {
+        "input": coerce(input, (CompletionSafeRedirectInput,)),
         },
     )
 
@@ -3349,6 +3646,16 @@ async def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> A
         "runConformance",
         {
         "config": coerce(config, (RunConformanceConfig,)),
+        },
+    )
+
+
+async def run_emulated_oauth_preflight(config: EmulatedOAuthPreflightConfig | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runEmulatedOAuthPreflight`` on the driver."""
+    return await call_function(
+        "runEmulatedOAuthPreflight",
+        {
+        "config": coerce(config, (EmulatedOAuthPreflightConfig,)),
         },
     )
 
@@ -3462,4 +3769,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_oauth_emulation", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "is_invalid_redirect_uri_rejection", "parse_llm_string", "plan_completion_safe_redirects", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_emulated_oauth_preflight", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")

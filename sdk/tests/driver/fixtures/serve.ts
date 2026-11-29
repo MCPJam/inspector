@@ -11,6 +11,8 @@
  * The events server takes plain-http callbacks (its labelled development
  * mode); POST `{name, data}` to `<eventsControl>/emit` to emit an event, and
  * GET `<eventsControl>/subscriptions` for its live webhook subscriptions.
+ * `oauth` is an MCP endpoint behind a DCR authorization server on another
+ * loopback origin; it also takes `X-Fixture-Key: fixture-key`.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -23,6 +25,7 @@ import {
 } from "../../support/extension-tasks-fixture.js";
 import { startEventsFixture } from "../../support/events-fixture.js";
 import { startFakeMcpjam } from "./fake-mcpjam.js";
+import { startOAuthFixture } from "./oauth-server.js";
 import { startMrtrServer } from "./mrtr-server.js";
 import { startScriptedLlm, type ScriptRule } from "./scripted-llm.js";
 
@@ -60,6 +63,7 @@ const tasks = await serveExtensionTasksFixture({
   },
 });
 
+const oauth = await startOAuthFixture();
 const events = await startEventsFixture({
   allowInsecureCallbacks: true,
   heartbeatMs: 50,
@@ -105,6 +109,7 @@ process.stdout.write(
     tasks: tasks.url,
     events: events.url,
     eventsControl: eventsControlUrl,
+    oauth: oauth.url,
   })}\n`
 );
 const shutdown = async () => {
@@ -114,6 +119,7 @@ const shutdown = async () => {
     mrtr.close(),
     tasks.close(),
     events.close(),
+    oauth.close(),
     new Promise<void>((resolve) => eventsControl.close(() => resolve())),
     new Promise<void>((resolve) => appsServer.close(() => resolve())),
   ]);
