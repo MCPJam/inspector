@@ -17,12 +17,19 @@ on:
   pull_request:
   # Release (release.yml) calls this on the commit it is about to ship, which
   # catches a break that only shows when two separately green PRs meet.
-  #
-  # There is deliberately no `push: main`: every merge would run the whole
-  # suite again for a result that only matters when a release ships, and the
-  # release runs it then. warm-node-modules.yml saves on main the
-  # node_modules cache that PR runs restore.
+  # Main Tests (main-tests.yml) calls it after every merge to main, so a break
+  # in the jobs pull requests skip shows up minutes after merge. There is no
+  # `push: main` here: main-tests.yml is that trigger, with its own runner and
+  # its report. warm-node-modules.yml saves on main the node_modules cache
+  # that PR runs restore.
   workflow_call:
+    inputs:
+      # Main Tests passes `ubuntu-latest`: nobody waits on that run, so it
+      # takes GitHub's free runners instead of Blacksmith.
+      runner:
+        description: Runner for every job, instead of the pull request one
+        type: string
+        default: ""
     secrets:
       BACKEND_PREVIEW_DISPATCH_TOKEN:
         required: false
@@ -47,10 +54,15 @@ env:
   # flaky) Electron binary download during npm ci.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-# Every job runs on Blacksmith. GitHub's hosted runners are one pool of 60
-# concurrent jobs shared by every MCPJam repo, and at busy times these jobs
-# waited 30-80 minutes for a slot; Blacksmith has no concurrency cap. 4 vCPU /
-# 16 GB matches GitHub's public-repo runner, which the 6 GB test heap needs.
+# Pull request and Release jobs run on Blacksmith. GitHub's hosted runners
+# are one pool of 60 concurrent jobs shared by every MCPJam repo, and at busy
+# times these jobs waited 30-80 minutes for a slot; Blacksmith has no
+# concurrency cap. 4 vCPU / 16 GB matches GitHub's public-repo runner, which
+# the 6 GB test heap needs. Main Tests' run after merge sets `inputs.runner`
+# and uses GitHub's free runners instead.
+#
+# Pull requests skip the browser and packaging jobs, which are most of the
+# cost and none of the required checks; Main Tests and Release run them.
 #
 # TEST_RUNNER is the way back without a PR: if Blacksmith is down, no PR can
 # pass these required checks, a revert included. Set the repository variable to
@@ -64,13 +76,11 @@ jobs:
   # a broken scope step can cost minutes but never skip a test.
   scope:
     name: Test scope
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     outputs:
       inspector: ${{ steps.scope.outputs.inspector }}
       rest: ${{ steps.scope.outputs.rest }}
-      packaging: ${{ steps.scope.outputs.packaging }}
-      app: ${{ steps.scope.outputs.app }}
       code: ${{ steps.scope.outputs.code }}
     steps:
       - uses: actions/checkout@v7
@@ -87,7 +97,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.code == 'true') &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     # About 3x the slowest green run with a warm node_modules cache, so a cold
     # install still fits and a hung step fails in minutes instead of six hours.
     timeout-minutes: 10
@@ -137,7 +147,7 @@ jobs:
     needs: scope
     # A required check, so it always runs; the scope only narrows what it runs.
     if: ${{ !cancelled() }}
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: Run Tests
     # Pinned to the same Playwright version as the `@playwright/test` dependency.
@@ -172,7 +182,7 @@ jobs:
       # First use of actions/cache in this repo, so the reasoning lives here and
       # the other jobs point back at it.
       #
-      # `npm ci` runs ten times per PR — nine jobs in this workflow (test,
+      # `npm ci` ran ten times per PR — nine jobs in this workflow (test,
       # packaging, six inspector shards, e2e), one in lint.yml — at 49-306 s
       # each against a 1316-package tree. Only esbuild
       # has a postinstall, so that is raw extract-and-link I/O, 25-57 % of every
@@ -254,10 +264,8 @@ jobs:
   # SDK suite is quick enough to run whole. Pinned: bumping it is the moment to
   # check whether the undici fix has shipped.
   node26:
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.rest == 'full')
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: SDK tests on Node 26
     steps:
@@ -278,10 +286,8 @@ jobs:
         run: npm run test -w @mcpjam/sdk
 
   packaging:
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packaging == 'true')
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: Packaging
     # Same pinned Playwright image as the other jobs — see the note above.
@@ -356,7 +362,7 @@ jobs:
     # pool by memory as well as cores: on 16 GB only two 3 GB workers fit next
     # to the 6 GB main process, on 32 GB six or seven do. A bigger runner keeps
     # the six required check names below; more shards would rename them.
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: Inspector Tests ${{ matrix.shard }}/6
     # Same pinned Playwright image as the other jobs — see the note above.
@@ -466,23 +472,17 @@ jobs:
           esac
 
   e2e:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: E2E Smoke (Playwright)
     # Run as the host user so Local Browser keeps Chromium sandboxed.
     # This job boots the PR's build against the community backend, which runs
     # backend main, and bars the browser from production
     # (e2e/community-backend.ts). Minting a guest there takes its guest-session
-    # secret, which GitHub withholds from fork and Dependabot PRs, so those
-    # skip the job rather than fail it. Keep its errors out of prod Sentry,
-    # which pages us: the build flag turns off the browser SDK, DO_NOT_TRACK
-    # turns off the server's.
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.app == 'true') &&
-      (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'))
+    # secret; Main Tests and Release pass it. Keep its errors out of prod
+    # Sentry, which pages us: the build flag turns off the browser SDK,
+    # DO_NOT_TRACK turns off the server's.
+    if: ${{ github.event_name != 'pull_request' }}
     env:
       VITE_DISABLE_SENTRY: "true"
       DO_NOT_TRACK: "1"
@@ -561,15 +561,12 @@ jobs:
 
   # Split out of `e2e`, where it ran last and made that job the suite's long
   # pole (~3 of its ~7.5 min). It serves the client from a Vite dev server of
-  # its own and needs no backend or guest secret, so it does not inherit the
-  # fork and Dependabot skip that `e2e` has for its secret.
+  # its own and needs no backend or guest secret.
   mobile-layout:
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: Mobile layout (Playwright)
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.app == 'true')
+    if: ${{ github.event_name != 'pull_request' }}
     env:
       VITE_DISABLE_SENTRY: "true"
       DO_NOT_TRACK: "1"
@@ -629,10 +626,8 @@ jobs:
   # context sends no seeded personal data; `telemetry-egress` drives the whole
   # hosted app and proves no credential URL leaves through PostHog or Sentry.
   telemetry-egress:
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.app == 'true')
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     name: Telemetry egress (Playwright, telemetry on) ${{ matrix.shard }}/3
     # Same pinned Playwright image as `e2e` — Chromium + system deps are
@@ -719,10 +714,8 @@ jobs:
           if-no-files-found: ignore
 
   telemetry-privacy:
-    needs: scope
-    if: >-
-      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.app == 'true')
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     name: Telemetry Privacy (browser)
     # Telemetry ON, unlike the smoke job above: the app's real PostHog and

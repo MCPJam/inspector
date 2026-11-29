@@ -1,9 +1,11 @@
 /**
  * Which tests a pull request needs (test.yml and lint.yml's `scope` job).
  *
- * A PR runs the tests its diff can affect; Release runs every test on the
- * commit it ships (release.yml calls test.yml and lint.yml), which catches
- * whatever this narrower run misses. Anything this cannot place runs in full.
+ * A PR runs the tests its diff can affect. Main Tests runs every test after
+ * each merge and Release on the commit it ships (both call test.yml and
+ * lint.yml), which catches whatever this narrower run misses. Anything this
+ * cannot place runs in full. The browser and packaging jobs never run on a
+ * PR, so they need no scope.
  *
  * Outputs, one per CI job family:
  *   inspector  full | changed | docs | skip
@@ -12,8 +14,6 @@
  *              so it runs the test files that mention `docs/`.
  *   rest       full | checks    the other workspaces' suites, or only the
  *                                repo guards when nothing else changed
- *   packaging  true | false      the SDK and @mcpjam/vitest tarball suite
- *   app        true | false      browser E2E and telemetry jobs
  *   code       true | false      false when every file is documentation
  *   build      true | false      lint.yml's typecheck and build
  */
@@ -35,9 +35,6 @@ const INSPECTOR_FULL_RUN = [
   /^mcpjam-inspector\/client\/src\/test\//,
   /^mcpjam-inspector\/server\/test\//,
 ];
-// The packages the tarball suite packs.
-const PACKAGING_ROOTS = ["sdk", "vitest"];
-
 /** Every workspace each workspace depends on, directly or not. */
 export function dependencyClosure(workspaces) {
   const byName = new Map(workspaces.map((w) => [w.name, w]));
@@ -61,8 +58,6 @@ export function dependencyClosure(workspaces) {
 const FULL = {
   inspector: "full",
   rest: "full",
-  packaging: true,
-  app: true,
   code: true,
   build: true,
 };
@@ -102,8 +97,6 @@ export function ciScope({ isPullRequest, files, workspaces }) {
     return {
       inspector: "docs",
       rest: "full",
-      packaging: false,
-      app: false,
       code: false,
       build: buildCheckedDocs,
     };
@@ -127,8 +120,6 @@ export function ciScope({ isPullRequest, files, workspaces }) {
   return {
     inspector,
     rest,
-    packaging: PACKAGING_ROOTS.some(affects),
-    app: inspector === "full" || inspector === "changed",
     code: true,
     build: true,
   };
