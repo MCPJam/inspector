@@ -236,6 +236,7 @@ import {
   uninstallRegistryServerOperation,
   sendFeedbackOperation,
   ALL_OPERATIONS,
+  isOperationAvailable,
   runOperationWithPermalinks,
   withPermalinkEnvelope,
   type PlatformOperation,
@@ -243,8 +244,6 @@ import {
 import {
   describeOperationError,
   errorStructuredContent,
-  HELD_OPERATION_NAMES,
-  HELD_WHILE_IN_BETA,
   MCP_RESULT_PROJECTIONS,
   operationAnnotations,
   operationDescription,
@@ -266,10 +265,10 @@ import {
 } from "../guestMint.js";
 
 /**
- * Every operation this catalog carries, in list order — including the held
- * betas, which `PLATFORM_CATALOG_OPERATIONS` filters out.
+ * Every operation this catalog carries, in list order. A caller is listed the
+ * ones the features report leaves available to them (`registerPlatformCatalogTools`).
  */
-const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
+export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   PlatformOperation<any, any>
 > = [
   getMeOperation,
@@ -338,7 +337,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   readServerSkillFileOperation,
   checkHostCompatibilityOperation,
   // Readiness runs: listed for every caller, since only a run that grades a
-  // directory submission is in the beta. The submission tools below are held.
+  // directory submission is in the beta. The submission tools below are
+  // listed only where the organization has directory readiness.
   startClaudeReadinessRunOperation,
   startOpenAIReadinessRunOperation,
   startMuseReadinessRunOperation,
@@ -607,23 +607,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   sendFeedbackOperation,
 ];
 
-/** Every catalog operation registered as a tool, in list order. */
-export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
-  PlatformOperation<any, any>
-> = CATALOG_OPERATIONS_INCLUDING_HELD.filter(
-  (operation) => !HELD_OPERATION_NAMES.has(operation.name)
-);
-
 /** Every SDK operation not exposed by the generic MCP catalog, with policy. */
 export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    HELD_WHILE_IN_BETA.flatMap(({ feature, operations }) =>
-      operations.map((operation) => [
-        operation.name,
-        `Held while ${feature} is in beta. This catalog is one static list for every caller, so it would offer the tool to organizations that cannot use it; it returns when the tool list is resolved per caller.`,
-      ])
-    )
-  ),
   show_servers: "Registered by the dedicated show_servers MCP Apps tool.",
   create_reviewer_handoff:
     "Returns a single-use browser sign-in link that should stay with the requester. Generate it in Readiness or through a direct API or CLI call so it stays out of the MCP host transcript.",
@@ -788,25 +773,16 @@ const uncoveredCatalogOperations = ALL_OPERATIONS.filter(
     !catalogOperationNames.has(operation.name) &&
     !Object.prototype.hasOwnProperty.call(EXCLUDED_FROM_CATALOG, operation.name)
 );
-// A held operation must be one the catalog would otherwise register; holding
-// anything else would leave its real exclusion reason unwritten.
-const orderedOperationNames = new Set(
-  CATALOG_OPERATIONS_INCLUDING_HELD.map((operation) => operation.name)
-);
-const strayHeldOperations = [...HELD_OPERATION_NAMES].filter(
-  (name) => !orderedOperationNames.has(name)
-);
 if (
   staleCatalogExclusions.length > 0 ||
-  uncoveredCatalogOperations.length > 0 ||
-  strayHeldOperations.length > 0
+  uncoveredCatalogOperations.length > 0
 ) {
   throw new Error(
     `Platform MCP catalog partition drift: stale=${staleCatalogExclusions.join(
       ","
     )}; uncovered=${uncoveredCatalogOperations
       .map((operation) => operation.name)
-      .join(",")}; heldOutsideCatalog=${strayHeldOperations.join(",")}`
+      .join(",")}`
   );
 }
 
@@ -846,6 +822,9 @@ export function registerPlatformCatalogTools(
   context: PlatformToolContext
 ): void {
   for (const operation of PLATFORM_CATALOG_OPERATIONS) {
+    // A beta the caller's organization doesn't have is not listed, so calling
+    // it gets the unknown-tool error. The backend refuses it either way.
+    if (!isOperationAvailable(operation.name, context.features)) continue;
     // `PLATFORM_WIDGETS_ENABLED` off ⇒ no view, so every tool takes the plain
     // branch below and registers with no UI resource and no tagged payload.
     const view = PLATFORM_WIDGETS_ENABLED

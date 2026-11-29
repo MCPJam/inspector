@@ -855,16 +855,6 @@
     "spendNotice": false
   },
   {
-    "name": "list_project_environments",
-    "annotations": {
-      "title": "List MCPJam project environments",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": false
-    },
-    "spendNotice": false
-  },
-  {
     "name": "get_project_environment",
     "annotations": {
       "title": "Show an MCPJam project environment",
