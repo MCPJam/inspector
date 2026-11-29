@@ -86,6 +86,7 @@ from .._generated.protocol import (
     OAuthReportOptions,
     PromptOptions,
     PromptResultData,
+    PromptResultToEvalResultOptions,
     PushStreamCallbacks,
     RegistrationResponse,
     ReportEvalResultsInput,
@@ -892,7 +893,7 @@ class PromptResult(SyncObject[AsyncPromptResult]):
     def output_tokens(self) -> int:
         return self._mcpjam_async.output_tokens()
 
-    def to_eval_result(self, options: dict[str, Any] | None = None) -> Any:
+    def to_eval_result(self, options: PromptResultToEvalResultOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``PromptResult.toEvalResult`` on the driver."""
         return self._run(self._mcpjam_async.to_eval_result(options))
 

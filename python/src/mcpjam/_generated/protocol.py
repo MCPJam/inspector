@@ -1552,6 +1552,39 @@ class PromptResultNewMetadata(_Model):
     model: str | None = Field(default=None)
 
 
+class PromptResultToEvalResultOptionsExpectedToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class PromptResultToEvalResultOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_title: str | None = Field(default=None, alias="caseTitle")
+    passed: bool | None = Field(default=None)
+    query: str | None = Field(default=None)
+    duration_ms: float | None = Field(default=None, alias="durationMs")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    expected_tool_calls: list[PromptResultToEvalResultOptionsExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
+    error: str | None = Field(default=None)
+    error_details: str | None = Field(default=None, alias="errorDetails")
+    external_iteration_id: str | None = Field(default=None, alias="externalIterationId")
+    external_case_id: str | None = Field(default=None, alias="externalCaseId")
+    case_id: str | None = Field(default=None, alias="caseId")
+    intent: str | None | None = Field(default=None)
+    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped"] | None = Field(default=None)
+    metadata: dict[str, Any] | None = Field(default=None)
+    is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+    expected_output: str | None = Field(default=None, alias="expectedOutput")
+    advanced_config: dict[str, Any] | None = Field(default=None, alias="advancedConfig")
+    widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"intent"})
+
+
 class functionsApplySubscriptionPatchOutcome(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     patch: dict[str, Any]
@@ -3534,12 +3567,12 @@ class OAuthConformanceTestMethods(Remote):
 class PromptResultMethods(Remote):
     _kind = "PromptResult"
 
-    async def to_eval_result(self, options: dict[str, Any] | None = None) -> Any:
+    async def to_eval_result(self, options: PromptResultToEvalResultOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``PromptResult.toEvalResult`` on the driver."""
         return await self._invoke(
             "PromptResult.toEvalResult",
             {
-            "options": options,
+            "options": coerce(options, (PromptResultToEvalResultOptions,)),
             },
         )
 

@@ -11,6 +11,7 @@ import {
   type KeysCovered,
   type PassesThrough,
 } from "./common.js";
+import { promptOverrides } from "./reporting.js";
 
 export const customProvider = z
   .object({
@@ -243,12 +244,7 @@ export const hostRunnerMethods = {
     result: handleResult,
   },
   "PromptResult.toEvalResult": {
-    params: z
-      .object({
-        self: handleRef,
-        options: z.record(z.string(), z.unknown()).optional(),
-      })
-      .strict(),
+    params: z.object({ self: handleRef, options: promptOverrides }).strict(),
     result: z.unknown(),
   },
 } as const;
