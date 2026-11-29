@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { selectElicitationFormSchema } from "../src/mcp-client-manager/elicitation-form-schema.js";
 import {
+  executeInputRequiredLeg,
   MrtrInputValidationError,
   runInputRequiredOperation,
   validateRoundResponses,
@@ -242,5 +243,56 @@ describe("runInputRequiredOperation with a form schema selector", () => {
         },
       })
     ).rejects.toThrow(/Missing response for embedded input "form"/);
+  });
+});
+
+describe("executeInputRequiredLeg with two forms", () => {
+  const done: MrtrLegSender = async () =>
+    ({ content: [{ type: "text", text: "done" }] }) as never;
+  const twoForms = (
+    a: Record<string, unknown>,
+    b: Record<string, unknown>
+  ): MrtrOperationState => ({
+    opId: "op",
+    method: "tools/call",
+    originalParams: { name: "t" },
+    round: 1,
+    maxRounds: 8,
+    pendingInputRequests: {
+      a: { method: "elicitation/create", params: a },
+      b: { method: "elicitation/create", params: b },
+    },
+  });
+  const params = withExtension({ requestedSchema: extended });
+  const accept = { action: "accept", content: { refs: ["fixture://a"] } };
+
+  it("reports a missing response while another form's selector would never answer", async () => {
+    await expect(
+      executeInputRequiredLeg({
+        sender: done,
+        state: twoForms(params, { ...params }),
+        currentRoundResponses: { b: accept },
+        selectFormSchema: () => new Promise<never>(() => {}),
+      })
+    ).rejects.toThrow(/Missing response for embedded input "a"/);
+  });
+
+  it("keeps each request's own selector result when two requests share params", async () => {
+    let calls = 0;
+    await expect(
+      executeInputRequiredLeg({
+        sender: done,
+        state: twoForms(params, params),
+        currentRoundResponses: { a: accept, b: accept },
+        validateContent: () => ({ valid: true }),
+        selectFormSchema: async () => {
+          const call = calls++;
+          if (call === 0) throw new Error("first refused");
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return extended;
+        },
+      })
+    ).rejects.toThrow("first refused");
+    expect(calls).toBe(2);
   });
 });
