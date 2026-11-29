@@ -136,6 +136,8 @@ interface SuiteHeaderProps {
   canGenerateTestCases?: boolean;
   generateTestCasesDisabledReason?: string;
   evalRunsDisabledReason?: string | null;
+  /** The reason for a replay, which leaves out what only a new run of the suite needs. */
+  evalReplayDisabledReason?: string | null;
   isGeneratingTestCases?: boolean;
   onCreateTestCase?: () => void;
   /** Per-case runs from the test cases list / sidebar; not shown in the suite header. */
@@ -204,6 +206,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     // owns every run control, so the cloud-sandbox preflight is folded in
     // there, not here (deriving here left the per-case buttons ungated).
     evalRunsDisabledReason = null,
+    evalReplayDisabledReason,
     isGeneratingTestCases = false,
     onCreateTestCase,
     blockTestCaseRuns: _blockTestCaseRuns = false,
@@ -450,6 +453,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
               hasServersConfigured={hasServersConfigured}
               missingServers={missingServers}
               runsDisabledReason={evalRunsDisabledReason}
+              replayDisabledReason={evalReplayDisabledReason}
               showCloseButton
               onBackToOverview={() => onViewModeChange("overview")}
             />
@@ -522,6 +526,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                 hasServersConfigured={hasServersConfigured}
                 missingServers={missingServers}
                 runsDisabledReason={evalRunsDisabledReason}
+                replayDisabledReason={evalReplayDisabledReason}
                 showCloseButton
                 onBackToOverview={() => onViewModeChange("overview")}
               />

@@ -765,6 +765,35 @@ describe("SuiteIterationsView cloud-sandbox gate", () => {
     );
   });
 
+  it("keeps the suite's own scripts out of the reason a replay is given", () => {
+    // New runs need the suite's scripts; a replay runs the run's frozen config.
+    cloudState.ephemeralAvailable = false;
+    renderView({ ...baseSuite, scripts: { runSetup: "seed" } });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalRunsDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+        evalReplayDisabledReason: null,
+      }),
+    );
+  });
+
+  it("gives a replay the pinned-image block too", () => {
+    cloudState.ephemeralAvailable = false;
+    renderView({
+      ...baseSuite,
+      environment: { servers: [], computerEnvironmentId: "img-1" },
+    });
+    expect(mocks.suiteHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evalReplayDisabledReason: expect.stringMatching(
+          /can't run MCPJam cloud sandboxes/,
+        ),
+      }),
+    );
+  });
+
   it("passes no reason when the pinned suite CAN reach cloud sandboxes", () => {
     renderView({
       ...baseSuite,
