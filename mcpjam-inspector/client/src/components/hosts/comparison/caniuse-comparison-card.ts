@@ -53,6 +53,18 @@ export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clien
     : rows.filter((row) => row.known);
 }
 
+export function measuredDifferenceOffset(line: string, peers: readonly string[]) {
+  // Keep the first difference from the closest match when the value is clipped.
+  let offset = 0;
+  for (const peer of peers) {
+    if (peer === line) continue;
+    let index = 0;
+    while (index < line.length && line[index] === peer[index]) index++;
+    offset = Math.max(offset, index);
+  }
+  return offset;
+}
+
 export async function drawCaniuseComparisonCard(
   canvas: HTMLCanvasElement,
   selected: readonly HostComparisonSubject[],
@@ -96,20 +108,23 @@ export async function drawCaniuseComparisonCard(
     const y = 280 + i * 50;
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
     fit(row.label, CARD_INSET + 15, y + 30, fieldWidth - 25, 23, 650);
+    const measuredLines = row.cells.filter(({ status }) => status === "value").map(({ label }) => label.split("\n", 2));
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
       const color = status === "supported" ? "--success"
         : status === "partial" ? "--warning"
           : status === "value" ? "--foreground"
             : status === "unknown" ? muted : "--destructive";
-      rect(x, y + 7, Math.min(163, clientWidth - 12), 34, 8, "--card", "--border");
-      const width = Math.min(143, clientWidth - 30);
+      const width = status === "value" ? clientWidth - 30 : Math.min(143, clientWidth - 30);
+      rect(x, y + 7, width + 20, 34, 8, "--card", "--border");
       const lines = label.split("\n", 2);
-      if (lines.length === 2) {
-        lines.forEach((line, index) => fit(line, x + 10, y + 21 + index * 15, width, 14, 650, color));
-      } else {
-        fit(label, x + 10, y + 30, width, 19, 650, color);
-      }
+      lines.forEach((line, i) => {
+        const offset = status === "value"
+          ? measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []))
+          : 0;
+        const twoLines = lines.length === 2;
+        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, color, offset);
+      });
     });
     divider(y + 49);
   });

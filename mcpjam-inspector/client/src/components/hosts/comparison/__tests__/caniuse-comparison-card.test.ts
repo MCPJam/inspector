@@ -1,7 +1,7 @@
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
 import { describe, expect, it } from "vitest";
 import { hostConfigField } from "@/lib/host-config-field-schema";
-import { comparisonImageRows } from "../caniuse-comparison-card";
+import { comparisonImageRows, measuredDifferenceOffset } from "../caniuse-comparison-card";
 import { buildCaniuseMatrixFields } from "../caniuse-matrix-fields";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
@@ -13,6 +13,14 @@ const events = hostConfigField("eventsDeliveryModes");
 const protocol = hostConfigField("supportedProtocolVersions");
 
 describe("comparison image rows", () => {
+  it("finds the late difference in the most similar CSS value", () => {
+    const prefix = "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(";
+    const value = prefix + "33, 33, 33))";
+    expect(measuredDifferenceOffset(value, [
+      value, "#fff", prefix + "40, 40, 40))",
+    ])).toBe(prefix.length);
+  });
+
   it("shows measured client versions and style values when those rows are selected", () => {
     const version = hostConfigField("clientInfo.version");
     const radius = hostConfigField("styles.--border-radius-md");

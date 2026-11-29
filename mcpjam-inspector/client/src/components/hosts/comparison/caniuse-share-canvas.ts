@@ -58,10 +58,13 @@ export async function prepareShareCanvas(
     ctx.fillStyle = color(token);
     ctx.fillText(value, x, y);
   }
-  function fit(value: string, x: number, y: number, width: number, size: number, weight = 600, token = "--foreground") {
+  function fit(value: string, x: number, y: number, width: number, size: number, weight = 600, token = "--foreground", keepOffset = 0) {
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
     let shown = value;
     if (ctx.measureText(shown).width > width) {
+      if (ctx.measureText(value.slice(0, keepOffset + 1) + "…").width > width) {
+        shown = "…" + value.slice(Math.max(0, keepOffset - 4));
+      }
       do {
         shown = shown.slice(0, -1);
       } while (shown && ctx.measureText(shown + "…").width > width);
