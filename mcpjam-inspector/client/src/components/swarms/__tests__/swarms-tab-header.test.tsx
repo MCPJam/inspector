@@ -50,7 +50,7 @@ describe("SwarmsTabHeader", () => {
     const header = screen.getByTestId("swarms-tab-header-chrome");
     expect(
       within(header).getByText(
-        "No recruiting, no scheduling, no setup. Agents find what breaks in every client.",
+        "Simulated users try your server in each client and show you how it performs",
       ),
     ).toBeTruthy();
   });
