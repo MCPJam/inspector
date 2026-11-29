@@ -18,6 +18,7 @@ import {
 import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
 import { orderPublicClients, publicClientIdentity } from "./caniuse-coverage";
 import { clientLogo } from "./CaniuseSite";
+import { CompactVerifiedDate } from "./compact-matrix-rows";
 
 export function CaniuseClientPicker({
   clients,
@@ -60,52 +61,61 @@ export function CaniuseClientPicker({
         if (!open) setPicker(null);
       }}
     >
-      <div className="mb-5 flex min-h-[47px] items-stretch gap-2 sm:min-h-[57px]">
+      <div className="mb-4 grid grid-cols-2 items-stretch gap-2 md:mb-5 md:flex md:min-h-[57px]">
         {selected.length > 0 && (
-          <div className="caniuse-client-strip flex min-w-0 flex-1 flex-nowrap gap-2 overflow-x-auto rounded-md">
-            {selected.map((client) => (
-              <div
-                key={client.hostId}
-                className="flex min-w-44 flex-1 shrink-0 items-center rounded-lg border border-border bg-card text-card-foreground"
-              >
-                <Button
-                  variant="ghost"
-                  disabled={!hasAvailableClients}
-                  className="h-full min-w-0 flex-1 justify-start gap-1.5 px-2 py-1 text-left text-[13px] leading-[1.35] sm:gap-2 sm:px-2.5 sm:py-2"
-                  onClick={(event) => {
-                    opener.current = event.currentTarget;
-                    setPicker(client.hostId);
-                  }}
-                  aria-label={`Replace ${client.hostName}`}
+          <div className="caniuse-client-strip contents md:flex md:min-w-0 md:flex-1 md:gap-2 md:overflow-x-auto md:rounded-md">
+            {selected.map((client) => {
+              const identity = publicClientIdentity(client);
+              return (
+                <div
+                  key={client.hostId}
+                  className="flex min-h-16 min-w-0 items-center rounded-lg border border-border bg-card text-card-foreground md:min-h-0 md:min-w-44 md:flex-1 md:shrink-0"
                 >
-                  <img
-                    src={clientLogo(client)}
-                    alt=""
-                    className="size-7 shrink-0 rounded object-contain"
-                  />
-                  <span className="min-w-0 flex-1 font-semibold">
-                    <span className="block whitespace-normal wrap-break-word">
-                      {client.hostName}
+                  <Button
+                    variant="ghost"
+                    disabled={!hasAvailableClients}
+                    className="h-full min-w-0 flex-1 justify-start gap-1.5 px-2 py-1 text-left text-[13px] leading-[1.35] md:gap-2 md:px-2.5 md:py-2"
+                    onClick={(event) => {
+                      opener.current = event.currentTarget;
+                      setPicker(client.hostId);
+                    }}
+                    aria-label={`Replace ${client.hostName}`}
+                  >
+                    <img
+                      src={clientLogo(client)}
+                      alt=""
+                      className="hidden size-5 shrink-0 rounded object-contain min-[360px]:block md:size-7"
+                    />
+                    <span className="min-w-0 flex-1 font-semibold">
+                      <span className="block whitespace-normal wrap-break-word" title={client.hostName}>
+                        {identity.family === "chatgpt" && client.hostName.endsWith(" Desktop") ? (
+                          <>
+                            <span className="md:hidden">{client.hostName.slice(0, -" Desktop".length)}</span>
+                            <span className="hidden md:inline">{client.hostName}</span>
+                          </>
+                        ) : client.hostName}
+                      </span>
+                      <span className="block text-[11px] font-medium text-muted-foreground md:inline md:rounded md:bg-muted md:px-1">
+                        {identity.surface}
+                      </span>
+                      <CompactVerifiedDate subject={client} compact className="mt-0 whitespace-nowrap md:hidden" />
                     </span>
-                    <span className="rounded bg-muted px-1 text-[11px] font-medium text-muted-foreground">
-                      {publicClientIdentity(client).surface}
-                    </span>
-                  </span>
-                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-muted-foreground sm:mr-1"
-                  aria-label={`Remove ${client.hostName}`}
-                  onClick={() =>
-                    onChange(ids.filter((id) => id !== client.hostId))
-                  }
-                >
-                  <X className="size-3.5" />
-                </Button>
-              </div>
-            ))}
+                    <ChevronDown className="hidden size-3.5 shrink-0 text-muted-foreground md:block" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-full w-8 shrink-0 text-muted-foreground md:mr-1 md:size-8"
+                    aria-label={`Remove ${client.hostName}`}
+                    onClick={() =>
+                      onChange(ids.filter((id) => id !== client.hostId))
+                    }
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         )}
         <DialogTrigger asChild>
@@ -115,7 +125,7 @@ export function CaniuseClientPicker({
               opener.current = null;
               setPicker("add");
             }}
-            className="h-auto shrink-0 px-2.5 text-[13px] font-bold sm:px-4"
+            className="h-auto min-h-16 shrink-0 px-3 text-[13px] font-bold md:min-h-0 md:px-4"
           >
             <Plus className="size-4" /> Add client
           </Button>

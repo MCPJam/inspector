@@ -107,7 +107,8 @@ describe("CaniuseComparePage", () => {
       for (const [index, client] of ["Claude", "ChatGPT", "Cursor"].entries()) {
         expect(rows[index]).toHaveTextContent(client);
         expect(rows[index].querySelector("[data-support-level]")).toBeInTheDocument();
-        const date = rows[index].querySelector("time");
+        expect(rows[index].querySelector("time")).toBeNull();
+        const date = screen.getByRole("button", { name: `Replace ${client}` }).querySelector("time");
         expect(date).toHaveAttribute("datetime", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
         expect(date?.querySelector(".whitespace-nowrap")).toHaveTextContent(
           /^\d{4}-\d{2}-\d{2}$/,

@@ -142,7 +142,7 @@ export function CompactClientName({ subject, href, className }: {
   );
 }
 
-export function CompactVerifiedDate({ subject, className }: { subject: HostComparisonSubject; className?: string }) {
+export function CompactVerifiedDate({ subject, className, compact }: { subject: HostComparisonSubject; className?: string; compact?: boolean }) {
   const date = formatVerifiedAt(subject.verifiedAt);
   const stale = isVerifiedAtStale(subject.verifiedAt);
   if (date === "—") return null;
@@ -154,7 +154,8 @@ export function CompactVerifiedDate({ subject, className }: { subject: HostCompa
     >
       {stale && <TriangleAlert className="size-3 shrink-0" aria-hidden />}
       <span>
-        Verified on <span className="whitespace-nowrap">{date}</span>
+        <span className={compact ? "sr-only" : undefined}>Verified on </span>
+        <span className="whitespace-nowrap">{date}</span>
       </span>
     </time>
   );
