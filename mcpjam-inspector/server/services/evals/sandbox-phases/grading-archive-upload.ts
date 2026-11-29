@@ -93,15 +93,26 @@ export async function uploadGradingArchive(
   }
   const log = { runId: upload.runId, iterationId: upload.iterationId };
   try {
-    // Started first, so building the archive counts against the same bound.
-    const timeout = AbortSignal.timeout(upload.timeoutMs);
+    // The build is synchronous, so a timer started before it can't cut it
+    // short. The deadline is taken first instead, and what the build left of
+    // it is what the upload gets.
+    const deadline = Date.now() + upload.timeoutMs;
     const archive = buildGradingArchive(upload.input);
     if (!archive) {
       logger.warn("[evals] grading archive is over 64 MB; not stored", log);
       return undefined;
     }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      logger.warn(
+        "[evals] building the grading archive used its whole time; not stored",
+        log,
+      );
+      return undefined;
+    }
     // Inside the `try`: a renewing bearer the backend stopped renewing throws.
     const bearer = upload.bearer();
+    const timeout = AbortSignal.timeout(remainingMs);
     const signal = upload.signal
       ? AbortSignal.any([upload.signal, timeout])
       : timeout;

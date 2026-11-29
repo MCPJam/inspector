@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requestUploadUrl: vi.fn(),
   confirm: vi.fn(),
+  // How long building the archive takes, in the test's fake clock.
+  buildMs: 0,
 }));
 vi.mock("../../../utils/computers/grading-files-client.js", () => ({
   requestGradingFilesUploadUrl: mocks.requestUploadUrl,
@@ -13,6 +15,22 @@ vi.mock("../../../utils/computers/grading-files-client.js", () => ({
 vi.mock("../../../utils/upload-receipt.js", () => ({
   confirmUploadedObject: mocks.confirm,
 }));
+
+vi.mock("../sandbox-phases/grading-archive.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../sandbox-phases/grading-archive.js")
+    >();
+  return {
+    ...actual,
+    buildGradingArchive: (
+      ...args: Parameters<typeof actual.buildGradingArchive>
+    ) => {
+      if (mocks.buildMs) vi.setSystemTime(Date.now() + mocks.buildMs);
+      return actual.buildGradingArchive(...args);
+    },
+  };
+});
 
 import { readGradingArchive } from "../sandbox-phases/grading-archive.js";
 import { uploadGradingArchive } from "../sandbox-phases/grading-archive-upload.js";
@@ -133,6 +151,33 @@ describe("storing a graded iteration's archive", () => {
       }),
     ).toBeUndefined();
     expect(mocks.requestUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing when building the archive used the whole time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      mocks.buildMs = 31_000;
+      expect(await uploadGradingArchive(upload)).toBeUndefined();
+      expect(mocks.requestUploadUrl).not.toHaveBeenCalled();
+      expect(storage).not.toHaveBeenCalled();
+    } finally {
+      mocks.buildMs = 0;
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives the upload what the build left of its time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      mocks.buildMs = 10_000;
+      expect(await uploadGradingArchive(upload)).toBe("storage-1");
+      expect(timeout).toHaveBeenCalledWith(20_000);
+    } finally {
+      mocks.buildMs = 0;
+      timeout.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("sends nothing without the service token or without time left", async () => {
