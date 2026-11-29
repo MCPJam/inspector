@@ -129,7 +129,6 @@ export class LaunchSession<P> {
 
   private written() {
     return {
-      kind: this.adapter.kind,
       projectId: this.projectId,
       runGroupId: this.record.runGroupId,
       generation: this.generation,

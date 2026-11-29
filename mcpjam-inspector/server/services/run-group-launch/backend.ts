@@ -1,7 +1,10 @@
 /**
  * The backend's run-group launch record (`runGroupLaunches:*`), reached
- * through `createConvexClient` with its function names. Every call names the
- * record's kind.
+ * through `createConvexClient` with its function names. `getByKey` and `begin`
+ * name the record's kind; every call after them names the record by its run
+ * group id, and the backend reads the kind off the record. A field a function
+ * does not declare is refused as an argument error, so each call sends only
+ * what its validator takes (`__tests__/backend.test.ts` pins them).
  *
  * A backend is bound to one bearer. The engine asks for a new one per call
  * once it has replied, because the request's own token can expire while the
@@ -27,7 +30,8 @@ import type {
 import type { LaunchKind, PlannedItem, RunGroupLaunchRecord } from "./types.js";
 
 type Scope = { kind: LaunchKind; projectId: string };
-type RecordWrite = Scope & { runGroupId: string; generation: number };
+type Held = { projectId: string; runGroupId: string };
+type RecordWrite = Held & { generation: number };
 
 export type BeginArgs<P> = Scope & {
   swarmId?: string;
@@ -68,7 +72,7 @@ export interface RunGroupLaunchBackend<P> {
   ): Promise<RunGroupLaunchRecord<P> | null>;
   begin(args: BeginArgs<P>): Promise<LaunchClaim<P> & { replayed: boolean }>;
   /** Claims the caller's own stopped or interrupted launch to finish it. */
-  resume(args: Scope & { runGroupId: string }): Promise<LaunchClaim<P>>;
+  resume(args: Held): Promise<LaunchClaim<P>>;
   recordItem(args: RecordItemArgs): Promise<void>;
   heartbeat(args: RecordWrite): Promise<void>;
   finish(args: FinishArgs): Promise<void>;
@@ -99,10 +103,7 @@ export function convexRunGroupLaunchBackend<P>(
         args,
       ),
     resume: (args) =>
-      client().mutation(
-        mutation<Scope & { runGroupId: string }, LaunchClaim<P>>("resume"),
-        args,
-      ),
+      client().mutation(mutation<Held, LaunchClaim<P>>("resume"), args),
     recordItem: async (args) => {
       await client().mutation(mutation<RecordItemArgs, Ok>("recordItem"), args);
     },
