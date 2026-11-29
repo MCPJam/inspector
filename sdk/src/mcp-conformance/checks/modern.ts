@@ -41,6 +41,7 @@ import type {
   RawHttpCheckContext,
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
+import { legacyInitializeVersion } from "./legacy-initialize-version.js";
 import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
 import { readUnsupportedVersionData } from "./unsupported-version-data.js";
@@ -1932,9 +1933,21 @@ async function runRemovedMethodsCheck(
   const problems: string[] = [];
   const observed: Record<string, unknown> = {};
 
+  let legacyVersion: string | undefined;
   let id = 7700;
   for (const method of REMOVED_MODERN_METHODS) {
-    const result = await modernProbe(ctx, { id: id++, method });
+    const requestId = id++;
+    const result = await modernProbe(ctx, { id: requestId, method });
+    if (method === "initialize") {
+      legacyVersion = legacyInitializeVersion(result, requestId);
+      if (legacyVersion) {
+        observed[method] = {
+          httpStatus: result.status,
+          protocolVersion: legacyVersion,
+        };
+        continue;
+      }
+    }
     const { problems: methodProblems, error } = checkRejection(result, {
       status: 404,
       code: METHOD_NOT_FOUND,
@@ -1948,16 +1961,23 @@ async function runRemovedMethodsCheck(
     }
   }
 
-  return problems.length > 0
-    ? failedResult(
-        meta,
-        Date.now() - startedAt,
-        `Methods removed by the 2026 revision were not rejected as required: ${problems.join(
-          "; "
-        )}`,
-        { removedMethods: observed }
-      )
-    : passedResult(meta, Date.now() - startedAt, { removedMethods: observed });
+  const details = { removedMethods: observed };
+  if (problems.length > 0) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `Methods removed by the 2026 revision were not rejected as required: ${problems.join("; ")}`,
+      details
+    );
+  }
+  if (legacyVersion) {
+    return notApplicableResult(
+      meta,
+      `initialize negotiated legacy MCP ${legacyVersion}`,
+      details
+    );
+  }
+  return passedResult(meta, Date.now() - startedAt, details);
 }
 
 /**
