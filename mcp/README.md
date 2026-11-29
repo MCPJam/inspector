@@ -47,16 +47,6 @@ beta; they are listed [after the table](#held-tools).
 | `list_server_revisions` | List a saved MCP server's stored revisions, newest first: captures of its tools and server info, recorded whenever they change. | — |
 | `get_server_revision` | Read one stored revision of a saved MCP server: every tool's definition and the server info it reported. Fields listed in `droppedFields` were too large to store, so they are unknown, not absent. | — |
 | `diff_server_revisions` | Compare two stored revisions of a saved MCP server: tools added, removed and changed with old and new definitions, and server info changes with values. A field in `droppedFields` was not stored on that side, so a change to it is unknown. | — |
-| `create_mock_server` | Create a mock of a saved MCP server, or of nothing: a definition that states only what it changes, with the real server answering for the rest. Needs the `mock-servers-enabled` flag. | — |
-| `update_mock_server` | Save a new version of a mock from a whole definition or a JSON merge patch, against the head version you read. | — |
-| `get_mock_server` | Read a mock in bounded pages: a summary with a page of its changes, a page of names by kind (`search` narrows), one entry, or one field or path, with a long string in ordered chunks. Each page fits this server's response budget. | — |
-| `patch_mock_server` | Set or remove exactly one path of a mock against the head version you read, without sending the entry: for example one late tool's description. | — |
-| `refresh_mock_server` | Read a mock's real server again as the caller and preview what changed since the saved listing and which overrides no longer fit; `apply` saves the new listing as the next version. | — |
-| `open_mock_run` | Open a test run of a mock: a version pinned, with its own copy of the version's records, at an MCP URL of its own for 24 hours. Returns the run ID, version, URL, epoch and expiry. | — |
-| `reset_mock_run` | Restore a run's records to the version's seed. Returns a new URL at the next epoch; the old one is refused. | — |
-| `close_mock_run` | End a test run at once. Safe to repeat. | — |
-| `get_mock_forwarding_policy` | Read whether mock servers may call their real servers, for one mock or the project's workspace. | — |
-| `set_mock_forwarding_policy` | Allow or block mock servers calling their real servers for the workspace. Workspace admins only; an agent's request is held for a person to approve. | — |
 | `list_server_accounts` | List the accounts a saved MCP server signs in with: id, name, default, needs reconnecting, hosted-only. Never a token. | — |
 | `get_server_account` | Read one of a saved server's accounts by id or name. Never a token; another person's account answers not found. | — |
 | `delete_server_account` | Delete one of a saved server's accounts and ask its issuer to revoke the token. The default account is refused while other accounts exist. | — |
@@ -78,36 +68,6 @@ beta; they are listed [after the table](#held-tools).
 | `cancel_readiness_run` | Stop a readiness run that is still going. The run's final state arrives on a later read. | — |
 | `resume_readiness_run` | Run again a readiness run that stopped on the server, when a read reports it `resumable`. Only the person who started it can. In beta. | — |
 | `get_readiness_report` | Read a finished readiness run's findings, capped and ordered most consequential first, without raw evidence. | — |
-| `list_directory_flows` | List the directory submission forms MCPJam can rehearse, such as Anthropic's connector directory, with their steps. | — |
-| `get_directory_flow` | Read one directory's submission form field by field (labels, limits, defaults, the portal's error lines), or one step of it. | — |
-| `create_directory_submission` | Start a rehearsal of a directory's form for a saved server, prefilled from your account. Nothing is sent to the directory. In beta. | — |
-| `list_directory_submissions` | List a project's directory submissions, newest first, optionally for one server or one flow. | — |
-| `get_directory_submission` | Read one submission: each answer with who set it and whether it was confirmed, the portal's checks, and the latest results by step. | — |
-| `update_directory_submission` | Save answers to a submission, or its gate: which checks fail a run. A stale revision is refused only for the fields someone else changed since. In beta. | — |
-| `delete_directory_submission` | Delete a directory submission and its answers. | — |
-| `start_directory_submission_run` | Grade a submission's server and saved answers, and get a run to poll. In beta. | — |
-| `get_directory_submission_results` | Read a submission's results grouped by the portal's steps, with findings whose answers changed since marked stale, and the run's verdict under the submission's gate. | — |
-| `create_reviewer_attempt` | Start MCPJam signing in to a submission's server as the directory's reviewer, with credentials named as project secrets, never their values. In beta. | — |
-| `list_reviewer_attempts` | List a submission's reviewer sign-in attempts, newest first, with their state and stages. | — |
-| `get_reviewer_attempt` | Read one reviewer sign-in attempt: its state, each stage with its evidence, and what it waits for. | — |
-| `resume_reviewer_attempt` | Continue a reviewer sign-in attempt that waits for a person, in a new run. In beta. | — |
-| `cancel_reviewer_attempt` | Stop a reviewer sign-in attempt that is running or waiting for a person. | — |
-| `get_directory_submission_handoff` | The first call when resuming a submission from its id or a link: status, blockers, missing answers, next actions and what only a person can still do in the portal. | — |
-| `list_directory_submission_findings` | Page through a submission's findings by status, step or lane; every finding is reachable however many there are. | — |
-| `get_directory_submission_finding` | Read one check's result on a submission with the evidence behind it. | — |
-| `export_directory_submission` | Export a submission's pack as JSON or Markdown, the same bytes the page and the CLI save, with no secret in it. | — |
-| `list_directory_submission_events` | List the statuses, snapshots and directory findings recorded about a submission, with who recorded each and how they knew. | — |
-| `record_directory_submission_status` | Record a submission's status in the directory, reported or observed, in the directory's own words. In beta. | — |
-| `record_directory_submission_snapshot` | Record which server revision a copy of the catalog holds, such as what the directory's client still has. In beta. | — |
-| `import_directory_finding` | Keep what a directory said about a submission, word for word, apart from MCPJam's own findings. In beta. | — |
-| `get_directory_submission_test_plan` | Read a submission's saved test plan: what each tool's calls may change, which run, the cases in order, the budget and cleanup, and what keeps it from running. | — |
-| `draft_directory_submission_test_plan` | Draft a test plan that calls every tool the server lists, destructive calls last, with what still needs filling in. Saves nothing. | — |
-| `save_directory_submission_test_plan` | Save a submission's test plan as its next revision, at the revision you read; a plan saved since is never overwritten. In beta. | — |
-| `get_directory_submission_tool_tests` | Read what a run's test plan calls showed, tool by tool, valid input apart from expected refusals, with the calls that may have changed data named. | — |
-| `get_directory_submission_evals` | Read the eval suite holding a submission's test cases, its linked run, and each case's result there: how it was graded, whether the judge's verdict counts, and the client that ran it. | — |
-| `set_directory_submission_evals` | Link a submission to the eval suite in its project that holds its test cases, or to the run that last ran them, at the revision you read. In beta. | — |
-| `import_directory_submission_test_cases` | Import the review test cases a ChatGPT plugin package declares into the submission's linked suite; importing a version again writes nothing. In beta. | — |
-| `export_directory_submission_test_cases` | Export the linked suite's cases as the successful and graceful-failure lists ChatGPT's form takes, as a JSON file's exact bytes. | — |
 | `start_conformance_run` | Start a conformance run on a saved MCP server with the checks and tool inputs saved for it, and get a run id to poll. Costs no MCPJam credits, but may call the server's tools. | — |
 | `get_conformance_run` | Get a conformance run's status, outcome and score: whether it finished, its grade, and the number are three separate answers. | — |
 | `list_conformance_runs` | List a project's conformance runs, newest first, optionally for one saved server; pass `nextCursor` back as `cursor` for older runs. | — |
@@ -240,8 +200,9 @@ beta; they are listed [after the table](#held-tools).
 The catalog is one static list for every caller, so a tool whose feature is in
 beta would be offered to organizations that cannot use it. Until the tool list
 is resolved per caller, these are held off this surface for **everyone**
-(`HELD_WHILE_IN_BETA` in `src/tools/platformTools.ts`, which also writes their
-`EXCLUDED_FROM_CATALOG` reasons). REST, the SDK and the CLI are unaffected.
+(`HELD_WHILE_IN_BETA` in `sdk/src/internal/mcp-surface/hold.ts`;
+`src/tools/platformTools.ts` writes their `EXCLUDED_FROM_CATALOG` reasons).
+REST, the SDK and the CLI are unaffected.
 
 - Unified sessions: `search_sessions`
 - Registry directory: `search_registry_directory`,
@@ -256,6 +217,30 @@ is resolved per caller, these are held off this surface for **everyone**
 - Description experiments: `propose_eval_description_rewrite`,
   `start_eval_description_experiment`, `get_eval_description_experiment`
 - Scheduled runs: `set_eval_suite_schedule`
+- Mock servers: `create_mock_server`, `update_mock_server`, `get_mock_server`,
+  `patch_mock_server`, `refresh_mock_server`, `open_mock_run`,
+  `reset_mock_run`, `close_mock_run`, `get_mock_forwarding_policy`,
+  `set_mock_forwarding_policy`
+- Directory submissions, their flows and reviewer sign-in attempts (the
+  readiness-run tools stay listed): `list_directory_flows`,
+  `get_directory_flow`, `create_directory_submission`,
+  `list_directory_submissions`, `get_directory_submission`,
+  `update_directory_submission`, `delete_directory_submission`,
+  `start_directory_submission_run`, `get_directory_submission_results`,
+  `create_reviewer_attempt`, `list_reviewer_attempts`,
+  `get_reviewer_attempt`, `resume_reviewer_attempt`,
+  `cancel_reviewer_attempt`, `get_directory_submission_handoff`,
+  `list_directory_submission_findings`, `get_directory_submission_finding`,
+  `export_directory_submission`, `list_directory_submission_events`,
+  `record_directory_submission_status`,
+  `record_directory_submission_snapshot`, `import_directory_finding`,
+  `get_directory_submission_test_plan`,
+  `draft_directory_submission_test_plan`,
+  `save_directory_submission_test_plan`,
+  `get_directory_submission_tool_tests`, `get_directory_submission_evals`,
+  `set_directory_submission_evals`,
+  `import_directory_submission_test_cases`,
+  `export_directory_submission_test_cases`
 
 **The MCP Apps widgets are PAUSED.** `PLATFORM_WIDGETS_ENABLED` in
 `src/shared/platform-widgets.ts` is `false`, so every widget-backed tool —

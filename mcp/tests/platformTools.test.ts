@@ -10,7 +10,10 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
-import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
+import {
+  compactModelCatalogForModel,
+  HELD_OPERATION_NAMES,
+} from "@mcpjam/sdk/internal/mcp-surface";
 import {
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
@@ -516,16 +519,6 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
-      "create_mock_server",
-      "update_mock_server",
-      "get_mock_server",
-      "patch_mock_server",
-      "refresh_mock_server",
-      "open_mock_run",
-      "reset_mock_run",
-      "close_mock_run",
-      "get_mock_forwarding_policy",
-      "set_mock_forwarding_policy",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -547,36 +540,6 @@ describe("platform tool registration", () => {
       "cancel_readiness_run",
       "resume_readiness_run",
       "get_readiness_report",
-      "list_directory_flows",
-      "get_directory_flow",
-      "create_directory_submission",
-      "list_directory_submissions",
-      "get_directory_submission",
-      "update_directory_submission",
-      "delete_directory_submission",
-      "start_directory_submission_run",
-      "get_directory_submission_results",
-      "create_reviewer_attempt",
-      "list_reviewer_attempts",
-      "get_reviewer_attempt",
-      "resume_reviewer_attempt",
-      "cancel_reviewer_attempt",
-      "get_directory_submission_handoff",
-      "list_directory_submission_findings",
-      "get_directory_submission_finding",
-      "export_directory_submission",
-      "list_directory_submission_events",
-      "record_directory_submission_status",
-      "record_directory_submission_snapshot",
-      "import_directory_finding",
-      "get_directory_submission_test_plan",
-      "draft_directory_submission_test_plan",
-      "save_directory_submission_test_plan",
-      "get_directory_submission_tool_tests",
-      "get_directory_submission_evals",
-      "set_directory_submission_evals",
-      "import_directory_submission_test_cases",
-      "export_directory_submission_test_cases",
       "start_conformance_run",
       "get_conformance_run",
       "list_conformance_runs",
@@ -798,8 +761,10 @@ describe("platform tool registration", () => {
       "import_directory_submission_test_cases",
     ]);
     const names = new Set(registrations.map((registration) => registration.name));
+    // A held tool keeps its claim here for the day it is released.
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
-      expect(names, `${name} is not a registered tool`).toContain(name);
+      const known = names.has(name) || HELD_OPERATION_NAMES.has(name);
+      expect(known, `${name} is neither registered nor held`).toBe(true);
     }
 
     // The ones the directory review named, and the ones the audit moved.

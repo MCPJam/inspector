@@ -330,8 +330,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getServerSkillOperation,
   readServerSkillFileOperation,
   checkHostCompatibilityOperation,
-  // Directory readiness: in beta, yet listed for every caller. The backend refuses
-  // an organization outside the beta with the reason, and each description says so.
+  // Readiness runs: listed for every caller, since only a run that grades a
+  // directory submission is in the beta. The submission tools below are held.
   startClaudeReadinessRunOperation,
   startOpenAIReadinessRunOperation,
   startMuseReadinessRunOperation,
