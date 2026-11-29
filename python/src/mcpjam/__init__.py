@@ -43,6 +43,7 @@ from ._runtime.errors import (
     ProtocolMismatchError,
 )
 from ._runtime.remote import close_default_driver as close
+from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 
 try:
     __version__ = _metadata.version("mcpjam")
@@ -71,6 +72,8 @@ __all__ = [
     "HostRunner",
     "HostRunnerConfig",
     "HttpServerConfig",
+    "InProcessServer",
+    "InProcessServerError",
     "InvalidParamsError",
     "MCPClientManager",
     "MCPJamError",
@@ -82,4 +85,6 @@ __all__ = [
     "ToolList",
     "__version__",
     "close",
+    "serve_in_process",
+    "serve_in_process_sync",
 ]

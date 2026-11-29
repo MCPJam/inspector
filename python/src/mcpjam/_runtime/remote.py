@@ -23,10 +23,20 @@ _default_lock = threading.Lock()
 
 async def default_driver() -> Driver:
     """The process-wide driver, started on first use and closed at exit."""
-    global _default
     if _default is not None and _default.exited is None:
         return _default
-    driver = await Driver.start()
+    return _adopt(await Driver.start())
+
+
+def default_driver_sync() -> Driver:
+    """``default_driver`` for code with no running event loop."""
+    if _default is not None and _default.exited is None:
+        return _default
+    return _adopt(Driver.start_sync())
+
+
+def _adopt(driver: Driver) -> Driver:
+    global _default
     with _default_lock:
         if _default is not None and _default.exited is None:
             driver.close()
@@ -67,6 +77,10 @@ def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
 
 async def encode(value: Any, driver: Driver) -> Any:
     """Turns Remote objects into handle refs and functions into callback refs."""
+    # A sync-API wrapper stands for the async object it wraps.
+    inner = getattr(value, "_mcpjam_async", None)
+    if isinstance(inner, Remote):
+        value = inner
     if isinstance(value, Remote):
         return await value.wire_ref(driver)
     if isinstance(value, BaseModel):

@@ -133,13 +133,20 @@ Execute = Callable[[HostExecutor, EvalExecutionContext], Awaitable[None] | None]
 class EvalTest(EvalTestMethods):
     """One eval case. ``config["execute"]`` drives it. Mirrors ``EvalTest``."""
 
-    def __init__(self, config: EvalTestConfig | Mapping[str, Any], *, driver: Driver | None = None) -> None:
+    def __init__(
+        self,
+        config: EvalTestConfig | Mapping[str, Any],
+        *,
+        driver: Driver | None = None,
+        _adapter: Callable[[Any], Callable[[dict[str, Any]], Any]] | None = None,
+    ) -> None:
         super().__init__(driver=driver)
         self._config = config
+        self._adapter = _adapter
 
     def _new_params(self) -> dict[str, Any]:
         config = coerce(self._config, (EvalTestConfig,))
-        config["execute"] = self._adapt(config["execute"])
+        config["execute"] = (self._adapter or self._adapt)(config["execute"])
         return {"config": config}
 
     def _adapt(self, execute: Execute) -> Callable[[dict[str, Any]], Any]:

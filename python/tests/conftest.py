@@ -25,6 +25,8 @@ SERVE = REPO / "sdk" / "tests" / "driver" / "fixtures" / "serve.ts"
 
 SCRIPT = [
     {"match": "confirm", "toolCalls": [{"name": "confirm", "arguments": {"topic": "tea"}}], "text": "confirmed"},
+    {"match": "forecast", "toolCalls": [{"name": "forecast", "arguments": {"city": "Lima"}}], "text": "forecasted"},
+    {"match": "count", "toolCalls": [{"name": "guarded_count", "arguments": {}}], "text": "counted"},
     {"text": "hello"},
 ]
 

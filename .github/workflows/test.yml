@@ -358,6 +358,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.15"]
+        include:
+          # The tracer's cold-start threshold applies on macOS too.
+          - os: macos-latest
+            python: "3.11"
     defaults:
       run:
         shell: bash
@@ -405,6 +409,22 @@ jobs:
           python -m uv run --frozen ruff format --check src tests
           python -m uv run --frozen pyright
           python -m uv run --frozen pytest
+
+      - name: Repeat the nested sync-callback case 50 times
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_NESTED_RUNS: "50"
+        run: python -m uv run --frozen pytest tests/test_tracer_sync.py
+
+      - name: Measure the driver's cold start
+        if: matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_DRIVER_PATH: ${{ github.workspace }}/sdk/driver-dist/driver.mjs
+        run: |
+          export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
+          python -m uv run --frozen python scripts/measure_cold_start.py
 
   inspector:
     needs: scope

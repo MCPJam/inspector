@@ -15,15 +15,23 @@ import json
 import os
 import sys
 import threading
+from collections.abc import Callable, Coroutine
+from concurrent.futures import Future
 from importlib import metadata
-from typing import Any
+from typing import Any, TypeVar
 
 from .callbacks import CallbackRegistry, Origin
 from .errors import ConnectionClosedError, DriverExitedError, DriverTimeoutError, error_from_rpc
 from .locate import driver_path, node_path
 from .redaction import redact
 
+_T = TypeVar("_T")
+
 PROTOCOL_VERSION = "1"
+
+#: Checks run on the caller's thread before every call; each raises to stop
+#: a call that can't succeed (see ``mcpjam.in_process``).
+preflight_checks: list[Callable[[], None]] = []
 STDERR_TAIL_BYTES = 2048
 DEFAULT_CALL_TIMEOUT = 300.0
 _START_TIMEOUT = 60.0
@@ -108,8 +116,14 @@ class Driver:
 
     # ------------------------------------------------------------------ calls
 
+    def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
+        """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""
+        return asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+
     async def call(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
         """Calls a driver method from any event loop."""
+        for check in preflight_checks:
+            check()
         origin = Origin(asyncio.get_running_loop())
         future = asyncio.run_coroutine_threadsafe(
             self._request(method, params, origin, self._timeout(timeout)), self._loop
@@ -118,6 +132,8 @@ class Driver:
 
     def call_sync(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
         """Calls a driver method from a thread with no running event loop."""
+        for check in preflight_checks:
+            check()
         future = asyncio.run_coroutine_threadsafe(
             self._request(method, params, Origin(None), self._timeout(timeout)), self._loop
         )
