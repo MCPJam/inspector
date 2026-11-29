@@ -1,7 +1,6 @@
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
-import { overlapMcpConfigWithBroker } from "./startup-overlap.js";
 import { retainedAppResourcesEligible } from "./forwarding/retained-app-eligibility";
 import { cursorRuntimeLogin } from "./runtime-login.js";
 import { startLeaseHeartbeat } from "./lease-heartbeat.js";
@@ -144,7 +143,6 @@ import { warmBridgeWindowMs, warmRetentionFor } from "./warm-retention.js";
 import { OrgLeaseTurn } from "./org-lease-turn.js";
 import {
   harnessBrokerDeliveryEnabled,
-  harnessQuietClaudeStartup,
   nativeForwardingEnabled,
 } from "./harness-flags.js";
 import {
@@ -267,6 +265,7 @@ import {
   withServedSkills,
   withServerSkillTools,
 } from "./harness-server-skills.js";
+import { harnessServerInstructions } from "../../services/environments/turn-instructions.js";
 import {
   COMMAND_GATE_PERMISSION_MODE,
   commandGateTurn,
@@ -590,6 +589,8 @@ export function harnessRuntimeFingerprint(parts: {
   permissionMode: string;
   /** Session instructions retain the skill catalog they start with. */
   serverSkillCatalog?: string;
+  /** And the servers' instructions they start with, when MCPJam added them. */
+  serverInstructions?: string;
   /**
    * INS-7: the plugin versions materialized for this turn. A resumed session
    * keeps whatever plugin runtime was delivered when it was CREATED, so an
@@ -745,6 +746,9 @@ export function harnessRuntimeFingerprint(parts: {
     ...(parts.credential ? [`credential:${parts.credential}`] : []),
     ...(parts.serverSkillCatalog
       ? [JSON.stringify(["server-skill-catalog", parts.serverSkillCatalog])]
+      : []),
+    ...(parts.serverInstructions
+      ? [JSON.stringify(["server-instructions", parts.serverInstructions])]
       : []),
   ].join("");
   let h = 0x811c9dc5;
@@ -2050,8 +2054,13 @@ export async function runHarnessTurn(
         messages,
         signal: abortSignal,
       });
+      // The servers' instructions, where MCPJam's MCP client serves the tools.
+      const serverInstructions = harnessServerInstructions(
+        turnMcpPlan?.delivery,
+        options.serverInstructions,
+      );
       const instructions =
-        `${systemPrompt ?? ""}${serverSkills?.promptSection ?? ""}` ||
+        `${[systemPrompt, serverInstructions].filter(Boolean).join("\n\n")}${serverSkills?.promptSection ?? ""}` ||
         undefined;
       const permissionMode: HarnessV1PermissionMode =
         harnessExecutionTarget != null
@@ -2102,6 +2111,7 @@ export async function runHarnessTurn(
         unavailableServerIds: options.unavailableServerIds,
         permissionMode,
         serverSkillCatalog: serverSkills?.promptSection,
+        ...(serverInstructions ? { serverInstructions } : {}),
         // INS-7: fold the plugin runtime in, so a version upgrade / bundle
         // change forks the session instead of resuming onto a sandbox that
         // still holds the previously delivered plugin material.
@@ -2321,13 +2331,13 @@ export async function runHarnessTurn(
       if (useNativeForwarding && !harnessExecutionTarget && !evalIterationId && continuity?.laneId && publicBaseUrl &&
         !harnessAdapter.fingerprintsMcpConfig)
         sessionGrantOrigin = new URL(publicBaseUrl).origin;
-      // With `MCPJAM_HARNESS_OVERLAP_MCP_CONFIG`, a brokered turn mints its MCP
-      // configuration while its broker starts: nothing reads it before the
-      // broker returns, where it is taken (`settleMcpConfig`) and a failed
-      // mint throws. The session grant is asked for whenever servers are
-      // selected, the one input the broker needs from the configuration.
+      // A brokered turn mints its MCP configuration while its broker starts:
+      // nothing reads it before the broker returns, where it is taken
+      // (`settleMcpConfig`) and a failed mint throws. The session grant is
+      // asked for whenever servers are selected, the one input the broker
+      // needs from the configuration. External-account turns mint first.
       let earlyMcpConfig: EarlyStart<Awaited<ReturnType<typeof perTurnProxyConfig>>> | undefined;
-      if (deferSessionConfig && overlapMcpConfigWithBroker() && !externalAccountAuth) {
+      if (deferSessionConfig && !externalAccountAuth) {
         const lane = continuity?.laneId && publicBaseUrl ? continuity : undefined;
         if (lane && publicBaseUrl && (selectedServers?.length ?? 0) > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         earlyMcpConfig = startEarly(() => lane
@@ -2945,8 +2955,9 @@ export async function runHarnessTurn(
             })
           : [],
       );
-      // Hosted boxes only: a local run keeps the person's own CLI settings.
-      const quietStartup = localPrepared === null && harnessQuietClaudeStartup();
+      // Hosted boxes start the CLI without its non-essential traffic; a local
+      // run keeps the person's own CLI settings.
+      const quietStartup = localPrepared === null;
       const buildRuntime = (startupTimeoutMs?: number, sandboxHomeDir?: string) =>
         harnessAdapter.mcpDelivery === "harness" &&
         harnessAdapter.mcpNativeDelivery === "session-config"

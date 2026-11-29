@@ -144,9 +144,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
-  "modern-no-session-id": {
-    modern: `${MODERN_SPEC}/basic/index#statelessness`,
-  },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
   },
