@@ -48,3 +48,39 @@ test("refuses glob workspaces instead of skipping them", () => {
   const readJson = () => ({ workspaces: ["packages/*"] });
   assert.throws(() => unpublishedVersions(readJson, () => missing), /glob/);
 });
+
+const withPython = (version) =>
+  tree({
+    sdk: { name: "@mcpjam/sdk", version: "8.16.1" },
+    python: { name: "@mcpjam/python", version, private: true },
+  });
+
+test("lists the Python SDK when PyPI lacks its PEP 440 version, only when asked", () => {
+  const urls = [];
+  const pypiStatus = (url) => (urls.push(url), 404);
+  const readJson = withPython("1.0.0-beta.1");
+  const run = () => published("8.16.1");
+  assert.deepEqual(unpublishedVersions(readJson, run, { python: true, pypiStatus }), [
+    { name: "@mcpjam/python", newVersion: "1.0.0-beta.1" },
+  ]);
+  assert.deepEqual(urls, ["https://pypi.org/pypi/mcpjam/1.0.0b1/json"]);
+  // Start release asks without `python`, so a Python version never blocks it.
+  assert.deepEqual(unpublishedVersions(readJson, run), []);
+});
+
+test("never publishes Python version 0.0.0 and skips one PyPI already has", () => {
+  const run = () => published("8.16.1");
+  const ask = () => assert.fail("0.0.0 must not reach PyPI");
+  assert.deepEqual(unpublishedVersions(withPython("0.0.0"), run, { python: true, pypiStatus: ask }), []);
+  assert.deepEqual(unpublishedVersions(withPython("1.0.0"), run, { python: true, pypiStatus: () => 200 }), []);
+});
+
+test("fails closed on any PyPI answer other than 200 or 404", () => {
+  const run = () => published("8.16.1");
+  for (const code of [0, 403, 500, 503]) {
+    assert.throws(
+      () => unpublishedVersions(withPython("1.0.0-rc.2"), run, { python: true, pypiStatus: () => code }),
+      /PyPI state for mcpjam 1.0.0rc2/,
+    );
+  }
+});

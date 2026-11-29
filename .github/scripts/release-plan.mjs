@@ -27,9 +27,9 @@ import { pathToFileURL } from "node:url";
 export function planRelease({ unpublished, inspectorVersion, inspectorReleaseExists, deployWebapp = false }) {
   const { releases, selected, publishAny, desktopOnly } = selectRelease({ unpublished, inspectorVersion, inspectorReleaseExists });
 
-  if (!publishAny && !desktopOnly) {
+  if (!publishAny && !selected.python && !desktopOnly) {
     throw new Error(
-      "Nothing to release: every package version on main is already on npm, and " +
+      "Nothing to release: every package version on main is already on npm and PyPI, and " +
         `v${inspectorVersion} already has its GitHub release. Start a release from ` +
         "Soundcheck first.",
     );
@@ -44,7 +44,9 @@ export function planRelease({ unpublished, inspectorVersion, inspectorReleaseExi
   // commit decides what ships.
   const scope = desktopOnly
     ? "desktop-only"
-    : !selected.inspector
+    : !publishAny
+      ? "python-only"
+      : !selected.inspector
       ? "packages-only"
       : selected.evaluators || selected.sdk || selected.cli
         ? "full"
@@ -57,6 +59,8 @@ export function planRelease({ unpublished, inspectorVersion, inspectorReleaseExi
     publish_sdk: String(selected.sdk),
     publish_cli: String(selected.cli),
     publish_inspector: String(selected.inspector),
+    // PyPI, apart from publish_any: a Python-only release runs no npm job.
+    publish_python: String(selected.python),
     // Desktop builds, the local-harness contract and the GitHub release: for
     // an Inspector release, and for completing one (desktop-only).
     build_inspector_artifacts: String(selected.inspector || desktopOnly),
@@ -74,6 +78,7 @@ function selectRelease({ unpublished, inspectorVersion, inspectorReleaseExists }
     sdk: releases.has("@mcpjam/sdk"),
     cli: releases.has("@mcpjam/cli"),
     inspector: releases.has("@mcpjam/inspector"),
+    python: releases.has("@mcpjam/python"),
   };
   const publishAny = selected.evaluators || selected.sdk || selected.cli || selected.inspector;
   const desktopOnly = !publishAny && Boolean(inspectorVersion) && !inspectorReleaseExists;
@@ -105,9 +110,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const input = {
     unpublished,
     inspectorVersion,
-    // Asked only when nothing is unpublished — the one case it decides — so a
-    // GitHub hiccup can never block an ordinary release.
-    inspectorReleaseExists: unpublished.length > 0 ? true : githubReleaseExists(`v${inspectorVersion}`),
+    // Asked only when nothing is unpublished on npm — the one case it decides —
+    // so a GitHub hiccup can never block an ordinary release.
+    inspectorReleaseExists: unpublished.some((release) => release.name !== "@mcpjam/python")
+      ? true
+      : githubReleaseExists(`v${inspectorVersion}`),
     deployWebapp: process.env.DEPLOY_WEBAPP === "true",
   };
   // The evidence run's question: one answer, and no refusal of an empty plan.

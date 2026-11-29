@@ -273,6 +273,7 @@ jobs:
       publish_sdk: ${{ steps.plan.outputs.publish_sdk }}
       publish_cli: ${{ steps.plan.outputs.publish_cli }}
       publish_inspector: ${{ steps.plan.outputs.publish_inspector }}
+      publish_python: ${{ steps.plan.outputs.publish_python }}
       build_inspector_artifacts: ${{ steps.plan.outputs.build_inspector_artifacts }}
       desktop_only: ${{ steps.plan.outputs.desktop_only }}
       inspector_version: ${{ steps.plan.outputs.inspector_version }}
@@ -343,7 +344,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          node .github/scripts/unpublished-versions.mjs > "$RUNNER_TEMP/unpublished.json"
+          node .github/scripts/unpublished-versions.mjs --with-python > "$RUNNER_TEMP/unpublished.json"
           cat "$RUNNER_TEMP/unpublished.json"
           node .github/scripts/release-plan.mjs "$RUNNER_TEMP/unpublished.json"
 
@@ -698,6 +699,52 @@ jobs:
           git tag -f evals-v1 "$GITHUB_SHA"
           git push --force origin refs/tags/evals-v1
           echo "Published $VERSION_TAG and moved evals-v1 to $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+
+  # The Python SDK publishes to PyPI as `mcpjam` with trusted publishing: the
+  # `pypi` environment and PyPI's trusted publisher for this workflow must be
+  # set up first (agent context, D16). It needs only the verified commit, not
+  # the npm release or the backend: the wheels carry their own driver.
+  publish-python:
+    needs: [preflight, verified]
+    if: needs.preflight.outputs.publish_python == 'true' && needs.verified.result == 'success'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build the driver
+        run: |
+          npm run build -w @mcpjam/evaluators
+          npm run build:driver -w @mcpjam/sdk
+
+      - name: Build the wheels and the source package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node-release-keys.kbx" \
+            https://github.com/nodejs/release-keys/raw/HEAD/gpg-only-active-keys/pubring.kbx
+          python -m pip install --quiet uv
+          python -m uv run --project python --frozen python python/scripts/build_wheels.py \
+            --keyring "$RUNNER_TEMP/node-release-keys.kbx" --out python/dist
+          python -m uv build --sdist --out-dir python/dist python
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/dist
 
   # Building and smoke-testing the npm tarballs needs nothing from the desktop
   # builds or the backend deploy, so it runs alongside them instead of behind
