@@ -1,14 +1,15 @@
 /**
  * Lets an `ElicitationFormSchemaSelector` answer asynchronously.
  * `executeInputRequiredLeg` resolves every selector result for the round
- * before it calls `validateRoundResponses`, which stays synchronous because it
- * is a public export.
+ * before it validates content; `validateRoundResponses` stays synchronous
+ * because it is a public export.
  */
 
 import type { InputResponses } from "@modelcontextprotocol/client";
 
 import type {
   ElicitationFormSchemaSelector,
+  FormSchemaForKey,
   MrtrOperationState,
 } from "./mrtr-driver.js";
 
@@ -25,20 +26,17 @@ type ResolvedSchema =
   | { ok: false; error: unknown };
 
 /**
- * Runs the selector for every accepted form elicitation this round and awaits
- * any promises, then returns a synchronous selector that replays the results.
- * A selector failure is replayed at the same point `validateRoundResponses`
- * would have hit it, so a missing or unexpected key is still reported first.
+ * Runs the selector once for every accepted form elicitation this round and
+ * awaits any promises, then returns a synchronous lookup that replays each
+ * request's own result by its key. A selector failure is replayed at the
+ * point validation reaches that request. Call after `checkResponseKeys`.
  */
 export async function resolveFormSchemas(
   state: MrtrOperationState,
   responses: InputResponses,
   selectFormSchema: ElicitationFormSchemaSelector
-): Promise<ElicitationFormSchemaSelector> {
-  const resolved = new Map<
-    Record<string, unknown> | undefined,
-    ResolvedSchema
-  >();
+): Promise<FormSchemaForKey> {
+  const resolved = new Map<string, ResolvedSchema>();
   const pending = state.pendingInputRequests;
   await Promise.all(
     Object.keys(pending).map(async (key) => {
@@ -47,19 +45,17 @@ export async function resolveFormSchemas(
         params?: Record<string, unknown>;
       };
       if (req?.method !== "elicitation/create") return;
-      if (!Object.prototype.hasOwnProperty.call(responses, key)) return;
-      const res = responses[key] as { action?: string };
-      if (res?.action !== "accept" || resolved.has(req.params)) return;
+      const res = responses[key] as { action?: string } | undefined;
+      if (res?.action !== "accept") return;
       try {
-        const value = await selectFormSchema(req.params);
-        resolved.set(req.params, { ok: true, value });
+        resolved.set(key, { ok: true, value: await selectFormSchema(req.params) });
       } catch (error) {
-        resolved.set(req.params, { ok: false, error });
+        resolved.set(key, { ok: false, error });
       }
     })
   );
-  return (params) => {
-    const entry = resolved.get(params);
+  return (key, params) => {
+    const entry = resolved.get(key);
     if (entry === undefined) return selectFormSchema(params);
     if (!entry.ok) throw entry.error;
     return entry.value;
