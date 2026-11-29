@@ -341,6 +341,12 @@ export function ScoresList({
     .filter((row) => !(hidingJudges && isJudgeRow(row)))
     .filter(countsTowardGate);
   const countedFailures = counted.filter(failsGate).length;
+  // A Required code evaluator that errored left no verdict, so it names the
+  // iteration only when nothing else was measured to fail. A scored row below
+  // its threshold (or an unjoinable one) is a real failure and comes first.
+  const measuredFailure = counted.some(
+    (row) => failsGate(row) && !isUnresolvedCodeRow(row),
+  );
   // An integrity downgrade means the backend could not verify this iteration's
   // gating evidence and flipped its verdict. The surviving rows may all read
   // green — they are the ones that DID validate — so summarizing them as a
@@ -353,7 +359,7 @@ export function ScoresList({
   const summary: { tone: keyof typeof SUMMARY_TONE; label: string } =
     integrityInvalid
       ? { tone: "failed", label: "evaluator evidence did not verify" }
-      : counted.some(isUnresolvedCodeRow)
+      : counted.some(isUnresolvedCodeRow) && !measuredFailure
       ? { tone: "unresolved", label: "unresolved, left out of the pass rate" }
       : counted.length === 0
       ? { tone: "none", label: "no required evaluators" }
@@ -441,6 +447,7 @@ export function ScoresList({
         rows={unjoinable}
         keyPrefix="unjoinable"
         hideJudgeRows={hidingJudges}
+        logs={codeEvaluatorLogs}
       />
     </div>
   );
