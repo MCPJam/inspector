@@ -98,11 +98,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # The paired backend pins the same authoring steps, including recorded
+      # approvals, question checks and host-scoped locators.
       - name: Checkout pinned backend contract
         uses: actions/checkout@v7
         with:
           repository: MCPJam/mcpjam-backend
-          ref: c7e79944049dfd2cc2b81c6a08a4a540d20fa9bb
+          ref: 9add1f7e6aec54eea2b7596fb684bc6c79d9ab19
           token: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
           path: .authoring-backend
           persist-credentials: false

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const TEST_CASE_STEPS_EDITOR_FLAG = "eval-test-case-steps-editor";
 

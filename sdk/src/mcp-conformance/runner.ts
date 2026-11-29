@@ -71,15 +71,18 @@ import {
   pinRefusalResults,
 } from "./version-refusal.js";
 import {
+  adviceSelected,
   collectClientAdvice,
   collectRawAdvice,
   splitReadinessOutcomes,
 } from "./readiness.js";
 import { WireObservationRecorder } from "./wire-observations.js";
 import type { RawHttpResult } from "./raw-http.js";
+import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
   createNegotiationProbeHold,
+  pinnedDiscoveryFailure,
   type NegotiationProbeHold,
 } from "./negotiation-probes.js";
 import {
@@ -130,7 +133,7 @@ const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
 function buildCheckSelection(
   config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
-  if (config.checkIds?.length) {
+  if (config.checkIds !== undefined) {
     return new Set(config.checkIds);
   }
 
@@ -577,7 +580,10 @@ async function runClientChecks(
       selectedClientChecks,
       categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
     });
-    if (refused) {
+    const discovery =
+      refused && config.era === "modern" ? negotiationProbes.discovery : undefined;
+    const discoveryFailure = pinnedDiscoveryFailure(discovery);
+    if (refused && !discoveryFailure) {
       return { checks: refused, config, readiness: [], versionRefused: true };
     }
 
@@ -644,7 +650,7 @@ async function runClientChecks(
             ? failedResult(
                 check,
                 connectDurationMs,
-                errorMessage(error),
+                discoveryFailure ?? errorMessage(error),
                 undefined,
                 error,
               )
@@ -653,6 +659,7 @@ async function runClientChecks(
         ),
         config,
         readiness: [],
+        discover: discoveryFailure ? discovery : undefined,
         connectFailedCheck: { id: anchor.id, title: anchor.title },
       };
     }
@@ -672,7 +679,7 @@ async function runClientChecks(
           failedResult(
             check,
             connectDurationMs,
-            errorMessage(error),
+            discoveryFailure ?? errorMessage(error),
             undefined,
             error,
           ),
@@ -686,6 +693,7 @@ async function runClientChecks(
       checks,
       config,
       readiness: [],
+      discover: discoveryFailure ? discovery : undefined,
       connectFailedCheck: {
         id: firstApplicableCheck.id,
         title: firstApplicableCheck.title,
@@ -775,12 +783,17 @@ export class MCPConformanceTest {
         ? new Set()
         : selectedCheckIds;
 
+    const runSessionAdvice =
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, SESSION_ID_ADVICE);
     const [
       protocolChecks,
       securityChecks,
       transportChecks,
       modernChecks,
       rawReadiness,
+      sessionProbe,
     ] = await awaitWithSignal(
       Promise.all([
         runProtocolChecks(rawContext, rawSelection),
@@ -791,6 +804,7 @@ export class MCPConformanceTest {
         clientRun.versionRefused
           ? Promise.resolve<MCPReadinessOutcome[]>([])
           : collectRawAdvice(rawContext),
+        runSessionAdvice ? probeSessionId(rawContext) : undefined,
       ]),
       this.config.signal
     );
@@ -805,6 +819,10 @@ export class MCPConformanceTest {
       recorder,
     );
 
+    if (runSessionAdvice) {
+      const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
+      if (advice) rawReadiness.push(advice);
+    }
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,

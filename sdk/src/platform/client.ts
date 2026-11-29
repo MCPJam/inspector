@@ -1,6 +1,6 @@
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { DirectoryReviewerAttemptClient } from "./directory-reviewer-attempt-client.js";
+import { MockServerClient } from "./mock-client.js";
 import type {
   PlatformWidgetSessionTarget,
   PlatformWidgetSessionCreateBody,
@@ -721,7 +721,7 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends DirectoryReviewerAttemptClient {
+export class PlatformApiClient extends MockServerClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
@@ -1456,6 +1456,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       afterPromptIndex?: number;
       limit?: number;
       includeSpans?: boolean;
+      includeAppRecording?: boolean;
+      openingToolCallId?: string;
     },
     options?: RequestOptions
   ): Promise<PlatformChatSessionTrace> {
@@ -1468,6 +1470,8 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
+          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
+          openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
           // summary), so it must not be dropped as falsy.
@@ -3981,7 +3985,12 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
    */
   callServerTool(
     params: ServerScope & {
-      body: { toolName: string; parameters?: Record<string, unknown> };
+      body: {
+        toolName: string;
+        parameters?: Record<string, unknown>;
+        /** Makes a write to a mock's records safe to retry; sent as `_meta["mcpjam.com/operationKey"]`. */
+        operationKey?: string;
+      };
     },
     options?: RequestOptions
   ): Promise<Record<string, unknown>> {
@@ -4986,7 +4995,9 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       endpointUrl: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       compression?: "gzip" | "none";
@@ -5025,7 +5036,9 @@ export class PlatformApiClient extends DirectoryReviewerAttemptClient {
       endpointUrl?: string;
       headers?: Record<string, string>;
       resourceAttributes?: Record<string, string>;
-      sourceTypes?: Array<"eval" | "scenario" | "study" | "swarm" | "direct">;
+      sourceTypes?: Array<
+        "eval" | "scenario" | "study" | "swarm" | "direct" | "event"
+      >;
       includeContent?: boolean;
       projectIds?: string[];
       allProjects?: boolean;

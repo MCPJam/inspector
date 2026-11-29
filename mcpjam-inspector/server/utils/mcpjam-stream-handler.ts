@@ -10,6 +10,7 @@ import { AdmissionWaitBudget } from "../services/sessionSimulation/admission-ret
 import { withModelStepAdmissionRetry } from "./model-step-admission.js";
 import { streamSelectionFields } from "./selection-rail.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
 /**
  * MCPJam Stream Handler
@@ -972,6 +973,12 @@ export interface MCPJamHandlerOptions {
    */
   provider?: string;
   systemPrompt: string;
+  /**
+   * The selected servers' instructions, as `prepareChatV2` built them. A
+   * harness turn adds them to its instructions where MCPJam's MCP client
+   * serves its tools; MCPJam's own engine already has them in `systemPrompt`.
+   */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for. Read by `runHarnessTurn`, which
@@ -1363,6 +1370,8 @@ export interface MCPJamHandlerOptions {
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;
   }) => void;
+  /** The MCP event that started this turn, echoed on `turn_start` by both engines. */
+  eventAtTurn?: EventAtTurn;
   onLiveTextDelta?: (delta: string) => void;
   /**
    * Engine consolidation PR 5b-pre — fires from the chunk-processing
@@ -5468,6 +5477,7 @@ export async function runChatEngineLoop(
     traceBaseMs: traceTurn.turnStartedAt,
     spans: traceTurn.turnSpans,
     onStepFinish,
+    ...(options.eventAtTurn ? { event: options.eventAtTurn } : {}),
   });
   const promptStepBaseIndex = getPromptAssistantStepBaseIndex(
     messageHistory,

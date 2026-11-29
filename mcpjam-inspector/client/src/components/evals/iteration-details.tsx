@@ -1,8 +1,11 @@
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
-import { ErrorCard } from "@/components/ui/error-card";
+import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { hostedCustomJudgeScorerIds } from "@/components/evaluate/case-scorecard/custom-judge-iteration-rows";
+import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvalIteration, EvalCase } from "./types";
 import {
@@ -273,6 +276,8 @@ export function IterationDetails({
   activeTab,
   onTabChange,
   executionEngine,
+  onEditScripts,
+  codeEvaluators,
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -337,7 +342,12 @@ export function IterationDetails({
   onTabChange?: (mode: IterationReportMode) => void;
   /** The run's engine, when the host has the run; `harness:<id>` lists unmatched calls. */
   executionEngine?: string;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  /** The run's frozen code evaluators, when the host has the run: logs name each file. */
+  codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
 }) {
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
   // Own the flag here so hiding starts on first paint (before the panel's
   // read lands) and so a trial switch cannot leave the previous trial's
@@ -1087,7 +1097,12 @@ export function IterationDetails({
   // render evidence the score rows do not, and an SDK run that predates
   // scoring has predicates and no scores at all.
   const scoresSection = (() => {
-    const scores = parseIterationScores(iteration.metadata);
+    const hidden = evaluatorLibraryEnabled
+      ? null
+      : hostedCustomJudgeScorerIds(iteration.metadata);
+    const scores = parseIterationScores(iteration.metadata)?.filter(
+      ({ scorerId }) => !hidden?.has(scorerId),
+    );
     const integrity = parseScoreIntegrity(iteration.metadata);
     // Rendered when there are scores OR when the backend flagged a downgrade.
     // An integrity-invalid iteration whose rows were ALL quarantined has
@@ -1103,6 +1118,10 @@ export function IterationDetails({
           evaluationConfig={parseEvaluationConfig(iteration.metadata)}
           integrity={integrity}
           hideJudgeRows={reviewActive && judgeHidden}
+          codeEvaluatorLogs={parseCodeEvaluatorLogs(
+            iteration.metadata,
+            codeEvaluators,
+          )}
         />
       </div>
     );
@@ -1282,7 +1301,12 @@ export function IterationDetails({
           )}
         </div>
       ) : null}
-      {iterationError && <ErrorCard key={iteration._id} error={iterationError} />}
+      <IterationErrorCards
+        key={iteration._id}
+        iteration={iteration}
+        fallback={iterationError}
+        onEditScripts={onEditScripts}
+      />
 
       {!hasTrace && !scorecard && !isProbe && (
         <TranscriptEmptyState {...(iteration.status === "running" || iteration.status === "pending"
