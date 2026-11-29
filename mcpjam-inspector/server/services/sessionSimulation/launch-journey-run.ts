@@ -231,6 +231,9 @@ export function launchFailureMessage(
         );
         if (unwrapped) return unwrapped;
       }
+      // The run route's refusal written as a bare string: { error: "…" }
+      const plain = showableReason(parsed.error);
+      if (plain) return plain;
       // Convex structured ConvexError data: { code, message, details? }
       const unwrapped = showableReason(parsed.message);
       if (unwrapped) return unwrapped;
