@@ -1070,10 +1070,118 @@
                   "maxRetries"
                 ],
                 "additionalProperties": false
+              },
+              "authProvider": {
+                "$ref": "#/$defs/OAuthClientProviderWire"
+              },
+              "onUnauthorized": {
+                "$ref": "#/$defs/CallbackRef"
               }
             },
             "required": [
               "url"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthClientProviderWire": {
+            "type": "object",
+            "properties": {
+              "redirectUrl": {
+                "type": "string"
+              },
+              "clientMetadataUrl": {
+                "type": "string"
+              },
+              "clientMetadata": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ],
+                "additionalProperties": {}
+              },
+              "methods": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveTokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "clientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "redirectToAuthorization": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveCodeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "codeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveClientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "invalidateCredentials": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveAuthorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "authorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveResourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "resourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveDiscoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "discoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "saveTokens",
+                  "clientInformation",
+                  "redirectToAuthorization",
+                  "saveCodeVerifier",
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "clientMetadata",
+              "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
             ],
             "additionalProperties": false
           }
@@ -1927,10 +2035,118 @@
                   "maxRetries"
                 ],
                 "additionalProperties": false
+              },
+              "authProvider": {
+                "$ref": "#/$defs/OAuthClientProviderWire"
+              },
+              "onUnauthorized": {
+                "$ref": "#/$defs/CallbackRef"
               }
             },
             "required": [
               "url"
+            ],
+            "additionalProperties": false
+          },
+          "OAuthClientProviderWire": {
+            "type": "object",
+            "properties": {
+              "redirectUrl": {
+                "type": "string"
+              },
+              "clientMetadataUrl": {
+                "type": "string"
+              },
+              "clientMetadata": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ],
+                "additionalProperties": {}
+              },
+              "methods": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveTokens": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "clientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "redirectToAuthorization": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveCodeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "codeVerifier": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "state": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveClientInformation": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "invalidateCredentials": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveAuthorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "authorizationServerUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveResourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "resourceUrl": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "saveDiscoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "discoveryState": {
+                    "$ref": "#/$defs/CallbackRef"
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "saveTokens",
+                  "clientInformation",
+                  "redirectToAuthorization",
+                  "saveCodeVerifier",
+                  "codeVerifier"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "clientMetadata",
+              "methods"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
             ],
             "additionalProperties": false
           },
@@ -1998,18 +2214,6 @@
             "required": [
               "retries",
               "retryDelayMs"
-            ],
-            "additionalProperties": false
-          },
-          "CallbackRef": {
-            "type": "object",
-            "properties": {
-              "$callback": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$callback"
             ],
             "additionalProperties": false
           }

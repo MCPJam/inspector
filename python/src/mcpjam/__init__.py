@@ -46,6 +46,8 @@ from ._runtime.errors import (
     ProtocolMismatchError,
 )
 from ._runtime.remote import close_default_driver as close
+from .auth import OAuthClientProvider
+from .elicitation import select_elicitation_form_schema
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 from .results import assert_call_tool_result, is_call_tool_result
 
@@ -83,6 +85,7 @@ __all__ = [
     "MCPClientManagerOptions",
     "MCPJamError",
     "NodeVersionError",
+    "OAuthClientProvider",
     "PromptOptions",
     "PromptResult",
     "ProtocolMismatchError",
@@ -94,6 +97,7 @@ __all__ = [
     "assert_call_tool_result",
     "close",
     "is_call_tool_result",
+    "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
 ]

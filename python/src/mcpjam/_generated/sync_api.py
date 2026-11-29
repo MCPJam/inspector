@@ -20,7 +20,6 @@ from .._generated.protocol import (
     EvalTestConfig,
     EvalTestRunOptions,
     HostRunnerConfig,
-    HttpServerConfig,
     MCPClientManagerGetPromptParams,
     MCPClientManagerListPromptsParams,
     MCPClientManagerListResourcesParams,
@@ -28,7 +27,6 @@ from .._generated.protocol import (
     MCPClientManagerReadResourceParams,
     PromptOptions,
     RequestOptions,
-    StdioServerConfig,
 )
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
@@ -105,10 +103,9 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         """Calls ``MCPClientManager.clearMrtrInputCollector`` on the driver."""
         return self._run(self._mcpjam_async.clear_mrtr_input_collector(server_id))
 
-    def connect_to_server(
-        self, server_id: str, config: StdioServerConfig | HttpServerConfig | Mapping[str, Any]
-    ) -> Any:
-        """Calls ``MCPClientManager.connectToServer`` on the driver."""
+    def connect_to_server(self, server_id: str, config: ServerConfig) -> Any:
+        """Connects ``server_id``. An HTTP config may hold an ``auth_provider``
+        object and an ``on_unauthorized`` function (see ``mcpjam.auth``)."""
         return self._run(self._mcpjam_async.connect_to_server(server_id, config))
 
     def disconnect_all_servers(self) -> Any:
