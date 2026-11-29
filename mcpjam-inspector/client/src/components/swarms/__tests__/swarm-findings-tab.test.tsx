@@ -702,7 +702,8 @@ describe("SwarmFindingsTab", () => {
         expect(args).toEqual({ journeyRunIds: ["run-1"] });
       const reason = screen.getByTestId("findings-launch-reason");
       expect(reason).toHaveTextContent("Why sessions didn't run");
-      expect(reason).toHaveTextContent(/invalid identity/i);
+      expect(reason).toHaveTextContent("Try running the session again.");
+      expect(reason).not.toHaveTextContent("invalid identity");
       // The count stays where it was.
       expect(screen.getByTestId("findings-headline").textContent).toContain(
         "3 of 3 sessions failed to launch.",
@@ -730,8 +731,8 @@ describe("SwarmFindingsTab", () => {
         sessionsTotal: 3,
         reasons: [
           {
-            errorCode: "session_failed",
-            errorMessage: `Persona turn failed for ${runId}: 400 invalid identity`,
+            errorCode: "prerequisites_unavailable",
+            errorMessage: `Setup stopped the targets for ${runId}.`,
             count: 3,
           },
         ],
@@ -890,7 +891,7 @@ describe("SwarmFindingsTab", () => {
 
       expect(launchFailuresState.calls.length).toBeGreaterThan(0);
       expect(screen.getByTestId("findings-launch-reason")).toHaveTextContent(
-        /invalid identity/i,
+        "Setup stopped the targets for run-1.",
       );
     });
 

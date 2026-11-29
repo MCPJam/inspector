@@ -81,6 +81,8 @@ const DOCS_BASE = "/troubleshooting/error-codes";
  */
 const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   "generation/invalid_output": "ambiguous",
+  "swarm/attempt_failed": "ambiguous",
+  "swarm/app_view_replaced": "ambiguous",
   // --- The server answered, and the answer was the problem -----------------
   // This is a server-side error only when the wire evidence identifies the
   // server as the failing boundary. Keep protocol codes that can also be
@@ -1056,6 +1058,24 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ["The generation response did not match the required format."],
     ["Try generation again. If it keeps failing, contact support with the request ID."],
     "generation-failed",
+  ),
+
+  "swarm/attempt_failed": entry(
+    "swarm/attempt_failed",
+    "Couldn't complete the session",
+    "Try running the session again.",
+    ["The session stopped before it could finish."],
+    ["If the session keeps failing, share the error details with support."],
+    "unknown-error",
+  ),
+
+  "swarm/app_view_replaced": entry(
+    "swarm/app_view_replaced",
+    "Couldn't use the app view",
+    "The app view changed during the session. Try running the session again.",
+    ["The session tried to use tools from a view that closed or was replaced."],
+    ["If the error keeps happening, share the error details with support."],
+    "unknown-error",
   ),
 
   // --- Internal / unknown ---

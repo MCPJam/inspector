@@ -106,11 +106,27 @@ describe("describeSwarmAttemptFailure", () => {
     });
     expect(JSON.stringify(error)).not.toContain("New error class");
   });
-  it("retains a failure's humanized meaning and machine code", () => {
-    const error = describeSwarmAttemptFailure("Runner stopped.", "execution_failed", "Your provider");
-    expect(error.title).toBe("Session failed");
-    expect(error.oneLine).toBe("Runner stopped.");
-    expect(error.rawCode).toBe("execution_failed");
+  it("keeps an unclassified runner error in the diagnostics", () => {
+    const error = describeSwarmAttemptFailure(
+      "Runner stopped.",
+      "execution_failed",
+      "Your provider",
+    );
+    expect(error).toMatchObject({
+      title: "Couldn't complete the session",
+      oneLine: "Try running the session again.",
+      rawMessage: "Runner stopped.",
+      rawCode: "execution_failed",
+    });
+  });
+
+  it("does not invent technical details for a missing error", () => {
+    expect(
+      describeSwarmAttemptFailure(null, null, "Your provider"),
+    ).toMatchObject({
+      title: "Couldn't complete the session",
+      rawMessage: "",
+    });
   });
 });
 

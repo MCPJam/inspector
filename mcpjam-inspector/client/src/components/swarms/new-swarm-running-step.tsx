@@ -60,7 +60,10 @@ import {
   isHeldCreditsRefusal,
 } from "@/shared/swarm-attempt-error";
 import { isSponsoredStopCode } from "@/shared/swarm-sponsorship";
-import { providerLabelForModelId } from "./session-rate-limit";
+import {
+  describeSwarmAttemptFailure,
+  providerLabelForModelId,
+} from "./session-rate-limit";
 import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
@@ -1065,6 +1068,7 @@ export function NewSwarmRunningStep({
         kind: string;
         code: string | null | undefined;
         info: ReturnType<typeof humanizeSwarmAttemptError>;
+        summary: string;
         count: number;
       }
     >();
@@ -1078,7 +1082,16 @@ export function NewSwarmRunningStep({
           attempt.errorMessage,
           attempt.errorCode,
         );
-        const key = attempt.errorCode || `${attempt.status}:${info.message}`;
+        const error = describeSwarmAttemptFailure(
+          attempt.errorMessage,
+          attempt.errorCode,
+          providerLabelForModelId(undefined),
+        );
+        const summary = error.oneLine;
+        const key = JSON.stringify([
+          attempt.errorCode ?? attempt.status,
+          summary,
+        ]);
         const group = groups.get(key);
         if (group) group.count++;
         else
@@ -1086,6 +1099,7 @@ export function NewSwarmRunningStep({
             kind: attempt.status,
             code: attempt.errorCode,
             info,
+            summary,
             count: 1,
           });
       }
@@ -1593,7 +1607,7 @@ export function NewSwarmRunningStep({
                   {bannerFailure.causes.map((cause, index) => (
                     <p className="mt-0.5" key={index}>
                       {cause.count} {cause.count === 1 ? "session" : "sessions"}
-                      : {cause.info.message}
+                      : {cause.summary}
                     </p>
                   ))}
                   {bannerFailure.causes.some((cause) => cause.info.canTopUp) ? (

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   describeLaunchFailures,
@@ -76,9 +76,11 @@ describe("SwarmSessionNotRun", () => {
     expect(screen.getByTestId("swarm-session-not-run")).toHaveTextContent(
       "nothing about the server was tested",
     );
-    expect(
-      screen.getByTestId("swarm-session-not-run-reason"),
-    ).toHaveTextContent(/invalid identity/i);
+    const reason = screen.getByTestId("swarm-session-not-run-reason");
+    expect(reason).toHaveTextContent("Couldn't complete the session");
+    expect(reason).not.toHaveTextContent(IDENTITY_400);
+    fireEvent.click(within(reason).getByRole("button", { name: "Show details" }));
+    expect(reason).toHaveTextContent(IDENTITY_400);
   });
 
   it("titles a session stopped by held credits as a wait, not an empty balance", () => {
@@ -142,7 +144,7 @@ describe("describeLaunchFailures", () => {
         { errorCode: "session_failed", errorMessage: IDENTITY_400, count: 1 },
       ]),
     ]);
-    expect(reason).toMatch(/invalid identity/i);
+    expect(reason).toBe("Try running the session again.");
     expect(reason).not.toMatch(/sessions that didn't run/);
   });
 
@@ -157,7 +159,7 @@ describe("describeLaunchFailures", () => {
         },
       ]),
     ]);
-    expect(reason).toMatch(/invalid identity/i);
+    expect(reason).toMatch(/Try running the session again\./);
     expect(reason).toMatch(/\(2 of the 3 sessions that didn't run\)$/);
   });
 

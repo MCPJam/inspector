@@ -296,7 +296,7 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
     // Each cause is stated exactly once: the server failure in the banner, the
     // model limit in its own callout (which carries the top-up path).
     const banner = await screen.findByTestId("new-swarm-running-failure");
-    expect(banner).toHaveTextContent("10 sessions: Protocol mismatch");
+    expect(banner).toHaveTextContent("10 sessions: Try running the session again.");
     expect(banner).not.toHaveTextContent("Daily MCPJam model limit");
     expect(banner.className).toContain("destructive");
     expect(

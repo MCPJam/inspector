@@ -303,8 +303,10 @@ export function isTransientSpendRefusal(
 export const MAX_ATTEMPT_ERROR_CHARS = 500;
 
 export type SwarmAttemptErrorInfo = {
-  /** Clean, user-facing sentence. Always non-empty. */
+  /** Cleaned error text. Always non-empty. */
   message: string;
+  /** The humanizer supplied the wording itself. */
+  hasUserFacingMessage?: true;
   /**
    * The failure is a handshake to re-run, not a breakage to investigate (an
    * expired sign-in in front of an XAA-protected server). Surfaces use it to
@@ -459,6 +461,7 @@ export function humanizeSwarmAttemptError(
   if (errorCode === "stale_runner") {
     return {
       code: errorCode,
+      hasUserFacingMessage: true,
       message:
         "The runner stopped reporting progress, so this run was marked interrupted. Sessions may have run before the interruption; inspect their saved traces. The reason contact was lost was not recorded.",
     };
@@ -470,12 +473,17 @@ export function humanizeSwarmAttemptError(
     ? SANDBOX_ERROR_CODE_MESSAGES[errorCode]
     : undefined;
   if (sandboxMessage && errorCode) {
-    return { message: sandboxMessage, code: errorCode };
+    return {
+      message: sandboxMessage,
+      code: errorCode,
+      hasUserFacingMessage: true,
+    };
   }
   const input = (raw ?? "").trim();
   if (errorCode === "spending_reservation_busy") {
     return {
       code: errorCode,
+      hasUserFacingMessage: true,
       message:
         "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
     };
@@ -488,6 +496,7 @@ export function humanizeSwarmAttemptError(
   ) {
     return {
       code: "spending_reservation_busy",
+      hasUserFacingMessage: true,
       message:
         "MCPJam could not reserve spending capacity because concurrent requests kept changing it. This is an internal execution failure. Retry this attempt.",
     };
@@ -515,6 +524,7 @@ export function humanizeSwarmAttemptError(
       envelope?.[1] ?? envelope?.[2] ?? suffix?.[2] ?? suffix?.[3];
     const toolName = scrub(unavailableTool) || "a tool";
     return {
+      hasUserFacingMessage: true,
       message:
         `The model called \`${toolName}\`, which was unavailable in this step.`.slice(
           0,
@@ -537,6 +547,7 @@ export function humanizeSwarmAttemptError(
   if (looksLikeErrorPage(body)) {
     return {
       code: "upstream_error_page",
+      hasUserFacingMessage: true,
       message: `The request was answered with an HTML error page instead of a response${
         httpStatus ? ` (HTTP ${httpStatus})` : ""
       }. This usually means a proxy or CDN blocked it.`,

@@ -430,6 +430,7 @@ describe("spending reservation contention", () => {
     );
     expect(info).toEqual({
       code: "spending_reservation_busy",
+      hasUserFacingMessage: true,
       message:
         "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
     });
