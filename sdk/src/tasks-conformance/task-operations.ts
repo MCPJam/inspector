@@ -387,7 +387,7 @@ export class TaskOperations {
     taskId: string;
     calls: Array<{
       method: "tasks/get" | "tasks/result" | "tasks/cancel";
-      outcome: "answered" | "rejected" | "local-failure" | "not-declared";
+      outcome: "answered" | "malformed" | "rejected" | "local-failure" | "not-declared";
       code?: number;
       message?: string;
     }>;
@@ -402,6 +402,9 @@ export class TaskOperations {
         return { outcome: "answered" as const };
       } catch (error) {
         this.config.signal?.throwIfAborted();
+        if (sent.length > start && isMalformedResponseError(error)) {
+          return { outcome: "malformed" as const, message: errorMessage(error) };
+        }
         const code =
           errorCode(error) ?? legacyHttp400RpcCode(error, sent.slice(start), taskId);
         return code === undefined

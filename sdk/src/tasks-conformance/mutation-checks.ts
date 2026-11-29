@@ -470,12 +470,11 @@ async function legacyUnknownTaskIdResult(
       "tasks-invalid-task-id-rejected",
       Date.now() - stepStartedAt,
       `${wrong
-        .map(
-          (call) =>
-            `${call.method} answered with ${
-              call.outcome === "answered" ? "a normal result" : String(call.code)
-            }`
-        )
+        .map((call) => {
+          if (call.outcome === "malformed") return `${call.method} answered with a malformed response`;
+          const answer = call.outcome === "answered" ? "a normal result" : String(call.code);
+          return `${call.method} answered with ${answer}`;
+        })
         .join("; ")} for the unknown task id ${JSON.stringify(
         probe.taskId
       )}; 2025-11-25 requires -32602 (Invalid params) on tasks/get, tasks/result and tasks/cancel`,

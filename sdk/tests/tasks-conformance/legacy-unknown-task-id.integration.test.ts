@@ -91,6 +91,15 @@ describe("tasks-invalid-task-id-rejected on the 2025-11-25 wire", () => {
     );
   });
 
+  it.each(["tasks/get", "tasks/result", "tasks/cancel"] as const)(
+    "fails when %s returns null for the unknown task id",
+    async (method) => {
+      const { result } = await run({ unknownTaskReplies: { [method]: { answer: null } } });
+      expect(check(result).status).toBe("failed");
+      expect(check(result).error?.message).toContain(`${method} answered with a malformed response`);
+    }
+  );
+
   it("fails another code on tasks/result: it is a MUST on this wire, not advice", async () => {
     const { result } = await run({
       unknownTaskReplies: { "tasks/result": { code: -32603 } },
