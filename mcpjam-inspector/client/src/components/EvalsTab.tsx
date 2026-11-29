@@ -526,6 +526,8 @@ function EvalsTabContent({
       projectId,
       setSuiteEnvironments,
       environmentCapabilities,
+      codeEvaluatorsFlagEnabled,
+      evaluatorLibraryEnabled,
     ],
   );
 
