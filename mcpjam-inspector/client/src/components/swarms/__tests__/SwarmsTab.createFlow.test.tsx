@@ -3988,7 +3988,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       "new-swarm-running-launch-notice",
     );
     expect(notice).toHaveTextContent(
-      /Launched 1 of 2 runs[\s\S]*remaining runs did not start[\s\S]*none moved to org credits/i,
+      /Launched 1 of 2 runs[\s\S]*Review the split in New swarm before launching the rest/i,
     );
     expect(notice).toHaveTextContent(/Not started: Ana · /);
     expect(notice).toHaveTextContent(/launches every goal of a persona/i);
@@ -4047,7 +4047,7 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       "new-swarm-running-launch-notice",
     );
     expect(notice).toHaveTextContent(
-      /Launched 1 of 3 runs[\s\S]*remaining runs did not start[\s\S]*none moved to org credits/i,
+      /Launched 1 of 3 runs[\s\S]*Review the split in New swarm before launching the rest/i,
     );
     expect(notice).toHaveTextContent(/Network down/);
     fireEvent.click(within(notice).getByRole("button", { name: /dismiss/i }));

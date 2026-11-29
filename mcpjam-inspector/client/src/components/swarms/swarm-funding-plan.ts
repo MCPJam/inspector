@@ -370,7 +370,7 @@ export function fundingStoppedNotice(args: {
             : ""
         }.`
       : "";
-  return `Launched ${args.launched} of ${args.total} runs. Sponsored conversations changed, so the remaining runs did not start and none moved to org credits.${notStarted} Review the split in New swarm before launching them.${
+  return `Launched ${args.launched} of ${args.total} runs.${notStarted} Review the split in New swarm before launching the rest.${
     remaining.length > 0
       ? " New swarm launches every goal of a persona it reuses."
       : ""
