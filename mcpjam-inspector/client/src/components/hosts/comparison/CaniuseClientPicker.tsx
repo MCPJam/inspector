@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -30,6 +30,7 @@ export function CaniuseClientPicker({
   onChange: (ids: string[]) => void;
 }) {
   const [picker, setPicker] = useState<string | null>(null);
+  const pickerId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   const ids = selected.map(({ hostId }) => hostId);
   const hasAvailableClients = clients.some(({ hostId }) => !ids.includes(hostId));
@@ -66,6 +67,9 @@ export function CaniuseClientPicker({
           <div className="caniuse-client-strip contents md:flex md:min-w-0 md:flex-1 md:gap-2 md:overflow-x-auto md:rounded-md">
             {selected.map((client) => {
               const identity = publicClientIdentity(client);
+              const dateId = Number.isFinite(client.verifiedAt)
+                ? `${pickerId}-verified-${client.hostId}`
+                : undefined;
               return (
                 <div
                   key={client.hostId}
@@ -80,6 +84,7 @@ export function CaniuseClientPicker({
                       setPicker(client.hostId);
                     }}
                     aria-label={`Replace ${client.hostName}`}
+                    aria-describedby={dateId}
                   >
                     <img
                       src={clientLogo(client)}
@@ -98,7 +103,7 @@ export function CaniuseClientPicker({
                       <span className="block text-[11px] font-medium text-muted-foreground md:inline md:rounded md:bg-muted md:px-1">
                         {identity.surface}
                       </span>
-                      <CompactVerifiedDate subject={client} compact className="mt-0 whitespace-nowrap md:hidden" />
+                      <CompactVerifiedDate id={dateId} subject={client} compact className="mt-0 whitespace-nowrap md:hidden" />
                     </span>
                     <ChevronDown className="hidden size-3.5 shrink-0 text-muted-foreground md:block" />
                   </Button>
