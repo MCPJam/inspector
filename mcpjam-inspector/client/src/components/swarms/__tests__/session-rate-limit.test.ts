@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ERROR_CATALOG } from "@mcpjam/sdk/browser";
 import {
+  SPONSORSHIP_REJECTED_MESSAGE,
+  SPONSORSHIP_UNCONFIRMED_MESSAGE,
+  SWARM_SPONSORSHIP_REJECTED_CODE,
+} from "@/shared/swarm-sponsorship";
+import {
   describeProviderRateLimit,
   describeSwarmAttemptFailure,
   providerLabelForModelId,
@@ -78,6 +83,24 @@ describe("describeProviderRateLimit", () => {
 });
 
 describe("describeSwarmAttemptFailure", () => {
+  it.each([SPONSORSHIP_REJECTED_MESSAGE, SPONSORSHIP_UNCONFIRMED_MESSAGE])(
+    "preserves the recorded billing guidance after a sponsorship rejection",
+    (message) => {
+      expect(
+        describeSwarmAttemptFailure(
+          message,
+          SWARM_SPONSORSHIP_REJECTED_CODE,
+          "Your provider",
+        ),
+      ).toMatchObject({
+        title: "Couldn't confirm sponsorship",
+        oneLine: message,
+        nextSteps: [],
+        rawMessage: message,
+        rawCode: SWARM_SPONSORSHIP_REJECTED_CODE,
+      });
+    },
+  );
   it("uses calm copy for rerunnable authentication and preserves diagnostics", () => {
     expect(describeSwarmAttemptFailure("Sign in again.", "xaa_reauth_required", "Anthropic")).toMatchObject({
       severity: "info", oneLine: "Sign in again.", rawMessage: "Sign in again.", rawCode: "xaa_reauth_required",

@@ -28,6 +28,11 @@ import {
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { isXaaConnectFailureReason } from "@/shared/xaa-connect-failure";
 import {
+  SPONSORSHIP_REJECTED_MESSAGE,
+  SPONSORSHIP_UNCONFIRMED_MESSAGE,
+  SWARM_SPONSORSHIP_REJECTED_CODE,
+} from "@/shared/swarm-sponsorship";
+import {
   describeProviderNotAllowlisted,
   isProviderNotAllowlistedCode,
 } from "@/lib/provider-not-allowlisted";
@@ -212,6 +217,19 @@ export function describeSwarmAttemptFailure(
     rawMessage ?? undefined,
   );
   const diagnostics = { rawMessage: fallback.rawMessage, rawCode: code };
+  if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
+    return {
+      ...fallback,
+      title: "Couldn't confirm sponsorship",
+      oneLine:
+        info.message === SPONSORSHIP_REJECTED_MESSAGE
+          ? SPONSORSHIP_REJECTED_MESSAGE
+          : SPONSORSHIP_UNCONFIRMED_MESSAGE,
+      likelyCauses: [],
+      nextSteps: [],
+      ...diagnostics,
+    };
+  }
   // Setup stopped the target before any conversation. The stored sentence
   // already names what stopped it and what to do, so the card adds no list.
   if (errorCode === "prerequisites_unavailable") {
