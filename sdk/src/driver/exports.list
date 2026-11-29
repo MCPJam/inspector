@@ -211,8 +211,8 @@
 .:MCPAppsConformanceTest	deferred PS-1
 .:MCPAuthError	app-internal
 .:MCPClientManager	python
-.:MCPConformanceSuite	deferred PS-1
-.:MCPConformanceTest	deferred PS-1
+.:MCPConformanceSuite	python
+.:MCPConformanceTest	python
 .:MCPError	not-applicable undocumented
 .:MCPEventsWireError	deferred PS-1
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
@@ -285,8 +285,8 @@
 .:OAUTH_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:OAUTH_CHECK_SOURCES	not-applicable undocumented
 .:OAUTH_EMULATION_FIELDS	not-applicable undocumented
-.:OAuthConformanceSuite	deferred PS-1
-.:OAuthConformanceTest	deferred PS-1
+.:OAuthConformanceSuite	python
+.:OAuthConformanceTest	python
 .:OAuthProxyError	app-internal
 .:OBSERVABLE_FEATURE_IDS	not-applicable undocumented
 .:OPENAI_AGENT_METADATA_PATH	not-applicable undocumented
@@ -1042,8 +1042,8 @@
 .:remoteForEndpoint	not-applicable undocumented
 .:renameToolNamePart	app-internal
 .:renameToolNamesInMessages	app-internal
-.:renderConformanceReportJUnitXml	deferred PS-1
-.:renderConformanceReportJson	deferred PS-1
+.:renderConformanceReportJUnitXml	python
+.:renderConformanceReportJson	python
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
 .:renderStructuredRunHtml	python
@@ -1100,7 +1100,7 @@
 .:runClaudeOptionalFeatureChecks	not-applicable undocumented
 .:runClaudeSubmissionChecks	not-applicable undocumented
 .:runClaudeToolChecks	not-applicable undocumented
-.:runConformance	deferred PS-1
+.:runConformance	python
 .:runEmulatedOAuthPreflight	deferred PS-1
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
@@ -1209,7 +1209,7 @@
 .:taskLifecycleKey	not-applicable undocumented
 .:taskModeForSurface	app-internal
 .:tlsTrustFailure	app-internal
-.:toConformanceReport	deferred PS-1
+.:toConformanceReport	python
 .:toDeclaredSurface	not-applicable undocumented
 .:toEvaluatorRawOutcome	not-applicable undocumented
 .:toEvaluatorResult	not-applicable undocumented

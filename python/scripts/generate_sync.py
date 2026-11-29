@@ -28,7 +28,7 @@ from mcpjam._generated import protocol
 from mcpjam._runtime.remote import Remote
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "mcpjam" / "_generated" / "sync_api.py"
-DUNDERS = ("__iter__", "__len__")
+DUNDERS = ("__getitem__", "__iter__", "__len__")
 TYPING = {"Any", "Literal"}
 ABC = {"Awaitable", "Callable", "Coroutine", "Iterator", "Mapping", "Sequence"}
 BUILTINS = {"bool", "bytes", "dict", "float", "int", "list", "None", "object", "str", "tuple", "type"}

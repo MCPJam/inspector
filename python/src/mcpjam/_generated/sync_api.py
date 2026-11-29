@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal
 
+from ..conformance import ConformanceReport as AsyncConformanceReport
+from ..conformance import ConformanceResult as AsyncConformanceResult
 from .._api import EvalExecutionContext as AsyncEvalExecutionContext
 from ..reporting import EvalRunReporter as AsyncEvalRunReporter
 from .._api import EvalSuite as AsyncEvalSuite
@@ -12,6 +14,10 @@ from .._api import EvalTest as AsyncEvalTest
 from .._api import HostExecutor as AsyncHostExecutor
 from .._api import HostRunner as AsyncHostRunner
 from .._api import MCPClientManager as AsyncMCPClientManager
+from ..conformance import MCPConformanceSuite as AsyncMCPConformanceSuite
+from ..conformance import MCPConformanceTest as AsyncMCPConformanceTest
+from ..conformance import OAuthConformanceSuite as AsyncOAuthConformanceSuite
+from ..conformance import OAuthConformanceTest as AsyncOAuthConformanceTest
 from .._api import PromptResult as AsyncPromptResult
 from ..suite_files import StructuredRunReport as AsyncStructuredRunReport
 from .._api import ToolList as AsyncToolList
@@ -38,10 +44,16 @@ from .._generated.protocol import (
     MCPClientManagerListResourcesParams,
     MCPClientManagerOptions,
     MCPClientManagerReadResourceParams,
+    MCPConformanceConfig,
+    MCPConformanceSuiteConfig,
+    OAuthConformanceConfig,
+    OAuthConformanceSuiteConfig,
+    OAuthReportOptions,
     PromptOptions,
     PromptResultData,
     ReportEvalResultsInput,
     RequestOptions,
+    RunConformanceConfig,
     RunSuiteFileOptions,
     RunToEvalResultsOptions,
     SuiteRunToEvalResultsOptions,
@@ -59,6 +71,7 @@ from .._generated.protocol import release_mcpjam_model_leases as _async_release_
 from .._generated.protocol import report_eval_results as _async_report_eval_results
 from .._generated.protocol import report_eval_results_safely as _async_report_eval_results_safely
 from .._generated.protocol import resolve_match_options as _async_resolve_match_options
+from ..conformance import run_conformance as _async_run_conformance
 from ..suite_files import run_suite_file as _async_run_suite_file
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
 from .._generated.protocol import (
@@ -67,6 +80,52 @@ from .._generated.protocol import (
 from ..reporting import upload_eval_artifact as _async_upload_eval_artifact
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
+
+
+class ConformanceReport(SyncObject[AsyncConformanceReport]):
+    """A suite's report. ``data`` holds it; ``report["passed"]`` reads it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def __getitem__(self, key: str) -> Any:
+        return self._mcpjam_async.__getitem__(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return self._mcpjam_async.__iter__()
+
+    def __len__(self) -> int:
+        return self._mcpjam_async.__len__()
+
+    def render_json(self) -> Any:
+        """Calls ``ConformanceReport.renderJson`` on the driver."""
+        return self._run(self._mcpjam_async.render_json())
+
+    def render_junit_xml(self) -> Any:
+        """Calls ``ConformanceReport.renderJunitXml`` on the driver."""
+        return self._run(self._mcpjam_async.render_junit_xml())
+
+
+class ConformanceResult(SyncObject[AsyncConformanceResult]):
+    """A run's result. ``data`` holds it; ``result["passed"]`` reads it."""
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self._mcpjam_async.data
+
+    def __getitem__(self, key: str) -> Any:
+        return self._mcpjam_async.__getitem__(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return self._mcpjam_async.__iter__()
+
+    def __len__(self) -> int:
+        return self._mcpjam_async.__len__()
+
+    def to_report(self, options: OAuthReportOptions | Mapping[str, Any] | None = None) -> ConformanceReport:
+        """``toConformanceReport`` for this result."""
+        return ConformanceReport._wrap(self._run(self._mcpjam_async.to_report(options)), self._driver)
 
 
 class EvalExecutionContext(SyncObject[AsyncEvalExecutionContext]):
@@ -447,6 +506,56 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
         )
 
 
+class MCPConformanceSuite(SyncObject[AsyncMCPConformanceSuite]):
+    """Several protocol runs against one server. Mirrors ``MCPConformanceSuite``."""
+
+    def __init__(self, config: MCPConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPConformanceTest(SyncObject[AsyncMCPConformanceTest]):
+    """Checks an MCP server against the protocol. Mirrors ``MCPConformanceTest``."""
+
+    def __init__(self, config: MCPConformanceConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class OAuthConformanceSuite(SyncObject[AsyncOAuthConformanceSuite]):
+    """Several OAuth flows against one server. Mirrors ``OAuthConformanceSuite``."""
+
+    def __init__(self, config: OAuthConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncOAuthConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``OAuthConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class OAuthConformanceTest(SyncObject[AsyncOAuthConformanceTest]):
+    """Runs one OAuth flow against an MCP server. Mirrors ``OAuthConformanceTest``.
+
+    ``on_progress`` and an interactive ``auth``'s ``open_url`` are callbacks."""
+
+    def __init__(self, config: OAuthConformanceConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncOAuthConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``OAuthConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
 class PromptResult(SyncObject[AsyncPromptResult]):
     """One prompt's result. Mirrors ``PromptResult``.
 
@@ -646,6 +755,12 @@ def resolve_match_options(
     return default_driver_sync().run_coroutine(_async_resolve_match_options(suite, test_case, run_override)).result()
 
 
+def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> dict[str, Any]:
+    """Runs the requested suites and pools their reports. ``result["reports"]``
+    maps each suite to its ``ConformanceReport``."""
+    return default_driver_sync().run_coroutine(_async_run_conformance(config)).result()
+
+
 def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
     """Runs a suite file's cases locally and decides them with the v2 verdict policy.
 
@@ -674,6 +789,8 @@ def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> 
 
 
 __all__ = [
+    "ConformanceReport",
+    "ConformanceResult",
     "EvalExecutionContext",
     "EvalRunReporter",
     "EvalSuite",
@@ -681,6 +798,10 @@ __all__ = [
     "HostExecutor",
     "HostRunner",
     "MCPClientManager",
+    "MCPConformanceSuite",
+    "MCPConformanceTest",
+    "OAuthConformanceSuite",
+    "OAuthConformanceTest",
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
@@ -693,6 +814,7 @@ __all__ = [
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "run_conformance",
     "run_suite_file",
     "supported_reasoning_efforts",
     "trace_message_part_indicates_tool_failure",
