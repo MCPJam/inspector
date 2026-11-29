@@ -32,9 +32,10 @@ afterEach(async () => {
   for (const fixture of opened.splice(0)) await fixture.close();
 });
 
-async function run(
-  options: LegacyTasksFixtureOptions = {}
-): Promise<{ result: MCPTasksConformanceResult; fixture: ServedLegacyTasksFixture }> {
+async function run(options: LegacyTasksFixtureOptions = {}): Promise<{
+  result: MCPTasksConformanceResult;
+  fixture: ServedLegacyTasksFixture;
+}> {
   const fixture = await serveLegacyTasksFixture({
     rejectUnknownTaskIds: true,
     ...options,
@@ -61,7 +62,9 @@ function probed(fixture: ServedLegacyTasksFixture): string[] {
     .filter(
       (request) =>
         request.method.startsWith("tasks/") &&
-        String(request.params?.taskId).startsWith("mcpjam-conformance-unknown-task-")
+        String(request.params?.taskId).startsWith(
+          "mcpjam-conformance-unknown-task-"
+        )
     )
     .map((request) => request.method);
 }
@@ -72,7 +75,11 @@ describe("tasks-invalid-task-id-rejected on the 2025-11-25 wire", () => {
 
     expect(check(result)).toMatchObject({ status: "passed" });
     expect(check(result).error).toBeUndefined();
-    expect(probed(fixture)).toEqual(["tasks/get", "tasks/result", "tasks/cancel"]);
+    expect(probed(fixture)).toEqual([
+      "tasks/get",
+      "tasks/result",
+      "tasks/cancel",
+    ]);
     expect(check(result).details).toMatchObject({
       get: { outcome: "rejected", code: -32602 },
       result: { outcome: "rejected", code: -32602 },
@@ -94,9 +101,13 @@ describe("tasks-invalid-task-id-rejected on the 2025-11-25 wire", () => {
   it.each(["tasks/get", "tasks/result", "tasks/cancel"] as const)(
     "fails when %s returns null for the unknown task id",
     async (method) => {
-      const { result } = await run({ unknownTaskReplies: { [method]: { answer: null } } });
+      const { result } = await run({
+        unknownTaskReplies: { [method]: { answer: null } },
+      });
       expect(check(result).status).toBe("failed");
-      expect(check(result).error?.message).toContain(`${method} answered with a malformed response`);
+      expect(check(result).error?.message).toContain(
+        `${method} answered with a malformed response`
+      );
     }
   );
 
@@ -142,13 +153,19 @@ describe("tasks-invalid-task-id-rejected on the 2025-11-25 wire", () => {
   it.each([
     [-32602, "passed"],
     [-32603, "failed"],
-  ] as const)("grades JSON-RPC error %i on HTTP 400 as %s", async (code, status) => {
-    const { result } = await run({
-      unknownTaskReplies: { "tasks/get": { code, httpStatus: 400 } },
-    });
-    expect(check(result).status).toBe(status);
-    expect(check(result).details?.get).toMatchObject({ outcome: "rejected", code });
-  });
+  ] as const)(
+    "grades JSON-RPC error %i on HTTP 400 as %s",
+    async (code, status) => {
+      const { result } = await run({
+        unknownTaskReplies: { "tasks/get": { code, httpStatus: 400 } },
+      });
+      expect(check(result).status).toBe(status);
+      expect(check(result).details?.get).toMatchObject({
+        outcome: "rejected",
+        code,
+      });
+    }
+  );
 
   it("cannot run when a rate limiter answers instead (catalog T9.W2)", async () => {
     // HTTP 429 with a JSON-RPC body: what answered was the limit, not the

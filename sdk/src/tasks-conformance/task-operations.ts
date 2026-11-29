@@ -387,7 +387,12 @@ export class TaskOperations {
     taskId: string;
     calls: Array<{
       method: "tasks/get" | "tasks/result" | "tasks/cancel";
-      outcome: "answered" | "malformed" | "rejected" | "local-failure" | "not-declared";
+      outcome:
+        | "answered"
+        | "malformed"
+        | "rejected"
+        | "local-failure"
+        | "not-declared";
       code?: number;
       message?: string;
     }>;
@@ -403,13 +408,21 @@ export class TaskOperations {
       } catch (error) {
         this.config.signal?.throwIfAborted();
         if (sent.length > start && isMalformedResponseError(error)) {
-          return { outcome: "malformed" as const, message: errorMessage(error) };
+          return {
+            outcome: "malformed" as const,
+            message: errorMessage(error),
+          };
         }
         const code =
-          errorCode(error) ?? legacyHttp400RpcCode(error, sent.slice(start), taskId);
+          errorCode(error) ??
+          legacyHttp400RpcCode(error, sent.slice(start), taskId);
         return code === undefined
           ? { outcome: "local-failure" as const, message: errorMessage(error) }
-          : { outcome: "rejected" as const, code, message: errorMessage(error) };
+          : {
+              outcome: "rejected" as const,
+              code,
+              message: errorMessage(error),
+            };
       }
     };
     const get = await observe(() => manager.getTask(serverId, taskId));

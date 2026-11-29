@@ -223,7 +223,9 @@ export async function serveLegacyTasksFixture(
     if (
       options.rejectUnknownTaskIds &&
       (params?.taskId !== LEGACY_TASK_ID || !state.created) &&
-      (method === "tasks/get" || method === "tasks/result" || method === "tasks/cancel")
+      (method === "tasks/get" ||
+        method === "tasks/result" ||
+        method === "tasks/cancel")
     ) {
       const reply = options.unknownTaskReplies?.[method];
       if (reply?.answer === null) return null;

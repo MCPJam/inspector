@@ -39,9 +39,7 @@ export async function runMutationChecks(context: TaskCheckContext) {
   if (selected.has("tasks-invalid-task-id-rejected")) {
     const stepStartedAt = Date.now();
     if (wire === "legacy") {
-      checks.push(
-        await legacyUnknownTaskIdResult(context, stepStartedAt)
-      );
+      checks.push(await legacyUnknownTaskIdResult(context, stepStartedAt));
     } else if (wire !== "extension") {
       checks.push(
         notApplicable(
@@ -471,8 +469,10 @@ async function legacyUnknownTaskIdResult(
       Date.now() - stepStartedAt,
       `${wrong
         .map((call) => {
-          if (call.outcome === "malformed") return `${call.method} answered with a malformed response`;
-          const answer = call.outcome === "answered" ? "a normal result" : String(call.code);
+          if (call.outcome === "malformed")
+            return `${call.method} answered with a malformed response`;
+          const answer =
+            call.outcome === "answered" ? "a normal result" : String(call.code);
           return `${call.method} answered with ${answer}`;
         })
         .join("; ")} for the unknown task id ${JSON.stringify(

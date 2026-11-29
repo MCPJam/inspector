@@ -1,4 +1,7 @@
-import { isJSONRPCErrorResponse, SdkHttpError } from "@modelcontextprotocol/client";
+import {
+  isJSONRPCErrorResponse,
+  SdkHttpError,
+} from "@modelcontextprotocol/client";
 import { z } from "zod";
 
 import {
@@ -352,7 +355,8 @@ export function legacyHttp400RpcCode(
     !(error instanceof SdkHttpError) ||
     error.data.status !== 400 ||
     typeof error.data.text !== "string"
-  ) return undefined;
+  )
+    return undefined;
 
   let reply: unknown;
   try {
@@ -361,8 +365,11 @@ export function legacyHttp400RpcCode(
     return undefined;
   }
   if (!isJSONRPCErrorResponse(reply) || reply.id == null) return undefined;
-  const request = sent.filter(isRecord).filter(
-    (message) => isRecord(message.params) && message.params.taskId === taskId
-  ).at(-1);
+  const request = sent
+    .filter(isRecord)
+    .filter(
+      (message) => isRecord(message.params) && message.params.taskId === taskId
+    )
+    .at(-1);
   return request?.id === reply.id ? reply.error.code : undefined;
 }
