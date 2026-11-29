@@ -27,6 +27,9 @@ function manager({
     hasServer: (key: string) => servers.includes(key),
     getInitializationInfo: (key: string) =>
       servers.includes(key) ? { instructions } : undefined,
+    // The turn forwards each server's log messages to the run; this fake has none.
+    setPerRequestLogLevel: () => {},
+    onLogMessage: () => {},
     getToolsForAiSdk: async () => ({}),
     getToolsForAiSdkByServer: async (keys: string[] | undefined) => {
       if (keys?.some((key) => failing.includes(key))) {
