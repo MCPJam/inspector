@@ -75,6 +75,7 @@ COPY slack-app/package.json ./slack-app/package.json
 COPY surface-core/package.json ./surface-core/package.json
 COPY discord-app/package.json ./discord-app/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY python/package.json ./python/package.json
 
 RUN npm ci --legacy-peer-deps
 
