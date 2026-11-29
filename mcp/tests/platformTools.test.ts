@@ -10,8 +10,8 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
+import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
 import {
-  compactModelCatalogForModel,
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
   PLATFORM_TOOL_WIDGET_VIEWS,
@@ -158,6 +158,13 @@ const PLAIN_TOOLS = [
   "list_server_revisions",
   "get_server_revision",
   "diff_server_revisions",
+  "create_mock_server",
+  "update_mock_server",
+  "get_mock_server",
+  "patch_mock_server",
+  "refresh_mock_server",
+  "get_mock_forwarding_policy",
+  "set_mock_forwarding_policy",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -303,6 +310,8 @@ const PLAIN_TOOLS = [
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  "compile_recorded_app_case",
+  "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
   "get_capabilities",
@@ -507,6 +516,16 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
+      "create_mock_server",
+      "update_mock_server",
+      "get_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "get_mock_forwarding_policy",
+      "set_mock_forwarding_policy",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -610,6 +629,8 @@ describe("platform tool registration", () => {
       "send_chat_message",
       "get_chat_session",
       "get_chat_session_trace",
+      "compile_recorded_app_case",
+      "summarize_recorded_app_actions",
       "get_capabilities",
       "list_personas",
       "get_persona",
