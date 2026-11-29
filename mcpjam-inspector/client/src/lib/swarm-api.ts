@@ -95,6 +95,12 @@ export const SWARM_QUERIES = {
    * rebuild does another.
    */
   getSwarmInsightsTuning: "chatSessions:getSwarmInsightsTuning",
+  /**
+   * One swarm run, with the launch that starts its goals (swarm names:
+   * `launch.goals`). New Swarm's progress rows read the launch from it, so a
+   * reload shows how far the server got. See {@link SwarmRunLaunchView}.
+   */
+  getSwarmRun: "swarmRuns:getSwarmRun",
 } as const;
 
 // ── Convex mutation names (string-keyed writes) ─────────────────────────────
@@ -954,35 +960,6 @@ export interface LaunchJourneyRunArgs {
    * `crypto.randomUUID()`.
    */
   launchKey: string;
-  /**
-   * Iterations for THIS run, overriding the journey's stored
-   * `sessionsPerTarget` without rewriting it. Sent for a reused persona whose
-   * saved fan-out differs from what Confirm chose.
-   */
-  sessionsPerTarget?: number;
-  /**
-   * Opaque id shared by every run of ONE co-launched wave, so the Overview can
-   * group them without inferring a batch from `createdAt` proximity. A solo
-   * "Run again" mints its own and is simply a wave of one. Omitted against a
-   * backend that predates the field — those runs stay ungrouped and the panel
-   * falls back to time clustering.
-   */
-  swarmRunGroupId?: string;
-  /**
-   * Environment fan-out for THIS run, overriding the journey's stored list
-   * without rewriting the definition. The create flow uses it so a reused
-   * journey runs against the swarm's chosen environments while its own
-   * configuration stays exactly as its author left it.
-   */
-  environmentIds?: string[];
-  /**
-   * How many of THIS run's conversations the user was shown as sponsored (paid
-   * from MCPJam's allowance rather than the organization's credits). The
-   * backend refuses the launch with a typed 409 when the real split differs, so
-   * a launch can never quietly use more org credits than the user saw. Omit to
-   * accept whatever split applies (agent and Run-again launches).
-   */
-  expectedSponsored?: number;
 }
 
 export interface LaunchJourneyRunResult {
@@ -1105,18 +1082,6 @@ export async function launchJourneyRun(
       body: JSON.stringify({
         projectId: args.projectId,
         launchKey: args.launchKey,
-        ...(args.swarmRunGroupId
-          ? { swarmRunGroupId: args.swarmRunGroupId }
-          : {}),
-        ...(args.environmentIds?.length
-          ? { environmentIds: args.environmentIds }
-          : {}),
-        ...(args.sessionsPerTarget !== undefined
-          ? { sessionsPerTarget: args.sessionsPerTarget }
-          : {}),
-        ...(args.expectedSponsored !== undefined
-          ? { expectedSponsored: args.expectedSponsored }
-          : {}),
       }),
     },
   );
@@ -1157,8 +1122,30 @@ export interface LaunchSwarmRunArgs {
   idempotencyKey: string;
   /** The swarm run to launch again. */
   swarmRun?: string;
-  /** Or its goals, for a swarm run from before swarm run ids. */
-  goals?: Array<{ goalId: string }>;
+  /** With `goals`, the swarm they launch for (New Swarm's own swarm). */
+  swarm?: string;
+  /**
+   * Or the goals themselves: New Swarm's, or a swarm run's from before swarm
+   * run ids. Each may set its iterations and environments for this launch
+   * only; the saved goal keeps its own.
+   */
+  goals?: Array<{
+    goalId: string;
+    iterations?: number;
+    environmentIds?: string[];
+  }>;
+  /**
+   * Sponsored conversations the person was shown. Fewer now refuses the
+   * launch before anything starts (409 `swarm_funding_changed`), and each run
+   * is held to the count the server's preview gives it.
+   */
+  expectedSponsored?: number;
+}
+
+/** What New Swarm reads of `swarmRuns:getSwarmRun`: the swarm run's launch. */
+export interface SwarmRunLaunchView {
+  swarmRunId: string;
+  launch: LaunchRecordView | null;
 }
 
 /** A refused swarm launch, with its launch record when one was written. */
