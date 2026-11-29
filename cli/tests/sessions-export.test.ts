@@ -373,9 +373,8 @@ test("export --destination writes to the bucket and prints its keys, downloading
     destinationId: "dest-1",
     waitSeconds: 25,
   });
-  assert.ok(
-    requests.every((request) => !request.path.startsWith("https://files.test")),
-  );
+  // API calls are recorded as a pathname; only a download keeps its full URL.
+  assert.ok(requests.every((request) => request.path.startsWith("/")));
 });
 
 test("export --destination takes no --out, and a download needs one", async () => {
