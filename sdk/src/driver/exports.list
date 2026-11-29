@@ -214,7 +214,7 @@
 .:MCPConformanceSuite	python
 .:MCPConformanceTest	python
 .:MCPError	not-applicable undocumented
-.:MCPEventsWireError	deferred PS-1
+.:MCPEventsWireError	python
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
 .:MCPSkillsWireError	not-applicable undocumented
@@ -1105,7 +1105,7 @@
 .:runEvaluatorContextFromIterations	not-applicable undocumented
 .:runEvaluators	not-applicable undocumented
 .:runEvaluatorsProjected	not-applicable undocumented
-.:runEventsConformance	deferred PS-1
+.:runEventsConformance	python
 .:runInputRequiredOperation	app-internal
 .:runMuseEndpointChecks	not-applicable undocumented
 .:runMuseSubmissionChecks	not-applicable undocumented
@@ -1187,7 +1187,7 @@
 .:stableStringify	not-applicable undocumented
 .:stageLanesFor	not-applicable undocumented
 .:startConformanceRun	not-applicable undocumented
-.:startEventsConformanceReceiver	deferred PS-1
+.:startEventsConformanceReceiver	python
 .:stepCountIs	not-applicable undocumented
 .:stripXMcpHeaderAnnotations	not-applicable undocumented
 .:structuredContentRuleOf	app-internal
@@ -2661,7 +2661,7 @@ events:DEFAULT_POLL_FLOOR_MS	not-applicable undocumented
 events:DEFAULT_TIMESTAMP_TOLERANCE_SECONDS	not-applicable undocumented
 events:DELIVERY_ERROR_CATEGORIES	not-applicable undocumented
 events:DRAFT_PROFILE	not-applicable undocumented
-events:DRAFT_PROFILE_ID	deferred PS-1
+events:DRAFT_PROFILE_ID	python
 events:DRAFT_SOURCE_URL	not-applicable undocumented
 events:EVENTS_ERROR_CODES	not-applicable undocumented
 events:EVENTS_PROFILES	not-applicable undocumented
@@ -2672,7 +2672,7 @@ events:EVENT_TURN_SYSTEM_PROMPT	not-applicable undocumented
 events:EventPayloadValidationError	not-applicable undocumented
 events:EventsActiveNotificationMethod	not-applicable undocumented
 events:EventsCapabilityCapture	not-applicable undocumented
-events:EventsCoordinator	deferred PS-1
+events:EventsCoordinator	python
 events:EventsErrorNotificationMethod	not-applicable undocumented
 events:EventsEventNotificationMethod	not-applicable undocumented
 events:EventsHeartbeatNotificationMethod	not-applicable undocumented
@@ -2680,7 +2680,7 @@ events:EventsListChangedNotificationMethod	not-applicable undocumented
 events:EventsListMethod	not-applicable undocumented
 events:EventsNotificationMethods	not-applicable undocumented
 events:EventsPollMethod	not-applicable undocumented
-events:EventsPushRuntime	deferred PS-1
+events:EventsPushRuntime	python
 events:EventsRequestMethods	not-applicable undocumented
 events:EventsStreamMethod	not-applicable undocumented
 events:EventsSubscribeMethod	not-applicable undocumented
@@ -2693,9 +2693,9 @@ events:MAX_DELIVERY_BODY_BYTES	app-internal
 events:MAX_TIMER_MS	not-applicable undocumented
 events:MCPEventsWireError	not-applicable undocumented
 events:MCPJAM_REQUESTED_TTL_MS	not-applicable undocumented
-events:MemoryEventInbox	deferred PS-1
+events:MemoryEventInbox	python
 events:REDACTED_WEBHOOK_SECRET	not-applicable undocumented
-events:applySubscriptionPatch	deferred PS-1
+events:applySubscriptionPatch	python
 events:assertBetaEventsResult	not-applicable undocumented
 events:assertEventOccurrence	not-applicable undocumented
 events:assertEventsListResult	not-applicable undocumented
@@ -2713,7 +2713,7 @@ events:classifyStepFailure	app-internal
 events:classifyWebhookBody	not-applicable undocumented
 events:computeArgumentsHash	app-internal
 events:computeBackoffMs	app-internal
-events:computeBindingKey	deferred PS-1
+events:computeBindingKey	python
 events:computeControlKey	not-applicable undocumented
 events:computeDeliveryKey	not-applicable undocumented
 events:computeDescriptorHash	not-applicable undocumented
@@ -2721,7 +2721,7 @@ events:computePollBatchId	not-applicable undocumented
 events:computeRefreshAt	not-applicable undocumented
 events:computeRunKey	not-applicable undocumented
 events:computeSlotAllocationKey	not-applicable undocumented
-events:createManagerPushPort	deferred PS-1
+events:createManagerPushPort	python
 events:createRpcLogRedactor	not-applicable undocumented
 events:decodeWebhookSecret	not-applicable undocumented
 events:deliveryStatusSchema	not-applicable undocumented
@@ -2755,7 +2755,7 @@ events:rememberEventsErrorProfile	app-internal
 events:renderEventTurnMessage	app-internal
 events:renderEventTurnMessages	app-internal
 events:resolveEventsSupport	not-applicable undocumented
-events:runEventStep	deferred PS-1
+events:runEventStep	python
 events:selectDeliveryMode	app-internal
 events:signWebhookPayload	not-applicable undocumented
 events:subscribeEventsExt	not-applicable undocumented

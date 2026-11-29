@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import json as _json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
 
 from .._runtime.remote import Remote, call_function, coerce
 
@@ -16,6 +16,18 @@ PROTOCOL_VERSION = "1"
 
 class _Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    #: Fields whose schema allows null. ``None`` elsewhere means absent and is
+    #: left out; ``None`` set on one of these is sent as null.
+    _nullable: ClassVar[frozenset[str]] = frozenset()
+
+    @model_serializer(mode="wrap")
+    def _keep_nulls(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:
+        data = handler(self)
+        for name in self._nullable & self.model_fields_set:
+            if getattr(self, name) is None:
+                alias = type(self).model_fields[name].alias
+                data[alias if info.by_alias and alias else name] = None
+        return data
 
 
 class OAuthReportOptions(_Model):
@@ -48,6 +60,7 @@ class EvalMatchOptions(_Model):
     max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
     allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
     argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"max_extra_tool_calls"})
 
 
 class EvalResultInput(_Model):
@@ -76,6 +89,7 @@ class EvalResultInput(_Model):
     widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
     match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
     billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"intent"})
 
 
 class EvalRunReporterAddFromPromptOverridesExpectedToolCallsItem(_Model):
@@ -108,6 +122,7 @@ class EvalRunReporterAddFromPromptOverrides(_Model):
     match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
     billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
     fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"intent"})
 
 
 class RunToEvalResultsOptionsExpectedToolCallsItem(_Model):
@@ -126,6 +141,7 @@ class RunToEvalResultsOptions(_Model):
     expected_tool_calls: list[RunToEvalResultsOptionsExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
     case_id: str | None = Field(default=None, alias="caseId")
     intent: str | None | None = Field(default=None)
+    _nullable: ClassVar[frozenset[str]] = frozenset({"intent"})
 
 
 class SuiteRunToEvalResultsOptionsExpectedToolCallsByTestValueItem(_Model):
@@ -234,6 +250,7 @@ class EvalRunReporterRecordFromPromptOverrides(_Model):
     match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
     billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
     fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"intent"})
 
 
 class GatePolicy(_Model):
@@ -447,6 +464,94 @@ class EvalTestRunOptions(_Model):
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
+
+
+class EventsCoordinatorOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    rpc: Any
+    inbox: Remote | Callable[..., Any]
+    max_pages_per_step: int | None = Field(default=None, alias="maxPagesPerStep")
+    default_poll_ms: int | None = Field(default=None, alias="defaultPollMs")
+    health_check_interval_ms: int | None = Field(default=None, alias="healthCheckIntervalMs")
+    late_refresh_window_ms: int | None = Field(default=None, alias="lateRefreshWindowMs")
+    max_backoff_ms: int | None = Field(default=None, alias="maxBackoffMs")
+    max_challenge_failures: int | None = Field(default=None, alias="maxChallengeFailures")
+    max_events_per_poll: int | None = Field(default=None, alias="maxEventsPerPoll")
+    default_ttl_ms: int | None | None = Field(default=None, alias="defaultTtlMs")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"default_ttl_ms"})
+
+
+class SubscriptionRecordLastError(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: str
+    message: str
+    at: float
+    retryable: bool
+
+
+class SubscriptionRecordRotation(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    phase: Literal["requested", "rotated"]
+    at: float
+
+
+class SubscriptionRecordTerminatedError(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    code: float
+    message: str
+    data: Any | None = Field(default=None)
+
+
+class SubscriptionRecord(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    id: str
+    project_id: str = Field(alias="projectId")
+    environment_id: str | None = Field(alias="environmentId")
+    binding_key: str = Field(alias="bindingKey")
+    server_id: str = Field(alias="serverId")
+    profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"] | None = Field(default=None)
+    event_name: str = Field(alias="eventName")
+    arguments: dict[str, Any]
+    mode: Literal["webhook", "poll", "push"]
+    desired_state: Literal["active", "paused", "removed"] = Field(alias="desiredState")
+    observed_state: Literal["pending", "active", "paused", "error", "terminated", "paused_auth", "removing", "removed"] = Field(alias="observedState")
+    generation: int
+    next_action_at: float = Field(alias="nextActionAt")
+    refresh_before: float | None | None = Field(default=None, alias="refreshBefore")
+    last_cursor: str | None | None = Field(default=None, alias="lastCursor")
+    inbox_id: str | None = Field(default=None, alias="inboxId")
+    slot_id: str | None = Field(default=None, alias="slotId")
+    callback_url: str | None = Field(default=None, alias="callbackUrl")
+    server_subscription_id: str | None = Field(default=None, alias="serverSubscriptionId")
+    conflicting_server_subscription_id: str | None = Field(default=None, alias="conflictingServerSubscriptionId")
+    delivery_status: Any | None = Field(default=None, alias="deliveryStatus")
+    last_error: SubscriptionRecordLastError | None = Field(default=None, alias="lastError")
+    consecutive_failures: int = Field(alias="consecutiveFailures")
+    removal_unsubscribed_at: float | None = Field(default=None, alias="removalUnsubscribedAt")
+    settled_removal_at: float | None = Field(default=None, alias="settledRemovalAt")
+    rotation: SubscriptionRecordRotation | None = Field(default=None)
+    last_health_check_at: float | None = Field(default=None, alias="lastHealthCheckAt")
+    last_gap_at: float | None = Field(default=None, alias="lastGapAt")
+    terminated_error: SubscriptionRecordTerminatedError | None = Field(default=None, alias="terminatedError")
+    max_age_ms: int | None = Field(default=None, alias="maxAgeMs")
+    ttl_ms: int | None | None = Field(default=None, alias="ttlMs")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"environment_id", "refresh_before", "last_cursor", "ttl_ms"})
+
+
+class EventsPushRuntimeOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    port: Any
+    inbox: Any
+    heartbeat_interval_ms: int | None = Field(default=None, alias="heartbeatIntervalMs")
+    rollover_ms: int | None = Field(default=None, alias="rolloverMs")
+    max_backoff_ms: int | None = Field(default=None, alias="maxBackoffMs")
+
+
+class PushStreamCallbacks(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    on_cursor: Any | None = Field(default=None, alias="onCursor")
+    on_state: Any | None = Field(default=None, alias="onState")
+    on_open: Any | None = Field(default=None, alias="onOpen")
 
 
 class ToolCall(_Model):
@@ -839,6 +944,22 @@ class MCPClientManagerListResourcesParams(_Model):
     meta: dict[str, Any] | None = Field(default=None, alias="_meta")
 
 
+class MCPClientManagerListServerEventsParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    cursor: str | None = Field(default=None)
+
+
+class EventsRequestOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: float | None = Field(default=None)
+    reset_timeout_on_progress: bool | None = Field(default=None, alias="resetTimeoutOnProgress")
+    max_total_timeout: float | None = Field(default=None, alias="maxTotalTimeout")
+    cache_mode: Literal["use", "refresh", "bypass"] | None = Field(default=None, alias="cacheMode")
+    headers: dict[str, str] | None = Field(default=None)
+    allow_input_required: bool | None = Field(default=None, alias="allowInputRequired")
+    allow_undeclared: bool | None = Field(default=None, alias="allowUndeclared")
+
+
 class RetryPolicy(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     retries: int
@@ -860,10 +981,49 @@ class MCPClientManagerOptions(_Model):
     rpc_logger: Any | None = Field(default=None, alias="rpcLogger")
 
 
+class EventsPollParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    arguments: dict[str, Any]
+    cursor: str | None
+    max_age_ms: int | None = Field(default=None, alias="maxAgeMs")
+    max_events: int | None = Field(default=None, alias="maxEvents")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"cursor"})
+
+
 class MCPClientManagerReadResourceParams(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     uri: str
     meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+
+
+class EventsSubscribeParamsDelivery(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    url: str
+    secret: str
+
+
+class EventsSubscribeParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    arguments: dict[str, Any]
+    delivery: EventsSubscribeParamsDelivery
+    cursor: str | None
+    max_age_ms: int | None = Field(default=None, alias="maxAgeMs")
+    ttl_ms: int | None | None = Field(default=None, alias="ttlMs")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"cursor", "ttl_ms"})
+
+
+class EventsUnsubscribeParamsDelivery(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    url: str
+
+
+class EventsUnsubscribeParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    arguments: dict[str, Any]
+    delivery: EventsUnsubscribeParamsDelivery
 
 
 class MCPConformanceSuiteConfigDefaultsInputRequiredProbe(_Model):
@@ -1155,6 +1315,16 @@ class MCPTasksConformanceConfigHttp(_Model):
     input_responses: dict[str, Any] | None = Field(default=None, alias="inputResponses")
 
 
+class MemoryInboxOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    inbox_id: str | None = Field(default=None, alias="inboxId")
+    public_origin: str = Field(alias="publicOrigin")
+    independent_webhook_ids: bool | None = Field(default=None, alias="independentWebhookIds")
+    pending_ttl_ms: int | None = Field(default=None, alias="pendingTtlMs")
+    overlap_ms: int | None = Field(default=None, alias="overlapMs")
+    max_undispatched: int | None = Field(default=None, alias="maxUndispatched")
+
+
 class OAuthConformanceSuiteConfigDefaultsAuthInteractive(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     mode: Literal["interactive"]
@@ -1382,6 +1552,20 @@ class PromptResultNewMetadata(_Model):
     model: str | None = Field(default=None)
 
 
+class functionsApplySubscriptionPatchOutcome(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    patch: dict[str, Any]
+    next_action_at: float = Field(alias="nextActionAt")
+
+
+class EventBinding(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_id: str = Field(alias="serverId")
+    credential_owner_user_id: str = Field(alias="credentialOwnerUserId")
+    credential_fingerprint: str | None = Field(alias="credentialFingerprint")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"credential_fingerprint"})
+
+
 class CustomProviderInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     name: str
@@ -1407,6 +1591,7 @@ class EvaluateToolCallsOptions(_Model):
     allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
     argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+    _nullable: ClassVar[frozenset[str]] = frozenset({"max_extra_tool_calls"})
 
 
 class ReportEvalResultsInputTransport(_Model):
@@ -1723,6 +1908,41 @@ class RunConformanceConfig(_Model):
     on_progress: Any | None = Field(default=None, alias="onProgress")
 
 
+class EventStepInputEvent(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    event_id: str | None = Field(default=None, alias="eventId")
+    name: str
+    timestamp: str | None = Field(default=None)
+    data: dict[str, Any]
+
+
+class EventStepInputSource(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    server_name: str | None = Field(default=None, alias="serverName")
+    subscription_arguments: dict[str, Any] | None = Field(default=None, alias="subscriptionArguments")
+
+
+class EventStepInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    instructions: str
+    event: EventStepInputEvent
+    source: EventStepInputSource | None = Field(default=None)
+    payload_schema: dict[str, Any] | None = Field(default=None, alias="payloadSchema")
+
+
+class EventsConformanceConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    manager: Any
+    server_id: str = Field(alias="serverId")
+    profile: Literal["beta@c77b843", "draft@28ec35e", "chatgpt@2026-11-05", "chatgpt@2026-09-30"]
+    receiver: Any | None = Field(default=None)
+    event_arguments: dict[str, dict[str, Any]] | None = Field(default=None, alias="eventArguments")
+    trigger_event: Any | None = Field(default=None, alias="triggerEvent")
+    wait_for_event_ms: int | None = Field(default=None, alias="waitForEventMs")
+    check_ids: list[Literal["events-capability-declared", "events-list-shape", "events-poll-null-cursor", "events-subscribe-rejects-http-callback", "events-subscribe-rejects-invalid-secret", "events-subscribe-result-shape", "events-subscribe-idempotent", "events-granted-lifetime", "events-no-expiry-only-when-requested", "events-receiver-consent", "events-consent-failure-blocks-delivery", "events-no-redirect-follow", "events-private-callback-rejected", "events-delivery-signature", "events-webhook-id-equals-event-id", "events-webhook-message-id", "events-subscription-id-header", "events-delivery-content-type", "events-delivery-body-size", "events-unsubscribe-twice", "events-push-heartbeat", "chatgpt-readiness-webhook-listed", "chatgpt-readiness-protocol-version", "chatgpt-readiness-transport"]] | None = Field(default=None, alias="checkIds")
+    push_heartbeat_wait_ms: int | None = Field(default=None, alias="pushHeartbeatWaitMs")
+
+
 class SuiteFileServerBinding(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     config: StdioServerConfig | HttpServerConfig
@@ -1755,6 +1975,20 @@ class RunSuiteFileOptions(_Model):
     max_steps: int | None = Field(default=None, alias="maxSteps")
     setup_timeout_ms: int | None = Field(default=None, alias="setupTimeoutMs")
     on_progress: Any | None = Field(default=None, alias="onProgress")
+
+
+class EventsConformanceReceiverOptionsTls(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    cert: str
+    key: str
+
+
+class EventsConformanceReceiverOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tls: EventsConformanceReceiverOptionsTls | None = Field(default=None)
+    host: str | None = Field(default=None)
+    port: int | None = Field(default=None)
+    public_origin: str | None = Field(default=None, alias="publicOrigin")
 
 
 class SupportedReasoningEffortsInput(_Model):
@@ -2259,6 +2493,123 @@ class EvalTestMethods(Remote):
         )
 
 
+class EventsConformanceReceiverMethods(Remote):
+    _kind = "EventsConformanceReceiver"
+
+    async def close(self) -> Any:
+        """Calls ``EventsConformanceReceiver.close`` on the driver."""
+        return await self._invoke(
+            "EventsConformanceReceiver.close",
+            {
+            },
+        )
+
+    async def observations(self) -> Any:
+        """Calls ``EventsConformanceReceiver.observations`` on the driver."""
+        return await self._invoke(
+            "EventsConformanceReceiver.observations",
+            {
+            },
+        )
+
+    async def redirect(self, slot_id: str) -> Any:
+        """Calls ``EventsConformanceReceiver.redirect`` on the driver."""
+        return await self._invoke(
+            "EventsConformanceReceiver.redirect",
+            {
+            "slotId": slot_id,
+            },
+        )
+
+    async def redirect_hits(self) -> Any:
+        """Calls ``EventsConformanceReceiver.redirectHits`` on the driver."""
+        return await self._invoke(
+            "EventsConformanceReceiver.redirectHits",
+            {
+            },
+        )
+
+    async def refuse_challenge(self, slot_id: str) -> Any:
+        """Calls ``EventsConformanceReceiver.refuseChallenge`` on the driver."""
+        return await self._invoke(
+            "EventsConformanceReceiver.refuseChallenge",
+            {
+            "slotId": slot_id,
+            },
+        )
+
+
+class EventsCoordinatorMethods(Remote):
+    _kind = "EventsCoordinator"
+
+    async def step(self, record: SubscriptionRecord | Mapping[str, Any]) -> Any:
+        """Calls ``EventsCoordinator.step`` on the driver."""
+        return await self._invoke(
+            "EventsCoordinator.step",
+            {
+            "record": coerce(record, (SubscriptionRecord,)),
+            },
+        )
+
+
+class EventsPushRuntimeMethods(Remote):
+    _kind = "EventsPushRuntime"
+
+    async def close(self) -> Any:
+        """Calls ``EventsPushRuntime.close`` on the driver."""
+        return await self._invoke(
+            "EventsPushRuntime.close",
+            {
+            },
+        )
+
+    async def open_stream_count(self) -> Any:
+        """Calls ``EventsPushRuntime.openStreamCount`` on the driver."""
+        return await self._invoke(
+            "EventsPushRuntime.openStreamCount",
+            {
+            },
+        )
+
+    async def start(self, record: SubscriptionRecord | Mapping[str, Any], callbacks: PushStreamCallbacks | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``EventsPushRuntime.start`` on the driver."""
+        return await self._invoke(
+            "EventsPushRuntime.start",
+            {
+            "record": coerce(record, (SubscriptionRecord,)),
+            "callbacks": coerce(callbacks, (PushStreamCallbacks,)),
+            },
+        )
+
+
+class EventsPushStreamMethods(Remote):
+    _kind = "EventsPushStream"
+
+    async def cursor(self) -> Any:
+        """Calls ``EventsPushStream.cursor`` on the driver."""
+        return await self._invoke(
+            "EventsPushStream.cursor",
+            {
+            },
+        )
+
+    async def request_id(self) -> Any:
+        """Calls ``EventsPushStream.requestId`` on the driver."""
+        return await self._invoke(
+            "EventsPushStream.requestId",
+            {
+            },
+        )
+
+    async def stop(self) -> Any:
+        """Calls ``EventsPushStream.stop`` on the driver."""
+        return await self._invoke(
+            "EventsPushStream.stop",
+            {
+            },
+        )
+
+
 class HostExecutorMethods(Remote):
     _kind = "HostExecutor"
 
@@ -2373,6 +2724,15 @@ class MCPClientManagerMethods(Remote):
             },
         )
 
+    async def ensure_events_support(self, server_id: str) -> Any:
+        """Calls ``MCPClientManager.ensureEventsSupport`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.ensureEventsSupport",
+            {
+            "serverId": server_id,
+            },
+        )
+
     async def execute_tool(self, server_id: str, tool_name: str, args: dict[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.executeTool`` on the driver."""
         return await self._invoke(
@@ -2435,6 +2795,17 @@ class MCPClientManagerMethods(Remote):
             },
         )
 
+    async def list_server_events(self, server_id: str, params: MCPClientManagerListServerEventsParams | Mapping[str, Any] | None = None, options: EventsRequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.listServerEvents`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.listServerEvents",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (MCPClientManagerListServerEventsParams,)),
+            "options": coerce(options, (EventsRequestOptions,)),
+            },
+        )
+
     async def list_servers(self) -> Any:
         """Calls ``MCPClientManager.listServers`` on the driver."""
         return await self._invoke(
@@ -2462,6 +2833,17 @@ class MCPClientManagerMethods(Remote):
             },
         )
 
+    async def poll_server_events(self, server_id: str, params: EventsPollParams | Mapping[str, Any], options: EventsRequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.pollServerEvents`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.pollServerEvents",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (EventsPollParams,)),
+            "options": coerce(options, (EventsRequestOptions,)),
+            },
+        )
+
     async def read_resource(self, server_id: str, params: MCPClientManagerReadResourceParams | Mapping[str, Any], options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.readResource`` on the driver."""
         return await self._invoke(
@@ -2482,6 +2864,28 @@ class MCPClientManagerMethods(Remote):
             "collect": collect,
             "selectFormSchema": select_form_schema,
             "extensionClaims": extension_claims,
+            },
+        )
+
+    async def subscribe_server_events(self, server_id: str, params: EventsSubscribeParams | Mapping[str, Any], options: EventsRequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.subscribeServerEvents`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.subscribeServerEvents",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (EventsSubscribeParams,)),
+            "options": coerce(options, (EventsRequestOptions,)),
+            },
+        )
+
+    async def unsubscribe_server_events(self, server_id: str, params: EventsUnsubscribeParams | Mapping[str, Any], options: EventsRequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.unsubscribeServerEvents`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.unsubscribeServerEvents",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (EventsUnsubscribeParams,)),
+            "options": coerce(options, (EventsRequestOptions,)),
             },
         )
 
@@ -2518,6 +2922,20 @@ class MCPTasksConformanceTestMethods(Remote):
         return await self._invoke(
             "MCPTasksConformanceTest.run",
             {
+            },
+        )
+
+
+class MemoryEventInboxMethods(Remote):
+    _kind = "MemoryEventInbox"
+
+    async def read(self, after: int | None = None, limit: int | None = None) -> Any:
+        """Calls ``MemoryEventInbox.read`` on the driver."""
+        return await self._invoke(
+            "MemoryEventInbox.read",
+            {
+            "after": after,
+            "limit": limit,
             },
         )
 
@@ -2606,12 +3024,44 @@ async def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[s
     )
 
 
+async def apply_subscription_patch(record: SubscriptionRecord | Mapping[str, Any], outcome: functionsApplySubscriptionPatchOutcome | Mapping[str, Any]) -> Any:
+    """Calls ``functions.applySubscriptionPatch`` on the driver."""
+    return await call_function(
+        "applySubscriptionPatch",
+        {
+        "record": coerce(record, (SubscriptionRecord,)),
+        "outcome": coerce(outcome, (functionsApplySubscriptionPatchOutcome,)),
+        },
+    )
+
+
+async def compute_binding_key(binding: EventBinding | Mapping[str, Any]) -> Any:
+    """Calls ``functions.computeBindingKey`` on the driver."""
+    return await call_function(
+        "computeBindingKey",
+        {
+        "binding": coerce(binding, (EventBinding,)),
+        },
+    )
+
+
 async def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
     return await call_function(
         "createCustomProvider",
         {
         "config": coerce(config, (CustomProviderInput,)),
+        },
+    )
+
+
+async def create_manager_push_port(manager: Remote, server_id: str) -> Any:
+    """Calls ``functions.createManagerPushPort`` on the driver."""
+    return await call_function(
+        "createManagerPushPort",
+        {
+        "manager": manager,
+        "serverId": server_id,
         },
     )
 
@@ -2702,6 +3152,27 @@ async def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> A
     )
 
 
+async def run_event_step(executor: Remote, step: EventStepInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runEventStep`` on the driver."""
+    return await call_function(
+        "runEventStep",
+        {
+        "executor": executor,
+        "step": coerce(step, (EventStepInput,)),
+        },
+    )
+
+
+async def run_events_conformance(config: EventsConformanceConfig | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runEventsConformance`` on the driver."""
+    return await call_function(
+        "runEventsConformance",
+        {
+        "config": coerce(config, (EventsConformanceConfig,)),
+        },
+    )
+
+
 async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> Any:
     """Calls ``functions.runSuiteFile`` on the driver."""
     return await call_function(
@@ -2709,6 +3180,16 @@ async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mappin
         {
         "sourceText": source_text,
         "options": coerce(options, (RunSuiteFileOptions,)),
+        },
+    )
+
+
+async def start_events_conformance_receiver(options: EventsConformanceReceiverOptions | Mapping[str, Any] | None = None) -> Any:
+    """Calls ``functions.startEventsConformanceReceiver`` on the driver."""
+    return await call_function(
+        "startEventsConformanceReceiver",
+        {
+        "options": coerce(options, (EventsConformanceReceiverOptions,)),
         },
     )
 
@@ -2743,6 +3224,10 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
     )
 
 
+#: ``DRAFT_PROFILE_ID`` from ``@mcpjam/sdk``, as data.
+DRAFT_PROFILE_ID: Any = _json.loads("\"draft@28ec35e\"")
+
+
 #: ``MCP_APPS_READINESS_IDS`` from ``@mcpjam/sdk``, as data.
 MCP_APPS_READINESS_IDS: Any = _json.loads("[\"apps-readiness-deprecated-resource-uri\"]")
 
@@ -2752,4 +3237,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_scorers_passed", "create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_suite_file", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_event_step", "run_events_conformance", "run_suite_file", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")

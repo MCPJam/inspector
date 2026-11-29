@@ -94,6 +94,8 @@ class Emitter:
         self.modules = {cls.__name__: cls.__module__ for cls in classes}
         #: Each name a signature uses, with the module to import it from.
         self.used: dict[str, str] = {}
+        #: The ``mcpjam._sync`` helpers module functions use.
+        self.sync_helpers: set[str] = set()
 
     def annotation(self, text: str, scope: Callable[..., Any] | type) -> str:
         """The async annotation with ``Remote`` arguments taken as sync objects.
@@ -115,9 +117,11 @@ class Emitter:
         self.used.update({name: "" for name in names if name in ABC | TYPING})
         return mapped
 
-    def parameters(self, fn: Callable[..., Any], drop_private: bool, skip: int = 1) -> tuple[str, str]:
+    def parameters(
+        self, fn: Callable[..., Any], drop_private: bool, skip: int = 1, unwrap: str = "self._remote"
+    ) -> tuple[str, str]:
         """``(signature, call arguments)``, without the first ``skip`` parameters
-        (``self`` or ``cls``)."""
+        (``self`` or ``cls``). ``unwrap`` turns a sync argument into its async object."""
         signature, arguments, keyword_only = [], [], False
         for parameter in list(inspect.signature(fn).parameters.values())[skip:]:
             if drop_private and (parameter.name.startswith("_") or parameter.name in ("driver", "handle")):
@@ -135,7 +139,9 @@ class Emitter:
             signature.append(text)
             value = parameter.name
             if annotation == "Remote":
-                value = f"self._remote({parameter.name})"
+                value = f"{unwrap}({parameter.name})"
+                if unwrap == "unwrap":
+                    self.sync_helpers.add("unwrap")
             elif "Remote" in annotation:
                 raise SystemExit(f"{fn.__qualname__}: only a bare Remote parameter can be unwrapped.")
             arguments.append(f"{parameter.name}={value}" if keyword_only else value)
@@ -145,10 +151,10 @@ class Emitter:
         annotation = inspect.signature(fn).return_annotation
         return "Any" if annotation is inspect.Signature.empty else str(annotation)
 
-    def result(self, expression: str, annotation: str) -> str:
+    def result(self, expression: str, annotation: str, driver: str = "self._driver") -> str:
         """Wraps results that are API objects: ``X``, ``X | None`` or ``list[X]``."""
         if annotation in self.names:
-            return f"{annotation}._wrap({expression}, self._driver)"
+            return f"{annotation}._wrap({expression}, {driver})"
         optional = re.fullmatch(r"(\w+) \| None", annotation)
         if optional and optional.group(1) in self.names:
             return f"self._wrap_optional({optional.group(1)}, {expression})"
@@ -173,13 +179,19 @@ class Emitter:
         """A blocking twin of a module-level engine function; a hand-written
         override in ``mcpjam`` (such as ``upload_eval_artifact``) wins."""
         fn = function_source(name)
-        signature, arguments = self.parameters(fn, drop_private=False, skip=0)
-        lines = [f"def {name}({signature}) -> {self.annotation(self.returns(fn), fn)}:"]
+        signature, arguments = self.parameters(fn, drop_private=False, skip=0, unwrap="unwrap")
+        returns = self.returns(fn)
+        lines = [f"def {name}({signature}) -> {self.annotation(returns, fn)}:"]
         doc = inspect.getdoc(fn)
         if doc:
             lines.append(f'    """{doc}"""')
-        lines.append(f"    return default_driver_sync().run_coroutine(_async_{name}({arguments})).result()")
-        return lines
+        call = f"_async_{name}({arguments})"
+        if returns not in self.names:
+            lines.append(f"    return default_driver_sync().run_coroutine({call}).result()")
+            return lines
+        self.sync_helpers.add("wrap")
+        result = f"driver.run_coroutine({call}).result()"
+        return [*lines, "    driver = default_driver_sync()", f"    return wrap({returns}, {result}, driver)"]
 
     def method(self, name: str, fn: Callable[..., Any]) -> list[str]:
         signature, arguments = self.parameters(fn, drop_private=False)
@@ -253,7 +265,8 @@ class Emitter:
         for name in protocol.FUNCTIONS:
             module = function_source(name).__module__.replace("mcpjam.", "..")
             lines.append(f"from {module} import {name} as _async_{name}")
-        lines += ["from .._runtime.remote import default_driver_sync", "from .._sync import SyncObject"]
+        helpers = ", ".join(["SyncObject", *sorted(self.sync_helpers)])
+        lines += ["from .._runtime.remote import default_driver_sync", f"from .._sync import {helpers}"]
         return lines
 
 
