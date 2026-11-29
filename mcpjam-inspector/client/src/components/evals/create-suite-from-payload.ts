@@ -31,14 +31,22 @@ export async function createSuiteFromPayload(args: {
   setSuiteEnvironments: SetSuiteEnvironments;
   /** `createSuiteWithEnvironments` confirmed by the backend. */
   oneCall: boolean;
+  codeEvaluatorsEnabled?: boolean;
 }): Promise<{ _id: string } & Record<string, unknown>> {
   const { payload, projectId } = args;
   const environmentIds = payload.environmentIds ?? [];
+  const verdictPolicy = args.codeEvaluatorsEnabled
+    ? {
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }
+    : {};
   if (args.oneCall && environmentIds.length > 0) {
     const created = await args.createTestSuite({
       projectId,
       name: payload.name,
       environmentIds,
+      ...verdictPolicy,
     });
     if (!created?._id) throw new Error("Suite was created without an id");
     return created;
@@ -47,6 +55,7 @@ export async function createSuiteFromPayload(args: {
   const created = await args.createTestSuite({
     projectId,
     name: payload.name,
+    ...verdictPolicy,
     // environment.servers is left empty: hosts own server selection now,
     // and the runner derives the per-run server set from each attachment's
     // snapshot. Suites with zero attachments are valid skeletons; they just

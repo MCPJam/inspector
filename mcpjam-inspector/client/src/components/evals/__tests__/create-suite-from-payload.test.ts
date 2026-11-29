@@ -86,4 +86,24 @@ describe("createSuiteFromPayload", () => {
       environment: { servers: [] },
     });
   });
+
+  it("creates a current-policy suite when code evaluators are enabled", async () => {
+    const createTestSuite = vi.fn().mockResolvedValue({ _id: "suite-1" });
+    await createSuiteFromPayload({
+      projectId: "project-1",
+      payload: { name: "Code evaluators" },
+      createTestSuite,
+      setSuiteEnvironments: vi.fn(),
+      oneCall: false,
+      codeEvaluatorsEnabled: true,
+    });
+
+    expect(createTestSuite).toHaveBeenCalledWith({
+      projectId: "project-1",
+      name: "Code evaluators",
+      environment: { servers: [] },
+      verdictPolicyVersion: 2,
+      verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+    });
+  });
 });
