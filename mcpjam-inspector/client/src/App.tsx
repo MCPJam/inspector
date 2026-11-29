@@ -2,6 +2,7 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
@@ -179,7 +180,8 @@ import {
   type HeaderSurface,
 } from "./hooks/useHiddenHeaderServers";
 import { hasDebuggerHeaderServers } from "./lib/debugger-header-servers";
-import { usePostHog, useFeatureFlagEnabled } from "posthog-js/react";
+import { usePostHog } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { usePostHogIdentify } from "./hooks/usePostHogIdentify";
 import { useSessionRecordingPathGuard } from "./hooks/useSessionRecordingPathGuard";
 import { useSessionPrivacy } from "./hooks/useSessionPrivacy";
@@ -2551,6 +2553,9 @@ export function EventsRoute() {
         localProjectId={activeProjectId ?? null}
         activeHostId={activeHostId ?? null}
         activeHost={activeHost ?? null}
+        serverSignedIn={serverHasSignIn(
+          appState.servers[appState.selectedServer],
+        )}
       />
     </div>
   );

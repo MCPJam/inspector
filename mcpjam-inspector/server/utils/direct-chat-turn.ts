@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import type { ToolNotification } from "../../shared/tool-notification.js";
 import { buildResolvedModelRequestPayload } from "./model-request-payload";
 import { withPageToolAttributionMetadata } from "./page-tool-call-attribution";
 import {
@@ -210,6 +211,8 @@ export interface DirectChatTurnTraceEvents {
   onRequestPayload?: (event: DirectChatTurnRequestPayloadInfo) => void;
   /** Fired for every text-delta chunk. */
   onTextDelta?: (event: DirectChatTurnTextDelta) => void;
+  /** Fired for each progress or log record a server sends while a tool call runs. */
+  onToolNotification?: (notification: ToolNotification) => void;
   /** Fired for every tool-call chunk. */
   onToolCallChunk?: (event: DirectChatTurnToolCallChunk) => void;
   /** Fired for every tool-result chunk. */
@@ -657,6 +660,7 @@ export function runDirectChatTurn(
     turnCalls: [],
   };
   const traceContext = createAiSdkEvalTraceContext(traceAnchor);
+  traceContext.onToolNotification = traceEvents?.onToolNotification;
   const providerSystemPrompt = normalizeSystemPromptForProvider(systemPrompt);
   const rejectedToolCallIds = new Set<string>();
   let currentStepIndex = 0;
@@ -746,10 +750,9 @@ export function runDirectChatTurn(
     result = streamText({
     model: providerReadyModel(llmModel, messageHistory, () => discoveryStep?.shown),
     messages: messageHistory,
-    // AI SDK 7 rejects system messages in `messages` by default. The history
-    // carries them on purpose: MCP server instructions reach the model as
-    // system messages (ChatTabV2's `server-instruction` parts). Same opt-in
-    // the backend's /stream routes use.
+    // AI SDK 7 rejects system messages in `messages` by default. A saved
+    // conversation can still carry them, so accept them as the backend's
+    // /stream routes do. Server instructions travel in `system` instead.
     allowSystemInMessages: true,
     ...(temperature !== undefined ? { temperature } : {}),
     system: providerSystemPrompt,

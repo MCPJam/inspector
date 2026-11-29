@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { useFeatureFlagVariantKey } from "posthog-js/react";
+import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
 import { useOrganizationBilling } from "@/hooks/useOrganizationBilling";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
