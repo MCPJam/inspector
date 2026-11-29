@@ -3,7 +3,7 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -398,6 +398,30 @@ class CustomProviderInput(_Model):
     use_chat_completions: bool | None = Field(default=None, alias="useChatCompletions")
 
 
+class EvalToolCall(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+    failed: bool | None = Field(default=None)
+
+
+class EvaluateToolCallsOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
+    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
+    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
+    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+    is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+
+
+class EvalMatchOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
+    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
+    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
+    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+
+
 class SupportedReasoningEffortsInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     route: Literal["direct", "hosted", "orgCloud", "org"]
@@ -660,6 +684,18 @@ async def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]
     )
 
 
+async def evaluate_tool_calls(expected: Sequence[EvalToolCall | Mapping[str, Any]], actual: Sequence[EvalToolCall | Mapping[str, Any]], options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None) -> Any:
+    """Calls ``functions.evaluateToolCalls`` on the driver."""
+    return await call_function(
+        "evaluateToolCalls",
+        {
+        "expected": [coerce(item, (EvalToolCall,)) for item in expected],
+        "actual": [coerce(item, (EvalToolCall,)) for item in actual],
+        "options": coerce(options, (EvaluateToolCallsOptions,)),
+        },
+    )
+
+
 async def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
     return await call_function(
@@ -692,6 +728,18 @@ async def release_mcpjam_model_leases() -> Any:
     )
 
 
+async def resolve_match_options(suite: EvalMatchOptions | Mapping[str, Any] | None = None, test_case: EvalMatchOptions | Mapping[str, Any] | None = None, run_override: EvalMatchOptions | Mapping[str, Any] | None = None) -> Any:
+    """Calls ``functions.resolveMatchOptions`` on the driver."""
+    return await call_function(
+        "resolveMatchOptions",
+        {
+        "suite": coerce(suite, (EvalMatchOptions,)),
+        "testCase": coerce(test_case, (EvalMatchOptions,)),
+        "runOverride": coerce(run_override, (EvalMatchOptions,)),
+        },
+    )
+
+
 async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
     return await call_function(
@@ -703,4 +751,4 @@ async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Ma
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("create_custom_provider", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "supported_reasoning_efforts")
+FUNCTIONS = ("create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "resolve_match_options", "supported_reasoning_efforts")

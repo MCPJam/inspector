@@ -678,7 +678,7 @@
 .:evaluateMcpInitializeResponse	not-applicable undocumented
 .:evaluateServerFeatures	not-applicable undocumented
 .:evaluateToolCallOutcome	not-applicable undocumented
-.:evaluateToolCalls	deferred PS-1
+.:evaluateToolCalls	python
 .:evaluationConfigHash	not-applicable undocumented
 .:evaluationConfigSnapshotSchema	not-applicable undocumented
 .:evaluatorDefinitionHash	not-applicable undocumented
@@ -903,15 +903,15 @@
 .:mapObservationsToFindings	not-applicable undocumented
 .:mapOpenAIObservationsToFindings	not-applicable undocumented
 .:markRejectedCalls	app-internal
-.:matchAnyToolCall	deferred PS-1
-.:matchNoToolCalls	deferred PS-1
-.:matchToolArgument	deferred PS-1
-.:matchToolArgumentWith	deferred PS-1
-.:matchToolCallCount	deferred PS-1
-.:matchToolCallWithArgs	deferred PS-1
-.:matchToolCallWithPartialArgs	deferred PS-1
-.:matchToolCalls	deferred PS-1
-.:matchToolCallsSubset	deferred PS-1
+.:matchAnyToolCall	python
+.:matchNoToolCalls	python
+.:matchToolArgument	python
+.:matchToolArgumentWith	python
+.:matchToolCallCount	python
+.:matchToolCallWithArgs	python
+.:matchToolCallWithPartialArgs	python
+.:matchToolCalls	python
+.:matchToolCallsSubset	python
 .:mcpAuthorizationServerMetadataForms	not-applicable undocumented
 .:mcpCallToolResultToModelOutput	app-internal
 .:mcpCallToolResultToModelOutputWithLinkedResources	app-internal
@@ -3056,11 +3056,11 @@ internal/telemetry:withSentryBoundary	app-internal
 matchers:MATCH_OPTIONS_DEFAULTS	app-internal
 matchers:assertValidMatchOptions	not-applicable undocumented
 matchers:assertValidMaxExtra	not-applicable undocumented
-matchers:evaluateToolCalls	deferred PS-1
+matchers:evaluateToolCalls	python
 matchers:findToolCallRetries	app-internal
 matchers:markFailedToolCalls	app-internal
 matchers:pairToolCalls	not-applicable undocumented
-matchers:resolveMatchOptions	deferred PS-1
+matchers:resolveMatchOptions	python
 mocks/definition:DEFAULT_LIST_LIMIT	not-applicable undocumented
 mocks/definition:MAX_CASE_DELAY_MS	not-applicable undocumented
 mocks/definition:MAX_CASE_STEPS	not-applicable undocumented

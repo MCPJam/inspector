@@ -20,9 +20,11 @@ from ._generated.sync_api import (
     PromptResult,
     ToolList,
     create_custom_provider,
+    evaluate_tool_calls,
     parse_llm_string,
     reasoning_effort_provider_options,
     release_mcpjam_model_leases,
+    resolve_match_options,
     supported_reasoning_efforts,
 )
 
@@ -36,9 +38,11 @@ __all__ = [
     "PromptResult",
     "ToolList",
     "create_custom_provider",
+    "evaluate_tool_calls",
     "has_tool_call",
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "resolve_match_options",
     "supported_reasoning_efforts",
 ]

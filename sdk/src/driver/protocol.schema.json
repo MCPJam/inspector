@@ -556,6 +556,101 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "functions.evaluateToolCalls": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "expected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EvalToolCall"
+            }
+          },
+          "actual": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EvalToolCall"
+            }
+          },
+          "options": {
+            "$ref": "#/$defs/EvaluateToolCallsOptions"
+          }
+        },
+        "required": [
+          "expected",
+          "actual"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "EvalToolCall": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "failed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "toolName"
+            ],
+            "additionalProperties": {}
+          },
+          "EvaluateToolCallsOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.parseLLMString": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -625,6 +720,66 @@
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "null"
+      }
+    },
+    "functions.resolveMatchOptions": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "suite": {
+            "$ref": "#/$defs/EvalMatchOptions"
+          },
+          "testCase": {
+            "$ref": "#/$defs/EvalMatchOptions"
+          },
+          "runOverride": {
+            "$ref": "#/$defs/EvalMatchOptions"
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "functions.supportedReasoningEfforts": {
