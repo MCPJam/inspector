@@ -54,6 +54,7 @@ function manager() {
     listServers: vi.fn(() => ["srv-1"]),
     getAllToolsMetadata: vi.fn(() => ({})),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
     setPerRequestLogLevel: vi.fn(),
     onLogMessage: vi.fn(),
     getSkillsSupport: vi.fn(() => ({ active: false })),
