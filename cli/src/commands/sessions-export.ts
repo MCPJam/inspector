@@ -108,7 +108,8 @@ async function appendPart(
         await reader.cancel();
         break;
       }
-      await file.write(value);
+      // `write` may take only part of a chunk; `writeFile` takes all of it.
+      await file.writeFile(value);
     }
   } catch (error) {
     if (error instanceof CliError) throw error;
@@ -235,10 +236,16 @@ export function registerSessionsExportCommands(sessions: Command): void {
             bytes += await appendPart(file, part, exportId, partTimeoutMs);
           }
         },
-        { mode: 0o600 },
+        { mode: 0o600, replace: options.force === true },
       );
     } catch (error) {
       if (error instanceof CliError) throw error;
+      // Someone created --out while the export ran; keep their file.
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw usageError(
+          `${out} was created while the export ran. Pass --force to replace it, or rerun with --export ${exportId} and another --out.`,
+        );
+      }
       throw operationalError(
         `Could not write ${out}: ${error instanceof Error ? error.message : String(error)}`,
         { exportId },

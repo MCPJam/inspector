@@ -30963,6 +30963,23 @@
         "type": "object",
         "additionalProperties": false,
         "description": "Name exactly one of `swarmRunId`, `evalRunId` or `sessionIds`.",
+        "oneOf": [
+          {
+            "required": [
+              "swarmRunId"
+            ]
+          },
+          {
+            "required": [
+              "evalRunId"
+            ]
+          },
+          {
+            "required": [
+              "sessionIds"
+            ]
+          }
+        ],
         "properties": {
           "swarmRunId": {
             "type": "string",
