@@ -8,6 +8,7 @@
  * with the export id. `export-status` reads the export.
  */
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import {
   mkdtemp,
   readdir,
@@ -234,6 +235,26 @@ test("export refuses to replace a file without --force, before any request", asy
     sessionIds: ["s1", "s2"],
     waitSeconds: 25,
   });
+});
+
+test("a file created at --out during the export is kept without --force", async () => {
+  const dir = await tempDir();
+  dirs.push(dir);
+  const out = path.join(dir, "sessions.jsonl");
+  let created = false;
+  stubFetch([RUNNING, ready()], () => {
+    if (!created) {
+      created = true;
+      writeFileSync(out, "theirs\n", "utf8");
+    }
+  });
+
+  await assert.rejects(
+    run(["export", "--swarm-run", "sr-1", "--out", out]),
+    cliErrorWith("USAGE_ERROR", /was created while the export ran/),
+  );
+  assert.equal(await readFile(out, "utf8"), "theirs\n");
+  assert.deepEqual(await readdir(dir), ["sessions.jsonl"]);
 });
 
 test("export needs exactly one selection", async () => {
