@@ -2022,39 +2022,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
-    "EvalSuite.accuracy": {
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "self": {
-            "$ref": "#/$defs/HandleRef"
-          }
-        },
-        "required": [
-          "self"
-        ],
-        "additionalProperties": false,
-        "$defs": {
-          "HandleRef": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema"
-      }
-    },
-    "EvalSuite.add": {
+    "EvalSuite._add": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2089,6 +2057,125 @@
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "null"
+      }
+    },
+    "EvalSuite._gate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "policy": {
+            "$ref": "#/$defs/GatePolicy"
+          }
+        },
+        "required": [
+          "self",
+          "policy"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "GatePolicy": {
+            "type": "object",
+            "properties": {
+              "selectionScope": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "selected"
+                ]
+              },
+              "minimumPassRate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "maximumTotalTokens": {
+                "type": "number",
+                "minimum": 0
+              },
+              "maximumP95LatencyMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "noGatingScoreErrors": {
+                "type": "boolean"
+              },
+              "minimumScorerPassRate": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "minimumMeanScore": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "maximumCostUsd": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.accuracy": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "EvalSuite.averageTokenUse": {
@@ -3375,6 +3462,93 @@
             "required": [
               "$handle"
             ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest._gate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "policy": {
+            "$ref": "#/$defs/GatePolicy"
+          }
+        },
+        "required": [
+          "self",
+          "policy"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "GatePolicy": {
+            "type": "object",
+            "properties": {
+              "selectionScope": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "selected"
+                ]
+              },
+              "minimumPassRate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "maximumTotalTokens": {
+                "type": "number",
+                "minimum": 0
+              },
+              "maximumP95LatencyMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "noGatingScoreErrors": {
+                "type": "boolean"
+              },
+              "minimumScorerPassRate": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "minimumMeanScore": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "maximumCostUsd": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
             "additionalProperties": false
           }
         }
