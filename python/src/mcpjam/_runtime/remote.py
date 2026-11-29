@@ -55,6 +55,19 @@ def close_default_driver() -> None:
         driver.close()
 
 
+def _unwrap_sync(value: Any) -> Any:
+    """Replaces sync-API objects with the async objects they wrap, so models
+    whose fields are typed ``Remote`` accept them."""
+    inner = getattr(value, "_mcpjam_async", None)
+    if isinstance(inner, Remote):
+        return inner
+    if isinstance(value, Mapping):
+        return {key: _unwrap_sync(item) for key, item in cast(Mapping[Any, Any], value).items()}
+    if isinstance(value, list):
+        return [_unwrap_sync(item) for item in cast(list[Any], value)]
+    return value
+
+
 def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
     """Validates a mapping against the first matching model and dumps it by alias.
 
@@ -64,7 +77,7 @@ def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
     if isinstance(value, BaseModel):
         return value.model_dump(by_alias=True, exclude_none=True)
     if isinstance(value, Mapping) and models:
-        mapping = cast(Mapping[str, Any], value)
+        mapping = cast(Mapping[str, Any], _unwrap_sync(value))
         errors: list[ValidationError] = []
         for model in models:
             try:
@@ -94,6 +107,12 @@ async def encode(value: Any, driver: Driver) -> Any:
     if callable(value):
         return driver.callbacks.register(value)
     return value
+
+
+async def call_function(name: str, params: dict[str, Any]) -> Any:
+    """Calls a stateless engine function (``functions.<name>``) on the default driver."""
+    driver = await default_driver()
+    return await driver.call(f"functions.{name}", await encode(params, driver))
 
 
 class Remote:
@@ -140,11 +159,14 @@ class Remote:
             raise ValueError(f"This {type(self).__name__} belongs to another driver.")
         return {"$handle": await self._ensure()}
 
-    async def _invoke(self, member: str, params: dict[str, Any]) -> Any:
+    async def _invoke(self, method: str, params: dict[str, Any]) -> Any:
+        """Calls ``method`` (``Class.member``) on this object. The generated
+        methods name their own class, since a ``HostRunner`` also answers
+        ``HostExecutor`` methods."""
         handle = await self._ensure()
         driver = await self._driver_for_call()
         encoded = await encode(params, driver)
-        return await driver.call(f"{self._kind}.{member}", {"self": {"$handle": handle}, **encoded})
+        return await driver.call(method, {"self": {"$handle": handle}, **encoded})
 
 
 AnyCallable = Callable[..., Any]

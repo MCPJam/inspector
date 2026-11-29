@@ -18,12 +18,19 @@ from ._generated.protocol import (
     EvalTestMethods,
     HostExecutorMethods,
     HostRunnerConfig,
+    HostRunnerMethods,
+    HostRunnerOptions,
     HttpServerConfig,
+    LatencyBreakdown,
     MCPClientManagerMethods,
     MCPClientManagerOptions,
     PromptOptions,
+    PromptResultData,
     PromptResultMethods,
     StdioServerConfig,
+    StopCondition,
+    TokenUsage,
+    ToolCall,
 )
 from ._runtime.driver import Driver
 from ._runtime.remote import Remote, coerce
@@ -86,29 +93,127 @@ class MCPClientManager(MCPClientManagerMethods):
 
 
 class PromptResult(PromptResultMethods):
-    """One prompt's result. ``data`` holds everything the engine returned."""
+    """One prompt's result. Mirrors ``PromptResult``.
 
-    data: dict[str, Any]
+    ``data`` holds everything the engine returned; the accessors read it in
+    Python, and ``to_eval_result`` asks the engine.
+    """
+
+    data: PromptResultData
     text: str
     prompt: str
 
-    def __init__(self, data: dict[str, Any], *, driver: Driver | None, handle: str) -> None:
+    def __init__(
+        self, data: PromptResultData | Mapping[str, Any], *, driver: Driver | None = None, handle: str | None = None
+    ) -> None:
         super().__init__(driver=driver, handle=handle)
-        self.data = data
-        self.text = data.get("text", "")
-        self.prompt = data.get("prompt", "")
+        self.data = data if isinstance(data, PromptResultData) else PromptResultData.model_validate(data)
+        self.text = self.data.text
+        self.prompt = self.data.prompt
+        self._error_params: dict[str, Any] | None = None
 
-    def get_tool_calls(self) -> list[dict[str, Any]]:
-        return list(self.data.get("toolCalls", []))
+    def _new_params(self) -> dict[str, Any]:
+        if self._error_params is None:
+            raise TypeError("Only PromptResult.error() results are created in Python; others come from run().")
+        return self._error_params
+
+    @classmethod
+    def error(
+        cls,
+        error: str,
+        latency: LatencyBreakdown | Mapping[str, float] | float = 0,
+        prompt: str = "",
+        metadata: Mapping[str, str] | None = None,
+    ) -> PromptResult:
+        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests."""
+        if isinstance(latency, (int, float)):
+            breakdown = {"e2eMs": latency, "llmMs": 0, "mcpMs": 0}
+        else:
+            breakdown = coerce(latency, (LatencyBreakdown,))
+        extra = dict(metadata or {})
+        result = cls(
+            {
+                "prompt": prompt,
+                "messages": [],
+                "text": "",
+                "toolCalls": [],
+                "usage": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
+                "latency": breakdown,
+                "error": error,
+                **{key: extra[key] for key in ("provider", "model") if key in extra},
+            }
+        )
+        result._error_params = {"error": error, "latency": breakdown, "prompt": prompt, "metadata": extra or None}
+        return result
+
+    def get_prompt(self) -> str:
+        return self.data.prompt
+
+    def get_messages(self) -> list[dict[str, Any]]:
+        return list(self.data.messages)
+
+    def _messages(self, role: str) -> list[dict[str, Any]]:
+        return [message for message in self.data.messages if message.get("role") == role]
+
+    def get_user_messages(self) -> list[dict[str, Any]]:
+        return self._messages("user")
+
+    def get_assistant_messages(self) -> list[dict[str, Any]]:
+        return self._messages("assistant")
+
+    def get_tool_messages(self) -> list[dict[str, Any]]:
+        return self._messages("tool")
+
+    def e2e_latency_ms(self) -> float:
+        return self.data.latency.e2e_ms
+
+    def llm_latency_ms(self) -> float:
+        return self.data.latency.llm_ms
+
+    def mcp_latency_ms(self) -> float:
+        return self.data.latency.mcp_ms
+
+    def get_latency(self) -> LatencyBreakdown:
+        return self.data.latency.model_copy()
 
     def tools_called(self) -> list[str]:
-        return [str(call.get("toolName")) for call in self.get_tool_calls()]
+        return [call.tool_name for call in self.data.tool_calls]
 
     def has_tool_call(self, tool_name: str) -> bool:
-        return tool_name in self.tools_called()
+        return any(call.tool_name == tool_name for call in self.data.tool_calls)
+
+    def get_tool_calls(self) -> list[ToolCall]:
+        return list(self.data.tool_calls)
+
+    def get_tool_arguments(self, tool_name: str) -> dict[str, Any] | None:
+        """The arguments of the first call to ``tool_name``, or None."""
+        return next((call.arguments for call in self.data.tool_calls if call.tool_name == tool_name), None)
+
+    def total_tokens(self) -> int:
+        return self.data.usage.total_tokens
+
+    def input_tokens(self) -> int:
+        return self.data.usage.input_tokens
+
+    def output_tokens(self) -> int:
+        return self.data.usage.output_tokens
+
+    def get_usage(self) -> TokenUsage:
+        return self.data.usage.model_copy()
+
+    def get_widget_snapshots(self) -> list[dict[str, Any]]:
+        return list(self.data.widget_snapshots or [])
+
+    def has_error(self) -> bool:
+        return self.data.error is not None
 
     def get_error(self) -> str | None:
-        return self.data.get("error")
+        return self.data.error
+
+
+def has_tool_call(tool_name: str) -> StopCondition:
+    """A ``stop_when`` condition: stop after the step that calls ``tool_name``."""
+    return StopCondition.model_validate({"kind": "hasToolCall", "toolName": tool_name})
 
 
 class _RunsPrompts(HostExecutorMethods):
@@ -121,7 +226,7 @@ class HostExecutor(_RunsPrompts):
     """The executor an ``EvalTest`` passes to ``execute``."""
 
 
-class HostRunner(_RunsPrompts):
+class HostRunner(HostRunnerMethods, _RunsPrompts):
     """Runs prompts against an LLM with MCP tools. Mirrors ``HostRunner``."""
 
     _constructor_kind = "HostRunner"
@@ -132,6 +237,14 @@ class HostRunner(_RunsPrompts):
 
     def _new_params(self) -> dict[str, Any]:
         return {"config": coerce(self._config, (HostRunnerConfig,))}
+
+    async def with_options(self, options: HostRunnerOptions | Mapping[str, Any]) -> HostRunner:
+        """A new runner with ``options`` replacing this one's; this one is unchanged."""
+        result = await super().with_options(options)
+        runner = HostRunner.__new__(HostRunner)
+        Remote.__init__(runner, driver=self._driver, handle=result["handle"])
+        runner._config = {}
+        return runner
 
 
 class EvalExecutionContext(EvalExecutionContextMethods):

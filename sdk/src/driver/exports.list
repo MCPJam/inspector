@@ -573,7 +573,7 @@
 .:contrastRatio	not-applicable undocumented
 .:coreSpec	not-applicable undocumented
 .:createConformanceRunReporter	not-applicable undocumented
-.:createCustomProvider	deferred PS-1
+.:createCustomProvider	python
 .:createDerivedConfidentialCimdProviderFactory	app-internal
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
@@ -781,7 +781,7 @@
 .:hasOAuth2Scheme	not-applicable undocumented
 .:hasRunnableCheck	not-applicable undocumented
 .:hasSurroundingWhitespace	not-applicable undocumented
-.:hasToolCall	deferred PS-1
+.:hasToolCall	python
 .:hashClientCapabilities	app-internal
 .:heartbeatConformanceRun	not-applicable undocumented
 .:holdToReviewerAccount	not-applicable undocumented
@@ -972,7 +972,7 @@
 .:parseDigest	not-applicable undocumented
 .:parseDirectoryObservationEnvelope	not-applicable undocumented
 .:parseHexColor	not-applicable undocumented
-.:parseLLMString	deferred PS-1
+.:parseLLMString	python
 .:parseModelCallCostEvidence	app-internal
 .:parseModelIds	not-applicable undocumented
 .:parseModelRates	app-internal
@@ -1029,7 +1029,7 @@
 .:readTasksPolicy	app-internal
 .:readVerifiedServerSkillFile	app-internal
 .:readXaaEnterprisePolicy	app-internal
-.:reasoningEffortProviderOptions	deferred PS-1
+.:reasoningEffortProviderOptions	python
 .:recognizedAiRefusalCode	app-internal
 .:redactConformanceReportForSharing	app-internal
 .:redactForTelemetry	app-internal
@@ -1038,7 +1038,7 @@
 .:redactUnavailableToolError	app-internal
 .:redactUrlSecrets	app-internal
 .:relativeLuminance	not-applicable undocumented
-.:releaseMcpjamModelLeases	deferred PS-1
+.:releaseMcpjamModelLeases	python
 .:remoteForEndpoint	not-applicable undocumented
 .:renameToolNamePart	app-internal
 .:renameToolNamesInMessages	app-internal
@@ -1201,7 +1201,7 @@
 .:summarizeLaneCoverage	not-applicable undocumented
 .:summarizeStructuredCases	not-applicable undocumented
 .:summarizeTestCases	not-applicable undocumented
-.:supportedReasoningEfforts	deferred PS-1
+.:supportedReasoningEfforts	python
 .:suppressFeatureObservation	app-internal
 .:surfaceMayDeclareTasks	not-applicable undocumented
 .:swarmExecutionBudgetsSchema	not-applicable undocumented

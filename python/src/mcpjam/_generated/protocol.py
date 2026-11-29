@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .._runtime.remote import Remote, coerce
+from .._runtime.remote import Remote, call_function, coerce
 
 PROTOCOL_VERSION = "1"
 
@@ -67,9 +67,67 @@ class EvalTestRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
 
 
+class ToolCall(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any]
+
+
+class MalformedToolCall(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    input: str
+
+
+class TokenUsage(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    input_tokens: int = Field(alias="inputTokens")
+    output_tokens: int = Field(alias="outputTokens")
+    total_tokens: int = Field(alias="totalTokens")
+
+
+class LatencyBreakdown(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    e2e_ms: float = Field(alias="e2eMs")
+    llm_ms: float = Field(alias="llmMs")
+    mcp_ms: float = Field(alias="mcpMs")
+
+
+class PromptResultData(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    prompt: str
+    text: str
+    messages: list[dict[str, Any]]
+    tool_calls: list[ToolCall] = Field(alias="toolCalls")
+    malformed_tool_calls: list[MalformedToolCall] | None = Field(default=None, alias="malformedToolCalls")
+    usage: TokenUsage
+    latency: LatencyBreakdown
+    error: str | None = Field(default=None)
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
+    spans: list[dict[str, Any]] | None = Field(default=None)
+    recorded_context: dict[str, Any] | None = Field(default=None, alias="recordedContext")
+
+
+class StopCondition(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["hasToolCall"]
+    tool_name: str = Field(alias="toolName")
+
+
+class PromptOptionsTimeout1(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    total_ms: int | None = Field(default=None, alias="totalMs")
+    step_ms: int | None = Field(default=None, alias="stepMs")
+    chunk_ms: int | None = Field(default=None, alias="chunkMs")
+
+
 class PromptOptions(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    context: list[Remote] | None = Field(default=None)
+    context: Remote | list[Remote] | None = Field(default=None)
+    stop_when: StopCondition | list[StopCondition] | None = Field(default=None, alias="stopWhen")
+    timeout: int | PromptOptionsTimeout1 | None = Field(default=None)
     timeout_ms: int | None = Field(default=None, alias="timeoutMs")
     stop_after_tool_call: str | list[str] | None = Field(default=None, alias="stopAfterToolCall")
 
@@ -106,6 +164,33 @@ class HostRunnerConfig(_Model):
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = Field(default=None, alias="reasoningEffort")
     max_steps: int | None = Field(default=None, alias="maxSteps")
     base_urls: HostRunnerConfigBaseUrls | None = Field(default=None, alias="baseUrls")
+    custom_providers: dict[str, CustomProvider] | None = Field(default=None, alias="customProviders")
+    inject_open_ai_compat: bool | None = Field(default=None, alias="injectOpenAiCompat")
+    tool_description_overrides: dict[str, str] | None = Field(default=None, alias="toolDescriptionOverrides")
+    progressive_tool_discovery_when_unset: Literal["auto"] | None = Field(default=None, alias="progressiveToolDiscoveryWhenUnset")
+
+
+class HostRunnerOptionsBaseUrls(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    ollama: str | None = Field(default=None)
+    azure: str | None = Field(default=None)
+    anthropic: str | None = Field(default=None)
+    openai: str | None = Field(default=None)
+    bedrock: str | None = Field(default=None)
+    mcpjam: str | None = Field(default=None)
+
+
+class HostRunnerOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    model: str | None = Field(default=None)
+    api_key: str | None = Field(default=None, alias="apiKey")
+    tools: Any | None = Field(default=None)
+    mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
+    system_prompt: str | None = Field(default=None, alias="systemPrompt")
+    temperature: float | None = Field(default=None)
+    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = Field(default=None, alias="reasoningEffort")
+    max_steps: int | None = Field(default=None, alias="maxSteps")
+    base_urls: HostRunnerOptionsBaseUrls | None = Field(default=None, alias="baseUrls")
     custom_providers: dict[str, CustomProvider] | None = Field(default=None, alias="customProviders")
     inject_open_ai_compat: bool | None = Field(default=None, alias="injectOpenAiCompat")
     tool_description_overrides: dict[str, str] | None = Field(default=None, alias="toolDescriptionOverrides")
@@ -289,13 +374,46 @@ class MCPClientManagerReadResourceParams(_Model):
     meta: dict[str, Any] | None = Field(default=None, alias="_meta")
 
 
+class PromptResultNewLatency1(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    e2e_ms: float = Field(alias="e2eMs")
+    llm_ms: float = Field(alias="llmMs")
+    mcp_ms: float = Field(alias="mcpMs")
+
+
+class PromptResultNewMetadata(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+
+
+class CustomProviderInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    protocol: Literal["openai-compatible", "anthropic-compatible"]
+    base_url: str = Field(alias="baseUrl")
+    model_ids: str | list[str] = Field(alias="modelIds")
+    api_key: str | None = Field(default=None, alias="apiKey")
+    api_key_env_var: str | None = Field(default=None, alias="apiKeyEnvVar")
+    use_chat_completions: bool | None = Field(default=None, alias="useChatCompletions")
+
+
+class SupportedReasoningEffortsInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    route: Literal["direct", "hosted", "orgCloud", "org"]
+    provider_key: str = Field(alias="providerKey")
+    model_id: str = Field(alias="modelId")
+    catalog_efforts: list[str] | None = Field(default=None, alias="catalogEfforts")
+    harness: Literal["claude-code", "codex", "cursor", "copilot-cli", "opencode", "claude-web", "chatgpt-web"] | None = Field(default=None)
+
+
 class EvalExecutionContextMethods(Remote):
     _kind = "EvalExecutionContext"
 
     async def report(self, id: str, value: bool | float) -> Any:
         """Calls ``EvalExecutionContext.report`` on the driver."""
         return await self._invoke(
-            "report",
+            "EvalExecutionContext.report",
             {
             "id": id,
             "value": value,
@@ -309,7 +427,7 @@ class EvalSuiteMethods(Remote):
     async def add(self, test: Remote) -> Any:
         """Calls ``EvalSuite.add`` on the driver."""
         return await self._invoke(
-            "add",
+            "EvalSuite.add",
             {
             "test": test,
             },
@@ -318,7 +436,7 @@ class EvalSuiteMethods(Remote):
     async def run(self, executor: Remote, options: EvalSuiteRunOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``EvalSuite.run`` on the driver."""
         return await self._invoke(
-            "run",
+            "EvalSuite.run",
             {
             "executor": executor,
             "options": coerce(options, (EvalSuiteRunOptions,)),
@@ -332,7 +450,7 @@ class EvalTestMethods(Remote):
     async def run(self, executor: Remote, options: EvalTestRunOptions | Mapping[str, Any]) -> Any:
         """Calls ``EvalTest.run`` on the driver."""
         return await self._invoke(
-            "run",
+            "EvalTest.run",
             {
             "executor": executor,
             "options": coerce(options, (EvalTestRunOptions,)),
@@ -346,10 +464,31 @@ class HostExecutorMethods(Remote):
     async def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``HostExecutor.run`` on the driver."""
         return await self._invoke(
-            "run",
+            "HostExecutor.run",
             {
             "message": message,
             "options": coerce(options, (PromptOptions,)),
+            },
+        )
+
+
+class HostRunnerMethods(Remote):
+    _kind = "HostRunner"
+
+    async def get_reasoning_effort(self) -> Any:
+        """Calls ``HostRunner.getReasoningEffort`` on the driver."""
+        return await self._invoke(
+            "HostRunner.getReasoningEffort",
+            {
+            },
+        )
+
+    async def with_options(self, options: HostRunnerOptions | Mapping[str, Any]) -> Any:
+        """Calls ``HostRunner.withOptions`` on the driver."""
+        return await self._invoke(
+            "HostRunner.withOptions",
+            {
+            "options": coerce(options, (HostRunnerOptions,)),
             },
         )
 
@@ -360,7 +499,7 @@ class MCPClientManagerMethods(Remote):
     async def clear_mrtr_input_collector(self, server_id: str) -> Any:
         """Calls ``MCPClientManager.clearMrtrInputCollector`` on the driver."""
         return await self._invoke(
-            "clearMrtrInputCollector",
+            "MCPClientManager.clearMrtrInputCollector",
             {
             "serverId": server_id,
             },
@@ -369,7 +508,7 @@ class MCPClientManagerMethods(Remote):
     async def connect_to_server(self, server_id: str, config: StdioServerConfig | HttpServerConfig | Mapping[str, Any]) -> Any:
         """Calls ``MCPClientManager.connectToServer`` on the driver."""
         return await self._invoke(
-            "connectToServer",
+            "MCPClientManager.connectToServer",
             {
             "serverId": server_id,
             "config": coerce(config, (StdioServerConfig, HttpServerConfig,)),
@@ -379,7 +518,7 @@ class MCPClientManagerMethods(Remote):
     async def disconnect_all_servers(self) -> Any:
         """Calls ``MCPClientManager.disconnectAllServers`` on the driver."""
         return await self._invoke(
-            "disconnectAllServers",
+            "MCPClientManager.disconnectAllServers",
             {
             },
         )
@@ -387,7 +526,7 @@ class MCPClientManagerMethods(Remote):
     async def disconnect_server(self, server_id: str) -> Any:
         """Calls ``MCPClientManager.disconnectServer`` on the driver."""
         return await self._invoke(
-            "disconnectServer",
+            "MCPClientManager.disconnectServer",
             {
             "serverId": server_id,
             },
@@ -396,7 +535,7 @@ class MCPClientManagerMethods(Remote):
     async def execute_tool(self, server_id: str, tool_name: str, args: dict[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.executeTool`` on the driver."""
         return await self._invoke(
-            "executeTool",
+            "MCPClientManager.executeTool",
             {
             "serverId": server_id,
             "toolName": tool_name,
@@ -408,7 +547,7 @@ class MCPClientManagerMethods(Remote):
     async def get_prompt(self, server_id: str, params: MCPClientManagerGetPromptParams | Mapping[str, Any], options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.getPrompt`` on the driver."""
         return await self._invoke(
-            "getPrompt",
+            "MCPClientManager.getPrompt",
             {
             "serverId": server_id,
             "params": coerce(params, (MCPClientManagerGetPromptParams,)),
@@ -419,7 +558,7 @@ class MCPClientManagerMethods(Remote):
     async def get_tools(self, server_ids: list[str] | None = None) -> Any:
         """Calls ``MCPClientManager.getTools`` on the driver."""
         return await self._invoke(
-            "getTools",
+            "MCPClientManager.getTools",
             {
             "serverIds": server_ids,
             },
@@ -428,7 +567,7 @@ class MCPClientManagerMethods(Remote):
     async def list_prompts(self, server_id: str, params: MCPClientManagerListPromptsParams | Mapping[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.listPrompts`` on the driver."""
         return await self._invoke(
-            "listPrompts",
+            "MCPClientManager.listPrompts",
             {
             "serverId": server_id,
             "params": coerce(params, (MCPClientManagerListPromptsParams,)),
@@ -439,7 +578,7 @@ class MCPClientManagerMethods(Remote):
     async def list_resources(self, server_id: str, params: MCPClientManagerListResourcesParams | Mapping[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.listResources`` on the driver."""
         return await self._invoke(
-            "listResources",
+            "MCPClientManager.listResources",
             {
             "serverId": server_id,
             "params": coerce(params, (MCPClientManagerListResourcesParams,)),
@@ -450,7 +589,7 @@ class MCPClientManagerMethods(Remote):
     async def list_servers(self) -> Any:
         """Calls ``MCPClientManager.listServers`` on the driver."""
         return await self._invoke(
-            "listServers",
+            "MCPClientManager.listServers",
             {
             },
         )
@@ -458,7 +597,7 @@ class MCPClientManagerMethods(Remote):
     async def list_tools(self, server_id: str) -> Any:
         """Calls ``MCPClientManager.listTools`` on the driver."""
         return await self._invoke(
-            "listTools",
+            "MCPClientManager.listTools",
             {
             "serverId": server_id,
             },
@@ -467,7 +606,7 @@ class MCPClientManagerMethods(Remote):
     async def ping_server(self, server_id: str, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.pingServer`` on the driver."""
         return await self._invoke(
-            "pingServer",
+            "MCPClientManager.pingServer",
             {
             "serverId": server_id,
             "options": coerce(options, (RequestOptions,)),
@@ -477,7 +616,7 @@ class MCPClientManagerMethods(Remote):
     async def read_resource(self, server_id: str, params: MCPClientManagerReadResourceParams | Mapping[str, Any], options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.readResource`` on the driver."""
         return await self._invoke(
-            "readResource",
+            "MCPClientManager.readResource",
             {
             "serverId": server_id,
             "params": coerce(params, (MCPClientManagerReadResourceParams,)),
@@ -488,7 +627,7 @@ class MCPClientManagerMethods(Remote):
     async def set_mrtr_input_collector(self, server_id: str, collect: Callable[..., Any], select_form_schema: Callable[..., Any] | None = None, extension_claims: list[str] | None = None) -> Any:
         """Calls ``MCPClientManager.setMrtrInputCollector`` on the driver."""
         return await self._invoke(
-            "setMrtrInputCollector",
+            "MCPClientManager.setMrtrInputCollector",
             {
             "serverId": server_id,
             "collect": collect,
@@ -504,8 +643,64 @@ class PromptResultMethods(Remote):
     async def to_eval_result(self, options: dict[str, Any] | None = None) -> Any:
         """Calls ``PromptResult.toEvalResult`` on the driver."""
         return await self._invoke(
-            "toEvalResult",
+            "PromptResult.toEvalResult",
             {
             "options": options,
             },
         )
+
+
+async def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.createCustomProvider`` on the driver."""
+    return await call_function(
+        "createCustomProvider",
+        {
+        "config": coerce(config, (CustomProviderInput,)),
+        },
+    )
+
+
+async def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
+    """Calls ``functions.parseLLMString`` on the driver."""
+    return await call_function(
+        "parseLLMString",
+        {
+        "llmString": llm_string,
+        "customProviderNames": custom_provider_names,
+        },
+    )
+
+
+async def reasoning_effort_provider_options(provider_key: str, model_id: str, effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]) -> Any:
+    """Calls ``functions.reasoningEffortProviderOptions`` on the driver."""
+    return await call_function(
+        "reasoningEffortProviderOptions",
+        {
+        "providerKey": provider_key,
+        "modelId": model_id,
+        "effort": effort,
+        },
+    )
+
+
+async def release_mcpjam_model_leases() -> Any:
+    """Calls ``functions.releaseMcpjamModelLeases`` on the driver."""
+    return await call_function(
+        "releaseMcpjamModelLeases",
+        {
+        },
+    )
+
+
+async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.supportedReasoningEfforts`` on the driver."""
+    return await call_function(
+        "supportedReasoningEfforts",
+        {
+        "input": coerce(input, (SupportedReasoningEffortsInput,)),
+        },
+    )
+
+
+#: The module-level functions above; the sync API mirrors each one.
+FUNCTIONS = ("create_custom_provider", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "supported_reasoning_efforts")

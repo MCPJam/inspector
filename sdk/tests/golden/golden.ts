@@ -19,6 +19,8 @@ export interface GoldenCase<Input, Output> {
 export interface GoldenFixture<Input, Output> {
   /** What produced `output`, for the Python side's failure messages. */
   source: string;
+  /** Arguments every case is probed with (tool names, for example). */
+  probes?: string[];
   cases: GoldenCase<Input, Output>[];
 }
 

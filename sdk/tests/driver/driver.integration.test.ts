@@ -186,6 +186,66 @@ describe("driver over the MRTR fixture", () => {
     h.close();
   });
 
+  it("stops on a hasToolCall descriptor, clones runners and builds error results", async () => {
+    const h = connectDriver();
+    const { self } = await connectWithCollector(h);
+    const tools = (await h.call("MCPClientManager.getTools", {
+      self,
+    })) as HandleResult;
+    const runner = (await h.call("HostRunner.new", {
+      config: {
+        ...scriptedProviderConfig(llm.baseUrl),
+        tools: { $handle: tools.handle },
+        mcpClientManager: self,
+      },
+    })) as HandleResult;
+    const clone = (await h.call("HostRunner.withOptions", {
+      self: { $handle: runner.handle },
+      options: { systemPrompt: "Be brief." },
+    })) as HandleResult;
+    expect(clone.handle).not.toBe(runner.handle);
+    const result = (await h
+      .call("HostExecutor.run", {
+        self: { $handle: clone.handle },
+        message: "please confirm",
+        options: {
+          stopWhen: { kind: "hasToolCall", toolName: "confirm" },
+          timeout: { totalMs: 30_000 },
+          context: { $handle: runner.handle },
+        },
+      })
+      .catch((error: unknown) => error)) as { code?: number };
+    // `context` must name PromptResult handles, not a runner.
+    expect(result.code).toBe(DriverErrorCode.HandleNotFound);
+    const stopped = (await h.call("HostExecutor.run", {
+      self: { $handle: clone.handle },
+      message: "please confirm",
+      options: { stopWhen: [{ kind: "hasToolCall", toolName: "confirm" }] },
+    })) as RunResult;
+    expect(stopped.data.toolCalls.map((c) => c.toolName)).toEqual(["confirm"]);
+    await expect(
+      h.call("HostRunner.getReasoningEffort", {
+        self: { $handle: runner.handle },
+      })
+    ).resolves.toBeNull();
+    const failed = (await h.call("PromptResult.new", {
+      error: "boom",
+      latency: 5,
+    })) as HandleResult;
+    await expect(
+      h.call("PromptResult.toEvalResult", { self: { $handle: failed.handle } })
+    ).resolves.toMatchObject({ passed: false });
+    await expect(
+      h.call("functions.parseLLMString", { llmString: "anthropic/claude-x" })
+    ).resolves.toEqual({
+      type: "builtin",
+      provider: "anthropic",
+      model: "claude-x",
+    });
+    await h.call("MCPClientManager.disconnectAllServers", { self });
+    h.close();
+  });
+
   it("runs a suite at concurrency 5 whose execute callbacks drive the runner while input callbacks arrive", async () => {
     const h = connectDriver();
     const { self, selected } = await connectWithCollector(h);

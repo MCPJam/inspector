@@ -22,14 +22,15 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import mcpjam._api as api
+from mcpjam._generated import protocol
 from mcpjam._runtime.remote import Remote
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "mcpjam" / "_generated" / "sync_api.py"
 DUNDERS = ("__iter__", "__len__")
-TYPING = {"Any"}
+TYPING = {"Any", "Literal"}
 ABC = {"Awaitable", "Callable", "Coroutine", "Iterator", "Mapping", "Sequence"}
 BUILTINS = {"bool", "bytes", "dict", "float", "int", "list", "None", "object", "str", "tuple", "type"}
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -58,7 +59,7 @@ def members(cls: type) -> dict[str, Any]:
     for base in own_mro(cls):
         for name, value in vars(base).items():
             public = not name.startswith("_") or name in DUNDERS
-            if public and name not in found and callable(value):
+            if public and name not in found and (callable(value) or isinstance(value, classmethod)):
                 found[name] = value
     return dict(sorted(found.items()))
 
@@ -89,7 +90,9 @@ class Emitter:
         """
         mapped = re.sub(r"\bRemote\b", "SyncObject[Any]", text)
         namespace = vars(sys.modules[scope.__module__])
-        for name in IDENTIFIER.findall(mapped):
+        # Words inside string literals (Literal["none", ...]) aren't names.
+        names = IDENTIFIER.findall(re.sub(r"\"[^\"]*\"|'[^']*'", "", mapped))
+        for name in names:
             skip = keyword.iskeyword(name) or name in BUILTINS | ABC | TYPING | self.names | {"SyncObject"}
             if skip or name in self.used:
                 continue
@@ -97,13 +100,14 @@ class Emitter:
                 raise SystemExit(f"{name} appears in a signature but isn't defined in {scope.__module__}.")
             value = namespace[name]
             self.used[name] = value.__module__ if inspect.isclass(value) else scope.__module__
-        self.used.update({name: "" for name in IDENTIFIER.findall(mapped) if name in ABC | TYPING})
+        self.used.update({name: "" for name in names if name in ABC | TYPING})
         return mapped
 
-    def parameters(self, fn: Callable[..., Any], drop_private: bool) -> tuple[str, str]:
-        """``(signature, call arguments)`` for a method, without ``self``."""
+    def parameters(self, fn: Callable[..., Any], drop_private: bool, skip: int = 1) -> tuple[str, str]:
+        """``(signature, call arguments)``, without the first ``skip`` parameters
+        (``self`` or ``cls``)."""
         signature, arguments, keyword_only = [], [], False
-        for parameter in list(inspect.signature(fn).parameters.values())[1:]:
+        for parameter in list(inspect.signature(fn).parameters.values())[skip:]:
             if drop_private and (parameter.name.startswith("_") or parameter.name in ("driver", "handle")):
                 continue
             if parameter.kind is parameter.VAR_POSITIONAL or parameter.kind is parameter.VAR_KEYWORD:
@@ -131,6 +135,29 @@ class Emitter:
 
     def result(self, expression: str, annotation: str) -> str:
         return f"{annotation}._wrap({expression}, self._driver)" if annotation in self.names else expression
+
+    def classmethod(self, owner: str, name: str, fn: Callable[..., Any]) -> list[str]:
+        """A factory such as ``PromptResult.error``. Its result gets a driver on first use."""
+        signature, arguments = self.parameters(fn, drop_private=False)
+        returns = self.returns(fn)
+        lines = ["    @classmethod", f"    def {name}(cls, {signature}) -> {self.annotation(returns, fn)}:"]
+        doc = inspect.getdoc(fn)
+        if doc:
+            lines.append(f'        """{doc}"""')
+        call = f"Async{owner}.{name}({arguments})"
+        lines.append(f"        return cls._wrap({call}, None)" if returns == owner else f"        return {call}")
+        return lines
+
+    def function(self, name: str) -> list[str]:
+        """A blocking twin of a generated module-level engine function."""
+        fn = getattr(protocol, name)
+        signature, arguments = self.parameters(fn, drop_private=False, skip=0)
+        lines = [f"def {name}({signature}) -> {self.annotation(self.returns(fn), fn)}:"]
+        doc = inspect.getdoc(fn)
+        if doc:
+            lines.append(f'    """{doc}"""')
+        lines.append(f"    return default_driver_sync().run_coroutine(_async_{name}({arguments})).result()")
+        return lines
 
     def method(self, name: str, fn: Callable[..., Any]) -> list[str]:
         signature, arguments = self.parameters(fn, drop_private=False)
@@ -170,7 +197,10 @@ class Emitter:
                 f"        return self._mcpjam_async.{attribute}",
             ]
         for member, fn in members(cls).items():
-            lines += ["", *self.method(member, fn)]
+            if isinstance(fn, classmethod):
+                lines += ["", *self.classmethod(name, member, cast(Callable[..., Any], fn.__func__))]
+            else:
+                lines += ["", *self.method(member, fn)]
         return lines
 
     def imports(self) -> list[str]:
@@ -178,7 +208,8 @@ class Emitter:
         abc = sorted(name for name in self.used if name in ABC)
         if abc:
             lines.append(f"from collections.abc import {', '.join(abc)}")
-        lines += ["from typing import Any", ""]
+        typing = sorted({"Any"} | {name for name in self.used if name in TYPING})
+        lines += [f"from typing import {', '.join(typing)}", ""]
         lines += [f"from .._api import {name} as Async{name}" for name in sorted(self.names)]
         by_module: dict[str, list[str]] = {}
         for name, module in sorted(self.used.items()):
@@ -186,6 +217,7 @@ class Emitter:
                 by_module.setdefault(module.replace("mcpjam.", ".."), []).append(name)
         for module, names in sorted(by_module.items()):
             lines.append(f"from {module} import {', '.join(names)}")
+        lines += [f"from .._generated.protocol import {name} as _async_{name}" for name in protocol.FUNCTIONS]
         lines += ["from .._runtime.remote import default_driver_sync", "from .._sync import SyncObject"]
         return lines
 
@@ -194,6 +226,7 @@ def render() -> str:
     classes = api_classes()
     emitter = Emitter(classes)
     bodies = [emitter.klass(cls) for cls in classes]
+    bodies += [emitter.function(name) for name in protocol.FUNCTIONS]
     out = [
         '"""The sync API. Generated by python/scripts/generate_sync.py; do not edit."""',
         "",
@@ -203,7 +236,8 @@ def render() -> str:
     ]
     for body in bodies:
         out += ["", "", *body]
-    out += ["", "", f"__all__ = {sorted(cls.__name__ for cls in classes)!r}", ""]
+    exported = sorted([cls.__name__ for cls in classes] + list(protocol.FUNCTIONS))
+    out += ["", "", f"__all__ = {exported!r}", ""]
     return format_source("\n".join(out))
 
 
