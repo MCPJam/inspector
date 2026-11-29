@@ -527,6 +527,20 @@ jobs:
       - name: Install pinned Chromium and system dependencies
         run: npx playwright install --with-deps chromium
 
+      # GitHub's ubuntu-24.04 image (Main Tests runs here) sets this knob to 1,
+      # which denies the user namespace Chromium's sandbox needs, so Local
+      # Browser aborts with "No usable sandbox!". The launch stays sandboxed;
+      # only this throwaway runner is relaxed. Blacksmith's image doesn't
+      # restrict it. Same step as local-browser-security.yml.
+      - name: Allow the unprivileged user namespace Chromium's sandbox needs
+        run: |
+          key=kernel.apparmor_restrict_unprivileged_userns
+          if sysctl -n "$key" >/dev/null 2>&1; then
+            sudo sysctl -w "$key"=0
+          else
+            echo "$key is not present on this image; nothing to relax."
+          fi
+
       - name: Build inspector
         # Playwright's webServer boots `npm run start`, which serves built artifacts.
         run: npm run build -w @mcpjam/inspector
