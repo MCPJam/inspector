@@ -126,6 +126,7 @@ describe("server instructions on MCPJam's harness", () => {
         ),
       ).toBe(true);
       expect(prepared.serverInstructions).toContain(MARKER);
+      expect(prepared.serverInstructionsInPrompt).toBe(true);
     });
   }
 
@@ -188,5 +189,7 @@ describe("server instructions on a harness turn", () => {
     expect(count(prepared.enhancedSystemPrompt)).toBe(0);
     expect(count(prepared.serverInstructions)).toBe(1);
     expect(prepared.serverInstructions).toContain(`## Docs\n${MARKER}`);
+    // So an engine that runs this prompt on MCPJam's own loop knows to add it.
+    expect(prepared.serverInstructionsInPrompt).toBe(false);
   });
 });

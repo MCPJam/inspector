@@ -1523,12 +1523,19 @@ export async function streamChatTurn(
             ),
             // The verified copy when there is one: it is the same list, with a
             // system message now a user message, so user ordinals line up.
-            (provenanceReport && persist.originalMessages === prepare.uiMessages
-              ? provenanceReport.messages
-              : persist.originalMessages) as unknown[],
+            // Without the old instruction messages, as the history above is:
+            // both are paired by user-message position.
+            withoutLegacyServerInstructions(
+              (provenanceReport &&
+              persist.originalMessages === prepare.uiMessages
+                ? provenanceReport.messages
+                : persist.originalMessages) as unknown[],
+            ),
             { authenticatedUserId: persist.authenticatedUserId },
           ),
-          persist.originalMessages as unknown[],
+          withoutLegacyServerInstructions(
+            persist.originalMessages as unknown[],
+          ),
         ),
         startedAt: sessionStartedAt,
         lastActivityAt: Date.now(),

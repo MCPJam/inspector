@@ -1217,6 +1217,13 @@ export interface PrepareChatV2Result {
    * instructions only when MCPJam's MCP client serves its tools.
    */
   serverInstructions: string;
+  /**
+   * Whether `enhancedSystemPrompt` holds `serverInstructions`. False when a
+   * harness runs the turn, because the harness route adds the section itself.
+   * An engine that runs such a turn on MCPJam's own loop reads only the
+   * prompt, so it adds the section from `serverInstructions`.
+   */
+  serverInstructionsInPrompt: boolean;
   resolvedTemperature: number | undefined;
   scrubMessages: (msgs: ModelMessage[]) => ModelMessage[];
   /**
@@ -1924,6 +1931,7 @@ export async function prepareChatV2(
     allTools,
     enhancedSystemPrompt,
     serverInstructions,
+    serverInstructionsInPrompt: !harness,
     resolvedTemperature,
     scrubMessages,
     progressivePlan,
