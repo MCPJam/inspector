@@ -5,8 +5,14 @@ import { z } from "zod";
  * callback names a function that lives in the client and is invoked through
  * `callback.invoke`.
  */
-export const handleRef = z.object({ $handle: z.string() }).strict();
-export const callbackRef = z.object({ $callback: z.string() }).strict();
+export const handleRef = z
+  .object({ $handle: z.string() })
+  .strict()
+  .meta({ id: "HandleRef" });
+export const callbackRef = z
+  .object({ $callback: z.string() })
+  .strict()
+  .meta({ id: "CallbackRef" });
 
 export type HandleRef = z.infer<typeof handleRef>;
 export type CallbackRef = z.infer<typeof callbackRef>;

@@ -25,7 +25,8 @@ export const evalTestConfig = z
     isNegativeTest: z.boolean().optional(),
     expectedOutput: z.string().optional(),
   })
-  .strict();
+  .strict()
+  .meta({ id: "EvalTestConfig" });
 
 /**
  * Not carried yet: evaluators, expected tool calls and reported measurements
@@ -67,7 +68,8 @@ const runOptionShape = {
 
 export const evalTestRunOptions = z
   .object({ iterations: z.number().int().positive(), ...runOptionShape })
-  .strict();
+  .strict()
+  .meta({ id: "EvalTestRunOptions" });
 
 /**
  * Not carried yet: reporting config (plan step 10) and the progress and
@@ -97,7 +99,8 @@ type _RunOptionPasses = Expect<
 
 export const evalSuiteConfig = z
   .object({ name: z.string().optional() })
-  .strict();
+  .strict()
+  .meta({ id: "EvalSuiteConfig" });
 
 /** Suite defaults and match options arrive with plan step 9, reporting with 10. */
 type _SuiteKeys = Expect<
@@ -142,6 +145,7 @@ export const evalMethods = {
             ...runOptionShape,
           })
           .strict()
+          .meta({ id: "EvalSuiteRunOptions" })
           .optional(),
       })
       .strict(),

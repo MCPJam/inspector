@@ -82,16 +82,7 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "id": {
             "type": "string"
@@ -108,7 +99,21 @@
           "id",
           "value"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -121,18 +126,19 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "test": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self",
+          "test"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -144,12 +150,7 @@
             ],
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self",
-          "test"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -162,6 +163,12 @@
         "type": "object",
         "properties": {
           "config": {
+            "$ref": "#/$defs/EvalSuiteConfig"
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "EvalSuiteConfig": {
             "type": "object",
             "properties": {
               "name": {
@@ -170,8 +177,7 @@
             },
             "additionalProperties": false
           }
-        },
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -193,18 +199,22 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "executor": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/EvalSuiteRunOptions"
+          }
+        },
+        "required": [
+          "self",
+          "executor"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -216,7 +226,7 @@
             ],
             "additionalProperties": false
           },
-          "options": {
+          "EvalSuiteRunOptions": {
             "type": "object",
             "properties": {
               "iterations": {
@@ -285,12 +295,7 @@
             },
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self",
-          "executor"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -302,6 +307,15 @@
         "type": "object",
         "properties": {
           "config": {
+            "$ref": "#/$defs/EvalTestConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "EvalTestConfig": {
             "type": "object",
             "properties": {
               "id": {
@@ -311,16 +325,7 @@
                 "type": "string"
               },
               "execute": {
-                "type": "object",
-                "properties": {
-                  "$callback": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "$callback"
-                ],
-                "additionalProperties": false
+                "$ref": "#/$defs/CallbackRef"
               },
               "billableSteps": {
                 "type": "integer",
@@ -343,12 +348,20 @@
               "execute"
             ],
             "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "config"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -370,18 +383,23 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "executor": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/EvalTestRunOptions"
+          }
+        },
+        "required": [
+          "self",
+          "executor",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -393,7 +411,7 @@
             ],
             "additionalProperties": false
           },
-          "options": {
+          "EvalTestRunOptions": {
             "type": "object",
             "properties": {
               "iterations": {
@@ -465,13 +483,7 @@
             ],
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self",
-          "executor",
-          "options"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -483,6 +495,22 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "message": {
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/$defs/PromptOptions"
+          }
+        },
+        "required": [
+          "self",
+          "message"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -494,25 +522,13 @@
             ],
             "additionalProperties": false
           },
-          "message": {
-            "type": "string"
-          },
-          "options": {
+          "PromptOptions": {
             "type": "object",
             "properties": {
               "context": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "$handle": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "$handle"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/$defs/HandleRef"
                 }
               },
               "timeoutMs": {
@@ -536,12 +552,7 @@
             },
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self",
-          "message"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -564,6 +575,15 @@
         "type": "object",
         "properties": {
           "config": {
+            "$ref": "#/$defs/HostRunnerConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HostRunnerConfig": {
             "type": "object",
             "properties": {
               "model": {
@@ -573,28 +593,10 @@
                 "type": "string"
               },
               "tools": {
-                "type": "object",
-                "properties": {
-                  "$handle": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "$handle"
-                ],
-                "additionalProperties": false
+                "$ref": "#/$defs/HandleRef"
               },
               "mcpClientManager": {
-                "type": "object",
-                "properties": {
-                  "$handle": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "$handle"
-                ],
-                "additionalProperties": false
+                "$ref": "#/$defs/HandleRef"
               },
               "systemPrompt": {
                 "type": "string"
@@ -649,44 +651,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "protocol": {
-                      "type": "string",
-                      "enum": [
-                        "openai-compatible",
-                        "anthropic-compatible"
-                      ]
-                    },
-                    "baseUrl": {
-                      "type": "string"
-                    },
-                    "modelIds": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "apiKey": {
-                      "type": "string"
-                    },
-                    "apiKeyEnvVar": {
-                      "type": "string"
-                    },
-                    "useChatCompletions": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "protocol",
-                    "baseUrl",
-                    "modelIds"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/$defs/CustomProvider"
                 }
               },
               "injectOpenAiCompat": {
@@ -712,12 +677,60 @@
               "tools"
             ],
             "additionalProperties": false
+          },
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "CustomProvider": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "anthropic-compatible"
+                ]
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "modelIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "apiKeyEnvVar": {
+                "type": "string"
+              },
+              "useChatCompletions": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "protocol",
+              "baseUrl",
+              "modelIds"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "config"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -739,6 +752,30 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StdioServerConfig"
+              },
+              {
+                "$ref": "#/$defs/HttpServerConfig"
+              }
+            ]
+          }
+        },
+        "required": [
+          "self",
+          "serverId",
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -750,84 +787,177 @@
             ],
             "additionalProperties": false
           },
-          "serverId": {
-            "type": "string"
-          },
-          "config": {
-            "anyOf": [
-              {
+          "StdioServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
                 "type": "object",
                 "properties": {
-                  "timeout": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                  "name": {
+                    "type": "string"
                   },
                   "version": {
                     "type": "string"
-                  },
-                  "clientInfo": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": {}
-                  },
-                  "supportedProtocolVersions": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "mirrorToolParamHeaders": {
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
                     "type": "boolean"
                   },
-                  "firstPageOnly": {
+                  "modern": {
                     "type": "boolean"
-                  },
-                  "suppressListenChannel": {
-                    "type": "boolean"
-                  },
-                  "dropToolListChanged": {
-                    "type": "boolean"
-                  },
-                  "supportsMrtr": {
-                    "type": "boolean"
-                  },
-                  "toolCallCancellation": {
-                    "type": "object",
-                    "properties": {
-                      "legacy": {
-                        "type": "boolean"
-                      },
-                      "modern": {
-                        "type": "boolean"
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "logJsonRpc": {
-                    "type": "boolean"
-                  },
-                  "credentialSource": {
-                    "type": "string",
-                    "const": "mcpjam-backend"
-                  },
-                  "command": {
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "pipe",
+                  "ignore"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "HttpServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
                     "type": "string"
                   },
-                  "args": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
                   },
-                  "env": {
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "url": {
+                "type": "string"
+              },
+              "accessToken": {
+                "type": "string"
+              },
+              "requestInit": {
+                "type": "object",
+                "properties": {
+                  "headers": {
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -835,162 +965,56 @@
                     "additionalProperties": {
                       "type": "string"
                     }
-                  },
-                  "cwd": {
-                    "type": "string"
-                  },
-                  "stderr": {
-                    "type": "string",
-                    "enum": [
-                      "inherit",
-                      "pipe",
-                      "ignore"
-                    ]
                   }
                 },
-                "required": [
-                  "command"
-                ],
                 "additionalProperties": false
               },
-              {
-                "type": "object",
-                "properties": {
-                  "timeout": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "version": {
-                    "type": "string"
-                  },
-                  "clientInfo": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "version": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": {}
-                  },
-                  "supportedProtocolVersions": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "mirrorToolParamHeaders": {
-                    "type": "boolean"
-                  },
-                  "firstPageOnly": {
-                    "type": "boolean"
-                  },
-                  "suppressListenChannel": {
-                    "type": "boolean"
-                  },
-                  "dropToolListChanged": {
-                    "type": "boolean"
-                  },
-                  "supportsMrtr": {
-                    "type": "boolean"
-                  },
-                  "toolCallCancellation": {
-                    "type": "object",
-                    "properties": {
-                      "legacy": {
-                        "type": "boolean"
-                      },
-                      "modern": {
-                        "type": "boolean"
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "logJsonRpc": {
-                    "type": "boolean"
-                  },
-                  "credentialSource": {
-                    "type": "string",
-                    "const": "mcpjam-backend"
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "accessToken": {
-                    "type": "string"
-                  },
-                  "requestInit": {
-                    "type": "object",
-                    "properties": {
-                      "headers": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "credentialHeaderNames": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "refreshToken": {
-                    "type": "string"
-                  },
-                  "clientId": {
-                    "type": "string"
-                  },
-                  "clientSecret": {
-                    "type": "string"
-                  },
-                  "sessionId": {
-                    "type": "string"
-                  },
-                  "preferSSE": {
-                    "type": "boolean"
-                  },
-                  "disableSseFallback": {
-                    "type": "boolean"
-                  },
-                  "mcpProtocolVersion": {
-                    "type": "string",
-                    "enum": [
-                      "2025-03-26",
-                      "2025-06-18",
-                      "2025-11-25",
-                      "2026-07-28"
-                    ]
-                  },
-                  "versionNegotiation": {
-                    "type": "string",
-                    "enum": [
-                      "legacy-first"
-                    ]
-                  }
-                },
-                "required": [
-                  "url"
-                ],
-                "additionalProperties": false
+              "credentialHeaderNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "clientId": {
+                "type": "string"
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "preferSSE": {
+                "type": "boolean"
+              },
+              "disableSseFallback": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "versionNegotiation": {
+                "type": "string",
+                "enum": [
+                  "legacy-first"
+                ]
               }
-            ]
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "self",
-          "serverId",
-          "config"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1003,6 +1027,15 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -1014,11 +1047,7 @@
             ],
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1031,6 +1060,19 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -1041,16 +1083,8 @@
               "$handle"
             ],
             "additionalProperties": false
-          },
-          "serverId": {
-            "type": "string"
           }
-        },
-        "required": [
-          "self",
-          "serverId"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1063,16 +1097,7 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "serverId": {
             "type": "string"
@@ -1093,7 +1118,21 @@
           "serverId",
           "toolName"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -1105,16 +1144,7 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "serverIds": {
             "type": "array",
@@ -1126,7 +1156,21 @@
         "required": [
           "self"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1152,6 +1196,15 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -1163,11 +1216,7 @@
             ],
             "additionalProperties": false
           }
-        },
-        "required": [
-          "self"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1183,6 +1232,19 @@
         "type": "object",
         "properties": {
           "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
             "type": "object",
             "properties": {
               "$handle": {
@@ -1193,16 +1255,8 @@
               "$handle"
             ],
             "additionalProperties": false
-          },
-          "serverId": {
-            "type": "string"
           }
-        },
-        "required": [
-          "self",
-          "serverId"
-        ],
-        "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -1221,231 +1275,10 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "type": "object",
-                  "properties": {
-                    "timeout": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "version": {
-                      "type": "string"
-                    },
-                    "clientInfo": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "string"
-                        }
-                      },
-                      "additionalProperties": {}
-                    },
-                    "supportedProtocolVersions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "mirrorToolParamHeaders": {
-                      "type": "boolean"
-                    },
-                    "firstPageOnly": {
-                      "type": "boolean"
-                    },
-                    "suppressListenChannel": {
-                      "type": "boolean"
-                    },
-                    "dropToolListChanged": {
-                      "type": "boolean"
-                    },
-                    "supportsMrtr": {
-                      "type": "boolean"
-                    },
-                    "toolCallCancellation": {
-                      "type": "object",
-                      "properties": {
-                        "legacy": {
-                          "type": "boolean"
-                        },
-                        "modern": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "logJsonRpc": {
-                      "type": "boolean"
-                    },
-                    "credentialSource": {
-                      "type": "string",
-                      "const": "mcpjam-backend"
-                    },
-                    "command": {
-                      "type": "string"
-                    },
-                    "args": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "env": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    },
-                    "cwd": {
-                      "type": "string"
-                    },
-                    "stderr": {
-                      "type": "string",
-                      "enum": [
-                        "inherit",
-                        "pipe",
-                        "ignore"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "command"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/$defs/StdioServerConfig"
                 },
                 {
-                  "type": "object",
-                  "properties": {
-                    "timeout": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "version": {
-                      "type": "string"
-                    },
-                    "clientInfo": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string"
-                        },
-                        "version": {
-                          "type": "string"
-                        }
-                      },
-                      "additionalProperties": {}
-                    },
-                    "supportedProtocolVersions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "mirrorToolParamHeaders": {
-                      "type": "boolean"
-                    },
-                    "firstPageOnly": {
-                      "type": "boolean"
-                    },
-                    "suppressListenChannel": {
-                      "type": "boolean"
-                    },
-                    "dropToolListChanged": {
-                      "type": "boolean"
-                    },
-                    "supportsMrtr": {
-                      "type": "boolean"
-                    },
-                    "toolCallCancellation": {
-                      "type": "object",
-                      "properties": {
-                        "legacy": {
-                          "type": "boolean"
-                        },
-                        "modern": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "logJsonRpc": {
-                      "type": "boolean"
-                    },
-                    "credentialSource": {
-                      "type": "string",
-                      "const": "mcpjam-backend"
-                    },
-                    "url": {
-                      "type": "string"
-                    },
-                    "accessToken": {
-                      "type": "string"
-                    },
-                    "requestInit": {
-                      "type": "object",
-                      "properties": {
-                        "headers": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "type": "string"
-                          }
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "credentialHeaderNames": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "refreshToken": {
-                      "type": "string"
-                    },
-                    "clientId": {
-                      "type": "string"
-                    },
-                    "clientSecret": {
-                      "type": "string"
-                    },
-                    "sessionId": {
-                      "type": "string"
-                    },
-                    "preferSSE": {
-                      "type": "boolean"
-                    },
-                    "disableSseFallback": {
-                      "type": "boolean"
-                    },
-                    "mcpProtocolVersion": {
-                      "type": "string",
-                      "enum": [
-                        "2025-03-26",
-                        "2025-06-18",
-                        "2025-11-25",
-                        "2026-07-28"
-                      ]
-                    },
-                    "versionNegotiation": {
-                      "type": "string",
-                      "enum": [
-                        "legacy-first"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "url"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/$defs/HttpServerConfig"
                 }
               ]
             }
@@ -1468,7 +1301,236 @@
             "additionalProperties": false
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "StdioServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "pipe",
+                  "ignore"
+                ]
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "HttpServerConfig": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string"
+              },
+              "clientInfo": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              },
+              "supportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mirrorToolParamHeaders": {
+                "type": "boolean"
+              },
+              "firstPageOnly": {
+                "type": "boolean"
+              },
+              "suppressListenChannel": {
+                "type": "boolean"
+              },
+              "dropToolListChanged": {
+                "type": "boolean"
+              },
+              "supportsMrtr": {
+                "type": "boolean"
+              },
+              "toolCallCancellation": {
+                "type": "object",
+                "properties": {
+                  "legacy": {
+                    "type": "boolean"
+                  },
+                  "modern": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "logJsonRpc": {
+                "type": "boolean"
+              },
+              "credentialSource": {
+                "type": "string",
+                "const": "mcpjam-backend"
+              },
+              "url": {
+                "type": "string"
+              },
+              "accessToken": {
+                "type": "string"
+              },
+              "requestInit": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "credentialHeaderNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "clientId": {
+                "type": "string"
+              },
+              "clientSecret": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "preferSSE": {
+                "type": "boolean"
+              },
+              "disableSseFallback": {
+                "type": "boolean"
+              },
+              "mcpProtocolVersion": {
+                "type": "string",
+                "enum": [
+                  "2025-03-26",
+                  "2025-06-18",
+                  "2025-11-25",
+                  "2026-07-28"
+                ]
+              },
+              "versionNegotiation": {
+                "type": "string",
+                "enum": [
+                  "legacy-first"
+                ]
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1490,43 +1552,16 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "serverId": {
             "type": "string"
           },
           "collect": {
-            "type": "object",
-            "properties": {
-              "$callback": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$callback"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/CallbackRef"
           },
           "selectFormSchema": {
-            "type": "object",
-            "properties": {
-              "$callback": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$callback"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/CallbackRef"
           },
           "extensionClaims": {
             "type": "array",
@@ -1540,7 +1575,33 @@
           "serverId",
           "collect"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1553,16 +1614,7 @@
         "type": "object",
         "properties": {
           "self": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/HandleRef"
           },
           "options": {
             "type": "object",
@@ -1575,7 +1627,21 @@
         "required": [
           "self"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema"

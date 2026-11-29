@@ -22,7 +22,8 @@ export const customProvider = z
     apiKeyEnvVar: z.string().optional(),
     useChatCompletions: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .meta({ id: "CustomProvider" });
 
 type _ProviderKeys = Expect<
   KeysCovered<z.infer<typeof customProvider>, CustomProvider, never>
@@ -62,7 +63,8 @@ export const hostRunnerConfig = z
     toolDescriptionOverrides: z.record(z.string(), z.string()).optional(),
     progressiveToolDiscoveryWhenUnset: z.literal("auto").optional(),
   })
-  .strict();
+  .strict()
+  .meta({ id: "HostRunnerConfig" });
 
 /**
  * Not carried: `host` (saved hosts, plan step 7) and the fields the Inspector
@@ -101,6 +103,7 @@ export const promptOptions = z
     stopAfterToolCall: z.union([z.string(), z.array(z.string())]).optional(),
   })
   .strict()
+  .meta({ id: "PromptOptions" })
   .optional();
 
 /**

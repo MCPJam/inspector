@@ -61,7 +61,8 @@ export const stdioServerConfig = z
     cwd: z.string().optional(),
     stderr: z.enum(["inherit", "pipe", "ignore"]).optional(),
   })
-  .strict();
+  .strict()
+  .meta({ id: "StdioServerConfig" });
 
 type _StdioKeys = Expect<
   KeysCovered<
@@ -94,7 +95,8 @@ export const httpServerConfig = z
     mcpProtocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     versionNegotiation: z.enum(VERSION_NEGOTIATION_PREFERENCES).optional(),
   })
-  .strict();
+  .strict()
+  .meta({ id: "HttpServerConfig" });
 
 /** HTTP fields not carried yet: OAuth objects and callbacks (plan step 6). */
 type HttpOmitted =
