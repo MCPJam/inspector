@@ -13,6 +13,8 @@
  *   rest       full | checks    the other workspaces' suites, or only the
  *                                repo guards when nothing else changed
  *   packaging  true | false      the SDK and @mcpjam/vitest tarball suite
+ *   python     true | false      the Python SDK job: python/ or what it
+ *                                depends on (the SDK and evaluators) moved
  *   app        true | false      browser E2E and telemetry jobs
  *   code       true | false      false when every file is documentation
  *   build      true | false      lint.yml's typecheck and build
@@ -62,6 +64,7 @@ const FULL = {
   inspector: "full",
   rest: "full",
   packaging: true,
+  python: true,
   app: true,
   code: true,
   build: true,
@@ -103,6 +106,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
       inspector: "docs",
       rest: "full",
       packaging: false,
+      python: false,
       app: false,
       code: false,
       build: buildCheckedDocs,
@@ -128,6 +132,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
     inspector,
     rest,
     packaging: PACKAGING_ROOTS.some(affects),
+    python: dirs.has("python") && affects("python"),
     app: inspector === "full" || inspector === "changed",
     code: true,
     build: true,

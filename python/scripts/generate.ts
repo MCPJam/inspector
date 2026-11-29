@@ -1,0 +1,253 @@
+/**
+ * Generates the Python API's protocol layer from the driver's protocol:
+ *
+ *   sdk/src/driver/protocol.schema.json  ->  src/mcpjam/_generated/protocol.py
+ *
+ * It emits a Pydantic model for every object schema (snake_case fields with
+ * camelCase aliases) and, for every `Class.method`, an async method on a
+ * `<Class>Methods` base that the hand-written classes in `mcpjam/_api.py`
+ * extend. `--check` fails when the committed file is stale.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+type Schema = {
+  $ref?: string;
+  type?: string | string[];
+  enum?: unknown[];
+  const?: unknown;
+  anyOf?: Schema[];
+  items?: Schema;
+  properties?: Record<string, Schema>;
+  required?: string[];
+  additionalProperties?: boolean | Schema;
+  description?: string;
+  $defs?: Record<string, Schema>;
+};
+
+type Protocol = {
+  protocolVersion: string;
+  methods: Record<string, { params: Schema; result: Schema }>;
+};
+
+const here = dirname(fileURLToPath(import.meta.url));
+const protocolPath = join(here, "..", "..", "sdk", "src", "driver", "protocol.schema.json");
+const outputPath = join(here, "..", "src", "mcpjam", "_generated", "protocol.py");
+
+/** Shapes that are references, not models. */
+const HANDLE = "HandleRef";
+const CALLBACK = "CallbackRef";
+const PYTHON_RESERVED = new Set([
+  "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
+  "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
+  "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+  "self", "copy", "dict", "json", "schema", "validate",
+]);
+
+export const snake = (name: string) =>
+  name
+    .replace(/^\$/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase();
+
+const pyName = (name: string) => {
+  const s = snake(name);
+  return PYTHON_RESERVED.has(s) ? `${s}_` : s;
+};
+const pascal = (name: string) =>
+  name.replace(/(^|[_\s-])(\w)/g, (_m, _p, c: string) => c.toUpperCase()).replace(/^\$/, "");
+
+const models = new Map<string, string>(); // name -> class source
+const modelOrder: string[] = [];
+let defs: Record<string, Schema> = {};
+
+const refName = (ref: string) => ref.replace("#/$defs/", "");
+
+function pyLiteral(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (value === null) return "None";
+  return String(value);
+}
+
+/** The Python annotation for a schema, emitting models as needed. */
+function typeOf(schema: Schema, nameHint: string): string {
+  if (schema.$ref) {
+    const name = refName(schema.$ref);
+    if (name === HANDLE) return "Remote";
+    if (name === CALLBACK) return "Callable[..., Any]";
+    emitModel(name, defs[name] ?? {});
+    return name;
+  }
+  if (schema.anyOf) {
+    const parts = [...new Set(schema.anyOf.map((s, i) => typeOf(s, `${nameHint}${i}`)))];
+    return parts.join(" | ");
+  }
+  if (schema.const !== undefined) return `Literal[${pyLiteral(schema.const)}]`;
+  if (schema.enum) return `Literal[${schema.enum.map(pyLiteral).join(", ")}]`;
+  if (Array.isArray(schema.type)) {
+    return schema.type.map((type) => typeOf({ ...schema, type }, nameHint)).join(" | ");
+  }
+  switch (schema.type) {
+    case "string":
+      return "str";
+    case "integer":
+      return "int";
+    case "number":
+      return "float";
+    case "boolean":
+      return "bool";
+    case "null":
+      return "None";
+    case "array":
+      return `list[${schema.items ? typeOf(schema.items, `${nameHint}Item`) : "Any"}]`;
+    case "object":
+      if (schema.properties && Object.keys(schema.properties).length > 0) {
+        emitModel(nameHint, schema);
+        return nameHint;
+      }
+      if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        return `dict[str, ${typeOf(schema.additionalProperties, `${nameHint}Value`)}]`;
+      }
+      return "dict[str, Any]";
+    default:
+      return "Any";
+  }
+}
+
+/** The models a value may be coerced into, for a param's top-level type. */
+function modelsOf(schema: Schema, nameHint: string): string[] {
+  if (schema.$ref) {
+    const name = refName(schema.$ref);
+    return name === HANDLE || name === CALLBACK ? [] : [name];
+  }
+  if (schema.anyOf) return schema.anyOf.flatMap((s, i) => modelsOf(s, `${nameHint}${i}`));
+  if (schema.type === "object" && schema.properties && Object.keys(schema.properties).length > 0) {
+    return [nameHint];
+  }
+  return [];
+}
+
+function emitModel(name: string, schema: Schema): void {
+  if (models.has(name)) return;
+  models.set(name, ""); // reserve before recursing
+  const required = new Set(schema.required ?? []);
+  const extra = schema.additionalProperties === false ? "forbid" : "allow";
+  const lines = [`class ${name}(_Model):`];
+  if (schema.description) lines.push(`    """${schema.description.replace(/"""/g, "'")}"""`);
+  lines.push(
+    `    model_config = ConfigDict(populate_by_name=True, extra="${extra}", arbitrary_types_allowed=True, protected_namespaces=())`
+  );
+  for (const [key, prop] of Object.entries(schema.properties ?? {})) {
+    let annotation = typeOf(prop, `${name}${pascal(key)}`);
+    if (annotation === "Remote" || annotation.startsWith("Callable")) annotation = "Any";
+    const field = pyName(key);
+    const alias = field === key ? "" : `alias="${key}"`;
+    if (required.has(key)) {
+      lines.push(alias ? `    ${field}: ${annotation} = Field(${alias})` : `    ${field}: ${annotation}`);
+    } else {
+      lines.push(`    ${field}: ${annotation} | None = Field(default=None${alias ? `, ${alias}` : ""})`);
+    }
+  }
+  if (lines.length === 2) lines.push("    pass");
+  models.set(name, lines.join("\n"));
+  modelOrder.push(name);
+}
+
+function emitMethods(protocol: Protocol): string[] {
+  const byClass = new Map<string, string[]>();
+  for (const [method, { params }] of Object.entries(protocol.methods).sort()) {
+    const [className, member] = method.split(".") as [string, string];
+    // The runtime speaks `driver.*` itself; nothing user-facing to generate.
+    if (className === "driver") continue;
+    defs = { ...defs, ...(params.$defs ?? {}) };
+    // Models for every method's params, including constructors (`new`), which
+    // the hand-written classes use.
+    for (const [key, prop] of Object.entries(params.properties ?? {})) {
+      if (key !== "self") typeOf(prop, `${className}${pascal(member)}${pascal(key)}`);
+    }
+    if (member === "new") continue;
+    const required = new Set(params.required ?? []);
+    const args: string[] = [];
+    const body: string[] = [];
+    const ordered = Object.entries(params.properties ?? {}).filter(([k]) => k !== "self");
+    ordered.sort(([a], [b]) => Number(required.has(b)) - Number(required.has(a)));
+    for (const [key, prop] of ordered) {
+      const hint = `${className}${pascal(member)}${pascal(key)}`;
+      const annotation = typeOf(prop, hint);
+      const coerceInto = modelsOf(prop, hint);
+      const accepts = coerceInto.length ? `${annotation} | Mapping[str, Any]` : annotation;
+      const arg = pyName(key);
+      args.push(required.has(key) ? `${arg}: ${accepts}` : `${arg}: ${accepts} | None = None`);
+      const value = coerceInto.length ? `coerce(${arg}, (${coerceInto.join(", ")},))` : arg;
+      body.push(`            ${JSON.stringify(key)}: ${value},`);
+    }
+    const signature = ["self", ...args].join(", ");
+    const lines = [
+      `    async def ${snake(member)}(${signature}) -> Any:`,
+      `        """Calls \`\`${method}\`\` on the driver."""`,
+      `        return await self._invoke(`,
+      `            ${JSON.stringify(member)},`,
+      `            {`,
+      ...body,
+      `            },`,
+      `        )`,
+    ];
+    byClass.set(className, [...(byClass.get(className) ?? []), lines.join("\n")]);
+  }
+  return [...byClass.entries()].map(
+    ([className, methods]) =>
+      `class ${className}Methods(Remote):\n    _kind = ${JSON.stringify(className)}\n\n${methods.join("\n\n")}`
+  );
+}
+
+export function generate(protocol: Protocol): string {
+  models.clear();
+  modelOrder.length = 0;
+  defs = {};
+  const methodClasses = emitMethods(protocol);
+  return [
+    "# Generated by python/scripts/generate.ts from sdk/src/driver/protocol.schema.json.",
+    "# Do not edit; run `npm run generate -w @mcpjam/python`.",
+    "# ruff: noqa: E501",
+    "from __future__ import annotations",
+    "",
+    "from collections.abc import Callable, Mapping",
+    "from typing import Any, Literal",
+    "",
+    "from pydantic import BaseModel, ConfigDict, Field",
+    "",
+    "from .._runtime.remote import Remote, coerce",
+    "",
+    `PROTOCOL_VERSION = ${JSON.stringify(protocol.protocolVersion)}`,
+    "",
+    "",
+    "class _Model(BaseModel):",
+    '    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())',
+    "",
+    "",
+    ...modelOrder.map((name) => `${models.get(name)}\n\n`),
+    ...methodClasses.map((source) => `${source}\n\n`),
+  ]
+    .join("\n")
+    .replace(/\n{3,}$/, "\n")
+    .replace(/\n+$/, "\n");
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  const protocol = JSON.parse(readFileSync(protocolPath, "utf8")) as Protocol;
+  const output = generate(protocol);
+  if (process.argv.includes("--check")) {
+    if (readFileSync(outputPath, "utf8") !== output) {
+      console.error(
+        "python/src/mcpjam/_generated/protocol.py is stale. Run `npm run generate -w @mcpjam/python` and commit it."
+      );
+      process.exit(1);
+    }
+  } else {
+    writeFileSync(outputPath, output);
+  }
+}

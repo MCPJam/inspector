@@ -70,6 +70,7 @@ jobs:
       inspector: ${{ steps.scope.outputs.inspector }}
       rest: ${{ steps.scope.outputs.rest }}
       packaging: ${{ steps.scope.outputs.packaging }}
+      python: ${{ steps.scope.outputs.python }}
       app: ${{ steps.scope.outputs.app }}
       code: ${{ steps.scope.outputs.code }}
     steps:
@@ -341,6 +342,69 @@ jobs:
         # The build below is still needed: the @mcpjam/vitest suite packs sdk/
         # and sdk has no prepack hook, so it tars whatever dist/ is on disk.
         run: npm run test:ci:packaging
+
+  # The Python SDK (python/): its generated code is current, its Node pin
+  # matches the repo's major, and its tests pass against a freshly built
+  # driver on Linux and Windows, on the oldest and newest supported CPython.
+  python:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.python == 'true')
+    name: Python SDK (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+          cache: npm
+
+      - name: Check the driver's Node pin shares the repo's major
+        run: |
+          pinned="$(cut -d. -f1 python/.node-version)"
+          repo="$(cut -d. -f1 mcpjam-inspector/.nvmrc)"
+          if [ "$pinned" != "$repo" ]; then
+            echo "::error::python/.node-version is Node $pinned but mcpjam-inspector/.nvmrc is Node $repo. Keep them on the same major."
+            exit 1
+          fi
+
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check the generated protocol and Python code are current
+        run: |
+          npm run driver:protocol:check -w @mcpjam/sdk
+          npm run generate:check -w @mcpjam/python
+          npm run typecheck -w @mcpjam/python
+
+      - name: Build the driver
+        run: npm run build:driver -w @mcpjam/sdk
+
+      - name: Install uv and Python ${{ matrix.python }}
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.11.32
+          python -m uv python install ${{ matrix.python }}
+
+      - name: Lint, typecheck and test
+        working-directory: python
+        run: |
+          python -m uv sync --frozen --python ${{ matrix.python }}
+          python -m uv run --frozen ruff check src tests
+          python -m uv run --frozen ruff format --check src tests
+          python -m uv run --frozen pyright
+          python -m uv run --frozen pytest
 
   inspector:
     needs: scope
