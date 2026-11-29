@@ -157,7 +157,7 @@ describe("RunScriptNotices, on the run page", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The After the run script couldn't start. The run's results are unchanged.",
+        "The After the run script couldn't run. The run's results are unchanged.",
       ),
     ).toBeInTheDocument();
     expect(
