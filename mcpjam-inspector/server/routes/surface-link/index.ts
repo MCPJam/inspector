@@ -22,6 +22,7 @@ import {
   resolveWorkosClientId,
 } from "../../services/authkit-jwt.js";
 import { logger } from "../../utils/logger.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { requireServiceCredentialRoute } from "../../middleware/require-service-credential.js";
 
 const DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
@@ -484,7 +485,10 @@ surfaceLink.get("/workos/callback", async (c) => {
       accessToken,
     });
   } catch (error) {
-    logger.error("[surface-link] link consumption failed", error);
+    reportRouteFailure("[surface-link] link consumption failed", error, {
+      source: "surfaceLink.consume",
+      hop: "mcpjam_internal",
+    });
     return unavailable(c);
   }
   if (!consumed.ok) {

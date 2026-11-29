@@ -68,7 +68,7 @@ describe("Discord link pages", () => {
   });
 
   function backendCalls() {
-    return calls.filter((call) => call.url.startsWith(CONVEX));
+    return calls.filter((call) => new URL(call.url).origin === CONVEX);
   }
 
   function expectInspectorCredential() {

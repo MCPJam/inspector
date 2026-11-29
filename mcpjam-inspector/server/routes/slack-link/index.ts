@@ -57,6 +57,7 @@ import {
   SlackBackendUnavailable,
 } from "../../services/slack-backend.js";
 import { logger } from "../../utils/logger.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import {
   hashOauthState,
   oauthStateMatches,
@@ -706,8 +707,12 @@ slackLink.get("/workos/callback", async (c) => {
   } catch (error) {
     // Nothing was consumed, so the same link works on a retry. 503, not 400:
     // this is ours to fix.
-    logger.error("[slack-link] link consumption failed", error, {
-      is_backend_unavailable: error instanceof SlackBackendUnavailable,
+    reportRouteFailure("[slack-link] link consumption failed", error, {
+      source: "slackLink.consume",
+      hop: "mcpjam_internal",
+      context: {
+        is_backend_unavailable: error instanceof SlackBackendUnavailable,
+      },
     });
     return unavailable(c);
   }
