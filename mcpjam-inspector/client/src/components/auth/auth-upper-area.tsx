@@ -27,7 +27,7 @@ export function AuthUpperArea({
   const { isLoading } = useConvexAuth();
 
   return (
-    <div className="ml-auto flex h-full flex-1 items-center gap-2 no-drag min-w-0">
+    <div className="@container/auth-upper-area ml-auto flex h-full flex-1 items-center gap-2 no-drag min-w-0">
       {clientBootstrapProps ? (
         <ProjectClientBootstrap {...clientBootstrapProps} />
       ) : null}
@@ -41,10 +41,10 @@ export function AuthUpperArea({
       ) : (
         <div className="flex-1 min-w-0 h-full pr-2" />
       )}
-      <div className="ml-auto flex items-center gap-0.5 shrink-0 sm:gap-2">
+      <div className="ml-auto flex items-center gap-2 shrink-0 @max-[600px]/auth-upper-area:gap-0.5">
         <OnboardAgentButton />
         <AgentSidePanelTrigger />
-        <div className="hidden sm:flex">
+        <div className="flex @max-[860px]/auth-upper-area:hidden">
           <GitHubStarButton location="header" prompt />
         </div>
         {!user && !isLoading && (
@@ -52,7 +52,7 @@ export function AuthUpperArea({
             <Button
               variant="chrome"
               size="sm"
-              className="px-2 sm:px-3"
+              className="px-3 @max-[600px]/auth-upper-area:px-2"
               onClick={() => {
                 track("login_button_clicked", { location: "header" });
                 // Remember where they were, so WorkOS returns them to this
@@ -66,7 +66,7 @@ export function AuthUpperArea({
             </Button>
             <Button
               size="sm"
-              className="px-2 sm:px-3"
+              className="px-3 @max-[600px]/auth-upper-area:px-2"
               onClick={() => {
                 track("sign_up_button_clicked", { location: "header" });
                 // Same return as sign-in: a first-time visitor arriving on a
