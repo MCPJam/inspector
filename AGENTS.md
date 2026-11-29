@@ -3,6 +3,17 @@
 Run commands from the repo root. Use the Node version in `mcpjam-inspector/.nvmrc`
 and install dependencies with `npm install --legacy-peer-deps`.
 
+## Engineering workflow
+
+Small changes and nits go directly to a PR, following this repository's checks and
+PR requirements. For medium or large changes, including work that needs extensive
+MCP knowledge or system design, use MCPJam's shared [engineering skill](https://github.com/MCPJam/mcpjam-backend/blob/main/.agents/skills/engineering/SKILL.md)
+to record product and engineering decisions; its source is
+`.agents/skills/engineering/SKILL.md` in the `MCPJam/mcpjam-backend` checkout.
+
+Use [frontend-design](.agents/skills/frontend-design/SKILL.md) for every UI change,
+regardless of size.
+
 ## Working here
 
 - Before editing `mcpjam-inspector/`, read `mcpjam-inspector/AGENTS.md`.
@@ -14,9 +25,10 @@ and install dependencies with `npm install --legacy-peer-deps`.
   (use this in place of `dev:app` in the run-inspector skill).
   Omit `--no-worker` when testing platform MCP tools. Open the printed access
   link and keep its token private. See CONTRIBUTING.md for environment setup.
-- To QA a PR or check signed-in behavior, MCPJam staff use Jamroom, MCPJam's
-  MCP server for agent environments, and follow `mcpjam-backend`'s
-  `.agents/skills/jamroom/SKILL.md`.
+- After implementing product behavior, verify it end to end on Jamroom, including
+  small changes. Documentation-only changes do not need Jamroom. The canonical
+  [Jamroom skill](https://github.com/MCPJam/mcpjam-backend/blob/main/.agents/skills/jamroom/SKILL.md)
+  has the disposable environment and cleanup steps.
 - For MCP protocol questions (the spec, an extension, the TypeScript SDK),
   MCPJam staff run `npm run specs` in the `mcpjam-backend` checkout and follow
   its `.agents/skills/mcp-spec-review/SKILL.md`. The copies land in its
