@@ -87,11 +87,12 @@ describe("AuthRecoveryBoundary", () => {
     expect(screen.getByText("Loading")).toBeInTheDocument();
   });
 
-  it("shows nothing instead of the spinner on caniuse.dev while auth loads", () => {
+  it("shows the dark caniuse.dev loader without the MCPJam logo while auth loads", () => {
     state.caniuse = true;
     state.convexAuth = { isLoading: true, isAuthenticated: false };
-    const { container } = renderBoundary();
-    expect(container).toBeEmptyDOMElement();
+    renderBoundary();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.queryByAltText("MCPJam")).toBeNull();
   });
 
   it("renders caniuse.dev for a signed-out visitor without a guest", () => {
