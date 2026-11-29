@@ -99,7 +99,7 @@ export const requestSessionExportOperation: PlatformOperation<
     `${LINES} ${LINKS} With destinationId the parts are written into that bucket and the export lists their object keys and a manifest key instead of links. Asking again for the same selection returns your earlier export while it is current (reused: true). ${PRIVACY} ` +
     "Refused with CONFLICT (reason run_not_finished) while the run is still going, and with NOT_FOUND listing the session ids that were not found.",
   readOnly: false,
-  // A private file that is deleted after a day, and no credits.
+  // A file served as a link (deleted after a day) or written to the caller's own bucket, and no credits.
   risk: "none",
   permalink: noPermalink("mutation-only"),
   inputSchema: requestSessionExportInput,
@@ -159,7 +159,7 @@ export const getSessionExportOperation: PlatformOperation<
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",
-    "An export has no app page: it is a private file for 24 hours, and the result carries its download links."
+    "An export has no app page: the result carries its download links, or the object keys it wrote to a destination."
   ),
   inputSchema: getSessionExportInput,
   async execute(input, { client, signal, onScopeResolved }) {
