@@ -161,7 +161,7 @@
 .:EXTENSION_INACTIVE_REFUSAL	app-internal
 .:EXTENSION_SCHEMA_REVISIONS	not-applicable undocumented
 .:EXTENSION_WIRE_SCHEMAS	not-applicable undocumented
-.:EvalReportingError	deferred PS-1
+.:EvalReportingError	python
 .:EvalRunStartError	not-applicable undocumented
 .:EvalSuite	python
 .:EvalTest	python
@@ -577,7 +577,7 @@
 .:createDerivedConfidentialCimdProviderFactory	app-internal
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
-.:createEvalRunReporter	deferred PS-1
+.:createEvalRunReporter	python
 .:createInProcessXaaExecutor	not-applicable undocumented
 .:createInteractiveAuthorizationSession	app-internal
 .:createModelFromString	deferred PS-1
@@ -1051,8 +1051,8 @@
 .:renderStructuredRunJson	deferred PS-1
 .:reportConformanceRun	app-internal
 .:reportConformanceRunSafely	app-internal
-.:reportEvalResults	deferred PS-1
-.:reportEvalResultsSafely	deferred PS-1
+.:reportEvalResults	python
+.:reportEvalResultsSafely	python
 .:reportEvalResultsWithReceipt	not-applicable undocumented
 .:requestContextOf	not-applicable undocumented
 .:resetXAAIdpKeyPairForTests	app-internal
@@ -1228,7 +1228,7 @@
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
 .:uploadConformanceSuiteReport	not-applicable undocumented
-.:uploadEvalArtifact	deferred PS-1
+.:uploadEvalArtifact	python
 .:usdPerTokenToPerMillion	not-applicable undocumented
 .:validateClientIdMetadataUrl	not-applicable undocumented
 .:validateDeferredToolInputs	app-internal

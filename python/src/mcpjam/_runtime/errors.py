@@ -6,7 +6,7 @@ errors (``sdk/src/driver/errors.ts``), so each code maps to one class.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 
 class MCPJamError(Exception):
@@ -29,6 +29,38 @@ class EngineError(DriverError):
     """An ``@mcpjam/sdk`` method threw. ``data["name"]`` is the JS error name."""
 
     code = -32000
+
+
+class EvalReportingError(EngineError):
+    """Saving results to MCPJam failed. Mirrors ``EvalReportingError``."""
+
+    def _field(self, name: str) -> Any:
+        fields = self.data.get("fields")
+        return cast(dict[str, Any], fields).get(name) if isinstance(fields, dict) else None
+
+    @property
+    def status_code(self) -> int | None:
+        return self._field("statusCode")
+
+    @property
+    def endpoint(self) -> str | None:
+        return self._field("endpoint")
+
+    @property
+    def attempt_count(self) -> int | None:
+        return self._field("attemptCount")
+
+    @property
+    def is_billing_limit_reached(self) -> bool:
+        return self._field("isBillingLimitReached") is True
+
+    @property
+    def is_reporting_backend_incompatible(self) -> bool:
+        return self._field("isReportingBackendIncompatible") is True
+
+
+#: Engine errors that get their own class, by their JavaScript name.
+_ENGINE_ERRORS: dict[str, type[EngineError]] = {"EvalReportingError": EvalReportingError}
 
 
 class ProtocolMismatchError(DriverError):
@@ -98,8 +130,12 @@ _BY_CODE: dict[int, type[DriverError]] = {
 def error_from_rpc(error: dict[str, Any]) -> DriverError:
     """Builds the exception for a JSON-RPC error object."""
     code = int(error.get("code", -32000))
+    raw = error.get("data")
+    data = cast(dict[str, Any], raw) if isinstance(raw, dict) else None
     cls = _BY_CODE.get(code, DriverError)
-    return cls(str(error.get("message", "The driver returned an error.")), code=code, data=error.get("data"))
+    if cls is EngineError and data is not None:
+        cls = _ENGINE_ERRORS.get(str(data.get("name")), EngineError)
+    return cls(str(error.get("message", "The driver returned an error.")), code=code, data=data)
 
 
 class DriverExitedError(MCPJamError):
