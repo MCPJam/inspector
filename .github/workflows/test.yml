@@ -244,7 +244,7 @@ jobs:
         run: |
           if [ "$REST" = "checks" ]; then
             echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
-            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk
+            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
           else
             npm run test:ci:rest
           fi
