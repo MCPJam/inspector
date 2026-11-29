@@ -65,8 +65,17 @@ test("refuses any branch that is not a pack bot branch", () => {
   git(work, "add", "pin.json");
   const result = run({ ...text("x"), branch: "main" });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /not a local-harness pack bot branch/);
+  assert.match(result.stderr, /not a local-harness pack or Python release bot branch/);
   git(work, "reset", "-q", "--hard");
+});
+
+test("accepts the Python release bot branches", () => {
+  writeFileSync(log, "");
+  for (const branch of ["bot/python-engine-update", "bot/python-node-security"]) {
+    const result = run({ ...text("python bump"), branch });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /nothing staged/);
+  }
 });
 
 test("does nothing when nothing is staged", () => {

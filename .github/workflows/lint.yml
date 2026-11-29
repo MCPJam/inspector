@@ -85,6 +85,8 @@ jobs:
           node --test \
             .github/scripts/unpublished-versions.test.mjs \
             .github/scripts/release-plan.test.mjs \
+            .github/scripts/python-release-checks.test.mjs \
+            .github/scripts/python-release-bots.test.mjs \
             .github/scripts/release-commit.test.mjs \
             .github/scripts/release-trigger.test.mjs \
             .github/scripts/ci-scope.test.mjs \

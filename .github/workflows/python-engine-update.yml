@@ -1,0 +1,41 @@
+name: Python engine update
+
+# Weekly: when @mcpjam/sdk has moved since the commit that set the current Python version, open a PR adding an @mcpjam/python patch changeset.
+# Off until GA, while @mcpjam/python is in changesets' ignore list.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-engine-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+
+      - name: Work out the change
+        run: node .github/scripts/python-release-bots.mjs engine-update
+
+      # A PR opened with GITHUB_TOKEN starts no checks, so it could never merge.
+      - name: Open or refresh the bot PR
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN }}
+        run: |
+          git add -A .changeset
+          body="Opened by .github/workflows/python-engine-update.yml. A person reviews and merges it; the next release ships it."
+          bash .github/scripts/local-harness-bot-pr.sh "$(jq -n --arg title "python: ship the current @mcpjam/sdk engine" --arg body "$body" '{branch: "bot/python-engine-update", $title, $body}')"

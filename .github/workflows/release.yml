@@ -55,6 +55,11 @@ on:
         required: false
         default: false
         type: boolean
+      python_ignore_deferred:
+        description: "Security fix only: publish a Python minor or major even while parity items are deferred"
+        required: false
+        default: false
+        type: boolean
       fresh_conformance:
         description: "Run the local harness conformance gate in this release, even when an earlier run has evidence for these inputs"
         required: false
@@ -343,7 +348,10 @@ jobs:
           DEPLOY_WEBAPP: ${{ inputs.deploy_webapp }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PYTHON_DEFERRED_FILE: ${{ runner.temp }}/python-deferred.json
+          PYTHON_IGNORE_DEFERRED: ${{ inputs.python_ignore_deferred }}
         run: |
+          (cd sdk && npx tsx scripts/list-deferred.ts "$PYTHON_DEFERRED_FILE")
           node .github/scripts/unpublished-versions.mjs --with-python > "$RUNNER_TEMP/unpublished.json"
           cat "$RUNNER_TEMP/unpublished.json"
           node .github/scripts/release-plan.mjs "$RUNNER_TEMP/unpublished.json"
@@ -1363,7 +1371,7 @@ jobs:
   # and were re-run shows green with nothing published. A run that stood down
   # (preflight skipped) shipped nothing on purpose and stays green.
   shipped:
-    needs: [preflight, publish-packages, finalize]
+    needs: [preflight, publish-packages, publish-python, finalize]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
@@ -1374,11 +1382,18 @@ jobs:
           PUBLISH_ANY: ${{ needs.preflight.outputs.publish_any }}
           DESKTOP_ONLY: ${{ needs.preflight.outputs.desktop_only }}
           PUBLISHED: ${{ needs.publish-packages.result }}
+          PUBLISH_PYTHON: ${{ needs.preflight.outputs.publish_python }}
+          PYTHON_PUBLISHED: ${{ needs.publish-python.result }}
           FINALIZED: ${{ needs.finalize.result }}
         run: |
           retry="To retry, use Retry release in Soundcheck (or dispatch release.yml). GitHub's \"Re-run failed jobs\" does not run the publish steps again."
           if [ "$PUBLISH_ANY" = "true" ] && [ "$PUBLISHED" != "success" ]; then
             echo "::error::Nothing reached npm: publish-packages was ${PUBLISHED}. $retry"
+            exit 1
+          fi
+          # A Python version the deferred hold kept back has publish_python=false: not due.
+          if [ "$PUBLISH_PYTHON" = "true" ] && [ "$PYTHON_PUBLISHED" != "success" ]; then
+            echo "::error::Nothing reached PyPI: publish-python was ${PYTHON_PUBLISHED}. $retry"
             exit 1
           fi
           if [ "$DESKTOP_ONLY" = "true" ] && [ "$FINALIZED" != "success" ]; then
