@@ -13,8 +13,14 @@ import type {
   PlatformSwarmRun,
   PlatformSwarmRunGoalRun,
   PlatformSwarmRunLaunch,
+  PlatformSwarmRunLaunched,
   PlatformSwarmRunLaunchGoal,
+  PlatformSwarmRunPlan,
 } from "@mcpjam/sdk/platform";
+import type {
+  SwarmLaunchPlanReply,
+  SwarmLaunchReply,
+} from "../../../shared/swarm-launch.js";
 
 // ── Backend shapes ──────────────────────────────────────────────────────────
 //
@@ -140,5 +146,45 @@ export function toOverviewSwarmRunDto(row: OverviewSwarmRunRow) {
     settled: row.settled,
     runIds: row.runIds,
     createdAt: row.createdAt,
+  };
+}
+
+/** A launch's 202, as `launch_swarm_run` and `resume_swarm_run` return it. */
+export function toSwarmLaunchReplyDto(
+  reply: SwarmLaunchReply,
+): PlatformSwarmRunLaunched {
+  return {
+    swarmRunId: reply.swarmRunId,
+    launch: toSwarmRunLaunchDto(reply.launch),
+    plan: reply.plan,
+    funding: reply.funding,
+  };
+}
+
+/** What `plan_swarm_run` returns: the plan in public names, and its funding. */
+export function toSwarmRunPlanDto({
+  plan,
+  funding,
+}: SwarmLaunchPlanReply): PlatformSwarmRunPlan {
+  return {
+    swarmId: plan.swarmId,
+    sourceSwarmRunId: plan.sourceSwarmRunId,
+    goals: plan.goals.map((goal) => ({
+      goalId: goal.goalId,
+      originalGoalId: goal.originalGoalId,
+      sourceRunId: goal.sourceRunId,
+      name: goal.name,
+      iterations: goal.sessionsPerTarget,
+      environmentIds: goal.environmentIds,
+      targetCount: goal.targetCount,
+      sessionCount: goal.sessionCount,
+    })),
+    problems: plan.problems.map((problem) => ({
+      goalId: problem.goalId,
+      code: problem.code,
+      message: problem.message,
+    })),
+    sessionTotal: plan.sessionTotal,
+    funding,
   };
 }

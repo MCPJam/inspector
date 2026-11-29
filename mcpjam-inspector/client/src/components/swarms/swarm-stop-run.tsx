@@ -4,10 +4,12 @@
  *
  * A wave is N journey-runs and the backend cancels ONE run per call, so the
  * hook fans out and reports what actually stopped; the button confirms first,
- * because a stop cannot be undone.
+ * because a stop cannot be undone. A swarm run started as one launch has its
+ * launch stopped first, so the launch starts no more goals while these stop.
  */
 import { useCallback, useState } from "react";
 import { useMutation } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import { Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -16,7 +18,7 @@ import {
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
 import { toast } from "@/lib/toast";
-import { convexErrMessage } from "@/lib/convex-error";
+import { convexErrMessage, convexErrorCode } from "@/lib/convex-error";
 import { SWARM_MUTATIONS } from "@/lib/swarm-api";
 
 /**
@@ -29,22 +31,36 @@ import { SWARM_MUTATIONS } from "@/lib/swarm-api";
  * the payload on `err.data` is the only reliable carrier.
  */
 export function isRunAlreadySettled(reason: unknown): boolean {
-  if (!reason || typeof reason !== "object" || !("data" in reason)) {
-    return false;
-  }
-  const data = (reason as { data: unknown }).data;
-  return (
-    !!data &&
-    typeof data === "object" &&
-    (data as { code?: unknown }).code === "CONFLICT"
-  );
+  return convexErrorCode(reason) === "CONFLICT";
+}
+
+/** Stops a launch's loop: it starts no more goals. */
+const stopLaunchRef = makeFunctionReference<
+  "mutation",
+  { projectId: string; runGroupId: string },
+  { ok: true; state: string }
+>("runGroupLaunches:stop");
+
+/** The swarm run whose launch a stop also stops. */
+export interface StopSwarmRunLaunch {
+  projectId: string;
+  swarmRunId: string;
 }
 
 /** What a stop did: cancelled something, found it all finished, or was refused. */
 export type StopSwarmRunOutcome = "stopped" | "settled" | "refused";
 
-export function useStopSwarmRun(runningRunIds: readonly string[]) {
+/** A refused stop whose error carried no words of its own. */
+const STOP_REFUSED = "Couldn't stop the run. Try stopping it again.";
+
+export function useStopSwarmRun(
+  runningRunIds: readonly string[],
+  launch?: StopSwarmRunLaunch | null,
+) {
   const cancelJourneyRun = useMutation(SWARM_MUTATIONS.cancelJourneyRun as any);
+  const stopLaunch = useMutation(stopLaunchRef);
+  const launchProjectId = launch?.projectId;
+  const launchSwarmRunId = launch?.swarmRunId;
   const [busy, setBusy] = useState(false);
   /** Local evidence for older servers that do not expose cancellation fields. */
   const [stoppedHere, setStoppedHere] = useState(false);
@@ -69,6 +85,20 @@ export function useStopSwarmRun(runningRunIds: readonly string[]) {
     if (runningRunIds.length === 0) return "settled";
     setBusy(true);
     try {
+      if (launchProjectId && launchSwarmRunId) {
+        try {
+          await stopLaunch({
+            projectId: launchProjectId,
+            runGroupId: launchSwarmRunId,
+          });
+        } catch (reason) {
+          // `not_found`: started goal by goal, there is no launch to stop.
+          if (convexErrorCode(reason) !== "not_found") {
+            toast.error(convexErrMessage(reason, STOP_REFUSED));
+            return "refused";
+          }
+        }
+      }
       const results = await Promise.allSettled(
         runningRunIds.map((runId) =>
           cancelJourneyRun({ journeyRunId: runId } as any),
@@ -89,7 +119,7 @@ export function useStopSwarmRun(runningRunIds: readonly string[]) {
       // and one goal genuinely refused, ordering these the other way reported
       // "already finished" and buried the failure the viewer has to act on.
       if (canceled === 0 && refused.length > 0) {
-        toast.error(convexErrMessage(refused[0], "Could not stop the run"));
+        toast.error(convexErrMessage(refused[0], STOP_REFUSED));
         return "refused";
       }
       if (canceled === 0) {
@@ -125,7 +155,13 @@ export function useStopSwarmRun(runningRunIds: readonly string[]) {
     } finally {
       setBusy(false);
     }
-  }, [cancelJourneyRun, runningRunIds]);
+  }, [
+    cancelJourneyRun,
+    launchProjectId,
+    launchSwarmRunId,
+    runningRunIds,
+    stopLaunch,
+  ]);
 
   return { stop, busy, stoppedHere, stoppedRunIds };
 }

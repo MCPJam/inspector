@@ -97,6 +97,7 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "get_swarm_run_insights",
   "get_swarm_run",
   "list_swarm_run_sessions",
+  "plan_swarm_run",
   "list_study_sessions",
   "get_study_session",
   "get_study_metrics",

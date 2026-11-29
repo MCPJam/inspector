@@ -211,6 +211,9 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   request_swarm_run_insights: "sandboxes",
   get_swarm_run: "sandboxes",
   list_swarm_run_sessions: "sandboxes",
+  plan_swarm_run: "sandboxes",
+  launch_swarm_run: "sandboxes",
+  resume_swarm_run: "sandboxes",
   publish_study: "sandboxes",
   list_study_sessions: "sandboxes",
   get_study_session: "sandboxes",
@@ -244,6 +247,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_goal_runs: null,
   get_goal_run: null,
   cancel_goal_run: null,
+  stop_swarm_run: null,
   list_studies: null,
   get_study: null,
   // Renames a study or sets who may open its link. The backend does not gate

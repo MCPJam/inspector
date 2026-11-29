@@ -262,6 +262,7 @@ describe("workspace tool catalog", () => {
       "list_goal_run_sessions",
       "get_swarm_run",
       "list_swarm_run_sessions",
+      "plan_swarm_run",
       "list_swarms",
       "get_swarm",
       "create_swarm",

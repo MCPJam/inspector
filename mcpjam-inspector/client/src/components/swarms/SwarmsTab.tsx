@@ -455,7 +455,7 @@ export function SwarmsTab({
   // Deliberately NOT gated on `viewMode`. It used to be, back when Personas was
   // the landing tab and the gate was a no-op; with Overview landing instead, a
   // gate would leave `selectedPersonaId` null on a fresh visit — and the agent
-  // bridge's `ui_launch_swarm_run` resolves journeys through `selectedPersona`,
+  // bridge's `ui_launch_goal_run` resolves journeys through `selectedPersona`,
   // so it would answer "Select a persona first" for journeys the user can see
   // listed in front of them. The Sessions tab is unaffected either way: its
   // persona filter is separate state (`sessionsPersonaFilter`) precisely so
@@ -578,7 +578,7 @@ export function SwarmsTab({
   const launchingRef = useRef<Set<string>>(new Set());
 
   // SINGLE per-journey launch coordinator, shared by BOTH the Run button
-  // (JourneyCard) and the agent's ui_launch_swarm_run. Sharing launchKeysRef +
+  // (JourneyCard) and the agent's ui_launch_goal_run. Sharing launchKeysRef +
   // launchingRef is what lets the backend dedupe a concurrent button-click and
   // agent-launch of the same journey into ONE paid run — two independent key
   // stores would each mint a key and spawn two runs. Throws LaunchJourneyRunError
@@ -590,7 +590,7 @@ export function SwarmsTab({
       /**
        * `swarmRunGroupId` groups this launch with its siblings. The create
        * flow mints ONE per wave and passes it for every journey; solo callers
-       * (Run, `ui_launch_swarm_run`) pass nothing and get a fresh
+       * (Run, `ui_launch_goal_run`) pass nothing and get a fresh
        * id — each of those launches exactly one journey, so a wave of one is
        * the correct grouping, and it retires the time heuristic for them too.
        */

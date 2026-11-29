@@ -31,7 +31,10 @@ import {
 } from "@/components/chat-v2/shared/model-selection";
 import { NewSwarmJudgeRow } from "./new-swarm-judge-row";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
+import type { PlannedGoal } from "@/shared/swarm-launch";
+import type { SwarmRerunRequest } from "./swarm-run-detail";
 
+/** A goal whose models need replacing, saved against its run. */
 export type RerunGoal = {
   runId: string;
   journeyRefId: string;
@@ -44,11 +47,19 @@ export type RerunGoal = {
   judgeConfig?: GoalJudgeConfig;
   problems: Array<{ dependency: string; label: string; reason: string }>;
 };
+
+/** A goal of the launch plan, with the config fields the dialog reads. */
+type PlannedRerunGoal = Omit<PlannedGoal, "config" | "judgeConfig"> & {
+  config: { personaModel?: string };
+  judgeConfig?: GoalJudgeConfig;
+};
+
+/** The plan Run again launches, so the dialog checks what will launch. */
 const planRef = makeFunctionReference<
   "query",
-  { projectId: string; runIds: string[] },
-  RerunGoal[]
->("swarmReruns:plan");
+  { projectId: string; source: { kind: "swarmRun"; swarmRunId: string } },
+  { goals: PlannedRerunGoal[] }
+>("swarmRuns:planSwarmLaunch");
 const saveRef = makeFunctionReference<
   "mutation",
   {
@@ -62,16 +73,57 @@ const saveRef = makeFunctionReference<
   string
 >("swarmReruns:save");
 
+/**
+ * A blocked goal the dialog can repair: a replacement is saved against the
+ * goal's run in the swarm run. A goal that never got a run is left to the
+ * launch, which refuses it with the reason.
+ */
+function repairable(goal: PlannedRerunGoal): RerunGoal | null {
+  if (goal.modelProblems.length === 0 || !goal.sourceRunId) return null;
+  return {
+    runId: goal.sourceRunId,
+    journeyRefId: goal.goalId,
+    name: goal.name,
+    updatedAt: goal.updatedAt,
+    hostIds: goal.hostIds,
+    ...(goal.serverAttachmentId
+      ? { serverAttachmentId: goal.serverAttachmentId }
+      : {}),
+    environmentIds: goal.environmentIds,
+    config: goal.config,
+    ...(goal.judgeConfig ? { judgeConfig: goal.judgeConfig } : {}),
+    problems: goal.modelProblems,
+  };
+}
+
+const firstRepairable = (goals: PlannedRerunGoal[]) =>
+  goals.map(repairable).find((goal) => goal !== null) ?? null;
+
 export function useSwarmRerunRepair(projectId: string | null) {
   const convex = useConvex();
   const [pending, setPending] = useState<{
     goal: RerunGoal;
     finish: (saved: boolean) => void;
   } | null>(null);
-  const prepare = async (runIds: string[]): Promise<string[] | null> => {
+  const prepare = async ({
+    swarmRunId,
+    journeyRefIds,
+  }: Pick<SwarmRerunRequest, "swarmRunId" | "journeyRefIds">): Promise<
+    string[] | null
+  > => {
     if (!projectId) throw new Error("Choose a project before running again.");
-    let goals = await convex.query(planRef, { projectId, runIds });
-    let blocked = goals.find((goal) => goal.problems.length > 0);
+    // A swarm run from before swarm run ids has no runs a plan can name; its
+    // launch is planned on the server, which refuses a blocked goal.
+    if (!swarmRunId) return journeyRefIds;
+    const plan = async () =>
+      (
+        await convex.query(planRef, {
+          projectId,
+          source: { kind: "swarmRun", swarmRunId },
+        })
+      ).goals;
+    let goals = await plan();
+    let blocked = firstRepairable(goals);
     while (blocked) {
       const goal = blocked;
       const saved = await new Promise<boolean>((finish) =>
@@ -79,10 +131,10 @@ export function useSwarmRerunRepair(projectId: string | null) {
       );
       setPending(null);
       if (!saved) return null;
-      goals = await convex.query(planRef, { projectId, runIds });
-      blocked = goals.find((next) => next.problems.length > 0);
+      goals = await plan();
+      blocked = firstRepairable(goals);
     }
-    return goals.map((goal) => goal.journeyRefId);
+    return goals.map((goal) => goal.goalId);
   };
   return {
     prepare,
@@ -109,7 +161,7 @@ export function RepairableSwarmRunDetail(
       <SwarmRunDetail
         {...props}
         onRunAgain={async (rerun) => {
-          const approved = await repair.prepare(rerun.runIds);
+          const approved = await repair.prepare(rerun);
           if (!approved) return { cancelled: true };
           return props.onRunAgain({ ...rerun, journeyRefIds: approved });
         }}

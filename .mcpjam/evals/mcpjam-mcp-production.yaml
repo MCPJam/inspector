@@ -730,7 +730,7 @@ cases:
             list_swarm_run_sessions, list_swarms,
             list_trace_destination_backfills,
             list_trace_destinations, list_user_testing_findings,
-            list_user_testing_sessions, read_server_resource,
+            list_user_testing_sessions, plan_swarm_run, read_server_resource,
             read_server_skill_file, resolve_project_environment,
             search_registry_directory, search_sessions, show_servers,
             validate_sandbox_image_blueprint, validate_server

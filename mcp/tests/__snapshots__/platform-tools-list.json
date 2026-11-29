@@ -1218,6 +1218,49 @@
     "spendNotice": false
   },
   {
+    "name": "plan_swarm_run",
+    "annotations": {
+      "title": "Plan an MCPJam swarm run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "launch_swarm_run",
+    "annotations": {
+      "title": "Launch an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
+  },
+  {
+    "name": "stop_swarm_run",
+    "annotations": {
+      "title": "Stop an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "resume_swarm_run",
+    "annotations": {
+      "title": "Resume an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
+  },
+  {
     "name": "list_swarms",
     "annotations": {
       "title": "List MCPJam swarm containers",
