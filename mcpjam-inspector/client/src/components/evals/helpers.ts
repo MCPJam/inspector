@@ -1449,14 +1449,14 @@ export function evalSandboxPhaseRefusal(
   if (withoutSandboxes.length > 0) {
     return {
       rule: "runner_without_sandboxes",
-      message: `This ${subject} has ${joinNeeds(withoutSandboxes)}, but this inspector can't run MCPJam cloud sandboxes.`,
+      message: `This ${subject} has ${joinNeeds(withoutSandboxes)}, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.`,
     };
   }
   const onThisMachine = runner.localRun ? agentBoxNeeds(config) : [];
   return onThisMachine.length > 0
     ? {
         rule: "local_run",
-        message: `This ${subject} has ${joinNeeds(onThisMachine)}, which can't run while its agent runs on this machine.`,
+        message: `This ${subject} has ${joinNeeds(onThisMachine)}, which can't run while its agent runs on this machine. Run it on MCPJam instead.`,
       }
     : null;
 }

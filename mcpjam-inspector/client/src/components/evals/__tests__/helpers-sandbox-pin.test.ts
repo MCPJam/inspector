@@ -76,7 +76,7 @@ describe("evalSandboxPhaseRefusal", () => {
     ).toEqual({
       rule: "runner_without_sandboxes",
       message:
-        "This suite has setup and cleanup scripts, but this inspector can't run MCPJam cloud sandboxes.",
+        "This suite has setup and cleanup scripts, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.",
     });
     expect(
       evalSandboxPhaseRefusal(
@@ -88,7 +88,7 @@ describe("evalSandboxPhaseRefusal", () => {
         { ephemeralCloudAvailable: false },
       )?.message,
     ).toBe(
-      "This suite has setup and cleanup scripts and Required code evaluators, but this inspector can't run MCPJam cloud sandboxes.",
+      "This suite has setup and cleanup scripts and Required code evaluators, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.",
     );
   });
 
@@ -119,7 +119,7 @@ describe("evalSandboxPhaseRefusal", () => {
     expect(refusal).toEqual({
       rule: "local_run",
       message:
-        "This run has iteration setup and cleanup scripts, which can't run while its agent runs on this machine.",
+        "This run has iteration setup and cleanup scripts, which can't run while its agent runs on this machine. Run it on MCPJam instead.",
     });
     // Run setup and cleanup get boxes of their own, so a local agent is fine.
     expect(
