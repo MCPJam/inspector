@@ -418,18 +418,15 @@ export function validateInputRequests(
 }
 
 /**
- * Validates a round's collected responses against its pending requests: every
- * pending key answered, no unexpected keys, and every *accepted* form
- * elicitation's content self-validated against its `requestedSchema`.
+ * Checks that a round's responses answer every pending request and nothing
+ * else. Runs before any form-schema selector, so a bad map is refused even
+ * while a selector would still be pending.
  */
-export function validateRoundResponses(
+export function checkResponseKeys(
   state: MrtrOperationState,
-  responses: InputResponses,
-  validateContent?: ElicitationContentValidator,
-  selectFormSchema?: ElicitationFormSchemaSelector
+  responses: InputResponses
 ): void {
-  const pending = state.pendingInputRequests;
-  const pendingKeys = Object.keys(pending);
+  const pendingKeys = Object.keys(state.pendingInputRequests);
   for (const key of pendingKeys) {
     // Own-property check: an untrusted server key such as `toString` /
     // `constructor` must count as missing unless the collector actually
@@ -447,7 +444,26 @@ export function validateRoundResponses(
       );
     }
   }
-  for (const key of pendingKeys) {
+}
+
+/** The schema an accepted form answer under `key` is validated against. */
+export type FormSchemaForKey = (
+  key: string,
+  params: Record<string, unknown> | undefined
+) => unknown;
+
+/**
+ * Validates every accepted form elicitation's content against the schema
+ * `schemaFor` names. Call `checkResponseKeys` first.
+ */
+export function validateResponseContent(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent: ElicitationContentValidator | undefined,
+  schemaFor: FormSchemaForKey
+): void {
+  const pending = state.pendingInputRequests;
+  for (const key of Object.keys(pending)) {
     const req = pending[key] as { method?: string; params?: Record<string, unknown> };
     const res = responses[key] as InputResponse & { action?: string; content?: unknown };
     if (req?.method !== "elicitation/create") {
@@ -457,9 +473,7 @@ export function validateRoundResponses(
     if (res?.action !== "accept") {
       continue;
     }
-    const requestedSchema = selectFormSchema
-      ? selectFormSchema(req.params)
-      : req.params?.requestedSchema;
+    const requestedSchema = schemaFor(key, req.params);
     if (isPromiseLike(requestedSchema)) {
       throw new MrtrInputValidationError(
         `The form-schema selector returned a promise for "${key}"; validateRoundResponses is synchronous, so resolve the schema first (executeInputRequiredLeg does).`
@@ -478,6 +492,23 @@ export function validateRoundResponses(
       );
     }
   }
+}
+
+/**
+ * Validates a round's collected responses against its pending requests: every
+ * pending key answered, no unexpected keys, and every *accepted* form
+ * elicitation's content self-validated against its `requestedSchema`.
+ */
+export function validateRoundResponses(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent?: ElicitationContentValidator,
+  selectFormSchema?: ElicitationFormSchemaSelector
+): void {
+  checkResponseKeys(state, responses);
+  validateResponseContent(state, responses, validateContent, (_key, params) =>
+    selectFormSchema ? selectFormSchema(params) : params?.requestedSchema
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -535,12 +566,14 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
 
   // Validate this round's responses before they leave the process.
   if (currentRoundResponses !== undefined) {
-    validateRoundResponses(
+    // Keys first, so a bad map is refused before any selector is awaited.
+    checkResponseKeys(state, currentRoundResponses);
+    validateResponseContent(
       state,
       currentRoundResponses,
       validateContent,
       selectFormSchema === undefined
-        ? undefined
+        ? (_key, params) => params?.requestedSchema
         : await resolveFormSchemas(
             state,
             currentRoundResponses,
