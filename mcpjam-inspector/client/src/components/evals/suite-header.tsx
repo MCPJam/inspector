@@ -320,6 +320,12 @@ export function SuiteHeader(props: SuiteHeaderProps) {
   const replayableLatestRun = replayEligibility.replayableLatestRun;
   const isReplayingLatestRun =
     replayableLatestRun != null && replayingRunId === replayableLatestRun._id;
+  // A replay runs the run's frozen config, so what only a new run of the suite
+  // needs doesn't gate it. Without a replay reason it takes the shared one.
+  const latestReplayDisabledReason =
+    evalReplayDisabledReason !== undefined
+      ? evalReplayDisabledReason
+      : evalRunsDisabledReason;
 
   if (isEditMode) {
     const nameValue = settingsDraftName?.value ?? suite.name;
@@ -977,7 +983,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                   replayableLatestRun
                     ? isReplayingLatestRun ||
                       !onReplayRun ||
-                      Boolean(evalRunsDisabledReason)
+                      Boolean(latestReplayDisabledReason)
                     : !canTriggerLiveRun ||
                       isRerunning ||
                       Boolean(evalRunsDisabledReason)
@@ -1003,8 +1009,8 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           </TooltipTrigger>
           <TooltipContent>
             {replayableLatestRun
-              ? evalRunsDisabledReason
-                ? evalRunsDisabledReason
+              ? latestReplayDisabledReason
+                ? latestReplayDisabledReason
                 : "Replay the latest CI run"
               : evalRunsDisabledReason
                 ? evalRunsDisabledReason
