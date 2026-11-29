@@ -199,7 +199,10 @@
     "pregenerate:eval-suite-schema": "npm run build -w @mcpjam/evaluators",
     "precheck:eval-suite-schema": "npm run build -w @mcpjam/evaluators",
     "pregenerate:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators",
-    "precheck:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators"
+    "precheck:eval-verdict-policy-schema": "npm run build -w @mcpjam/evaluators",
+    "build:driver": "npm run build -w @mcpjam/evaluators && npm run bundle:runtimes && tsup --config tsup.driver.config.ts",
+    "driver:protocol": "tsx scripts/emit-driver-protocol.ts",
+    "driver:protocol:check": "tsx scripts/emit-driver-protocol.ts --check"
   },
   "keywords": [
     "mcp",
