@@ -130,6 +130,17 @@ describe("tasks-invalid-task-id-rejected on the 2025-11-25 wire", () => {
     });
   });
 
+  it.each([
+    [-32602, "passed"],
+    [-32603, "failed"],
+  ] as const)("grades JSON-RPC error %i on HTTP 400 as %s", async (code, status) => {
+    const { result } = await run({
+      unknownTaskReplies: { "tasks/get": { code, httpStatus: 400 } },
+    });
+    expect(check(result).status).toBe(status);
+    expect(check(result).details?.get).toMatchObject({ outcome: "rejected", code });
+  });
+
   it("cannot run when a rate limiter answers instead (catalog T9.W2)", async () => {
     // HTTP 429 with a JSON-RPC body: what answered was the limit, not the
     // task lookup, so there is no verdict on the unknown id.

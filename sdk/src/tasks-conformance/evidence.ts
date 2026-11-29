@@ -1,3 +1,4 @@
+import { isJSONRPCErrorResponse, SdkHttpError } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
 import {
@@ -339,4 +340,29 @@ export interface InputRequiredLeg {
   answersProblem?: string;
   /** Result members beyond the envelope; a conforming ack has none. */
   ackVerdict?: ShapeVerdict;
+}
+
+/** The legacy HTTP client keeps a 400 reply in the transport error's body. */
+export function legacyHttp400RpcCode(
+  error: unknown,
+  sent: unknown[],
+  taskId: string
+): number | undefined {
+  if (
+    !(error instanceof SdkHttpError) ||
+    error.data.status !== 400 ||
+    typeof error.data.text !== "string"
+  ) return undefined;
+
+  let reply: unknown;
+  try {
+    reply = JSON.parse(error.data.text);
+  } catch {
+    return undefined;
+  }
+  if (!isJSONRPCErrorResponse(reply) || reply.id == null) return undefined;
+  const request = sent.filter(isRecord).filter(
+    (message) => isRecord(message.params) && message.params.taskId === taskId
+  ).at(-1);
+  return request?.id === reply.id ? reply.error.code : undefined;
 }

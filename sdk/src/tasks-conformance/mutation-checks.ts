@@ -457,7 +457,8 @@ async function legacyUnknownTaskIdResult(
   const probe = await operations.probeUnknownTaskIdLegacy(
     manager,
     serverId,
-    declaresCancel
+    declaresCancel,
+    context.sent
   );
   const detail = { probedTaskId: probe.taskId, ...probe.detail };
   const sent = probe.calls.filter((call) => call.outcome !== "not-declared");

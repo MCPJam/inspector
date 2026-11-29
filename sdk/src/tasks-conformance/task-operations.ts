@@ -21,6 +21,7 @@ import {
   TERMINAL_STATUSES,
   PARKED_INPUT_REQUIRED_POLLS,
   INVALID_PARAMS,
+  legacyHttp400RpcCode,
   LISTEN_PROBE_TIMEOUT_MS,
   UndeclaredProbe,
   findRawResult,
@@ -380,7 +381,8 @@ export class TaskOperations {
   async probeUnknownTaskIdLegacy(
     manager: MCPClientManager,
     serverId: string,
-    declaresCancel: boolean
+    declaresCancel: boolean,
+    sent: unknown[]
   ): Promise<{
     taskId: string;
     calls: Array<{
@@ -394,12 +396,14 @@ export class TaskOperations {
     const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
     const observe = async (call: () => Promise<unknown>) => {
       this.config.signal?.throwIfAborted();
+      const start = sent.length;
       try {
         await call();
         return { outcome: "answered" as const };
       } catch (error) {
         this.config.signal?.throwIfAborted();
-        const code = errorCode(error);
+        const code =
+          errorCode(error) ?? legacyHttp400RpcCode(error, sent.slice(start), taskId);
         return code === undefined
           ? { outcome: "local-failure" as const, message: errorMessage(error) }
           : { outcome: "rejected" as const, code, message: errorMessage(error) };
