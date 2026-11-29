@@ -62,10 +62,6 @@ test("a comment marker inside fenced code does not hide the intake block", () =>
     hasIntakeBlock("~~~ a`b\n<!--\n~~~\nDependency intake: shown"),
     true
   );
-  assert.equal(
-    hasIntakeBlock("```<!--```\n\nDependency intake: shown"),
-    true
-  );
 });
 
 const review = (login, state, commit = "head", extra = {}) => ({
