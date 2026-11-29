@@ -514,10 +514,9 @@ describe("notices", () => {
     expect(partial).not.toMatch(/retry|retrying/i);
   });
 
-  // New swarm launches every goal of a persona it reuses, so "launch them again"
-  // without saying which goals are left sends someone to relaunch the ones that
-  // already ran. The goals not started are named, a few at a time.
-  it("a partial 409 notice names the goals that were not started, and what New swarm will do with them", () => {
+  // Saying which goals are left, not only how many, keeps someone from
+  // relaunching the ones that already ran. They are named a few at a time.
+  it("a partial 409 notice names the goals that were not started", () => {
     const notice = fundingStoppedNotice({
       launched: 1,
       total: 3,
@@ -526,7 +525,6 @@ describe("notices", () => {
     expect(notice).toMatch(
       /Not started: Ana · Refund the charge; Ana · Cancel the plan\./,
     );
-    expect(notice).toMatch(/launches every goal of a persona it reuses/i);
     expect(notice).not.toContain("—");
   });
 

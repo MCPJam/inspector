@@ -3991,7 +3991,6 @@ describe("SwarmsTab — sponsored conversations in the launch", () => {
       /Launched 1 of 2 runs[\s\S]*Review the split in New swarm before launching the rest/i,
     );
     expect(notice).toHaveTextContent(/Not started: Ana · /);
-    expect(notice).toHaveTextContent(/launches every goal of a persona/i);
   });
 
   /** Two generated goals, both brand new: the first launch creates them. */

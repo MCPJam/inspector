@@ -355,9 +355,8 @@ export function fundingStoppedNotice(args: {
   launched: number;
   total: number;
   /**
-   * The goals that were not started, by label. New swarm launches every goal of a
-   * persona it reuses, so without them "launch them again" sends someone to
-   * relaunch the goals that already ran.
+   * The goals that were not started, by label, so the notice says which goals
+   * are left rather than only how many.
    */
   remaining?: readonly string[];
 }): string {
@@ -370,11 +369,7 @@ export function fundingStoppedNotice(args: {
             : ""
         }.`
       : "";
-  return `Launched ${args.launched} of ${args.total} runs.${notStarted} Review the split in New swarm before launching the rest.${
-    remaining.length > 0
-      ? " New swarm launches every goal of a persona it reuses."
-      : ""
-  }`;
+  return `Launched ${args.launched} of ${args.total} runs.${notStarted} Review the split in New swarm before launching the rest.`;
 }
 
 /** How many unstarted goals a notice names before it counts the rest. */
