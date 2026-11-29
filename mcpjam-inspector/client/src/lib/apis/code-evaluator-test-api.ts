@@ -107,7 +107,7 @@ export async function testCodeEvaluator(
     });
   } catch (error) {
     throw new CodeEvaluatorTestError(
-      "Couldn't reach the server to run the test. Check your connection, then run it again.",
+      "Couldn't reach the server to run the test. Check that the server is running, then run it again.",
       { cause: error },
     );
   }
