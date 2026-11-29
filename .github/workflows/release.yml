@@ -707,7 +707,7 @@ jobs:
   publish-python:
     needs: [preflight, verified]
     if: needs.preflight.outputs.publish_python == 'true' && needs.verified.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     environment: pypi
     permissions:
       contents: read
