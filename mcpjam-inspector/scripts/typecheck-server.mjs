@@ -122,9 +122,20 @@ function runTsc() {
   const tsc = createRequire(join(INSPECTOR, "package.json")).resolve(
     "typescript/bin/tsc",
   );
+  // The server program outgrew Node's default ~4 GB heap on 16 GB CI runners
+  // (tsc aborts "heap out of memory"); 8 GB still fits beside the rest of the
+  // job.
   const result = spawnSync(
     process.execPath,
-    [tsc, "--noEmit", "--pretty", "false", "-p", "server/tsconfig.json"],
+    [
+      "--max-old-space-size=8192",
+      tsc,
+      "--noEmit",
+      "--pretty",
+      "false",
+      "-p",
+      "server/tsconfig.json",
+    ],
     { cwd: INSPECTOR, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
   if (result.error) throw result.error;
