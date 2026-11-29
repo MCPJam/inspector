@@ -143,6 +143,31 @@ describe("describeSwarmAttemptFailure", () => {
     });
   });
 
+  it.each([
+    [
+      "spend_budget_reached",
+      "An owner or admin must raise the organization spend budget.",
+      "Ask an owner or admin to raise it.",
+    ],
+    [
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "Organization budget exceeded.",
+      "Ask an owner or admin to raise it.",
+    ],
+    [
+      "native_harness_trial_exhausted",
+      "This organization has used its 20 free native harness turns.",
+      "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ],
+  ])("gives a recovery specific to %s", (code, message, recovery) => {
+    const card = describeSwarmAttemptFailure(message, code, "Your provider");
+
+    expect(card.oneLine).toContain(recovery);
+    expect(card.oneLine).not.toMatch(/try running the session again|top up/i);
+    expect(card.rawMessage).toBe(message);
+    expect(card.rawCode).toBe(code);
+  });
+
   it("does not invent technical details for a missing error", () => {
     expect(
       describeSwarmAttemptFailure(null, null, "Your provider"),

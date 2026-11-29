@@ -83,6 +83,8 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   "generation/invalid_output": "ambiguous",
   "swarm/attempt_failed": "ambiguous",
   "swarm/app_view_replaced": "ambiguous",
+  "swarm/spend_budget_reached": "user_config",
+  "swarm/native_harness_trial_exhausted": "user_config",
   // --- The server answered, and the answer was the problem -----------------
   // This is a server-side error only when the wire evidence identifies the
   // server as the failing boundary. Keep protocol codes that can also be
@@ -1076,6 +1078,24 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ["The session tried to use tools from a view that closed or was replaced."],
     ["If the error keeps happening, share the error details with support."],
     "unknown-error",
+  ),
+  "swarm/spend_budget_reached": entry(
+    "swarm/spend_budget_reached",
+    "Couldn't run within the organization budget",
+    "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
+    ["The session would exceed the spend budget set by the organization."],
+    ["An owner or admin can raise the limit in Organization → Budget."],
+    "unknown-error",
+    "warning",
+  ),
+  "swarm/native_harness_trial_exhausted": entry(
+    "swarm/native_harness_trial_exhausted",
+    "Couldn't use the native harness",
+    "This organization has used its free native harness turns. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ["The organization has used every turn included in its native harness trial."],
+    ["Choose MCPJam Harness for the client to keep testing on the current plan."],
+    "unknown-error",
+    "warning",
   ),
 
   // --- Internal / unknown ---

@@ -9,12 +9,14 @@
  * catalog's so the card renders amber like every other quota failure.
  */
 import {
+  accountLimitCode,
   humanizeSwarmAttemptError,
   isAccountLimit,
   isBusyReservationRefusal,
   isDeclinedCardRefusal,
   isHeldCreditsRefusal,
 } from "@/shared/swarm-attempt-error";
+import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import {
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
@@ -279,6 +281,19 @@ export function describeSwarmAttemptFailure(
   if (isHeldCreditsRefusal(code, info.refusalReason, info.message)) {
     return {
       ...describeHeldCredits(info.message),
+      ...diagnostics,
+    };
+  }
+  const limitCode = accountLimitCode(info.message, code);
+  if (
+    limitCode === "spend_budget_reached" ||
+    code?.toLowerCase() === "organization_spend_budget_reached"
+  ) {
+    return { ...describeAsSlug("swarm/spend_budget_reached"), ...diagnostics };
+  }
+  if (limitCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE) {
+    return {
+      ...describeAsSlug("swarm/native_harness_trial_exhausted"),
       ...diagnostics,
     };
   }
