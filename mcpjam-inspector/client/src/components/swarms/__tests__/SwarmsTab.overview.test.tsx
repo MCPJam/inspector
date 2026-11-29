@@ -275,7 +275,6 @@ let overviewData: OverviewFixture | undefined = overview;
 /** The swarm run's launch, when a test gives it one. */
 let launchData: SwarmRunLaunch | null = null;
 /** The project's swarms, which name the swarm a swarm run was launched for. */
-let swarmsData: Array<{ _id: string; name: string }> | undefined;
 /** What `getSwarmRun` answers instead of the view made from the runs. */
 let swarmRunOverride:
   | ((swarmRunId: string) => SwarmRunView | null | undefined)
@@ -321,8 +320,6 @@ vi.mock("convex/react", () => ({
             ...overviewData,
           }
         );
-      case "swarms:listSwarms":
-        return swarmsData;
       case "swarmRuns:getSwarmRun": {
         const { swarmRunId } = args as { swarmRunId: string };
         if (swarmRunOverride) return swarmRunOverride(swarmRunId);
@@ -455,7 +452,6 @@ beforeEach(() => {
   launchJourneyRunMock.mockReset();
   launchSwarmRunMock.mockReset();
   resumeSwarmRunMock.mockReset();
-  swarmsData = undefined;
   mutationCalls.length = 0;
   mutationResult = () => ({});
   window.history.replaceState({}, "", "/swarms");
@@ -1813,6 +1809,7 @@ describe("Swarm run page and Overview — read from the server", () => {
         {
           swarmRunId: "sr_starting",
           swarmId: null,
+          swarmName: null,
           state: "launching",
           settled: false,
           runIds: [],
@@ -1843,6 +1840,7 @@ describe("Swarm run page and Overview — read from the server", () => {
         {
           swarmRunId: "sr_both",
           swarmId: null,
+          swarmName: null,
           state: "issues",
           settled: true,
           runIds: ["run-old", "run-1"],
@@ -1858,12 +1856,11 @@ describe("Swarm run page and Overview — read from the server", () => {
   });
 
   it("names an Overview swarm run for the swarm it was launched for", async () => {
-    swarmsData = [{ _id: "swarm-9", name: "Nightly checkout" }];
     overviewData = {
       ...overview,
       swarmRuns: overviewSwarmRuns(overview.runs).map((swarmRun) =>
         swarmRun.swarmRunId === "run-1"
-          ? { ...swarmRun, swarmId: "swarm-9" }
+          ? { ...swarmRun, swarmId: "swarm-9", swarmName: "Nightly checkout" }
           : swarmRun,
       ),
     };
@@ -1877,7 +1874,6 @@ describe("Swarm run page and Overview — read from the server", () => {
   });
 
   it("keeps the name its runs carry for a swarm run with no swarm to name", async () => {
-    swarmsData = [{ _id: "swarm-9", name: "Nightly checkout" }];
     renderTab();
     await screen.findByTestId("swarm-overview-runs");
     expect(within(waveRow("run-1")).getByText("Review refund flow")).toBeTruthy();

@@ -60,6 +60,7 @@ export function overviewSwarmRuns(
       return {
         swarmRunId,
         swarmId: null,
+        swarmName: null,
         state,
         settled: state !== "running" && state !== "stopping",
         runIds: ordered.map((run) => run.runId),

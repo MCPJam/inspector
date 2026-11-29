@@ -80,6 +80,7 @@ describe("overviewWaves", () => {
       {
         swarmRunId: "sr_new",
         swarmId: "swarm-1",
+        swarmName: "Nightly",
         state: "running",
         settled: false,
         runIds: ["run-2"],
@@ -88,6 +89,7 @@ describe("overviewWaves", () => {
       {
         swarmRunId: "sr_starting",
         swarmId: null,
+        swarmName: null,
         state: "launching",
         settled: false,
         runIds: [],
@@ -96,6 +98,7 @@ describe("overviewWaves", () => {
       {
         swarmRunId: "run-1",
         swarmId: "swarm-gone",
+        swarmName: null,
         state: "complete",
         settled: true,
         runIds: ["run-1"],
@@ -113,7 +116,7 @@ describe("overviewWaves", () => {
   };
 
   it("makes one wave per swarm run, in the server's order", () => {
-    const waves = overviewWaves(overview, new Map());
+    const waves = overviewWaves(overview);
     expect(waves.map((w) => [w.waveId, w.state, w.runs.length])).toEqual([
       ["sr_new", "running", 1],
       ["sr_starting", "launching", 0],
@@ -121,10 +124,10 @@ describe("overviewWaves", () => {
     ]);
   });
 
-  it("names a wave for the swarm its launch was for, and only one it can find", () => {
-    const waves = overviewWaves(overview, new Map([["swarm-1", "Nightly"]]));
+  it("names a wave for the swarm its launch was for, and only one the server named", () => {
+    const waves = overviewWaves(overview);
     expect(waves[0]!.swarmName).toBe("Nightly");
-    // No swarm id, and a swarm id with no name: the name its runs carry stays.
+    // No swarm id, and a swarm with no name: the name its runs carry stays.
     expect(waves[1]).not.toHaveProperty("swarmName");
     expect(waves[2]).not.toHaveProperty("swarmName");
   });

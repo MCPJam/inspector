@@ -45,19 +45,15 @@ export function swarmRunWave(
 
 /**
  * The Overview's swarm runs as waves, newest first. A swarm run launched for a
- * swarm is named for it; `swarmNames` maps swarm ids to names. One without
- * a name there keeps the name its runs carry.
+ * swarm is named for it; one without a name keeps the name its runs carry.
  */
-export function overviewWaves(
-  overview: SwarmOverview,
-  swarmNames: ReadonlyMap<string, string>,
-): SwarmWave[] {
+export function overviewWaves(overview: SwarmOverview): SwarmWave[] {
   return overview.swarmRuns.map((swarmRun) =>
     swarmRunWave(
       swarmRun,
       swarmRun.runIds,
       overview.runs,
-      swarmRun.swarmId ? swarmNames.get(swarmRun.swarmId) : undefined,
+      swarmRun.swarmName,
     ),
   );
 }

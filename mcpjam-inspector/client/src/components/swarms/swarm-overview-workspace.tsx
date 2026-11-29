@@ -28,7 +28,6 @@ import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
 import { overviewWaves } from "./swarm-run-wave";
-import { useSwarmNames } from "./use-swarm-names";
 import {
   findingName,
   waveClientNames,
@@ -86,10 +85,9 @@ function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onO
     overviewQuery,
     shouldQueryProjectId(projectId) && projectId ? { projectId } : "skip",
   );
-  const swarmNames = useSwarmNames(projectId);
   const waves = useMemo(
-    () => (overview ? overviewWaves(overview, swarmNames) : []),
-    [overview, swarmNames],
+    () => (overview ? overviewWaves(overview) : []),
+    [overview],
   );
 
   if (!projectId || !overview || !personas)

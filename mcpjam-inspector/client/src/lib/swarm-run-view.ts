@@ -97,6 +97,8 @@ export interface SwarmOverviewSwarmRun {
   swarmRunId: string;
   /** The swarm the launch was for; null for a run launched goal by goal. */
   swarmId: string | null;
+  /** That swarm's name; null for no swarm, or one without a name. */
+  swarmName: string | null;
   state: SwarmRunState;
   settled: boolean;
   /** Oldest first; empty while a launch has started no goal run. */

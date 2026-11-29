@@ -102,11 +102,6 @@ export const SWARM_QUERIES = {
    * reload shows how far the server got. See {@link SwarmRunLaunchView}.
    */
   getSwarmRun: "swarmRuns:getSwarmRun",
-  /**
-   * The project's swarms, to name the swarm an Overview swarm run was launched
-   * for from its `swarmId`.
-   */
-  listSwarms: "swarms:listSwarms",
 } as const;
 
 // ── Convex mutation names (string-keyed writes) ─────────────────────────────
