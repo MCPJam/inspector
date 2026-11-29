@@ -268,6 +268,13 @@ class EvalTest(EvalTestMethods):
         self._config = config
         self._adapter = _adapter
 
+    @property
+    def name(self) -> str:
+        """The test's name, from its config."""
+        if isinstance(self._config, Mapping):
+            return str(self._config.get("name", ""))
+        return self._config.name
+
     def _new_params(self) -> dict[str, Any]:
         config = coerce(self._config, (EvalTestConfig,))
         config["execute"] = (self._adapter or self._adapt)(config["execute"])
@@ -306,6 +313,23 @@ class EvalSuite(EvalSuiteMethods):
     ) -> None:
         super().__init__(driver=driver)
         self._config = config
+        self._tests: list[EvalTest] = []
 
     def _new_params(self) -> dict[str, Any]:
         return {"config": coerce(self._config, (EvalSuiteConfig,)) if self._config else None}
+
+    async def add(self, test: Remote) -> Any:
+        result = await super().add(test)
+        if isinstance(test, EvalTest):
+            self._tests.append(test)
+        return result
+
+    def get(self, name: str) -> EvalTest | None:
+        """The test added under ``name``, or None."""
+        return next((test for test in self._tests if test.name == name), None)
+
+    def get_all(self) -> list[EvalTest]:
+        return list(self._tests)
+
+    def size(self) -> int:
+        return len(self._tests)

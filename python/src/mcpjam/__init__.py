@@ -20,12 +20,14 @@ from ._api import (
 )
 from ._generated.protocol import (
     CustomProvider,
+    EvalExpectedToolCall,
     EvalMatchOptions,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
     EvalTestRunOptions,
     EvalToolCall,
+    EvaluatorDefinition,
     HostRunnerConfig,
     HostRunnerOptions,
     HttpServerConfig,
@@ -33,8 +35,10 @@ from ._generated.protocol import (
     MCPClientManagerOptions,
     PromptOptions,
     PromptResultData,
+    ReportedMeasurement,
     RequestOptions,
     RetryPolicy,
+    RunEvaluator,
     StdioServerConfig,
     StopCondition,
     TokenUsage,
@@ -65,6 +69,7 @@ from ._runtime.errors import (
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
 from .elicitation import select_elicitation_form_schema
+from .evaluators import assertion, evaluator, judge
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 from .results import assert_call_tool_result, is_call_tool_result
 from .validators import (
@@ -95,6 +100,7 @@ __all__ = [
     "DriverTimeoutError",
     "EngineError",
     "EvalExecutionContext",
+    "EvalExpectedToolCall",
     "EvalMatchOptions",
     "EvalSuite",
     "EvalSuiteConfig",
@@ -103,6 +109,7 @@ __all__ = [
     "EvalTestConfig",
     "EvalTestRunOptions",
     "EvalToolCall",
+    "EvaluatorDefinition",
     "HandleNotFoundError",
     "HostExecutor",
     "HostRunner",
@@ -122,8 +129,10 @@ __all__ = [
     "PromptResult",
     "PromptResultData",
     "ProtocolMismatchError",
+    "ReportedMeasurement",
     "RequestOptions",
     "RetryPolicy",
+    "RunEvaluator",
     "StdioServerConfig",
     "StopCondition",
     "TokenUsage",
@@ -131,11 +140,14 @@ __all__ = [
     "ToolList",
     "__version__",
     "assert_call_tool_result",
+    "assertion",
     "close",
     "create_custom_provider",
     "evaluate_tool_calls",
+    "evaluator",
     "has_tool_call",
     "is_call_tool_result",
+    "judge",
     "match_any_tool_call",
     "match_no_tool_calls",
     "match_tool_argument",

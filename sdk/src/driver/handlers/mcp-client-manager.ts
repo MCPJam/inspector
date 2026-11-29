@@ -13,29 +13,11 @@ import type {
   MethodHandlers,
   MethodParams,
 } from "../context.js";
-import type { CallbackRef } from "../protocol/common.js";
 import type { mcpClientManagerMethods } from "../protocol/mcp-client-manager.js";
+import { notifier } from "./notify.js";
 import { serverConfigFromWire } from "./server-config.js";
 
 const KIND = "MCPClientManager";
-
-/**
- * An engine hook the engine never waits on (a logger), backed by a client
- * callback. A failed callback is reported on stderr, which the client shows.
- */
-function notifier(
-  ctx: DriverContext,
-  ref: CallbackRef,
-  name: string
-): (event: unknown) => void {
-  const call = ctx.callback(ref);
-  return (event) => {
-    call(event).catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      console.error(`mcpjam driver: the ${name} callback failed: ${reason}`);
-    });
-  };
-}
 
 type ManagerOptionParams = NonNullable<
   MethodParams<"MCPClientManager.new">["options"]

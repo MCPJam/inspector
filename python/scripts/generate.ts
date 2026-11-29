@@ -18,6 +18,7 @@ type Schema = {
   enum?: unknown[];
   const?: unknown;
   anyOf?: Schema[];
+  oneOf?: Schema[];
   items?: Schema;
   properties?: Record<string, Schema>;
   required?: string[];
@@ -42,7 +43,7 @@ const PYTHON_RESERVED = new Set([
   "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
   "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
   "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
-  "self", "copy", "dict", "json", "schema", "validate",
+  "self", "copy", "dict", "json", "list", "schema", "validate",
 ]);
 
 // Pydantic rejects field names with a leading underscore, so MCP's `_meta`
@@ -74,15 +75,35 @@ function pyLiteral(value: unknown): string {
   return String(value);
 }
 
+/** Union aliases emitted for named discriminated unions, by name. */
+const unionAliases = new Map<string, string>();
+
+/**
+ * A discriminated union (zod's `discriminatedUnion` emits `oneOf`): one model
+ * per variant, named from its literal discriminator (`kind: "judge"` gives
+ * `<Name>Judge`), plus a `<Name>` alias for the union.
+ */
+function unionOf(name: string, variants: Schema[]): string {
+  const parts = variants.map((variant, index) => {
+    const literal = Object.values(variant.properties ?? {}).find((prop) => typeof prop.const === "string")?.const;
+    return typeOf(variant, `${name}${typeof literal === "string" ? pascal(literal) : index}`);
+  });
+  unionAliases.set(name, `${name} = ${parts.join(" | ")}`);
+  return name;
+}
+
 /** The Python annotation for a schema, emitting models as needed. */
 function typeOf(schema: Schema, nameHint: string): string {
   if (schema.$ref) {
     const name = refName(schema.$ref);
     if (name === HANDLE) return "Remote";
     if (name === CALLBACK) return "Callable[..., Any]";
-    emitModel(name, defs[name] ?? {});
+    const target = defs[name] ?? {};
+    if (target.oneOf) return unionOf(name, target.oneOf);
+    emitModel(name, target);
     return name;
   }
+  if (schema.oneOf) return unionOf(nameHint, schema.oneOf);
   if (schema.anyOf) {
     const parts = [...new Set(schema.anyOf.map((s, i) => typeOf(s, `${nameHint}${i}`)))];
     return parts.join(" | ");
@@ -245,6 +266,7 @@ function emitMethods(protocol: Protocol): string[] {
 export function generate(protocol: Protocol): string {
   models.clear();
   modelOrder.length = 0;
+  unionAliases.clear();
   defs = {};
   const methodClasses = emitMethods(protocol);
   return [
@@ -268,6 +290,7 @@ export function generate(protocol: Protocol): string {
     "",
     "",
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
+    ...[...unionAliases.values()].map((alias) => `${alias}\n\n`),
     ...methodClasses.map((source) => `${source}\n\n`),
     "#: The module-level functions above; the sync API mirrors each one.",
     `FUNCTIONS = (${functionNames.map((name) => JSON.stringify(name)).join(", ")}${functionNames.length === 1 ? "," : ""})`,
