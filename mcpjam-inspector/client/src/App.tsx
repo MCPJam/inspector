@@ -7,6 +7,7 @@ import { projectTransitionRecovery } from "./lib/auth/project-transition-recover
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
 import { useCurrentPathname } from "./lib/app-navigation";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
 import { SettingsNavigation } from "./components/settings/SettingsNavigation";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -3179,6 +3180,7 @@ export default function App() {
     barePathname === routePaths.conformanceShared ||
     barePathname.startsWith(`${routePaths.conformanceShared}/`);
   const isCaniuseSite =
+    (barePathname === "/" && isCaniuseLandingHost(window.location.hostname)) ||
     barePathname === routePaths.caniuseCompare ||
     barePathname === routePaths.capabilities ||
     barePathname.startsWith(`${routePaths.capabilities}/`);

@@ -46,7 +46,7 @@ export function isCaniuseLandingHost(hostname: string): boolean {
  * banner on a page that never needed an identity.
  *
  * Keyed on the HOST, not the path. Everything caniuse.dev is routed to serve
- * is that public document — its root redirects to the compare table and
+ * is that public document — its root is the compare table and
  * `/capabilities/<slug>` is the same catalog — while the surfaces that do
  * need a guest (the score runner, the benchmark, shared results) live on
  * other domains. A path check would only restate `isBareCaniuseRoute`, which
