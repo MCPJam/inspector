@@ -722,6 +722,7 @@ function mergeStreams(
 const COMPLETION_TOAST_DWELL_MS = 1800;
 
 export function NewSwarmRunningStep({
+  projectId,
   organizationId,
   runs,
   fallbackColumns,
@@ -734,10 +735,13 @@ export function NewSwarmRunningStep({
   onLeave,
   onOpenSession,
   onRunsComplete,
+  swarmRunId,
 }: {
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
+  /** The swarm run whose server launch a stop also stops, once the reply names it. */
+  swarmRunId?: string | null;
   /** The launch request is waiting for its answer: nothing can be left yet. */
   launching?: boolean;
   /**
@@ -989,7 +993,10 @@ export function NewSwarmRunningStep({
     stop: stopRun,
     busy: stopBusy,
     stoppedRunIds,
-  } = useStopSwarmRun(runningRunIds);
+  } = useStopSwarmRun(
+    runningRunIds,
+    swarmRunId ? { projectId, swarmRunId } : null,
+  );
   /**
    * Set on confirm, before the cancel resolves. Convex can deliver the
    * now-terminal run rows ahead of the mutation's own result, so waiting for
@@ -1381,11 +1388,17 @@ export function NewSwarmRunningStep({
                         })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
-                    {/* Not while goals are still starting: a stop cancels the
-                        runs started so far, and the launch would start more. */}
-                    {allTerminal || startingGoals ? null : (
+                    {/* While goals are still starting a stop also stops the
+                        launch, so it starts no more. Not before the reply:
+                        there is nothing to stop yet. */}
+                    {allTerminal || launching ? null : (
                       <StopSwarmRunButton
-                        runningCount={runningRunIds.length}
+                        // A launch still starting goals can be stopped with
+                        // no run running.
+                        runningCount={
+                          runningRunIds.length ||
+                          (startingGoals && swarmRunId ? 1 : 0)
+                        }
                         busy={stopBusy}
                         onConfirm={() => {
                           stopRequestedRef.current = true;

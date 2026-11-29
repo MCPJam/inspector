@@ -2162,6 +2162,7 @@ export function NewSwarmCreateFlow({
             onLeave={leaveRunning}
             onOpenSession={openRunningSession}
             onRunsComplete={() => setRunsComplete(true)}
+            swarmRunId={serverLaunch?.swarmRunId ?? null}
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep

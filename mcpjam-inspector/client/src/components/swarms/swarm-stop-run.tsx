@@ -82,7 +82,10 @@ export function useStopSwarmRun(
    * over a goal that COMPLETED, which the backend calls materially wrong.
    */
   const stop = useCallback(async (): Promise<StopSwarmRunOutcome> => {
-    if (runningRunIds.length === 0) return "settled";
+    // A launch still starting goals has something to stop with no run running.
+    if (runningRunIds.length === 0 && !(launchProjectId && launchSwarmRunId)) {
+      return "settled";
+    }
     setBusy(true);
     try {
       if (launchProjectId && launchSwarmRunId) {
@@ -98,6 +101,11 @@ export function useStopSwarmRun(
             return "refused";
           }
         }
+      }
+      if (runningRunIds.length === 0) {
+        setStoppedHere(true);
+        toast.success("Launch stopped");
+        return "stopped";
       }
       const results = await Promise.allSettled(
         runningRunIds.map((runId) =>
