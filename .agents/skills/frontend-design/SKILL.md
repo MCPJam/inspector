@@ -6,12 +6,14 @@ description: Forward UI work to the canonical frontend-design skill in mcpjam-ba
 # Frontend design
 
 For every UI change, first read the canonical [frontend-design skill in
-`MCPJam/mcpjam-backend`](https://github.com/MCPJam/mcpjam-backend/blob/3310d93ca5c6852c0e0959253ff867af1d53cd1f/.agents/skills/frontend-design/SKILL.md).
+`MCPJam/mcpjam-backend`](https://github.com/MCPJam/mcpjam-backend/blob/main/.agents/skills/frontend-design/SKILL.md).
 
-In a backend checkout, the source path is
-`mcpjam-backend/.agents/skills/frontend-design/SKILL.md` (or
-`../mcpjam-backend/.agents/skills/frontend-design/SKILL.md` when the repositories
-are sibling checkouts).
+Until [backend PR #2903](https://github.com/MCPJam/mcpjam-backend/pull/2903)
+merges, read the source at that PR's current revision:
+[frontend-design from the PR branch](https://github.com/MCPJam/mcpjam-backend/blob/devin/1795976774-shared-product-engineering-workflow/.agents/skills/frontend-design/SKILL.md).
+
+After verifying the checkout's remote is `MCPJam/mcpjam-backend`, read
+`.agents/skills/frontend-design/SKILL.md` relative to that checkout's root.
 
 This file is only a pointer, not complete guidance. Read the full source before
 making design decisions, and follow its MCPJam application note together with the
