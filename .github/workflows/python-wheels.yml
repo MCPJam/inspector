@@ -109,5 +109,6 @@ jobs:
       - name: Run one case with the bundled Node
         working-directory: ${{ runner.temp }}
         run: |
-          engine="$(node -p "require('$GITHUB_WORKSPACE/sdk/package.json').version")"
+          # The path goes in as an argument: inside a JS string, Windows backslashes become escapes.
+          engine="$(node -p "require(process.argv[1]).version" "$GITHUB_WORKSPACE/sdk/package.json")"
           "$SMOKE_PYTHON" "$GITHUB_WORKSPACE/python/scripts/smoke_wheel.py" --engine-version "$engine"
