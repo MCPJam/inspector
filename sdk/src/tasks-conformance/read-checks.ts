@@ -73,9 +73,16 @@ export async function runReadChecks(context: TaskCheckContext) {
     } else if (!finalTask) {
       checks.push(noTask("tasks-ttl-shape"));
     } else {
-      const warnings = [...new Set(observed.flatMap((result) => result.warnings))];
+      const warnings = [
+        ...new Set(observed.flatMap((result) => result.warnings)),
+      ];
       checks.push(
-        passed("tasks-ttl-shape", Date.now() - stepStartedAt, undefined, warnings)
+        passed(
+          "tasks-ttl-shape",
+          Date.now() - stepStartedAt,
+          undefined,
+          warnings
+        )
       );
     }
   }

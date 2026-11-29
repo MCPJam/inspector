@@ -135,7 +135,9 @@ async function serveParkedTask(options: {
     status,
     createdAt: "2026-07-27T00:00:00Z",
     lastUpdatedAt: "2026-07-27T00:00:00Z",
-    ...(omitTtl || options.omitTtl === "all" ? {} : { ttl: "ttl" in options ? options.ttl : 60_000 }),
+    ...(omitTtl || options.omitTtl === "all"
+      ? {}
+      : { ttl: "ttl" in options ? options.ttl : 60_000 }),
     pollInterval:
       status === "input_required" && "parkedPollInterval" in options
         ? options.parkedPollInterval
@@ -964,21 +966,24 @@ describe("tasks-ttl-shape on the 2025-11-25 wire", () => {
 
 describe("tasks-ttl-shape when the 2025-11-25 task has no ttl", () => {
   // schema/2025-11-25/schema.json lists `ttl` in Task's `required`.
-  it.each(["all", "creation", "first poll"] as const)("fails when ttl is missing from %s", async (omitTtl) => {
-    const fixture = await serveParkedTask({
-      onResult: "hold",
-      neverParks: true,
-      omitTtl,
-    });
-    const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
+  it.each(["all", "creation", "first poll"] as const)(
+    "fails when ttl is missing from %s",
+    async (omitTtl) => {
+      const fixture = await serveParkedTask({
+        onResult: "hold",
+        neverParks: true,
+        omitTtl,
+      });
+      const result = await run(fixture, { checkIds: ["tasks-ttl-shape"] });
 
-    expect(check(result, "tasks-ttl-shape")).toMatchObject({
-      status: "failed",
-      details: {
-        violations: [
-          "legacy task ttl is required (a number, or null for unlimited)",
-        ],
-      },
-    });
-  });
+      expect(check(result, "tasks-ttl-shape")).toMatchObject({
+        status: "failed",
+        details: {
+          violations: [
+            "legacy task ttl is required (a number, or null for unlimited)",
+          ],
+        },
+      });
+    }
+  );
 });
