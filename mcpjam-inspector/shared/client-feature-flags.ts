@@ -3,9 +3,8 @@
  * exactly these keys on the server and hands the values to posthog-js as its
  * bootstrap; a key missing here never reaches the client, so its UI stays off.
  *
- * Adding a flag read in client code means adding its key here —
- * client/src/lib/__tests__/feature-flag-allowlist-ratchet.test.ts fails until
- * the two match. (MJ-015)
+ * Client code reads flags through client/src/lib/feature-flags.ts, whose key
+ * type is this list, so reading an unlisted key fails typecheck. (MJ-015)
  */
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
