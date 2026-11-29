@@ -2,7 +2,9 @@ import { z } from "zod";
 
 import type { EvalSuiteClientOptions } from "../../saved-client-runner.js";
 import type {
+  McpjamInferenceConnection,
   RunSuiteFileOptions,
+  SuiteFileInferenceOptions,
   SuiteFileServerBinding,
 } from "../../suite-file-run/types.js";
 import {
@@ -23,22 +25,50 @@ type _BindingKeys = Expect<
   KeysCovered<z.infer<typeof binding>, SuiteFileServerBinding, never>
 >;
 
+/**
+ * What `resolveMcpjam` answers. `getAuth` is a callback too: the client
+ * returns a function, which crosses as a callback reference.
+ */
+export const mcpjamConnection = z
+  .object({
+    baseUrl: z.string(),
+    projectId: z.string(),
+    getAuth: callbackRef,
+    headers: z.record(z.string(), z.string()).optional(),
+  })
+  .strict();
+
+type _ConnectionKeys = Expect<
+  KeysCovered<
+    z.infer<typeof mcpjamConnection>,
+    McpjamInferenceConnection,
+    never
+  >
+>;
+
+const inference = z
+  .object({
+    mode: z.enum(["auto", "byok", "mcpjam"]).optional(),
+    providerKeys: z.record(z.string(), z.string()).optional(),
+    baseUrls: z.record(z.string(), z.string()).optional(),
+    /**
+     * Called before every run; answers the MCPJam connection for hosted
+     * inference. With no resolver, a run can use BYOK only.
+     */
+    resolveMcpjam: callbackRef.optional(),
+  })
+  .strict()
+  .meta({ id: "SuiteFileInferenceOptions" });
+
+type _InferenceKeys = Expect<
+  KeysCovered<z.infer<typeof inference>, SuiteFileInferenceOptions, never>
+>;
+
 export const runSuiteFileOptions = z
   .object({
     servers: z.record(z.string(), binding),
     caseIds: z.array(z.string()).optional(),
-    /**
-     * `resolveMcpjam` stays out: it answers with a JavaScript `getAuth`
-     * function. MCPJam identity comes from `MCPJAM_API_KEY`, as for the CLI.
-     */
-    inference: z
-      .object({
-        mode: z.enum(["auto", "byok", "mcpjam"]).optional(),
-        providerKeys: z.record(z.string(), z.string()).optional(),
-        baseUrls: z.record(z.string(), z.string()).optional(),
-      })
-      .strict()
-      .meta({ id: "SuiteFileInferenceOptions" }),
+    inference,
     hostTemplateId: z.string().optional(),
     importApprovals: z
       .array(z.object({ caseId: z.string(), reason: z.string() }).strict())
@@ -130,6 +160,8 @@ export const suiteFileMethods = {
 /** Compile-time drift checks; see `KeysCovered`. */
 export type SuiteFileDriftChecks = [
   _BindingKeys,
+  _ConnectionKeys,
+  _InferenceKeys,
   _RunSuiteFileKeys,
   _ClientKeys,
 ];

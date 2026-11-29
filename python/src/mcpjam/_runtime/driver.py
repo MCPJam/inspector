@@ -15,10 +15,10 @@ import json
 import os
 import sys
 import threading
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import Future
 from importlib import metadata
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from .callbacks import CallbackRegistry, Origin
 from .errors import ConnectionClosedError, DriverExitedError, DriverTimeoutError, error_from_rpc
@@ -208,7 +208,7 @@ class Driver:
             cause = self._origins.get(caused_by) if isinstance(caused_by, int) else None
             args: list[Any] = params.get("args") or []
             result = await self.callbacks.invoke(str(params["callbackId"]), args, cause)
-            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": result}
+            reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": self._refs(result)}
         except Exception as error:  # noqa: BLE001 - every failure goes back to the driver as an RPC error
             name = type(error).__name__
             reply = {
@@ -218,6 +218,17 @@ class Driver:
             }
         with contextlib.suppress(ConnectionClosedError, OSError, RuntimeError):
             self._send(reply)
+
+    def _refs(self, value: Any) -> Any:
+        """A callback's answer, with any function in it registered as a
+        callback, as ``resolve_mcpjam`` answers with ``get_auth``."""
+        if isinstance(value, Mapping):
+            return {str(key): self._refs(item) for key, item in cast(Mapping[Any, Any], value).items()}
+        if isinstance(value, (list, tuple)):
+            return [self._refs(item) for item in cast(Sequence[Any], value)]
+        if callable(value):
+            return self.callbacks.register(value)
+        return value
 
     # ---------------------------------------------------------------- closing
 

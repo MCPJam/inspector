@@ -3,18 +3,21 @@
 ``run_suite_file`` runs a suite file the way ``mcpjam test`` does and returns
 its result as data, except ``result["report"]``: a ``StructuredRunReport``
 the engine keeps, which the ``render_*`` functions turn into JSON, JUnit XML,
-HTML or a summary. MCPJam identity comes from ``MCPJAM_API_KEY``.
+HTML or a summary. MCPJam identity comes from ``MCPJAM_API_KEY``; hosted
+inference needs ``inference["resolve_mcpjam"]``.
 """
 
 from __future__ import annotations
 
+import inspect
 import secrets
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from ._generated.protocol import RunSuiteFileOptions, StructuredRunReportMethods
 from ._generated.protocol import run_suite_file as _run_suite_file
 from ._runtime.driver import Driver
+from ._runtime.remote import coerce
 
 #: ``mintCaseId``'s alphabet: 64 URL-safe characters, indexed by a byte's low 6 bits.
 _ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -30,9 +33,52 @@ class StructuredRunReport(StructuredRunReportMethods):
         self.data = dict(data)
 
 
+def _connection(answer: object) -> dict[str, Any]:
+    """``resolve_mcpjam``'s answer in wire form, from snake_case or camelCase keys."""
+    if not isinstance(answer, Mapping):
+        raise TypeError("resolve_mcpjam must return a dict with base_url, project_id and get_auth.")
+    given = cast(Mapping[str, Any], answer)
+
+    def field(snake: str, camel: str) -> Any:
+        return given.get(snake, given.get(camel))
+
+    get_auth = field("get_auth", "getAuth")
+    if not callable(get_auth):
+        raise TypeError("resolve_mcpjam's get_auth must be a function that returns the current API key.")
+    connection = {"baseUrl": field("base_url", "baseUrl"), "projectId": field("project_id", "projectId")}
+    headers = given.get("headers")
+    return {**connection, "getAuth": get_auth, **({"headers": headers} if headers is not None else {})}
+
+
+def _resolver(fn: Callable[..., Any]) -> Callable[[], Any]:
+    """Wraps ``resolve_mcpjam`` so it can answer in snake_case; sync stays sync."""
+    if inspect.iscoroutinefunction(fn):
+        coroutine = cast(Callable[[], Awaitable[Any]], fn)
+
+        async def resolve_async() -> dict[str, Any]:
+            return _connection(await coroutine())
+
+        return resolve_async
+
+    def resolve() -> dict[str, Any]:
+        return _connection(fn())
+
+    return resolve
+
+
 async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
-    """Runs a suite file's cases locally and decides them with the v2 verdict policy."""
-    result = cast(dict[str, Any], await _run_suite_file(source_text, options))
+    """Runs a suite file's cases locally and decides them with the v2 verdict policy.
+
+    For MCPJam-hosted inference, pass ``inference={"resolve_mcpjam": fn}``: ``fn``
+    returns ``{"base_url", "project_id", "get_auth"}``, where ``get_auth`` returns
+    the current API key and is called for every model lease.
+    """
+    wire = cast(dict[str, Any], coerce(options, (RunSuiteFileOptions,)))
+    inference = cast(dict[str, Any], wire.get("inference") or {})
+    resolve = inference.get("resolveMcpjam")
+    if callable(resolve):
+        wire["inference"] = {**inference, "resolveMcpjam": _resolver(resolve)}
+    result = cast(dict[str, Any], await _run_suite_file(source_text, wire))
     report = cast(dict[str, Any], result["report"])
     result["report"] = StructuredRunReport(report["data"], driver=None, handle=report["handle"])
     return result
