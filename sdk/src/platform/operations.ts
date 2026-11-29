@@ -1,3 +1,7 @@
+import {
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
+} from "./recorded-app-operations.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
@@ -45,6 +49,7 @@ import { z } from "zod";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
+import { inputAnswersSchema } from "../contract/input-answers.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -137,6 +142,20 @@ import {
   getServerRevisionOperation,
   listServerRevisionsOperation,
 } from "./server-revision-operations.js";
+import {
+  createMockServerOperation,
+  getMockForwardingPolicyOperation,
+  getMockServerOperation,
+  patchMockServerOperation,
+  refreshMockServerOperation,
+  setMockForwardingPolicyOperation,
+  updateMockServerOperation,
+} from "./mock-operations.js";
+import {
+  closeMockRunOperation,
+  openMockRunOperation,
+  resetMockRunOperation,
+} from "./mock-run-operations.js";
 import {
   deleteServerAccountOperation,
   getServerAccountOperation,
@@ -1283,6 +1302,15 @@ const callServerToolInput = serverScopedInput.extend({
     .record(z.string(), z.unknown())
     .optional()
     .describe("Tool arguments matching the tool's input schema."),
+  operationKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe(
+      "A key that makes a write to a mock server's records safe to retry: sent with the same call again, it returns the first outcome and writes once. A different call with the same key is refused. Ignored by other servers."
+    ),
 });
 
 export type CallServerToolInput = z.infer<typeof callServerToolInput>;
@@ -1438,6 +1466,7 @@ export const callServerToolOperation: PlatformOperation<
         body: {
           toolName: input.toolName,
           parameters: input.parameters ?? {},
+          ...(input.operationKey !== undefined && { operationKey: input.operationKey }),
         },
       },
       { signal }
@@ -5111,6 +5140,8 @@ const stepInputSchema = z
         serverName: z.string().min(1),
         toolName: z.string().min(1),
         arguments: z.record(z.string(), z.any()),
+        approval: z.enum(["approve", "deny"]).optional(),
+        expectedQuestions: z.number().int().min(1).max(20).optional(),
         renderTimeoutMs: z.number().int().positive().optional(),
       })
       .passthrough(),
@@ -5134,6 +5165,7 @@ const stepInputSchema = z
 
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
+  inputAnswers: inputAnswersSchema.optional(),
   intent: caseIntentSchema
     .optional()
     .describe(
@@ -5483,6 +5515,15 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "Import provenance for a converted case: {status, sourceCaseKey?, note?}. `exact` is a CONVERTER CLAIM, not a verification, and requires a note citing the mapping rule."
+    ),
+  // The same schema the suite file validates, so a reply authored here and one
+  // authored in a file cannot disagree about what is legal. Nullable so an
+  // update can clear the replies; create treats `null` as none.
+  inputAnswers: inputAnswersSchema
+    .nullable()
+    .optional()
+    .describe(
+      "What the run answers when a server asks a question mid-run: a list of replies, the first whose listed fields (server, tool, message) all fit answers. Each is {action: accept|decline|cancel, content?, server?, tool?, message?}. On an update, replaces the list; pass null to clear it."
     ),
 } as const;
 
@@ -9732,6 +9773,7 @@ export const getChatSessionOperation: PlatformOperation<
 };
 
 const getChatSessionTraceInput = z.object({
+  includeAppRecording: z.boolean().optional(),
   sessionId: z.string().trim().min(1).describe("The session id to trace."),
   project: z.string().trim().min(1).optional(),
   turnId: z
@@ -9808,6 +9850,7 @@ export const getChatSessionTraceOperation: PlatformOperation<
     return client.getChatSessionTrace(
       {
         sessionId: input.sessionId,
+        ...(input.includeAppRecording ? { includeAppRecording: true } : {}),
         ...(projectId ? { projectId } : {}),
         ...(input.turnId ? { turnId: input.turnId } : {}),
         ...(input.afterPromptIndex !== undefined
@@ -19436,6 +19479,18 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listServerRevisionsOperation,
   getServerRevisionOperation,
   diffServerRevisionsOperation,
+  // Mock servers: a saved server (or nothing) with a definition laid over it,
+  // and the policy for whether a mock may call its real server.
+  createMockServerOperation,
+  updateMockServerOperation,
+  getMockServerOperation,
+  patchMockServerOperation,
+  refreshMockServerOperation,
+  openMockRunOperation,
+  resetMockRunOperation,
+  closeMockRunOperation,
+  getMockForwardingPolicyOperation,
+  setMockForwardingPolicyOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no
@@ -19563,6 +19618,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,

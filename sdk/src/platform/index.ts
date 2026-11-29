@@ -172,6 +172,9 @@ export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
+export * from "./mock-operations.js";
+export * from "./mock-run-operations.js";
+export type * from "./mock-types.js";
 
 export {
   computeRunTargets,
@@ -202,6 +205,7 @@ export type {
   PlatformWidgetRender,
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
+  RecordedAppOpening,
   PlatformChatMessage,
   PlatformChatTurn,
   PlatformToolMode,
@@ -1194,3 +1198,5 @@ export type {
   JudgeBacktestReport,
 } from "../contract/judge-backtest.js";
 export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
+
+export * from "./recorded-app-operations.js";

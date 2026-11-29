@@ -2,7 +2,6 @@ import type { Command } from "commander";
 import { addPlatformOptions } from "../lib/platform-command.js";
 import { registerAuthCommands } from "./auth.js";
 import { registerCloudLinkCommands } from "./cloud-link.js";
-import { registerEnvironmentsCommands } from "./environments.js";
 import { registerEvalCommands } from "./eval.js";
 import { registerFeedbackCommand } from "./feedback.js";
 import { registerClientsCommands } from "./clients.js";
@@ -10,6 +9,7 @@ import { registerCloudConformanceCommands } from "./conformance-cloud.js";
 import { registerImagesCommands } from "./images.js";
 import { registerSkillsCommands } from "./skills.js";
 import { registerGoalsCommands } from "./goals.js";
+import { registerMocksCommands } from "./mocks.js";
 import { registerOrganizationsCommands } from "./organizations.js";
 import { registerProjectsCommands } from "./projects.js";
 import { registerStudiesCommands } from "./studies.js";
@@ -44,16 +44,15 @@ export function registerCloudCommands(program: Command): Command {
   registerSessionsCommands(cloud);
   registerTunnelCommands(cloud);
 
-  cloud.commandsGroup("Eval and environments:");
+  cloud.commandsGroup("Eval and setup:");
   registerEvalCommands(cloud);
   registerClientsCommands(cloud);
-  registerEnvironmentsCommands(cloud);
-  // Project secrets sit with environments because an environment is what grants
-  // one to a run — you create a secret here and then select it there.
   registerSecretsCommands(cloud);
   // Server accounts sit beside secrets: each stores a credential runs use, and
   // no command prints one.
   registerServerAccountsCommands(cloud);
+  // Mock servers: authoring and the forwarding policy. Servers a mock is made from stay in Projects.
+  registerMocksCommands(cloud);
   registerImagesCommands(cloud);
   registerSkillsCommands(cloud);
 
