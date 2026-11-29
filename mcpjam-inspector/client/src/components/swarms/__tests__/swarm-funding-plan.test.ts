@@ -510,7 +510,7 @@ describe("notices", () => {
     );
     const partial = fundingStoppedNotice({ launched: 2, total: 3 });
     expect(partial).toMatch(/Launched 2 of 3 runs/);
-    expect(partial).toMatch(/remaining runs were not started/);
+    expect(partial).toMatch(/remaining runs did not start/);
     expect(partial).not.toMatch(/retry|retrying/i);
   });
 
