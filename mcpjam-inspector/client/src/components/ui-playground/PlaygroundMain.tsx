@@ -102,7 +102,7 @@ import {
 } from "@/components/host-workspace/extension-owners";
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";

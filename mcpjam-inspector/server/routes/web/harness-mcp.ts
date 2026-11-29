@@ -18,6 +18,13 @@
  * `application/json`; the optional GET returns a minimal server-stream the
  * client probes then closes; no `Mcp-Session-Id` (stateless).
  */
+import {
+  createInputAnswerResolver,
+  loadPinnedInputAnswers,
+  inputAnswerResolverOf,
+  withInputAnswerResolverScope,
+  withToolCallScope,
+} from "../../services/evals/input-answers.js";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import type { MCPClientManager } from "@mcpjam/sdk";
@@ -62,14 +69,12 @@ import {
 import { logger } from "../../utils/logger";
 import {
   cancelRelayedListen,
-  harnessListenRelayEnabled,
   isJsonRpcId,
   LISTEN_METHOD,
   relayListenStream,
 } from "./harness-mcp-listen-relay.js";
 import {
   discardTurnManager,
-  harnessMcpTurnCacheEnabled,
   withTurnManager,
   type TurnConnection,
 } from "./harness-mcp-turn-cache.js";
@@ -347,7 +352,6 @@ async function handle(c: any) {
     return c.json(validation.response, validation.status as 400);
   }
   const body = validation.body;
-  const relayListen = harnessListenRelayEnabled();
   // The harness's own relayed listens, by its request id, for this caller: the
   // token it presents, so two runs' clients (each naming its first listen
   // `listen:0`) never share a key unless they share a token.
@@ -359,7 +363,7 @@ async function handle(c: any) {
       .digest("base64url"),
   ].join("|");
   const listenKey = (id: unknown) => `${listenCaller}|${JSON.stringify(id)}`;
-  if (relayListen && body.method === "notifications/cancelled") {
+  if (body.method === "notifications/cancelled") {
     const requestId = (body as { params?: { requestId?: unknown } }).params
       ?.requestId;
     if (isJsonRpcId(requestId) && cancelRelayedListen(listenKey(requestId))) {
@@ -391,6 +395,20 @@ async function handle(c: any) {
   };
 
   try {
+    // An eval's iteration may have replies for a server that asks; they are
+    // read here, before the connection that declares the capability.
+    const pinnedReplies =
+      claims.runId && claims.iterationId
+        ? await loadPinnedInputAnswers({
+            runId: claims.runId,
+            iterationId: claims.iterationId,
+            proxyToken: sealed?.token ?? presentedToken,
+            serverId,
+          })
+        : [];
+    const inputAnswers = pinnedReplies.length
+      ? createInputAnswerResolver({ answers: pinnedReplies })
+      : undefined;
     const createAuthorized = () =>
       createAuthorizedManager(
         caller,
@@ -402,6 +420,7 @@ async function handle(c: any) {
         sealed?.profile?.clientCapabilities,
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
+          ...(inputAnswers ? { inputAnswers } : {}),
           // Per-server XAA works on the harness proxy (configured servers
           // mint instead of 500ing). KNOWN LIMITATION: the host's
           // enterprise-managed POLICY is NOT enforced here — the harness
@@ -477,11 +496,10 @@ async function handle(c: any) {
           },
         },
       );
-    // With per-turn reuse on, a turn's requests share one authorized
-    // connection, keyed so nothing crosses a turn. Every request is still
-    // checked against its live turn.
+    // A turn's requests share one authorized connection, keyed so nothing
+    // crosses a turn. Every request is still checked against its live turn.
     const turnKey =
-      harnessMcpTurnCacheEnabled() && (turn || session)
+      turn || session
         ? [
             claims.userId,
             claims.projectId,
@@ -490,7 +508,7 @@ async function handle(c: any) {
             JSON.stringify(sealed?.profile ?? null),
           ].join("|")
         : undefined;
-    if (relayListen && body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
+    if (body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
       // A manager of the stream's own, for as long as the stream lasts.
       const created = await createAuthorized();
       const manager = "manager" in created ? created.manager : created;
@@ -610,14 +628,13 @@ async function handle(c: any) {
             return block.response;
           }
         }
-        const reply = await handleJsonRpc(serverId, body, manager, "adapter", {
+        const dispatch = () => handleJsonRpc(serverId, body, manager, "adapter", {
           ...(call ? { signal: call.signal } : {}),
           downstreamProtocolVersion: downstreamProtocolVersionOf(body),
           // This request's manager is still connecting: answer the handshake
-          // from the server's real connection, not a stand-in. Only with the
-          // listen relay, since a 2026-07-28 handshake without it leads to the
-          // listen stall.
-          awaitConnect: relayListen,
+          // from the server's real connection, not a stand-in. The listen
+          // relay above is what keeps a 2026-07-28 handshake from stalling.
+          awaitConnect: true,
           // Inert unless this token carries an authorized eval scope AND the
           // harness named a turn — so playground traffic and capture-off runs
           // pay nothing and behave identically.
@@ -672,6 +689,16 @@ async function handle(c: any) {
             );
           },
         });
+        const resolver = inputAnswerResolverOf(manager);
+        const params = body.params as { name?: unknown } | undefined;
+        const tool = body.method === "tools/call" && typeof params?.name === "string"
+          ? params.name
+          : undefined;
+        const reply = resolver && tool
+          ? await withInputAnswerResolverScope(resolver, () =>
+              withToolCallScope({ tool, serverId }, dispatch),
+            )
+          : await dispatch();
         // A failed request may have lost the upstream session; the next one
         // builds the turn's connection again.
         if (connection && reply && "error" in reply) connection.discard();

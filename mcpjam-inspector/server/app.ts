@@ -32,7 +32,6 @@ import {
   killBrowserFrameSockets,
   shutdownBrowserFrameSockets,
 } from "./routes/web/computer-browser-frames.js";
-import { logGradingEngineModeOnce } from "./services/evals/grading-mode.js";
 import { logGuestAuthorityOnce } from "./utils/guest-authority.js";
 import v1Routes from "./routes/v1/index.js";
 import cliAuthRoutes from "./routes/cli-auth/index.js";
@@ -55,6 +54,7 @@ import {
 import { initElicitationCallback } from "./routes/mcp/elicitation.js";
 import { rpcLogBus } from "./services/rpc-log-bus.js";
 import { progressStore } from "./services/progress-store.js";
+import { reportToolProgress } from "./services/chat-turn/tool-notifications.js";
 import { cacheEventLogger } from "./utils/cache-events.js";
 import { recordLocalObservation } from "./services/server-canvas/observation-recorders.js";
 import { startProcessVitalsSampler } from "./utils/process-vitals.js";
@@ -153,10 +153,6 @@ export async function createHonoApp() {
   const loadedEnv = loadInspectorEnv(__dirname);
   warnOnConvexDevMisconfiguration(loadedEnv);
   void startPluginFormFileJanitor(!HOSTED_MODE);
-  // One line, after the env is loaded: which grading-engine mode this process
-  // could reach. An operator debugging "why are there no score rows" should
-  // find the answer in the log, not in a flag dashboard.
-  logGradingEngineModeOnce();
   logGuestAuthorityOnce(appLogger);
 
   // Under Electron this process IS the main process, and it is the one that
@@ -266,6 +262,8 @@ export async function createHonoApp() {
         total,
         message,
       }) => {
+        // The running chat tool call, if one owns this notification.
+        reportToolProgress({ serverId, progress, total, message });
         // Store progress for UI access using the real progressToken from the notification
         progressStore.publish({
           serverId,

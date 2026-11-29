@@ -71,6 +71,8 @@ vi.mock("@mcpjam/sdk", async () => {
         disconnectAllServers: vi.fn(),
         hasServer: (id: string) => id === "server-1",
         getInitializationInfo: vi.fn(() => undefined),
+        setPerRequestLogLevel: vi.fn(),
+        onLogMessage: vi.fn(),
         listTools: vi.fn().mockResolvedValue({ tools: [] }),
         readResource: vi.fn().mockResolvedValue({ contents: [] }),
         getAllToolsMetadata: vi.fn().mockReturnValue({}),

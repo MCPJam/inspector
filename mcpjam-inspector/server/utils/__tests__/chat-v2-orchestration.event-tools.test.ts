@@ -18,6 +18,9 @@ function mockManager(tools: Record<string, unknown>) {
     listServers: vi.fn().mockReturnValue([]),
     hasServer: vi.fn().mockReturnValue(true),
     getInitializationInfo: vi.fn().mockReturnValue(undefined),
+    // The turn forwards each server's log messages to the run; the fake has none.
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
   } as any;
 }
 
