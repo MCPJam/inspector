@@ -5,7 +5,9 @@ import {
   fallbackColumnsFromWave,
   launchedRunsFromWave,
   resolveSwarmRunDetailTab,
+  swarmRunLiveProgress,
 } from "../swarm-run-detail-model";
+import { swarmRunViewOf } from "./swarm-run-fixtures";
 
 const run = (overrides: Partial<SwarmOverviewRun> = {}): SwarmOverviewRun => ({
   runId: "run-1",
@@ -156,5 +158,68 @@ describe("fallbackColumnsFromWave", () => {
       [{ hostId: "host-claude", name: "Claude" }],
     );
     expect(columns).toHaveLength(1);
+  });
+});
+
+describe("swarmRunLiveProgress", () => {
+  const viewOf = (
+    runs: SwarmOverviewRun[],
+    options?: Parameters<typeof swarmRunViewOf>[2],
+  ) =>
+    swarmRunViewOf(
+      runs.map((member) => ({ ...member, swarmRunGroupId: "sr_1" })),
+      "sr_1",
+      options,
+    )!;
+
+  it("counts every terminal session while at least one run is live", () => {
+    const view = viewOf([
+      run({
+        runId: "a",
+        status: "running",
+        summary: { total: 5, succeeded: 1, failed: 0, rateLimited: 0 },
+      }),
+      run({
+        runId: "b",
+        status: "completed",
+        summary: { total: 5, succeeded: 2, failed: 1, rateLimited: 1 },
+      }),
+    ]);
+    expect(swarmRunLiveProgress(view)).toEqual({ done: 5, total: 10 });
+  });
+
+  it("is null once every run is terminal, and live while its fan-out is not known", () => {
+    expect(
+      swarmRunLiveProgress(viewOf([run({ status: "completed" })])),
+    ).toBeNull();
+    // A run that has not published its fan-out yet is starting, not finished.
+    expect(
+      swarmRunLiveProgress(
+        viewOf([
+          run({
+            status: "running",
+            summary: { total: 0, succeeded: 0, failed: 0, rateLimited: 0 },
+          }),
+        ]),
+      ),
+    ).toEqual({ done: 0, total: 0 });
+  });
+
+  it("is live while the launch is still starting goals, with every run it started done", () => {
+    const view = viewOf(
+      [
+        run({
+          status: "completed",
+          summary: { total: 4, succeeded: 4, failed: 0, rateLimited: 0 },
+        }),
+      ],
+      { state: "launching" },
+    );
+    expect(swarmRunLiveProgress(view)).toEqual({ done: 4, total: 4 });
+  });
+
+  it("is null for a launch that stopped, with nothing running", () => {
+    const view = viewOf([run({ status: "completed" })], { state: "stopped" });
+    expect(swarmRunLiveProgress(view)).toBeNull();
   });
 });

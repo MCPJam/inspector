@@ -15,6 +15,7 @@ import {
   LaunchJourneyRunError,
   launchSwarmRun,
   LaunchSwarmRunError,
+  resumeSwarmRun,
   generateSwarmPersonaBatch,
   SwarmGenerateError,
 } from "@/lib/swarm-api";
@@ -869,6 +870,92 @@ describe("launchSwarmRun", () => {
       launchSwarmRun({ projectId: "p", swarmRun: "s", idempotencyKey: "k" }),
     ).rejects.toThrow(
       "The swarm run launched, but MCPJam couldn't open it. Find it in this swarm's runs.",
+    );
+  });
+});
+
+describe("resumeSwarmRun", () => {
+  const launch = {
+    swarmRunId: "sr_wave",
+    swarmId: null,
+    sourceSwarmRunId: null,
+    state: "launching",
+    createdAt: 1,
+    goals: [{ goalId: "g1", launchKey: "k1", status: "pending" }],
+  };
+
+  it("POSTs the project to the swarm run's resume route and returns the launch", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(202, { swarmRunId: "sr_wave", launch }),
+    );
+
+    const reply = await resumeSwarmRun({
+      projectId: "proj-1",
+      swarmRunId: "sr_wave",
+    });
+
+    expect(reply).toEqual({ swarmRunId: "sr_wave", launch });
+    const [url, init] = authFetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/web/swarm/swarm-runs/sr_wave/resume");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ projectId: "proj-1" });
+  });
+
+  it("encodes the swarm run id into the path", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(202, { swarmRunId: "sr/odd id", launch }),
+    );
+    await resumeSwarmRun({ projectId: "p", swarmRunId: "sr/odd id" });
+    expect(authFetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/web/swarm/swarm-runs/sr%2Fodd%20id/resume",
+    );
+  });
+
+  it.each([403, 409, 422, 429, 503])(
+    "throws the refusal's own message for a %s, through the launch refusal parser",
+    async (status) => {
+      authFetchMock.mockResolvedValue(
+        jsonResponse(status, { message: "A sentence to show." }),
+      );
+      const error = await resumeSwarmRun({
+        projectId: "p",
+        swarmRunId: "sr_wave",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(LaunchSwarmRunError);
+      expect((error as LaunchSwarmRunError).status).toBe(status);
+      expect((error as LaunchSwarmRunError).message).toBe("A sentence to show.");
+    },
+  );
+
+  it("falls back to a next step when the refusal has no message", async () => {
+    authFetchMock.mockResolvedValue(jsonResponse(503, {}));
+    await expect(
+      resumeSwarmRun({ projectId: "p", swarmRunId: "sr_wave" }),
+    ).rejects.toThrow("Try again.");
+  });
+
+  it("raises the usage limit dialog for a limit, as Run again does", async () => {
+    authFetchMock.mockResolvedValue(
+      jsonResponse(429, {
+        code: "user_rate_limit",
+        message: "Daily MCPJam model limit reached. Use BYOK or try again tomorrow.",
+      }),
+    );
+    const error = await resumeSwarmRun({
+      projectId: "p",
+      swarmRunId: "sr_wave",
+    }).catch((caught: unknown) => caught);
+    expect((error as LaunchSwarmRunError).limitDialogRaised).toBe(true);
+    useMCPJamLimitDialogStore.getState().close();
+  });
+
+  it("refuses a 2xx that names no swarm run", async () => {
+    authFetchMock.mockResolvedValue(jsonResponse(202, { launch }));
+    await expect(
+      resumeSwarmRun({ projectId: "p", swarmRunId: "sr_wave" }),
+    ).rejects.toThrow(
+      "The launch resumed, but MCPJam couldn't read where it got to. Reload the page to see it.",
     );
   });
 });

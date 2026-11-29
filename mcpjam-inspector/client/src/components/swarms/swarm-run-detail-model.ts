@@ -5,10 +5,11 @@
  * The create wizard's Running step is the same matrix + stream. Once that
  * step is left (or the run is opened from the list) this page is the only
  * URL that can show it, so the mapping has to be deterministic from the
- * overview wave the detail page already holds.
+ * swarm run the detail page already holds.
  */
 import type { SwarmDetailTab } from "@/lib/app-navigation";
 import type { SwarmOverviewRun } from "@/lib/swarm-api";
+import type { SwarmRunView } from "@/lib/swarm-run-view";
 import type {
   SwarmLaunchedRun,
   SwarmRunningColumn,
@@ -52,6 +53,28 @@ export function resolveSwarmRunDetailTab(args: {
 }): SwarmDetailTab {
   if (args.live && !args.tabParam && !args.sessionParam) return "run";
   return args.parsed;
+}
+
+/**
+ * How far along a swarm run that is STILL GOING is, or `null` once it is not:
+ * its launch has ended and every goal run reached a terminal.
+ *
+ * `done` counts every terminal session, succeeded, errored and rate-limited,
+ * because this answers "how far along is the run", a different question from
+ * "how much of it worked". A swarm run with nothing live returns `null` rather
+ * than a full bar: a 100% progress bar on a finished swarm is noise. A launch
+ * still starting goals is live even when every goal run it started has
+ * finished.
+ */
+export function swarmRunLiveProgress(
+  view: SwarmRunView,
+): { done: number; total: number } | null {
+  const live =
+    view.state === "launching" ||
+    view.runs.some((run) => run.status === "running");
+  if (!live) return null;
+  const { succeeded, errored, rateLimited, total } = view.totals.sessions;
+  return { done: succeeded + errored + rateLimited, total };
 }
 
 /** Overview runs → the watch surface's per-goal rows. */

@@ -27,13 +27,12 @@ import type { FindingsPersonaDoc } from "./findings/findings-derivation";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
+import { overviewWaves } from "./swarm-run-wave";
+import { useSwarmNames } from "./use-swarm-names";
 import {
   findingName,
-  groupRunsIntoSwarmWaves,
-  swarmWaveRouteId,
   waveClientNames,
   waveEnvironmentNames,
-  waveRunState,
   waveSessionTotals,
   waveTargets,
   WaveClientLogoStrip,
@@ -87,7 +86,11 @@ function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onO
     overviewQuery,
     shouldQueryProjectId(projectId) && projectId ? { projectId } : "skip",
   );
-  const waves = useMemo(() => groupRunsIntoSwarmWaves(overview?.runs ?? []), [overview]);
+  const swarmNames = useSwarmNames(projectId);
+  const waves = useMemo(
+    () => (overview ? overviewWaves(overview, swarmNames) : []),
+    [overview, swarmNames],
+  );
 
   if (!projectId || !overview || !personas)
     return (
@@ -121,7 +124,7 @@ function describeWave(wave: SwarmWave) {
     targets,
     ...identity,
     personas,
-    id: swarmWaveRouteId(wave),
+    id: wave.waveId,
     clients: waveClientNames(targets),
     environments: waveEnvironmentNames(targets),
     totals: waveSessionTotals(wave.runs),
@@ -410,7 +413,7 @@ function History({
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {row.totals.succeeded} {row.totals.succeeded === 1 ? "session" : "sessions"}
                 </span>
-                {waveRunState(row.wave.runs) === "running" && (
+                {(row.wave.state === "running" || row.wave.state === "launching") && (
                   <span className="text-xs text-muted-foreground">Running</span>
                 )}
               </span>

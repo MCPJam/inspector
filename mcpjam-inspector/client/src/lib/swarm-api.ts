@@ -34,6 +34,7 @@ import {
   type SwarmFundingSummary,
 } from "@/shared/swarm-sponsorship";
 import type { LaunchRecordView, SwarmLaunchReply } from "@/shared/swarm-launch";
+import type { SwarmOverviewSwarmRun } from "@/lib/swarm-run-view";
 
 // ── Convex query names (string-keyed reads) ─────────────────────────────────
 export const SWARM_QUERIES = {
@@ -101,6 +102,11 @@ export const SWARM_QUERIES = {
    * reload shows how far the server got. See {@link SwarmRunLaunchView}.
    */
   getSwarmRun: "swarmRuns:getSwarmRun",
+  /**
+   * The project's swarms, to name the swarm an Overview swarm run was launched
+   * for from its `swarmId`.
+   */
+  listSwarms: "swarms:listSwarms",
 } as const;
 
 // ── Convex mutation names (string-keyed writes) ─────────────────────────────
@@ -493,6 +499,12 @@ export interface SwarmOverviewTrendPoint {
 
 export interface SwarmOverview {
   runs: SwarmOverviewRun[];
+  /**
+   * The swarm runs the overview's runs and launches make up, newest first,
+   * with the state the run page shows. A swarm run's `runIds` name entries of
+   * `runs`; a launch that has started no goal run yet has none.
+   */
+  swarmRuns: SwarmOverviewSwarmRun[];
   runsConsidered: number;
   goalCompletion: {
     gradedCount: number;
@@ -1181,19 +1193,58 @@ export async function launchSwarmRun(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(args),
   });
+  return await acceptedLaunch(
+    response,
+    "Couldn't launch the swarm run. Try again.",
+    "The swarm run launched, but MCPJam couldn't open it. Find it in this swarm's runs.",
+  );
+}
+
+/**
+ * Finish a stopped or interrupted launch of the caller's own: its goals that
+ * did not start launch now, with the keys they were given. Resolves with the
+ * launch record once the first goal's run started, or with the record as it
+ * stands when the launch is already going; throws {@link LaunchSwarmRunError}
+ * on any non-2xx. The page reads the launch live, so nothing else is needed
+ * to show it launching again.
+ */
+export async function resumeSwarmRun(args: {
+  projectId: string;
+  swarmRunId: string;
+}): Promise<SwarmLaunchReply> {
+  const response = await authFetch(
+    `/api/web/swarm/swarm-runs/${encodeURIComponent(args.swarmRunId)}/resume`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId: args.projectId }),
+    },
+  );
+  return await acceptedLaunch(
+    response,
+    "Try again.",
+    "The launch resumed, but MCPJam couldn't read where it got to. Reload the page to see it.",
+  );
+}
+
+/** A launch route's answer: the reply of a 202, else the typed refusal. */
+async function acceptedLaunch(
+  response: Response,
+  refusalFallback: string,
+  unreadableMessage: string,
+): Promise<SwarmLaunchReply> {
   const body = await launchResponseBody(response);
   const status = response.status;
   if (!response.ok) {
-    const fallback = "Couldn't launch the swarm run. Try again.";
-    const refusal = launchRefusal(status, body, fallback);
+    const refusal = launchRefusal(status, body, refusalFallback);
     throw new LaunchSwarmRunError(refusal, launchRecordOf(body));
   }
   const reply = body as Partial<SwarmLaunchReply> | undefined;
   const launch = launchRecordOf(body);
   if (typeof reply?.swarmRunId !== "string" || !launch) {
-    const message =
-      "The swarm run launched, but MCPJam couldn't open it. Find it in this swarm's runs.";
-    throw new LaunchSwarmRunError(new LaunchJourneyRunError(status, message));
+    throw new LaunchSwarmRunError(
+      new LaunchJourneyRunError(status, unreadableMessage),
+    );
   }
   invalidateSwarmSponsorshipAllowance();
   return { ...reply, swarmRunId: reply.swarmRunId, launch };
