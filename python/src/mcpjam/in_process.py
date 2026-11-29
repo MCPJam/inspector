@@ -109,13 +109,26 @@ def _prepare(app: Any, path: str) -> tuple[_Server, socket.socket, InProcessServ
     return server, sock, info, guard
 
 
+_STARTUP_FAILED = "The in-process server stopped while starting: its lifespan startup failed (see the log above)."
+
+
+async def _serve(server: _Server, sock: socket.socket) -> None:
+    try:
+        await server.serve(sockets=[sock])
+    except SystemExit:
+        # uvicorn exits the process when lifespan startup fails; in a test
+        # process that must be an error, and asyncio would re-raise a
+        # SystemExit through the test's event loop.
+        raise InProcessServerError(_STARTUP_FAILED) from None
+
+
 async def _wait_started(server: _Server, task: asyncio.Future[Any]) -> None:
     for _ in range(1000):
         if server.started:
             return
         if task.done():
             task.result()
-            raise InProcessServerError("The in-process server stopped while starting.")
+            raise InProcessServerError(_STARTUP_FAILED)
         await asyncio.sleep(0.01)
     raise InProcessServerError("The in-process server didn't start within 10 s.")
 
@@ -137,7 +150,7 @@ async def serve_in_process(app: Any, *, path: str = "/mcp") -> AsyncGenerator[In
                 '(pytest.mark.asyncio(loop_scope="session")).'
             )
 
-    task = asyncio.ensure_future(server.serve(sockets=[sock]))
+    task = asyncio.ensure_future(_serve(server, sock))
     _driver.preflight_checks.append(check_loop)
     try:
         await _wait_started(server, task)
@@ -145,7 +158,8 @@ async def serve_in_process(app: Any, *, path: str = "/mcp") -> AsyncGenerator[In
     finally:
         _driver.preflight_checks.remove(check_loop)
         server.should_exit = True
-        with contextlib.suppress(asyncio.CancelledError):
+        # A failed start was already raised by `_wait_started`.
+        with contextlib.suppress(asyncio.CancelledError, InProcessServerError):
             await task
 
 
@@ -159,19 +173,27 @@ def serve_in_process_sync(app: Any, *, path: str = "/mcp") -> Generator[InProces
     failure: list[BaseException] = []
 
     async def run() -> None:
-        task = asyncio.ensure_future(server.serve(sockets=[sock]))
+        task = asyncio.ensure_future(_serve(server, sock))
         try:
             await _wait_started(server, task)
         except BaseException as error:  # noqa: BLE001 - reported to the starting thread
             failure.append(error)
+            server.should_exit = True
+            # The starting thread raises it; awaiting here only lets the task finish.
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await task
+            return
         finally:
             started.set()
         await task
 
     thread = threading.Thread(target=lambda: loop.run_until_complete(run()), name="mcpjam-in-process", daemon=True)
     thread.start()
-    started.wait(15)
+    if not started.wait(15):
+        server.should_exit = True
+        raise InProcessServerError("The in-process server didn't start within 15 s.")
     if failure:
+        thread.join(15)
         raise failure[0]
     try:
         yield info
