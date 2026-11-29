@@ -411,8 +411,8 @@ jobs:
         run: |
           python -m uv sync --frozen --python ${{ matrix.python }}
           python -m uv run --frozen python scripts/generate_sync.py --check
-          python -m uv run --frozen ruff check src tests scripts
-          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen ruff check src tests scripts examples
+          python -m uv run --frozen ruff format --check src tests scripts examples
           python -m uv run --frozen pyright
           python -m uv run --frozen pytest
 

@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "mcpjam"
 dynamic = ["version"]
 description = "Test and evaluate MCP servers from Python, with the @mcpjam/sdk engine."
+readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = ["pydantic>=2.7", "uvicorn>=0.30"]
