@@ -117,11 +117,9 @@ export async function launchRunGroup<P>(
 export async function resumeRunGroup<P>(
   call: EngineCall<P> & { runGroupId: string },
 ): Promise<RunGroupLaunchOutcome<P>> {
-  const { adapter, projectId, runGroupId } = call;
+  const { projectId, runGroupId } = call;
   return runClaimed(call, () =>
-    call.ports
-      .backend(call.deps.bearerToken)
-      .resume({ kind: adapter.kind, projectId, runGroupId }),
+    call.ports.backend(call.deps.bearerToken).resume({ projectId, runGroupId }),
   );
 }
 
