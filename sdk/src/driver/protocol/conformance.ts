@@ -31,7 +31,14 @@ import {
   type Expect,
   type KeysCovered,
 } from "./common.js";
-import { serverConfig } from "./mcp-client-manager.js";
+import { appsOptions, tasksOptions } from "./conformance-apps-tasks.js";
+import {
+  httpServerConfig,
+  serverConfig,
+  stdioServerConfig,
+  type BaseOmitted,
+  type HttpOmitted,
+} from "./mcp-client-manager.js";
 
 const record = z.record(z.string(), z.unknown());
 const headers = z.record(z.string(), z.string());
@@ -234,6 +241,19 @@ type _OAuthSuiteKeys = Expect<
   >
 >;
 
+/**
+ * Every server field of either transport except the target, and except the
+ * protocol pin: the run's own `protocolVersion` governs every suite.
+ */
+const serverFields = {
+  ...stdioServerConfig.omit({ command: true, args: true }).shape,
+  ...httpServerConfig.omit({
+    url: true,
+    mcpProtocolVersion: true,
+    versionNegotiation: true,
+  }).shape,
+};
+
 export const runConformanceConfig = z
   .object({
     server: serverConfig,
@@ -248,6 +268,18 @@ export const runConformanceConfig = z
       })
       .strict()
       .optional(),
+    /**
+     * The Apps and Tasks suites' options, with any server field but the
+     * target (`url`, `command`, `args`), which comes from `server`.
+     */
+    apps: z
+      .object({ ...serverFields, ...appsOptions })
+      .strict()
+      .optional(),
+    tasks: z
+      .object({ ...serverFields, ...tasksOptions })
+      .strict()
+      .optional(),
     engineVersion: z.string().optional(),
     /** Called as each suite starts and ends; not waited on. */
     onProgress: callbackRef.optional(),
@@ -256,17 +288,36 @@ export const runConformanceConfig = z
   .meta({ id: "RunConformanceConfig" });
 
 /**
- * Not carried, besides the JavaScript-only members: `apps` and `tasks` (the
- * Apps and Tasks suites' configs, plan step 16; those suites still run with
- * their defaults); `__telemetryRunSource`, which labels Inspector-hosted runs.
+ * Not carried, besides the JavaScript-only members: `__telemetryRunSource`,
+ * which labels Inspector-hosted runs.
  */
 type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "__suppressTelemetry" | "__telemetryRunSource" | "apps" | "tasks"
+    "signal" | "__suppressTelemetry" | "__telemetryRunSource"
   >
 >;
+
+/** The apps and tasks options cover the engine's, less the server's own. */
+type SuiteOmitted =
+  "signal" | "__suppressTelemetry" | BaseOmitted | HttpOmitted;
+type _RunSuiteKeys = [
+  Expect<
+    KeysCovered<
+      NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
+      NonNullable<RunConformanceConfig["apps"]>,
+      SuiteOmitted
+    >
+  >,
+  Expect<
+    KeysCovered<
+      NonNullable<z.infer<typeof runConformanceConfig>["tasks"]>,
+      NonNullable<RunConformanceConfig["tasks"]>,
+      SuiteOmitted
+    >
+  >,
+];
 
 const reportOptions = z
   .object({ oauthUnscoredCheckIds: z.array(z.string()).optional() })
@@ -333,5 +384,6 @@ export type ConformanceDriftChecks = [
   _OAuthKeys,
   _OAuthSuiteKeys,
   _RunKeys,
+  _RunSuiteKeys,
   _ReportOptionKeys,
 ];

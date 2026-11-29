@@ -13,9 +13,12 @@ from .._api import EvalSuite as AsyncEvalSuite
 from .._api import EvalTest as AsyncEvalTest
 from .._api import HostExecutor as AsyncHostExecutor
 from .._api import HostRunner as AsyncHostRunner
+from ..conformance import MCPAppsConformanceSuite as AsyncMCPAppsConformanceSuite
+from ..conformance import MCPAppsConformanceTest as AsyncMCPAppsConformanceTest
 from .._api import MCPClientManager as AsyncMCPClientManager
 from ..conformance import MCPConformanceSuite as AsyncMCPConformanceSuite
 from ..conformance import MCPConformanceTest as AsyncMCPConformanceTest
+from ..conformance import MCPTasksConformanceTest as AsyncMCPTasksConformanceTest
 from ..conformance import OAuthConformanceSuite as AsyncOAuthConformanceSuite
 from ..conformance import OAuthConformanceTest as AsyncOAuthConformanceTest
 from .._api import PromptResult as AsyncPromptResult
@@ -39,6 +42,7 @@ from .._generated.protocol import (
     HostRunnerConfig,
     HostRunnerOptions,
     LatencyBreakdown,
+    MCPAppsConformanceSuiteConfig,
     MCPClientManagerGetPromptParams,
     MCPClientManagerListPromptsParams,
     MCPClientManagerListResourcesParams,
@@ -399,6 +403,32 @@ class HostRunner(SyncObject[AsyncHostRunner]):
         return HostRunner._wrap(self._run(self._mcpjam_async.with_options(options)), self._driver)
 
 
+class MCPAppsConformanceSuite(SyncObject[AsyncMCPAppsConformanceSuite]):
+    """Several Apps runs against one ``target`` server. Mirrors ``MCPAppsConformanceSuite``."""
+
+    def __init__(self, config: MCPAppsConformanceSuiteConfig | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPAppsConformanceSuite(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPAppsConformanceSuite.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPAppsConformanceTest(SyncObject[AsyncMCPAppsConformanceTest]):
+    """Checks an MCP App server's UI tools and resources. Mirrors ``MCPAppsConformanceTest``.
+
+    ``config`` is a server config, either transport, plus ``check_ids``."""
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPAppsConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPAppsConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
 class MCPClientManager(SyncObject[AsyncMCPClientManager]):
     """Connects to MCP servers. Mirrors ``MCPClientManager`` in ``@mcpjam/sdk``."""
 
@@ -527,6 +557,21 @@ class MCPConformanceTest(SyncObject[AsyncMCPConformanceTest]):
 
     def run(self) -> ConformanceResult:
         """Calls ``MCPConformanceTest.run`` on the driver."""
+        return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
+
+
+class MCPTasksConformanceTest(SyncObject[AsyncMCPTasksConformanceTest]):
+    """Checks a server's task support: create, poll, cancel. Mirrors ``MCPTasksConformanceTest``.
+
+    ``config`` is a server config, either transport, plus the Tasks options
+    (``tool_name``, ``check_ids``, ``poll_timeout_ms`` and the rest)."""
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncMCPTasksConformanceTest(config, driver=driver), driver)
+
+    def run(self) -> ConformanceResult:
+        """Calls ``MCPTasksConformanceTest.run`` on the driver."""
         return ConformanceResult._wrap(self._run(self._mcpjam_async.run()), self._driver)
 
 
@@ -797,9 +842,12 @@ __all__ = [
     "EvalTest",
     "HostExecutor",
     "HostRunner",
+    "MCPAppsConformanceSuite",
+    "MCPAppsConformanceTest",
     "MCPClientManager",
     "MCPConformanceSuite",
     "MCPConformanceTest",
+    "MCPTasksConformanceTest",
     "OAuthConformanceSuite",
     "OAuthConformanceTest",
     "PromptResult",
