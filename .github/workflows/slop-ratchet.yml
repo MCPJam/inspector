@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       # Some rules read a syntax tree (scripts/slop/parse.mjs). Only the
       # typescript package is installed, at the lockfile's version, not the
