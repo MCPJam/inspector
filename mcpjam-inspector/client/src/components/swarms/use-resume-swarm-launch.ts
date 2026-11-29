@@ -3,8 +3,8 @@
  *
  * Busy from the click until the request answers, and a second click while it
  * is in flight does nothing. A success needs no state of its own: the page
- * reads the launch live, so it shows `launching` again. A refusal is kept as
- * the message the notice shows; the next click clears it. A limit's refusal
+ * reads the launch live, so it shows `launching` again. A failure is kept as
+ * the line the notice shows; the next click clears it. A limit's refusal
  * opens the plan limit dialog, which is its answer, so the notice stays
  * silent about it, as Run again does.
  *
@@ -13,8 +13,12 @@
 import { useCallback, useRef, useState } from "react";
 import { LaunchSwarmRunError, resumeSwarmRun } from "@/lib/swarm-api";
 
-/** The message when a refusal had none of its own. */
-const TRY_AGAIN = "Try again.";
+/**
+ * What the notice says when a resume fails. A refusal's own words are not
+ * shown: they are the server's, and the notice already says why the launch
+ * stopped. The live launch shows whatever the refusal changed.
+ */
+const RESUME_FAILED = "Couldn't resume the launch. Try again.";
 
 interface ResumeState {
   /** The swarm run the state is about. */
@@ -50,13 +54,7 @@ export function useResumeSwarmLaunch(
       settle(null);
     } catch (reason) {
       const refused = reason instanceof LaunchSwarmRunError;
-      settle(
-        refused && reason.limitDialogRaised
-          ? null
-          : refused && reason.message
-            ? reason.message
-            : TRY_AGAIN,
-      );
+      settle(refused && reason.limitDialogRaised ? null : RESUME_FAILED);
     } finally {
       if (inFlight.current === key) inFlight.current = null;
     }

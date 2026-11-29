@@ -1217,7 +1217,7 @@ export async function resumeSwarmRun(args: {
   );
   return await acceptedLaunch(
     response,
-    "Try again.",
+    "Couldn't resume the launch. Try again.",
     "The launch resumed, but MCPJam couldn't read where it got to. Reload the page to see it.",
   );
 }

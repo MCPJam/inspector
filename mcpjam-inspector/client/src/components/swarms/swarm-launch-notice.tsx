@@ -32,10 +32,7 @@ export interface SwarmLaunchNoticeProps {
   onResume: () => void;
   /** The resume is in flight: the button is busy and takes no second click. */
   resuming: boolean;
-  /**
-   * Why the last resume was refused: the refusal's message, or "Try again."
-   * when there was none. Null when the last resume was not refused.
-   */
+  /** The line to show when the last resume failed; null when it did not. */
   resumeError: string | null;
   /** The clock the resume time is read against. Tests fix it. */
   now?: number;
@@ -45,7 +42,6 @@ export interface SwarmLaunchNoticeProps {
 // Module-local: tests assert the copy with their own literals.
 const NOT_LAUNCHER_LINE =
   "Only the person who started this launch can resume it.";
-const RESUME_FAILED = "Couldn't resume the launch. Try again.";
 
 /** Whether the page shows the notice for this launch. */
 export function launchNoticeShown(launch: SwarmLaunchNoticeLaunch): boolean {
@@ -71,13 +67,6 @@ export function SwarmLaunchNotice({
   const reason = launchStopMessage(launch, now);
   // Resume would only be refused again, and the reason says what to do.
   const resumable = !stopBlocksResume(launch.stopReason);
-  // A refusal that repeats the reason above adds only that the resume failed, and to try again.
-  const failure =
-    resumeError === null
-      ? null
-      : resumeError === reason || resumeError === launch.stopReason?.message
-        ? RESUME_FAILED
-        : `Couldn't resume the launch. ${resumeError}`;
   return (
     <div
       role="status"
@@ -115,9 +104,9 @@ export function SwarmLaunchNotice({
         {resumable && !launch.canResume ? (
           <p className="text-foreground/80">{NOT_LAUNCHER_LINE}</p>
         ) : null}
-        {failure ? (
+        {resumeError ? (
           <p role="alert" className="text-destructive">
-            {failure}
+            {resumeError}
           </p>
         ) : null}
       </PreflightNotice>

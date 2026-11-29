@@ -68,13 +68,13 @@ describe("useResumeSwarmLaunch", () => {
     expect(resumeSwarmRunMock).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a refusal's message until the next click", async () => {
+  it("keeps the failure line until the next click, whatever the refusal said", async () => {
     const first = pending();
     const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
 
     act(() => void result.current.resume());
     await act(async () => first.reject(refusal("Not yours to resume.")));
-    expect(result.current.error).toBe("Not yours to resume.");
+    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
     expect(result.current.resuming).toBe(false);
 
     pending();
@@ -82,13 +82,13 @@ describe("useResumeSwarmLaunch", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("says to try again for an error with no message of its own", async () => {
+  it("says the same for an error that never reached the server", async () => {
     const call = pending();
     const { result } = renderHook(() => useResumeSwarmLaunch("p", "sr_1"));
 
     act(() => void result.current.resume());
     await act(async () => call.reject(new TypeError("Failed to fetch")));
-    expect(result.current.error).toBe("Try again.");
+    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
   });
 
   it("stays silent about a limit, which opened its own dialog", async () => {
@@ -115,7 +115,7 @@ describe("useResumeSwarmLaunch", () => {
     );
     act(() => void result.current.resume());
     await act(async () => call.reject(refusal("Not yours to resume.")));
-    expect(result.current.error).toBe("Not yours to resume.");
+    expect(result.current.error).toBe("Couldn't resume the launch. Try again.");
 
     rerender({ id: "sr_2" });
     await waitFor(() => expect(result.current.error).toBeNull());

@@ -932,7 +932,7 @@ describe("resumeSwarmRun", () => {
     authFetchMock.mockResolvedValue(jsonResponse(503, {}));
     await expect(
       resumeSwarmRun({ projectId: "p", swarmRunId: "sr_wave" }),
-    ).rejects.toThrow("Try again.");
+    ).rejects.toThrow("Couldn't resume the launch. Try again.");
   });
 
   it("raises the usage limit dialog for a limit, as Run again does", async () => {

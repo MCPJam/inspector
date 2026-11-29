@@ -1954,7 +1954,7 @@ describe("Swarm run page — Resume launch", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("shows a refusal under the reason, and clears it on the next click", async () => {
+  it("shows a failure under the reason, never the refusal's own words, and clears it on the next click", async () => {
     launchData = stoppedLaunch();
     resumeSwarmRunMock
       .mockRejectedValueOnce(
@@ -1970,8 +1970,8 @@ describe("Swarm run page — Resume launch", () => {
     await screen.findByTestId("swarm-run-detail");
 
     fireEvent.click(resumeButton()!);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't resume the launch. Only the person who started this launch can resume it.",
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't resume the launch. Try again.",
     );
     expect(resumeButton()!.hasAttribute("disabled")).toBe(false);
 
@@ -1979,7 +1979,7 @@ describe("Swarm run page — Resume launch", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("says to try again when the refusal had no words, or the call never answered", async () => {
+  it("says the same when the call never answered", async () => {
     launchData = stoppedLaunch();
     resumeSwarmRunMock.mockRejectedValue(new TypeError("Failed to fetch"));
     renderTab("sr_wave");

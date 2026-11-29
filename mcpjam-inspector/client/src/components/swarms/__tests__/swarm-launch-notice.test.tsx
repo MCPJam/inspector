@@ -226,33 +226,17 @@ describe("SwarmLaunchNotice", () => {
     expect(onResume).not.toHaveBeenCalled();
   });
 
-  it("says a refusal's message under the reason, and keeps Resume available", () => {
-    renderNotice({
-      resumeError: "Only the person who started this launch can resume it.",
-    });
+  it("shows the failure line it is given under the reason, and keeps Resume available", () => {
+    renderNotice({ resumeError: "Couldn't resume the launch. Try again." });
     expect(screen.getByRole("alert").textContent).toBe(
-      "Couldn't resume the launch. Only the person who started this launch can resume it.",
+      "Couldn't resume the launch. Try again.",
     );
     expect(button()!.hasAttribute("disabled")).toBe(false);
   });
 
-  it("says to try again when the refusal repeats the reason", () => {
-    renderNotice({
-      launch: launchOf({
-        stopReason: { status: 403, message: "Not allowed here." },
-      }),
-      resumeError: "Not allowed here.",
-    });
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Couldn't resume the launch. Try again.",
-    );
-  });
-
-  it("says to try again when the refusal had no message", () => {
-    renderNotice({ resumeError: "Try again." });
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Couldn't resume the launch. Try again.",
-    );
+  it("shows no failure line when the last resume did not fail", () => {
+    renderNotice({ resumeError: null });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says goal, not goals, for one", () => {
