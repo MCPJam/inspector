@@ -1084,7 +1084,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "Couldn't run within the organization budget",
     "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
     ["The session would exceed the spend budget set by the organization."],
-    ["An owner or admin can raise the limit in Organization → Budget."],
+    ["An owner or admin can raise the spend budget through the MCPJam API."],
     "unknown-error",
     "warning",
   ),
