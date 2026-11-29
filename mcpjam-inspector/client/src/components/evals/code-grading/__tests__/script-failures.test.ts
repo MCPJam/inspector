@@ -50,7 +50,7 @@ describe("Setup failed", () => {
     ).toEqual(["iterationSetup"]);
   });
 
-  it("words a timeout and a script that couldn't start", () => {
+  it("words a timeout and a script that couldn't run", () => {
     const timedOut = iterationScriptFailures({
       metadata: {
         iterationScripts: {
@@ -68,13 +68,13 @@ describe("Setup failed", () => {
         },
       },
     });
-    expect(noBox.error.oneLine).toContain("script couldn't start, so");
+    expect(noBox.error.oneLine).toContain("script couldn't run, so");
     // No output, so the panel keeps its usual heading over the cause.
     expect(noBox.rawLabel).toBeUndefined();
     expect(noBox.error.rawMessage).toBe("no capacity");
   });
 
-  it("points at running again, not at the script, when it couldn't start", () => {
+  it("points at running again, not at the script, when it couldn't run", () => {
     const [setup] = iterationScriptFailures({
       metadata: {
         iterationScripts: {
@@ -83,7 +83,7 @@ describe("Setup failed", () => {
       },
     });
     expect(setup.error.title).toBe(
-      "Couldn't set up this iteration: MCPJam couldn't start the script. Run the suite again.",
+      "Couldn't set up this iteration: MCPJam couldn't run the script. Run the suite again.",
     );
     expect(setup.error.nextSteps).toEqual([
       "Run the suite again. If the script still can't start, contact support.",
@@ -96,7 +96,7 @@ describe("Setup failed", () => {
       },
     });
     expect(cleanup.error.title).toBe(
-      "Couldn't clean up after this run: MCPJam couldn't start the script. The next run cleans up as usual.",
+      "Couldn't clean up after this run: MCPJam couldn't run the script. The next run cleans up as usual.",
     );
     expect(cleanup.error.nextSteps).toEqual([
       "Nothing to change. The next run cleans up as usual.",
