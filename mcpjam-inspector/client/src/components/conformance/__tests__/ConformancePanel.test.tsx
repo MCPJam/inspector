@@ -4040,10 +4040,10 @@ describe("ConformanceTab", () => {
       protocol: createProtocolResult({
         checks: [
           {
-            id: "modern-no-session-id",
-            category: "transport",
-            title: "No Session Id Minted",
-            description: "A modern server never mints an Mcp-Session-Id.",
+            id: "modern-server-discover",
+            category: "protocol",
+            title: "Modern Server Discovery",
+            description: "server/discover returns the supported protocol versions, capabilities, and server identity.",
             status: "skipped",
             skipReason: "not-applicable",
             durationMs: 0,
@@ -4063,7 +4063,7 @@ describe("ConformanceTab", () => {
     const reason = screen.getByText(/Not applicable to the legacy era/);
     expect(isCollapsed(reason)).toBe(true);
 
-    clickRow("No Session Id Minted");
+    clickRow("Modern Server Discovery");
     expect(isCollapsed(reason)).toBe(false);
     expect(reason).toHaveClass("text-muted-foreground");
     expect(reason).not.toHaveClass("text-red-600");

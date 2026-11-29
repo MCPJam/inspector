@@ -129,7 +129,7 @@ export function splitReadinessOutcomes(
 }
 
 /** Whether the run asked for this advice: all of it, unless `readinessIds` narrows it. */
-function adviceSelected(
+export function adviceSelected(
   config: { readinessIds?: readonly MCPReadinessId[] },
   id: MCPReadinessId
 ): boolean {
