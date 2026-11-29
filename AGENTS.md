@@ -14,6 +14,11 @@ to record product and engineering decisions; its source is
 Use [frontend-design](.agents/skills/frontend-design/SKILL.md) for every UI change,
 regardless of size.
 
+For technical essays, technical blog posts, and leadership newsletters, use the
+[engineering-writing skill](.agents/skills/engineering-writing/SKILL.md).
+When asked to explain technical material visually, use the
+[visual-explainer skill](.agents/skills/visual-explainer/SKILL.md).
+
 ## Working here
 
 - Before editing `mcpjam-inspector/`, read `mcpjam-inspector/AGENTS.md`.
