@@ -231,6 +231,18 @@ class EvalRunReporterRecordFromPromptOverrides(_Model):
     fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
 
 
+class GatePolicy(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    selection_scope: Literal["full", "selected"] | None = Field(default=None, alias="selectionScope")
+    minimum_pass_rate: float | None = Field(default=None, alias="minimumPassRate")
+    maximum_total_tokens: float | None = Field(default=None, alias="maximumTotalTokens")
+    maximum_p95_latency_ms: float | None = Field(default=None, alias="maximumP95LatencyMs")
+    no_gating_score_errors: bool | None = Field(default=None, alias="noGatingScoreErrors")
+    minimum_scorer_pass_rate: dict[str, float] | None = Field(default=None, alias="minimumScorerPassRate")
+    minimum_mean_score: dict[str, float] | None = Field(default=None, alias="minimumMeanScore")
+    maximum_cost_usd: float | None = Field(default=None, alias="maximumCostUsd")
+
+
 class EvaluatorDescriptorAssertionInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     type: str
@@ -1068,20 +1080,29 @@ class EvalRunReporterMethods(Remote):
 class EvalSuiteMethods(Remote):
     _kind = "EvalSuite"
 
+    async def _add(self, test: Remote) -> Any:
+        """Calls ``EvalSuite._add`` on the driver."""
+        return await self._invoke(
+            "EvalSuite._add",
+            {
+            "test": test,
+            },
+        )
+
+    async def _gate(self, policy: GatePolicy | Mapping[str, Any]) -> Any:
+        """Calls ``EvalSuite._gate`` on the driver."""
+        return await self._invoke(
+            "EvalSuite._gate",
+            {
+            "policy": coerce(policy, (GatePolicy,)),
+            },
+        )
+
     async def accuracy(self) -> Any:
         """Calls ``EvalSuite.accuracy`` on the driver."""
         return await self._invoke(
             "EvalSuite.accuracy",
             {
-            },
-        )
-
-    async def add(self, test: Remote) -> Any:
-        """Calls ``EvalSuite.add`` on the driver."""
-        return await self._invoke(
-            "EvalSuite.add",
-            {
-            "test": test,
             },
         )
 
@@ -1172,6 +1193,15 @@ class EvalSuiteMethods(Remote):
 
 class EvalTestMethods(Remote):
     _kind = "EvalTest"
+
+    async def _gate(self, policy: GatePolicy | Mapping[str, Any]) -> Any:
+        """Calls ``EvalTest._gate`` on the driver."""
+        return await self._invoke(
+            "EvalTest._gate",
+            {
+            "policy": coerce(policy, (GatePolicy,)),
+            },
+        )
 
     async def accuracy(self) -> Any:
         """Calls ``EvalTest.accuracy`` on the driver."""

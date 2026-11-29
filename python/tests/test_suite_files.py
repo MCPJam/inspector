@@ -156,7 +156,7 @@ def echo_test(api: Api) -> dict[str, Any]:
 async def test_run_with_client_runs_on_the_saved_client_and_uploads(api: Api, fixtures: dict[str, str]) -> None:
     manager = await connected(api, fixtures)
     suite = await api.new("EvalSuite", {"name": f"saved client checks {api.mode}"})
-    await api.call(suite.add, await api.new("EvalTest", echo_test(api)))
+    suite.add(await api.new("EvalTest", echo_test(api)))
     before = fixture_calls(fixtures)
     client = {
         "client": "My client",
@@ -186,7 +186,7 @@ async def test_run_with_client_runs_on_the_saved_client_and_uploads(api: Api, fi
 async def test_an_unknown_saved_client_is_refused_before_anything_runs(api: Api, fixtures: dict[str, str]) -> None:
     manager = await api.new("MCPClientManager")
     suite = await api.new("EvalSuite", {"name": "saved client checks"})
-    await api.call(suite.add, await api.new("EvalTest", echo_test(api)))
+    suite.add(await api.new("EvalTest", echo_test(api)))
     before = fixture_calls(fixtures)
     client = {
         "client": "Unknown client",

@@ -154,7 +154,11 @@ class EvalRunReporter(SyncObject[AsyncEvalRunReporter]):
 
 
 class EvalSuite(SyncObject[AsyncEvalSuite]):
-    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``."""
+    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``.
+
+    ``add`` is synchronous, as in TypeScript, so a test module can build a
+    suite at import time. The driver learns of added cases before the suite's
+    next driver call."""
 
     def __init__(self, config: EvalSuiteConfig | Mapping[str, Any] | None = None) -> None:
         driver = default_driver_sync()
@@ -164,9 +168,10 @@ class EvalSuite(SyncObject[AsyncEvalSuite]):
         """Calls ``EvalSuite.accuracy`` on the driver."""
         return self._run(self._mcpjam_async.accuracy())
 
-    def add(self, test: SyncObject[Any]) -> Any:
-        """Calls ``EvalSuite.add`` on the driver."""
-        return self._run(self._mcpjam_async.add(self._remote(test)))
+    def add(self, test: SyncObject[Any]) -> None:
+        """Adds a case. Raises, as TypeScript does, on a duplicate name or id
+        or while the suite runs."""
+        return self._mcpjam_async.add(self._remote(test))
 
     def average_token_use(self) -> Any:
         """Calls ``EvalSuite.averageTokenUse`` on the driver."""
@@ -269,6 +274,10 @@ class EvalTest(SyncObject[AsyncEvalTest]):
     def get_successful_iterations(self) -> Any:
         """Calls ``EvalTest.getSuccessfulIterations`` on the driver."""
         return self._run(self._mcpjam_async.get_successful_iterations())
+
+    @property
+    def id(self) -> str:
+        return self._mcpjam_async.id
 
     @property
     def name(self) -> str:

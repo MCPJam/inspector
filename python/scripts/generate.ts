@@ -245,8 +245,11 @@ function emitMethods(protocol: Protocol): string[] {
       continue;
     }
     const signature = ["self", ...args].join(", ");
+    // A leading underscore marks plumbing the package uses itself (the
+    // pytest plugin's gate); it stays private, so it gets no sync twin.
+    const name = member.startsWith("_") ? `_${snake(member)}` : snake(member);
     const lines = [
-      `    async def ${snake(member)}(${signature}) -> Any:`,
+      `    async def ${name}(${signature}) -> Any:`,
       `        """Calls \`\`${method}\`\` on the driver."""`,
       `        return await self._invoke(`,
       `            ${JSON.stringify(method)},`,

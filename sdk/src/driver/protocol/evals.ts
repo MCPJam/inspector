@@ -253,7 +253,11 @@ export const evalMethods = {
     params: z.object({ config: evalSuiteConfig.optional() }).strict(),
     result: handleResult,
   },
-  "EvalSuite.add": {
+  /**
+   * Private: Python's `EvalSuite.add` is synchronous, as TypeScript's is,
+   * and sends added cases through this before the suite's next call.
+   */
+  "EvalSuite._add": {
     params: z.object({ self: handleRef, test: handleRef }).strict(),
     result: z.null(),
   },

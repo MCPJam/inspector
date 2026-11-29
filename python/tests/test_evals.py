@@ -99,10 +99,8 @@ async def test_a_suite_applies_default_evaluators_and_finds_its_tests(api: Api, 
         {"name": f"evals-{api.mode}", "defaults": {"evaluators": [mcpjam.assertion({"type": "noToolErrors"})]}},
     )
     first = await api.new("EvalTest", {"id": "a", "name": "first", "execute": api.execute(lambda _r: None)})
-    await api.call(suite.add, first)
-    await api.call(
-        suite.add, await api.new("EvalTest", {"id": "b", "name": "second", "execute": api.execute(lambda _r: None)})
-    )
+    suite.add(first)
+    suite.add(await api.new("EvalTest", {"id": "b", "name": "second", "execute": api.execute(lambda _r: None)}))
     assert suite.size() == 2
     assert [test.name for test in suite.get_all()] == ["first", "second"]
     found = suite.get("first")
@@ -128,3 +126,14 @@ async def test_the_engine_validates_evaluator_descriptors(api: Api) -> None:
     )
     with pytest.raises(mcpjam.EngineError):
         await api.call(test.get_name)
+
+
+async def test_add_is_synchronous_and_refuses_duplicates(api: Api) -> None:
+    suite = await api.new("EvalSuite", {"name": "duplicates"})
+    suite.add(await api.new("EvalTest", {"id": "c_one", "name": "one", "execute": api.execute(lambda _r: None)}))
+    with pytest.raises(ValueError, match='name "one" already exists'):
+        suite.add(await api.new("EvalTest", {"id": "c_two", "name": "one", "execute": api.execute(lambda _r: None)}))
+    with pytest.raises(ValueError, match='id "c_one" already exists'):
+        suite.add(await api.new("EvalTest", {"id": "c_one", "name": "two", "execute": api.execute(lambda _r: None)}))
+    assert [test.id for test in suite.get_all()] == ["c_one"]
+    assert await api.call(suite.get_name) == "duplicates"

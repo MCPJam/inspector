@@ -275,6 +275,13 @@ class EvalTest(EvalTestMethods):
             return str(self._config.get("name", ""))
         return self._config.name
 
+    @property
+    def id(self) -> str:
+        """The case's declared id, its identity across renames. Mirrors ``getId()``."""
+        if isinstance(self._config, Mapping):
+            return str(self._config.get("id", ""))
+        return self._config.id
+
     def _new_params(self) -> dict[str, Any]:
         config = coerce(self._config, (EvalTestConfig,))
         config["execute"] = (self._adapter or self._adapt)(config["execute"])
@@ -306,7 +313,12 @@ class EvalTest(EvalTestMethods):
 
 
 class EvalSuite(EvalSuiteMethods):
-    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``."""
+    """A group of eval cases that runs as one MCPJam run. Mirrors ``EvalSuite``.
+
+    ``add`` is synchronous, as in TypeScript, so a test module can build a
+    suite at import time. The driver learns of added cases before the suite's
+    next driver call.
+    """
 
     def __init__(
         self, config: EvalSuiteConfig | Mapping[str, Any] | None = None, *, driver: Driver | None = None
@@ -314,15 +326,50 @@ class EvalSuite(EvalSuiteMethods):
         super().__init__(driver=driver)
         self._config = config
         self._tests: list[EvalTest] = []
+        self._unsent: list[EvalTest] = []
+        self._running = False
 
     def _new_params(self) -> dict[str, Any]:
         return {"config": coerce(self._config, (EvalSuiteConfig,)) if self._config else None}
 
-    async def add(self, test: Remote) -> Any:
-        result = await super().add(test)
-        if isinstance(test, EvalTest):
-            self._tests.append(test)
-        return result
+    def add(self, test: Remote) -> None:
+        """Adds a case. Raises, as TypeScript does, on a duplicate name or id
+        or while the suite runs."""
+        if not isinstance(test, EvalTest):
+            raise TypeError(f"EvalSuite.add takes an EvalTest, not {type(test).__name__}.")
+        if self._running:
+            raise RuntimeError("Cannot add cases while the suite is running")
+        if any(existing.name == test.name for existing in self._tests):
+            raise ValueError(f'Test with name "{test.name}" already exists in suite')
+        for existing in self._tests:
+            if existing.id == test.id:
+                raise ValueError(
+                    f'Test with id "{test.id}" already exists in suite (as "{existing.name}"). '
+                    "A case id is its identity — give this one its own."
+                )
+        self._tests.append(test)
+        self._unsent.append(test)
+
+    async def _send_added(self) -> None:
+        while self._unsent:
+            await self._add(self._unsent.pop(0))
+
+    async def _invoke(self, method: str, params: dict[str, Any]) -> Any:
+        # `_add` itself mustn't flush, or nested flushes would send cases out of order.
+        if method != "EvalSuite._add":
+            await self._send_added()
+        if method != "EvalSuite.run":
+            return await super()._invoke(method, params)
+        self._running = True
+        try:
+            return await super()._invoke(method, params)
+        finally:
+            self._running = False
+
+    async def wire_ref(self, driver: Driver) -> dict[str, str]:
+        ref = await super().wire_ref(driver)
+        await self._send_added()
+        return ref
 
     def get(self, name: str) -> EvalTest | None:
         """The test added under ``name``, or None."""
