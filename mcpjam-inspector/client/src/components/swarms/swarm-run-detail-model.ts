@@ -10,6 +10,7 @@
 import type { SwarmDetailTab } from "@/lib/app-navigation";
 import type { SwarmOverviewRun } from "@/lib/swarm-api";
 import type { SwarmRunView } from "@/lib/swarm-run-view";
+import type { SwarmWave } from "@/components/swarms/swarm-overview-panel";
 import type {
   SwarmLaunchedRun,
   SwarmRunningColumn,
@@ -124,4 +125,29 @@ export function fallbackColumnsFromWave(
     }
   }
   return [...seen.values()];
+}
+
+/**
+ * What the page's tabs read of one swarm run. The run ids and names come from
+ * the server's view, which holds every goal run; the rows (findings, targets)
+ * come from the overview, which holds only the project's latest goal runs.
+ * `rowsMissing` says the overview holds fewer runs than the view, so the tabs
+ * that read rows must say so instead of showing a part as the whole.
+ */
+export function swarmRunScope(view: SwarmRunView, wave: SwarmWave) {
+  const held = new Set(wave.runs.map((row) => row.runId));
+  const dropped = view.runs.filter((run) => !held.has(run.runId));
+  return {
+    runIds: view.runs.map((run) => run.runId),
+    runLabels: new Map(view.runs.map((run) => [run.runId, run.goalName])),
+    goalLabels: new Map(view.runs.map((run) => [run.goalId, run.goalName])),
+    rowsMissing: dropped.length > 0,
+    /** The goals to run again: unarchived on the rows, and any the rows lack. */
+    goalIds: [
+      ...new Set([
+        ...wave.runs.filter((row) => !row.journeyArchived).map((row) => row.journeyRefId),
+        ...dropped.map((run) => run.goalId),
+      ]),
+    ],
+  };
 }

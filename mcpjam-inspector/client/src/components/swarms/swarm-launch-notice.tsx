@@ -64,7 +64,7 @@ export function SwarmLaunchNotice({
   const notStarted = launch.goals.filter(
     (goal) => goal.status === "not_started",
   ).length;
-  const reason = launchStopMessage(launch, now);
+  const reason = launchStopMessage(launch, now, launch.canResume);
   // Resume would only be refused again, and the reason says what to do.
   const resumable = !stopBlocksResume(launch.stopReason);
   return (

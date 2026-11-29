@@ -63,10 +63,12 @@ import {
   launchedRunsFromWave,
   resolveSwarmRunDetailTab,
   swarmRunLiveProgress,
+  swarmRunScope,
 } from "@/components/swarms/swarm-run-detail-model";
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
 import { SwarmLaunchNotice } from "./swarm-launch-notice";
 import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
+import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
 import { useSwarmRunDetail } from "./use-swarm-run-detail";
 
 /** What Run again relaunches: the swarm run, and its goals. */
@@ -143,6 +145,12 @@ export function SwarmRunDetail({
 
   const queryable = shouldQueryProjectId(projectId);
   const { view, wave } = useSwarmRunDetail(projectId, swarmId);
+  // Run ids and names from the server's view; the overview's rows only where
+  // it holds them (it holds the project's most recent goal runs).
+  const scope = useMemo(
+    () => (view && wave ? swarmRunScope(view, wave) : null),
+    [view, wave],
+  );
 
   const launchedRuns = useMemo(
     () => (wave ? launchedRunsFromWave(wave.runs, personas) : []),
@@ -162,7 +170,11 @@ export function SwarmRunDetail({
   // The Findings tab consumes this alongside the wave data. Keep the
   // subscription at the detail-page level so switching tabs does not discard
   // the signal state.
-  const waveGroupId = wave?.runs[0]?.swarmRunGroupId;
+  const waveGroupId =
+    wave?.runs[0]?.swarmRunGroupId ??
+    (scope?.rowsMissing && wave?.runs.length === 0
+      ? view?.swarmRunId
+      : undefined);
   const waveSignals = useQuery(
     SWARM_QUERIES.getWaveSignals as any,
     (queryable && waveGroupId
@@ -281,14 +293,7 @@ export function SwarmRunDetail({
     [navigate, sessionParam, swarmId, tab],
   );
 
-  const launchableJourneyIds = useMemo(() => {
-    if (!wave) return [];
-    return [
-      ...new Set(
-        wave.runs.filter((r) => !r.journeyArchived).map((r) => r.journeyRefId),
-      ),
-    ];
-  }, [wave]);
+  const launchableJourneyIds = useMemo(() => scope?.goalIds ?? [], [scope]);
 
   const handleRunAgain = useCallback(async () => {
     if (launchableJourneyIds.length === 0) return;
@@ -360,7 +365,7 @@ export function SwarmRunDetail({
     );
   }
 
-  if (!view || !wave) {
+  if (!view || !wave || !scope) {
     return (
       <div
         className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"
@@ -414,11 +419,10 @@ export function SwarmRunDetail({
   const hasHostedExecution = wave.runs.some(
     (run) => run.executionVenue !== "local",
   );
-  const runIds = wave.runs.map((r) => r.runId);
-  const runLabels = new Map(wave.runs.map((r) => [r.runId, r.journeyName]));
-  const goalLabels = new Map(
-    wave.runs.map((r) => [r.journeyRefId, r.journeyName]),
-  );
+  const { runIds, runLabels, goalLabels } = scope;
+  // Findings and Run read the overview's rows. With none of this swarm run's
+  // in the overview they have nothing to show, so the notice stands alone.
+  const rowTabsEmpty = scope.rowsMissing && wave.runs.length === 0;
 
   return (
     <div
@@ -612,7 +616,10 @@ export function SwarmRunDetail({
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {tab === "run" && projectId ? (
+        {(tab === "run" || tab === "findings") && scope.rowsMissing ? (
+          <SwarmRunWindowNotice className="mx-3 mt-4 shrink-0 sm:mx-8" />
+        ) : null}
+        {tab === "run" && projectId && !rowTabsEmpty ? (
           <NewSwarmRunningStep
             organizationId={organizationId}
             projectId={projectId}
@@ -629,7 +636,7 @@ export function SwarmRunDetail({
             Sign in to watch this run.
           </div>
         ) : null}
-        {tab === "findings" ? (
+        {tab === "findings" && !rowTabsEmpty ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
             <SwarmFindingsTab
               wave={wave}

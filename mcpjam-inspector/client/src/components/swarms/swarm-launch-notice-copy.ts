@@ -23,13 +23,14 @@ const SERVER_DRAINING_CODE = "SERVER_DRAINING";
 // server", because the page's heading names the MCP servers under test.
 const INTERRUPTED =
   "MCPJam's server stopped responding while launching this swarm run.";
-const STOPPED_BY_USER =
-  "A project member stopped this launch. Resume it to start the rest.";
+const STOPPED_BY_USER = "A project member stopped this launch.";
 const AUTH_EXPIRED =
-  "The sign-in this launch used expired before every goal started. Resume it to start the rest.";
-const SERVER_RESTARTING =
-  "MCPJam's server was restarting. Resume the launch to start the rest.";
+  "The sign-in this launch used expired before every goal started.";
+const SERVER_RESTARTING = "MCPJam's server was restarting.";
 const USAGE_LIMIT = "A usage limit stopped this launch.";
+// The step after a reason, which only the person who can resume is given.
+const RESUME_REST = "Resume it to start the rest.";
+const RESUME_LAUNCH = "Resume the launch to start the rest.";
 const USAGE_LIMIT_LATER = "Resume it once the limit lifts.";
 // Resume replays the sponsored counts the launch was given, so it would be
 // refused again, and dropping them would move goals onto credits nobody was
@@ -82,7 +83,8 @@ function resumeWhen(retryAfterAt: number | undefined, now: number) {
 
 /**
  * Why the launch stopped and when it can resume, in a sentence or two, or
- * null for a launch with no reason to give.
+ * null for a launch with no reason to give. A viewer who cannot resume it is
+ * given the reason and the time, not the step to take.
  */
 export function launchStopMessage(
   launch: {
@@ -91,25 +93,28 @@ export function launchStopMessage(
     retryAfterAt?: number;
   },
   now: number,
+  viewerCanResume = true,
 ): string | null {
   const stop = launch.stopReason;
   const when = resumeWhen(launch.retryAfterAt, now);
   const retry = when ? `This launch can resume ${when}.` : null;
+  const say = (why: string, next?: string) =>
+    viewerCanResume && next ? `${why} ${next}` : why;
   if (!stop) {
     // An interrupted launch has none: the server launching it stopped answering.
     return launch.state === "interrupted" ? INTERRUPTED : null;
   }
   switch (stopKind(stop)) {
     case "user":
-      return STOPPED_BY_USER;
+      return say(STOPPED_BY_USER, RESUME_REST);
     case "auth":
-      return AUTH_EXPIRED;
+      return say(AUTH_EXPIRED, RESUME_REST);
     case "funding":
       return FUNDING_CHANGED;
     case "draining":
-      return SERVER_RESTARTING;
+      return say(SERVER_RESTARTING, RESUME_LAUNCH);
     case "limit":
-      return `${USAGE_LIMIT} ${retry ?? USAGE_LIMIT_LATER}`;
+      return `${USAGE_LIMIT} ${retry ?? (viewerCanResume ? USAGE_LIMIT_LATER : "")}`.trim();
     case "other":
       return [stop.message, retry].filter(Boolean).join(" ");
   }

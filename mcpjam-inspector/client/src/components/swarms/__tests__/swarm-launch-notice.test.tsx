@@ -219,6 +219,38 @@ describe("SwarmLaunchNotice", () => {
     expect(button()).toBeNull();
   });
 
+  it("does not tell a viewer who cannot resume to resume, whatever stopped the launch", () => {
+    const stops = [
+      { code: "STOPPED_BY_USER", status: 200, message: "A member stopped it." },
+      { code: "AUTH_EXPIRED", status: 401, message: "Expired." },
+      { code: "SERVER_DRAINING", status: 429, message: "Restarting." },
+      { status: 402, message: "Out of credits." },
+    ];
+    for (const stopReason of stops) {
+      const { unmount } = render(
+        <SwarmLaunchNotice
+          launch={launchOf({ canResume: false, stopReason })}
+          onResume={vi.fn()}
+          resuming={false}
+          resumeError={null}
+          now={NOW}
+        />,
+      );
+      expect(text()).toContain(
+        "Only the person who started this launch can resume it.",
+      );
+      expect(text()).not.toMatch(/Resume (it|the launch)/);
+      unmount();
+    }
+    renderNotice({
+      launch: launchOf({
+        canResume: false,
+        stopReason: { code: "STOPPED_BY_USER", status: 200, message: "x" },
+      }),
+    });
+    expect(text()).toContain("A project member stopped this launch.");
+  });
+
   it("keeps the button busy and disabled while the resume is in flight", () => {
     const { onResume } = renderNotice({ resuming: true });
     expect(button()!.hasAttribute("disabled")).toBe(true);
