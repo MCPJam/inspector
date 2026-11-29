@@ -172,7 +172,7 @@ export function registerSessionsExportCommands(sessions: Command): void {
     sessions
       .command("export")
       .description(
-        "Download the full, uncut transcripts of a finished swarm run, a finished eval run or listed sessions into one JSON Lines file, one session per line: OpenTelemetry GenAI messages plus a toolCalls index. Waits up to 30 minutes for the export to build. Exports are private to you and deleted after 24 hours.",
+        "Download the full, uncut transcripts of a finished swarm run, a finished eval run or listed sessions into one JSON Lines file, one session per line: OpenTelemetry GenAI messages plus a toolCalls index. Waits up to 30 minutes for the export to build. A downloaded export is private to you and deleted after 24 hours; one written to a destination follows that bucket's own policy.",
       )
       .option(
         "--swarm-run <swarmRunId>",

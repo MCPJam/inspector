@@ -28,7 +28,7 @@ const LINES =
 const LINKS =
   "Part links work without credentials for about an hour; read the export again for fresh ones.";
 const PRIVACY =
-  "Exports are private to the person who requested them and are deleted after 24 hours.";
+  "Exports served as links are private to the person who requested them and are deleted after 24 hours; a destination export's access and retention follow that bucket's own policy.";
 
 const projectInput = z
   .string()
