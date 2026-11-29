@@ -10,6 +10,7 @@ import {
   fundingReviewNotice,
   fundingUnverifiedNotice,
   fundingSplitOf,
+  fundingStoppedNotice,
   launchOutOfCreditsReason,
   launchRunOverrides,
   withChosenIterations,
@@ -491,38 +492,23 @@ describe("creditFundingExplanation", () => {
 
 describe("notices", () => {
   it("a split that lost sponsored conversations says what changed and that nothing launched", () => {
-    expect(
-      fundingReviewNotice({
-        shown: 5,
-        now: { sponsored: 3, credits: 2, total: 5 },
-      }),
-    ).toBe(
+    expect(fundingReviewNotice(2)).toBe(
       "2 conversations will now use org credits. Press Continue to launch.",
     );
-    expect(
-      fundingReviewNotice({
-        shown: 1,
-        now: { sponsored: 0, credits: 1, total: 1 },
-      }),
-    ).toMatch(/1 conversation will now use org credits/);
+    expect(fundingReviewNotice(1)).toMatch(
+      /1 conversation will now use org credits/,
+    );
   });
 
   it("a 409 notice separates none-launched from a partial launch and never says the rest will retry", () => {
     const none = fundingChangedNotice({
-      launched: 0,
-      total: 3,
       actualSponsored: 1,
       totalConversations: 3,
     });
     expect(none).toMatch(
       /Nothing was launched and nothing was moved to org credits/,
     );
-    const partial = fundingChangedNotice({
-      launched: 2,
-      total: 3,
-      actualSponsored: 1,
-      totalConversations: 3,
-    });
+    const partial = fundingStoppedNotice({ launched: 2, total: 3 });
     expect(partial).toMatch(/Launched 2 of 3 runs/);
     expect(partial).toMatch(/remaining runs were not started/);
     expect(partial).not.toMatch(/retry|retrying/i);
@@ -532,11 +518,9 @@ describe("notices", () => {
   // without saying which goals are left sends someone to relaunch the ones that
   // already ran. The goals not started are named, a few at a time.
   it("a partial 409 notice names the goals that were not started, and what New swarm will do with them", () => {
-    const notice = fundingChangedNotice({
+    const notice = fundingStoppedNotice({
       launched: 1,
       total: 3,
-      actualSponsored: 0,
-      totalConversations: 1,
       remaining: ["Ana · Refund the charge", "Ana · Cancel the plan"],
     });
     expect(notice).toMatch(
@@ -547,68 +531,43 @@ describe("notices", () => {
   });
 
   it("names only the first few, and counts the rest", () => {
-    const notice = fundingChangedNotice({
+    const notice = fundingStoppedNotice({
       launched: 1,
       total: 6,
-      actualSponsored: 0,
-      totalConversations: 1,
       remaining: ["A", "B", "C", "D", "E"],
     });
     expect(notice).toMatch(/Not started: A; B; C and 2 more\./);
   });
 
-  it("names nothing for a launch that started nothing, or when no goal is known", () => {
+  it("names nothing when no goal is known", () => {
+    expect(fundingStoppedNotice({ launched: 1, total: 2 })).not.toMatch(
+      /Not started/,
+    );
     expect(
-      fundingChangedNotice({
-        launched: 0,
-        total: 2,
-        actualSponsored: 0,
-        totalConversations: 1,
-        remaining: ["A", "B"],
-      }),
-    ).not.toMatch(/Not started/);
-    expect(
-      fundingChangedNotice({
-        launched: 1,
-        total: 2,
-        actualSponsored: 0,
-        totalConversations: 1,
-      }),
+      fundingChangedNotice({ actualSponsored: 0, totalConversations: 1 }),
     ).not.toMatch(/Not started/);
   });
 
   // `totalConversations` is the refused run's size, not the launch's. "now 0
   // sponsored conversations of 1" beside a 15-conversation split read as a
-  // contradiction, so the numbers are said to belong to that run.
+  // contradiction, so the numbers are said to belong to that run. A launch
+  // stopped partway keeps no counts for the run, so it quotes none.
   it("a 409 notice says its numbers belong to the refused run", () => {
     const none = fundingChangedNotice({
-      launched: 0,
-      total: 15,
       actualSponsored: 0,
       totalConversations: 1,
     });
     expect(none).toMatch(/a run now has 0 of its 1 conversation sponsored/);
     expect(none).not.toMatch(/conversations? of \d/);
-    const partial = fundingChangedNotice({
-      launched: 2,
-      total: 15,
-      actualSponsored: 1,
-      totalConversations: 4,
-    });
-    expect(partial).toMatch(/it now has 1 of its 4 conversations sponsored/);
-    expect(partial).not.toMatch(/conversations? of \d/);
+    const partial = fundingStoppedNotice({ launched: 2, total: 15 });
+    expect(partial).not.toMatch(/\d+ of its/);
   });
 
   // Goals launches a run with no preview and no expected count, so sending
   // someone there "to see the updated split" launched the rest on a split nobody
   // looked at, the very thing this notice exists to prevent.
   it("a partial-launch notice points back to the flow that shows the split", () => {
-    const partial = fundingChangedNotice({
-      launched: 2,
-      total: 3,
-      actualSponsored: 1,
-      totalConversations: 3,
-    });
+    const partial = fundingStoppedNotice({ launched: 2, total: 3 });
     expect(partial).not.toMatch(/from Goals|to see the updated split/i);
     expect(partial).toMatch(/New swarm/);
   });

@@ -91,41 +91,6 @@ describe("launchJourneyRun", () => {
     });
   });
 
-  it("puts the per-run iterations override on the wire", async () => {
-    // The whole chain — confirm step, launchJourney, this function, the REST
-    // route, the backend validator — is spread across two repos and four
-    // hops, and a field dropped at any of them fails silently: the run just
-    // uses the journey's own fan-out. Assert the body, not the call.
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-3" }));
-
-    await launchJourneyRun({
-      journeyId: "journey-1",
-      projectId: "proj-1",
-      launchKey: "lk-iter",
-      sessionsPerTarget: 2,
-    });
-
-    expect(JSON.parse(authFetchMock.mock.calls[0]![1].body)).toEqual({
-      projectId: "proj-1",
-      launchKey: "lk-iter",
-      sessionsPerTarget: 2,
-    });
-  });
-
-  it("omits the override when the caller did not choose one", async () => {
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-4" }));
-
-    await launchJourneyRun({
-      journeyId: "journey-1",
-      projectId: "proj-1",
-      launchKey: "lk-plain",
-    });
-
-    expect(
-      JSON.parse(authFetchMock.mock.calls[0]![1].body)
-    ).not.toHaveProperty("sessionsPerTarget");
-  });
-
   it("url-encodes the journeyId path segment", async () => {
     authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-2" }));
     await launchJourneyRun({
@@ -539,10 +504,9 @@ describe("launchJourneyRun — MCPJam limit", () => {
     expect(state.surface).toBe("swarm");
   });
 
-  it("opens the dialog again when the same wave is launched again", async () => {
-    // The create flow and Run again keep a failed launch's wave id and retry
-    // under it. A launch failure is the user's own action, so it is never
-    // deduped by wave: the dialog is the only answer the button gives.
+  it("opens the dialog again when the same goal is launched again", async () => {
+    // A launch failure is the user's own action, so it is never deduped: the
+    // dialog is the only answer the button gives.
     authFetchMock.mockResolvedValue(
       jsonResponse(429, {
         ok: false,
@@ -557,7 +521,7 @@ describe("launchJourneyRun — MCPJam limit", () => {
         await launchJourneyRun({
           projectId: "proj-1",
           journeyId: "goal-1",
-          swarmRunGroupId: "wave-relaunch",
+          launchKey: "lk-relaunch",
         });
       } catch (e) {
         return e as LaunchJourneyRunError;
@@ -699,25 +663,6 @@ describe("generateSwarmPersonaBatch — sign-in refusal", () => {
 });
 
 describe("launchJourneyRun — sponsored conversations", () => {
-  it("sends expectedSponsored when supplied, including zero, and omits it otherwise", async () => {
-    authFetchMock.mockResolvedValue(jsonResponse(202, { runId: "run-1" }));
-
-    await launchJourneyRun({
-      journeyId: "j",
-      projectId: "p",
-      launchKey: "lk",
-      expectedSponsored: 0,
-    });
-    await launchJourneyRun({ journeyId: "j", projectId: "p", launchKey: "lk" });
-
-    expect(JSON.parse(authFetchMock.mock.calls[0]![1].body)).toMatchObject({
-      expectedSponsored: 0,
-    });
-    expect(JSON.parse(authFetchMock.mock.calls[1]![1].body)).not.toHaveProperty(
-      "expectedSponsored",
-    );
-  });
-
   it("returns the funding the backend reports, and ignores a malformed one", async () => {
     authFetchMock.mockResolvedValueOnce(
       jsonResponse(202, {
@@ -765,7 +710,6 @@ describe("launchJourneyRun — sponsored conversations", () => {
       journeyId: "j",
       projectId: "p",
       launchKey: "lk",
-      expectedSponsored: 5,
     }).catch((e) => e);
 
     expect(error).toBeInstanceOf(LaunchJourneyRunError);

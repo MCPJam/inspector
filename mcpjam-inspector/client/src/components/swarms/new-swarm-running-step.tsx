@@ -738,7 +738,12 @@ export function NewSwarmRunningStep({
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
+  /** The launch request is waiting for its answer: nothing can be left yet. */
   launching?: boolean;
+  /**
+   * One row per planned goal. A row still queued or starting means the launch
+   * has goals left to start, so the swarm cannot be complete.
+   */
   launchRows?: SwarmLaunchRow[];
   /** Columns from the Describe-step environments — always shown. */
   fallbackColumns: SwarmRunningColumn[];
@@ -887,6 +892,15 @@ export function NewSwarmRunningStep({
     [],
   );
 
+  // Goals are still being started: by this page's request, or by the server
+  // launch it handed them to, whose rows are still queued or starting.
+  const startingGoals =
+    launching ||
+    launchRows.some(
+      (row) =>
+        !row.runId && (row.status === "queued" || row.status === "starting"),
+    );
+
   // Keep the selected columns until every planned goal has a run. After startup,
   // snapshots own the columns unless a goal could not launch at all.
   const columns = useMemo((): SwarmRunningColumn[] => {
@@ -899,7 +913,7 @@ export function NewSwarmRunningStep({
     };
     const snapList = Object.values(snapshots);
     if (
-      snapList.length === 0 || launching ||
+      snapList.length === 0 || startingGoals ||
       launchRows.some((row) => !row.runId)
     ) {
       for (const column of fallbackColumns) {
@@ -912,16 +926,16 @@ export function NewSwarmRunningStep({
       }
     }
     return Array.from(seen.values());
-  }, [clientLabel, fallbackColumns, snapshots, launching, launchRows]);
+  }, [clientLabel, fallbackColumns, snapshots, startingGoals, launchRows]);
 
   const missingPlannedClients = useMemo(() => {
     const snapList = Object.values(snapshots);
-    if (launching || snapList.length === 0 || fallbackColumns.length === 0) return [];
+    if (startingGoals || snapList.length === 0 || fallbackColumns.length === 0) return [];
     const onRuns = new Set(
       snapList.flatMap((snap) => snap.columns.map((column) => column.key)),
     );
     return fallbackColumns.filter((column) => !onRuns.has(column.key));
-  }, [fallbackColumns, snapshots, launching]);
+  }, [fallbackColumns, snapshots, startingGoals]);
 
   const { done, total, allTerminal, succeeded, rateLimited, failed } =
     useMemo(() => {
@@ -930,7 +944,7 @@ export function NewSwarmRunningStep({
       let succeededCount = 0;
       let rateLimitedCount = 0;
       let failedCount = 0;
-      let terminal = runs.length > 0 && !launching;
+      let terminal = runs.length > 0 && !startingGoals;
       for (const run of runs) {
         const snap = snapshots[run.runId];
         if (!snap) {
@@ -954,7 +968,7 @@ export function NewSwarmRunningStep({
         rateLimited: rateLimitedCount,
         failed: failedCount,
       };
-    }, [runs, snapshots, launching]);
+    }, [runs, snapshots, startingGoals]);
 
   // A launched run with no snapshot yet has not reported a status, so it is
   // treated as still running — the stop must reach it.
@@ -1353,7 +1367,7 @@ export function NewSwarmRunningStep({
                     className="mb-0 min-w-0 flex-1 text-xl font-semibold tracking-[-0.02em] text-muted-foreground"
                     data-testid="new-swarm-running-title"
                   >
-                    {launching
+                    {startingGoals
                       ? "Starting swarm"
                       : cleanupPending
                         ? "Stop requested"
@@ -1367,7 +1381,9 @@ export function NewSwarmRunningStep({
                         })}
                   </h2>
                   <div className="flex shrink-0 items-center gap-2">
-                    {allTerminal || launching ? null : (
+                    {/* Not while goals are still starting: a stop cancels the
+                        runs started so far, and the launch would start more. */}
+                    {allTerminal || startingGoals ? null : (
                       <StopSwarmRunButton
                         runningCount={runningRunIds.length}
                         busy={stopBusy}
@@ -1610,7 +1626,7 @@ export function NewSwarmRunningStep({
                     className={allTerminal ? "justify-end" : "justify-start"}
                   />
                   <div className="flex items-center gap-3">
-                    {launching ? (
+                    {startingGoals ? (
                       <p role="status" className="text-sm text-muted-foreground">
                         {runs.length} of {launchRows.length} goals started
                       </p>

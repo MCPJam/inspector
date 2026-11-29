@@ -566,15 +566,9 @@ export function SwarmsTab({
   // One idempotency key per (journey) launch, retained verbatim after ANY
   // unsuccessful response and reused on retry so a network retry can't spawn a
   // duplicate run (the backend dedupes the reused key). Cleared only after a
-  // confirmed 2xx — mirrors the Run button's `launchKeyRef` semantics.
-  //
-  // The wave id is retained ALONGSIDE the key, not separately: a replayed
-  // launchKey returns the run the backend already created, carrying the wave it
-  // was first stamped with. Minting a fresh wave id on retry would therefore
-  // claim a grouping the stored run does not have.
-  const launchKeysRef = useRef<
-    Map<string, { launchKey: string; swarmRunGroupId?: string }>
-  >(new Map());
+  // confirmed 2xx — mirrors the Run button's `launchKeyRef` semantics. Each
+  // launch is a wave of one, so the backend gives its run a swarm run id.
+  const launchKeysRef = useRef<Map<string, string>>(new Map());
   const launchingRef = useRef<Set<string>>(new Set());
 
   // SINGLE per-journey launch coordinator, shared by BOTH the Run button
@@ -587,28 +581,8 @@ export function SwarmsTab({
   const launchJourney = useCallback(
     async (
       journeyId: string,
-      /**
-       * `swarmRunGroupId` groups this launch with its siblings. The create
-       * flow mints ONE per wave and passes it for every journey; solo callers
-       * (Run, `ui_launch_goal_run`) pass nothing and get a fresh
-       * id — each of those launches exactly one journey, so a wave of one is
-       * the correct grouping, and it retires the time heuristic for them too.
-       */
-      opts?: {
-        swarmRunGroupId?: string;
-        environmentIds?: string[];
-        /** Iterations for THIS run; leaves the journey's own config alone. */
-        sessionsPerTarget?: number;
-        /**
-         * Sponsored conversations the person was shown for THIS run. Not cached
-         * with the launch key: a replay returns the run the backend already
-         * created and never re-checks it.
-         */
-        expectedSponsored?: number;
-      },
     ): Promise<
-      | { status: "launched"; runId?: string; swarmRunGroupId?: string }
-      | { status: "already_launching" }
+      { status: "launched"; runId?: string } | { status: "already_launching" }
     > => {
       if (!projectId) {
         throw new LaunchJourneyRunError(0, "No project is selected.");
@@ -616,49 +590,21 @@ export function SwarmsTab({
       if (launchingRef.current.has(journeyId)) {
         return { status: "already_launching" };
       }
-      let pending = launchKeysRef.current.get(journeyId);
-      if (!pending) {
-        pending = {
-          launchKey: crypto.randomUUID(),
-          swarmRunGroupId: opts?.swarmRunGroupId ?? crypto.randomUUID(),
-        };
-        launchKeysRef.current.set(journeyId, pending);
-      }
+      const launchKey =
+        launchKeysRef.current.get(journeyId) ?? crypto.randomUUID();
+      launchKeysRef.current.set(journeyId, launchKey);
       launchingRef.current.add(journeyId);
       try {
         const result = await launchJourneyRun({
           journeyId,
           projectId,
-          launchKey: pending.launchKey,
-          ...(pending.swarmRunGroupId
-            ? { swarmRunGroupId: pending.swarmRunGroupId }
-            : {}),
-          // Per-launch fan-out. NOT cached with the launch key: unlike the
-          // wave id, this isn't an identity the backend already committed —
-          // a replayed launchKey returns the existing run and ignores it.
-          ...(opts?.environmentIds?.length
-            ? { environmentIds: opts.environmentIds }
-            : {}),
-          ...(opts?.sessionsPerTarget !== undefined
-            ? { sessionsPerTarget: opts.sessionsPerTarget }
-            : {}),
-          ...(opts?.expectedSponsored !== undefined
-            ? { expectedSponsored: opts.expectedSponsored }
-            : {}),
+          launchKey,
         });
         launchKeysRef.current.delete(journeyId); // confirmed 2xx
-        // The wave this run ACTUALLY landed under, which is not always the one
-        // the caller asked for: a retry after a failed launch reuses the cached
-        // `pending` and its id. Reported so a caller offering a link into the
-        // new wave can tell whether the wave it minted exists.
-        return {
-          status: "launched",
-          runId: result.runId,
-          swarmRunGroupId: pending.swarmRunGroupId,
-        };
+        return { status: "launched", runId: result.runId };
       } finally {
-        // Retain the key (and its wave) on failure (handled by the thrown error
-        // reaching the caller); only clear the in-flight marker.
+        // Retain the key on failure (handled by the thrown error reaching the
+        // caller); only clear the in-flight marker.
         launchingRef.current.delete(journeyId);
       }
     },
@@ -1014,7 +960,6 @@ export function SwarmsTab({
             // judgeConfig would wipe the journey's own judge.
             await updateJourney({ journeyRefId, ...patch } as any);
           }}
-          launchJourney={launchJourney}
           onCancel={() => navigate(routePaths.swarms)}
           onDone={(runLabels, swarmRunGroupId) => {
             // Labels are component state and `/swarms/new` → `/swarms/:id`

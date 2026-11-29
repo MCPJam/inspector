@@ -985,6 +985,55 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     await waitFor(() => expect(onRunsComplete).toHaveBeenCalledTimes(1));
   });
 
+  it("keeps starting while the server still has goals to start, but lets the viewer leave", async () => {
+    runFixture.status = "completed";
+    runFixture.summary = { total: 2, succeeded: 2, failed: 0, rateLimited: 0 };
+    const onLeave = vi.fn();
+    const onRunsComplete = vi.fn();
+    const started = {
+      key: "j-1",
+      personaId: "p-1",
+      personaName: "Writer",
+      goal: "Refund",
+      status: "starting" as const,
+      runId: "run-1",
+    };
+    const queued = {
+      key: "j-2",
+      personaId: "p-2",
+      personaName: "Ops",
+      goal: "Page on-call",
+      status: "queued" as const,
+    };
+    const props = {
+      projectId: "proj-1",
+      runs: [{ runId: "run-1", journeyId: "j-1", personaId: "p-1", personaName: "Writer", personaRole: "Writer", label: "Writer · Refund" }],
+      fallbackColumns: [{ key: "environment:env-1", label: "Prod-like" }],
+      onLeave,
+      onOpenSession: vi.fn(),
+      onRunsComplete,
+    };
+    const view = render(
+      <NewSwarmRunningStep {...props} launchRows={[started, queued]} />,
+    );
+    await screen.findByText("Starting swarm");
+    expect(screen.getByText("1 of 2 goals started")).toBeVisible();
+    // The launch runs on the server, so leaving does not stop it.
+    expect(
+      screen.getByTestId("new-swarm-running-open-findings"),
+    ).not.toBeDisabled();
+    expect(onRunsComplete).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalledWith("Swarm complete!");
+
+    view.rerender(
+      <NewSwarmRunningStep
+        {...props}
+        launchRows={[started, { ...queued, status: "not_started" }]}
+      />,
+    );
+    await waitFor(() => expect(onRunsComplete).toHaveBeenCalledTimes(1));
+  });
+
   it("announces a finished wave and goes to Findings by itself", async () => {
     runFixture.status = "completed";
     runFixture.summary = { total: 2, succeeded: 2, failed: 0, rateLimited: 0 };
