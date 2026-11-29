@@ -665,6 +665,10 @@ export class TaskGroupRunner extends TaskOperations {
 
           const context = {
             operations: this,
+            legacyCreatedTask:
+              wire === "legacy" && isRecord(creationResult) && isRecord(creationResult.task)
+                ? creationResult.task
+                : undefined,
             wire,
             finalTask,
             inputSnapshots,
