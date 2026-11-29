@@ -704,7 +704,7 @@ export function ErrorCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium leading-tight text-foreground">
+              <span className="font-bold leading-tight text-foreground">
                 {displayTitle(normalized)}
               </span>
               {badge ? (

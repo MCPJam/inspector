@@ -347,7 +347,9 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     expect(banner).not.toHaveTextContent("page.evaluate");
 
     const card = await screen.findByTestId("swarm-live-pane-failure");
-    expect(card).toHaveTextContent("Couldn't use the app view");
+    expect(within(card).getByText("Couldn't use the app view")).toHaveClass(
+      "font-bold",
+    );
     expect(card).toHaveTextContent(summary);
     expect(card).not.toHaveTextContent(stack);
 
