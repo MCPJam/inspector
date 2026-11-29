@@ -25,6 +25,7 @@ import {
   useContext,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -214,10 +215,14 @@ export function CheckDraftBoundary({
     });
   }, []);
   const invalid = invalidIds.size > 0;
+  // A parent render can replace the callback without changing draft validity.
+  const notifyValidity = useEffectEvent((next: boolean) =>
+    onValidityChange?.(next),
+  );
   useEffect(() => {
-    onValidityChange?.(invalid);
-  }, [invalid, onValidityChange]);
-  useEffect(() => () => onValidityChange?.(false), [onValidityChange]);
+    notifyValidity(invalid);
+  }, [invalid]);
+  useEffect(() => () => notifyValidity(false), []);
   return (
     <InvalidDraftRegistry.Provider value={report}>
       {children}
