@@ -269,7 +269,7 @@ const LEGACY_EM_DASH_COPY = new Map<string, number>([
   ["lib/webmcp/groups/resources.ts", 1],
   ["lib/webmcp/groups/scenarios.ts", 6],
   ["lib/webmcp/groups/servers.ts", 3],
-  ["lib/webmcp/groups/swarms.ts", 3],
+  ["lib/webmcp/groups/swarms.ts", 2],
   ["lib/webmcp/ui-actions.ts", 1],
   ["lib/xaa/error-guidance.ts", 7],
   ["lib/xaa/idjag-lint.ts", 3],
