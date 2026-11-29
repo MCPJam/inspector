@@ -72,7 +72,7 @@ function whatHappened(result: ScriptResult): string {
     case "timeout":
       return "was stopped at its time limit";
     case "error":
-      return "couldn't start";
+      return "couldn't run";
     default:
       // The output says why; the exit code stays in the API, not the card.
       return "stopped with an error";
@@ -100,23 +100,25 @@ const TITLE: Record<ScriptSlot, string> = {
 };
 
 /**
- * The title when the script never started. The runner reports that only when
- * its sandbox, the write or the connection failed (`runPhaseScript`), so there
- * is nothing in the script to fix.
+ * The title when the runner couldn't run the script. It reports `error` only
+ * when its sandbox, the write or the connection failed (`runPhaseScript`),
+ * never when the script itself failed, so there is nothing in the script to
+ * fix. The wording says "run", not "start", because a connection lost after
+ * the box accepted the command also ends here.
  */
-const COULDNT_START_TITLE: Record<ScriptSlot, string> = {
+const COULDNT_RUN_TITLE: Record<ScriptSlot, string> = {
   runSetup:
-    "Couldn't set up this run: MCPJam couldn't start the script. Run the suite again.",
+    "Couldn't set up this run: MCPJam couldn't run the script. Run the suite again.",
   iterationSetup:
-    "Couldn't set up this iteration: MCPJam couldn't start the script. Run the suite again.",
+    "Couldn't set up this iteration: MCPJam couldn't run the script. Run the suite again.",
   iterationCleanup:
-    "Couldn't clean up after this iteration: MCPJam couldn't start the script. The next run cleans up as usual.",
+    "Couldn't clean up after this iteration: MCPJam couldn't run the script. The next run cleans up as usual.",
   runCleanup:
-    "Couldn't clean up after this run: MCPJam couldn't start the script. The next run cleans up as usual.",
+    "Couldn't clean up after this run: MCPJam couldn't run the script. The next run cleans up as usual.",
 };
 
-function nextStep(setup: boolean, couldntStart: boolean): string {
-  if (couldntStart) {
+function nextStep(setup: boolean, couldntRun: boolean): string {
+  if (couldntRun) {
     return setup
       ? "Run the suite again. If the script still can't start, contact support."
       : "Nothing to change. The next run cleans up as usual.";
@@ -133,21 +135,21 @@ export function scriptFailure(
 ): ScriptFailure | null {
   if (!result || result.status === "passed") return null;
   const setup = slot === "runSetup" || slot === "iterationSetup";
-  const couldntStart = result.status === "error";
+  const couldntRun = result.status === "error";
   const output = redacted(result.output).trim();
   return {
     slot,
     error: {
       slug: setup ? "eval/script_setup_failed" : "eval/script_cleanup_failed",
-      title: couldntStart ? COULDNT_START_TITLE[slot] : TITLE[slot],
+      title: couldntRun ? COULDNT_RUN_TITLE[slot] : TITLE[slot],
       oneLine: `The ${scriptSlotTitle(slot)} script ${whatHappened(result)}${CONSEQUENCE[slot]}`,
       likelyCauses: [],
-      nextSteps: [nextStep(setup, couldntStart)],
+      nextSteps: [nextStep(setup, couldntRun)],
       docsAnchor: "/evaluate/troubleshooting",
       severity: setup ? "error" : "warning",
       // A script that ran and failed is the suite's own; one that couldn't
       // start is MCPJam's, so only that one carries the "MCPJam issue" badge.
-      origin: couldntStart ? "mcpjam" : "user_config",
+      origin: couldntRun ? "mcpjam" : "user_config",
       rawMessage: [output, redacted(result.error ?? "").trim()]
         .filter(Boolean)
         .join("\n\n"),
