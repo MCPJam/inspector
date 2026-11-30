@@ -3,6 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { cn } from "@mcpjam/design-system/cn";
 import { Paperclip, Pencil, Users, X } from "lucide-react";
+import { RequiredMark } from "@/components/shared/required-mark";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import { DESCRIBE_ATTACHMENT_ACCEPT } from "./describe-attachment";
 import {
@@ -68,6 +69,7 @@ export function NewSwarmDescribeStep({
             className="text-sm font-semibold text-foreground"
           >
             How do you want to add users?
+            <RequiredMark />
           </h3>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-2">
             <Button

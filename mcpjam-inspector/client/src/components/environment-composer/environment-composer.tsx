@@ -165,7 +165,7 @@ export function EnvironmentComposer({
    * Evaluate calls the saved-target picker Clients. Other surfaces keep
    * Environments so Swarms and the Environments page stay unchanged.
    */
-  environmentsVocabulary?: "environment" | "client";
+  environmentsVocabulary?: "environment" | "client" | "target";
   /** A caller rendering its own execution plan can hide the inline count. */
   showTargetCount?: boolean;
   /** Stacked rows render in the order supplied by `slots`. */
@@ -455,27 +455,35 @@ export function EnvironmentComposer({
                 ? maxTargets === 1
                   ? "Select a client"
                   : "No clients · pick some"
-                : maxTargets === 1
-                ? "Select an environment"
-                : "No environments · pick some"
+                : environmentsVocabulary === "target"
+                  ? "Select saved targets"
+                  : maxTargets === 1
+                    ? "Select an environment"
+                    : "No environments · pick some"
             }
             headingLabel={
               environmentsVocabulary === "client"
                 ? maxTargets > 1
                   ? "Clients · run order"
                   : "Clients"
-                : undefined
+                : environmentsVocabulary === "target"
+                  ? "Saved targets"
+                  : undefined
             }
             emptyProjectLabel={
               environmentsVocabulary === "client"
                 ? "No clients in this project yet."
-                : undefined
+                : environmentsVocabulary === "target"
+                  ? "No saved targets in this project."
+                  : undefined
             }
             triggerTestId={testId("environments-picker")}
             triggerAriaLabel={
               environmentsVocabulary === "client"
                 ? "Clients"
-                : "Environments"
+                : environmentsVocabulary === "target"
+                  ? "Saved targets"
+                  : "Environments"
             }
             inModal={inModal}
             footerSlot={environmentPickerFooter}

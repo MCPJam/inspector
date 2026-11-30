@@ -151,6 +151,7 @@ export function SwarmTargetComposer({
       <EnvironmentComposer
         slots={SWARM_COMPOSER_SLOTS}
         layout="stacked"
+        environmentsVocabulary="target"
         showTargetCount={false}
         emptyServerLabel="Pick a server or group"
         serverOptional={false}
@@ -180,13 +181,13 @@ export function SwarmTargetComposer({
 
       {environmentsEnabled && environmentsLoading ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Loading environments…
+          Loading saved targets…
         </p>
       ) : environmentsEnabled &&
         !hasLiveEnvironments &&
         value.stack.hostIds.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted-foreground">
-          No environments yet — pick clients above to compose, or{" "}
+          Pick clients to set up a target, or{" "}
           <button
             type="button"
             className="underline underline-offset-2 hover:text-foreground"
