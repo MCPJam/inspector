@@ -5274,6 +5274,16 @@ export function useChatSession(
       round: HostedMrtrRound,
       responses: Record<string, MrtrElicitationResponse>,
     ) => {
+      // Refused before anything is sent, as `sendMessage` refuses, so no
+      // answer is recorded for a resume the transport would turn away. A
+      // throw keeps the round and its answers for a retry once a model is
+      // allowed.
+      const orgPolicy = orgPolicySendRef.current;
+      if (orgPolicy.blocked) {
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        toast.error(refusal);
+        throw new Error(refusal);
+      }
       const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
         messagesRef.current,
         round.operationLabel,
