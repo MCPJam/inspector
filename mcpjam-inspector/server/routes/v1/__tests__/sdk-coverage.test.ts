@@ -101,6 +101,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /feedback": "sendFeedback",
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
+  "get /me/features": "getMyFeatures",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)
@@ -515,6 +516,16 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "requestSwarmRunInsights",
   "delete /projects/{projectId}/swarm-runs/{swarmRunId}/insights":
     "cancelSwarmRunInsights",
+  // One swarm run, and its sessions across its goal runs.
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
+    "listSwarmRunSessions",
+  // Launching, planning, stopping and resuming a whole swarm run.
+  "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
+  "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
+    "resumeSwarmRun",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",
@@ -590,6 +601,22 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /chat-sessions/messages": "sendChatMessage",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
+  // Session exports
+  "post /projects/{projectId}/session-exports": "requestSessionExport",
+  "get /projects/{projectId}/session-exports/{exportId}": "getSessionExport",
+  // Export destinations: an organization's own bucket for session exports.
+  "get /organizations/{organizationId}/export-destinations":
+    "listExportDestinations",
+  "post /organizations/{organizationId}/export-destinations":
+    "createExportDestination",
+  "get /organizations/{organizationId}/export-destinations/{destinationId}":
+    "getExportDestination",
+  "patch /organizations/{organizationId}/export-destinations/{destinationId}":
+    "updateExportDestination",
+  "delete /organizations/{organizationId}/export-destinations/{destinationId}":
+    "deleteExportDestination",
+  "post /organizations/{organizationId}/export-destinations/{destinationId}/test":
+    "testExportDestination",
 
   // Tunnels
   "post /projects/{projectId}/tunnels": "createTunnel",

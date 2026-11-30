@@ -60,6 +60,7 @@ function liveSkillsManager() {
     onLogMessage: vi.fn(),
     listTools: vi.fn(async () => ({ tools: [] })),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
     getSkillsSupport: vi.fn(() => ({
       declared: true,
       advertised: true,
