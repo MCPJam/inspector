@@ -53,7 +53,8 @@ export function UpgradePage() {
   const navigate = useNavigate();
   const params = readUpgradeParams(search);
   const { tier, source, returned } = params;
-  const { activeOrganizationId } = useAppRouteContext();
+  const { activeOrganizationId, isAuthLoading, isAuthenticated } =
+    useAppRouteContext();
   const organizationId = search.get("org") ?? activeOrganizationId ?? null;
   const { billingStatus, planCatalog } = useOrganizationBilling(organizationId);
   const [totals, setTotals] = useState<StripeTotals | null>(null);
@@ -139,7 +140,15 @@ export function UpgradePage() {
   );
 
   let payment: React.ReactNode;
-  if (!organizationId || !billingStatus || !planCatalog) {
+  if (!organizationId && !isAuthLoading && !isAuthenticated) {
+    payment = (
+      <Notice
+        title="Sign in to upgrade"
+        body="Sign in to MCPJam, then open this upgrade link again."
+        action={<Button onClick={() => navigate("/")}>Go to MCPJam</Button>}
+      />
+    );
+  } else if (!organizationId || !billingStatus || !planCatalog) {
     payment = <LoadingColumn />;
   } else if (!canCheckoutPlanEntry(entry, tier, interval)) {
     payment = (

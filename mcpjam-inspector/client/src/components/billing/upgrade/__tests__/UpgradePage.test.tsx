@@ -9,8 +9,9 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+let routeContext: Record<string, unknown>;
 vi.mock("@/lib/app-route-context", () => ({
-  useAppRouteContext: () => ({ activeOrganizationId: "org-1" }),
+  useAppRouteContext: () => routeContext,
 }));
 
 vi.mock("../NewSubscriptionCheckout", () => ({
@@ -72,6 +73,7 @@ function renderPage(search: string) {
 describe("UpgradePage", () => {
   beforeEach(() => {
     mockTrack.mockClear();
+    routeContext = { activeOrganizationId: "org-1", isAuthenticated: true };
     billing = {
       billingStatus: freeStatus(),
       planCatalog: { currency: "usd", plans: { pro: proEntry } },
@@ -206,5 +208,11 @@ describe("UpgradePage", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "interval=monthly",
     );
+  });
+  it("asks a signed-out visitor to sign in instead of loading forever", () => {
+    routeContext = { activeOrganizationId: null, isAuthenticated: false };
+    billing = { billingStatus: undefined, planCatalog: undefined };
+    renderPage("?plan=pro");
+    expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
   });
 });
