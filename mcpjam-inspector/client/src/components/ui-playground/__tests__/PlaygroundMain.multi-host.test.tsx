@@ -2692,6 +2692,28 @@ describe("PlaygroundMain — environment mode", () => {
     expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toBeUndefined();
   });
 
+  it("keeps a single chat on the environment when the project saved a comparison", () => {
+    selectEnvironment();
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+
+    render(<PlaygroundMain {...defaultProps} singleChat />);
+
+    expect(screen.queryByTestId("playground-multi-host-grid")).toBeNull();
+    expect(capturedChatSessionOptions?.hostedContext?.executionTarget).toEqual({
+      kind: "environment",
+      environmentId: "env_1",
+    });
+  });
+
   it("targets the environment and stops sending a legacy hostId", () => {
     selectEnvironment();
     multiHostFixture.hostList = [{ hostId: "h-A", name: "Host A" }];

@@ -1181,9 +1181,10 @@ export function PlaygroundMain({
   const playgroundEnvironment = usePlaygroundEnvironment(multiHostProjectId, environmentsEnabled);
   // Each Compare pane says what it runs, so while Compare shows, the page's
   // environment rests; single chat and a reopened conversation still run it.
+  // A `singleChat` page never shows Compare, whatever panes are saved.
   const isEnvironmentMode =
     playgroundEnvironment.isEnvironmentMode &&
-    (isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
+    (singleChat || isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
   // Whether this turn may use the tools of the page open in the WebMCP tab.
   // Derived from session liveness: a closed status leaves the last tool
   // snapshot in place, and advertising a dead browser's tools to a model is
