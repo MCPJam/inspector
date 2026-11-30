@@ -154,6 +154,7 @@ export async function discoverPublishingDraft(
       evidence,
     },
     previous ?? undefined,
+    row.answers,
   );
   fillSavedAnswers(draft, row);
   return draft;

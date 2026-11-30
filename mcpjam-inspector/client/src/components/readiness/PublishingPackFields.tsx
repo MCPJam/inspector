@@ -84,7 +84,9 @@ export function PackListingFields({
               key={key}
               className={long ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}
             >
-              <Label htmlFor={id}>{label}</Label>
+              <Label htmlFor={id}>
+                {draft.directory === "claude" && key === "supportUrl" ? "Support URL or email" : label}
+              </Label>
               {long ? (
                 <Textarea {...attributes} rows={3} />
               ) : (

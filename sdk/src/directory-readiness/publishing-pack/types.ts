@@ -1,3 +1,5 @@
+import type { DirectoryAnswer } from "../flows/types.js";
+
 /** Project-scoped archival data. Media bytes and reviewer credentials travel separately. */
 export type PublishingPackDirectory = "openai" | "claude";
 export type PublishingCheckStatus = "passed" | "failed" | "unverified";
@@ -107,6 +109,7 @@ export interface PublishingPackSource {
 }
 
 export interface PublishingPackDraft extends PublishingPackSource {
+  directoryAnswers?: Pick<DirectoryAnswer, "key" | "value" | "origin">[];
   listing: PublishingPackListing;
   cases: PublishingPackCase[];
   evidence: PublishingPackEvidence;
