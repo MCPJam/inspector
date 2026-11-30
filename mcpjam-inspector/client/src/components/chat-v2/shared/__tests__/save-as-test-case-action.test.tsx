@@ -454,6 +454,18 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
     expect(mockNavigateApp).not.toHaveBeenCalled();
   });
 
+  it("proposes nothing from a chat that lost some of its decisions", async () => {
+    recorded.receiptsWritten.mockResolvedValue("lost");
+    await renderAction();
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "Some clicks or answers from this chat weren't saved. Run it again in a new chat to save it as a test case.",
+      ),
+    );
+    expect(recorded.propose).not.toHaveBeenCalled();
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+  });
+
   it("keeps the dialog for a project with no suite to open the draft in", async () => {
     recorded.suites = [];
     await renderAction();
