@@ -184,7 +184,7 @@ describe("UpgradePage", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("You're on Pro")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
     expect(mockTrack).toHaveBeenCalledWith(
       "upgrade_completed",
       expect.anything(),
@@ -239,7 +239,7 @@ describe("UpgradePage", () => {
   it("ignores done=1 when this tab didn't start a payment", () => {
     billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
     renderPage("?plan=pro&interval=annual&done=1");
-    expect(screen.queryByText("You're on Pro")).toBeNull();
+    expect(screen.queryByText("Welcome to Pro")).toBeNull();
     expect(mockTrack).not.toHaveBeenCalledWith(
       "upgrade_completed",
       expect.anything(),
