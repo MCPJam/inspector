@@ -570,6 +570,7 @@ export async function executeSteps(args: {
   handlers: StepExecutorHandlers;
   /** Records a client decision made by the executor rather than a turn handler. */
   onClientDecision?: (span: EvalTraceSpan) => void;
+  onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
@@ -752,6 +753,7 @@ export async function executeSteps(args: {
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
         }
+        await args.onScriptedApproval?.(step, false);
         const elapsedMs = Date.now() - startedAt;
         const denial: EvalTraceSpan = {
           id: crypto.randomUUID(),
@@ -770,6 +772,7 @@ export async function executeSteps(args: {
         continue;
       }
       emitStatus(stepIndex, "running");
+      if (step.approval === "approve") await args.onScriptedApproval?.(step, true);
       const outcome = await handlers.onToolCall({
         step,
         stepIndex,
