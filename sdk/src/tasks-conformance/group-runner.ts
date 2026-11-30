@@ -56,7 +56,9 @@ import {
   MISSING_REQUIRED_CLIENT_CAPABILITY,
   OBSOLETE_MISSING_REQUIRED_CLIENT_CAPABILITY,
   RawTaskResponse,
-  findRawTaskResponse,
+  readRawTaskResponse,
+  findToolCallResult,
+  isDeclaredNonTaskResult,
   describeUndiscriminatedTask,
   InputRequiredLeg,
 } from "./evidence.js";
@@ -85,7 +87,7 @@ export class TaskGroupRunner extends TaskOperations {
     // The RAW inbound bytes. Every task check that has to judge the
     // discriminator reads this, because by the time a result reaches the
     // manager the decoder has already made up its mind — see
-    // {@link findRawTaskResponse}. Captured once, used by both creation checks.
+    // {@link readRawTaskResponse}. Captured once, used by both creation checks.
     const received: unknown[] = [];
 
     const captureRpc = (event: RpcLogEvent) => {
@@ -257,6 +259,7 @@ export class TaskGroupRunner extends TaskOperations {
               isTasksToolCheck(id) && id !== "tasks-undeclared-creation-refused"
           );
           if (needsTask && wire !== "none" && probeTool) {
+            const sentBefore = sent.length;
             const receivedBefore = received.length;
             try {
               creationResult =
@@ -281,7 +284,19 @@ export class TaskGroupRunner extends TaskOperations {
             // Read the wire regardless of how decoding went: an
             // undiscriminated task both LOOKS like a plain result and can make
             // result decoding fail, and neither may be scored as conformance.
-            rawCreation = findRawTaskResponse(received.slice(receivedBefore));
+            const rawResult = findToolCallResult(
+              sent.slice(sentBefore),
+              received.slice(receivedBefore)
+            );
+            rawCreation = readRawTaskResponse(rawResult);
+            // A result labelled "complete" is the tool's standard result even
+            // if it carries a taskId member (tasks.md, Polymorphic Results).
+            if (
+              wire === "extension" &&
+              isDeclaredNonTaskResult(rawResult)
+            ) {
+              createdTaskId = undefined;
+            }
           }
 
           this.config.signal?.throwIfAborted();
@@ -395,6 +410,7 @@ export class TaskGroupRunner extends TaskOperations {
                 manager,
                 serverId,
                 probeTool.name,
+                sent,
                 received
               );
               // A bad tool input must not be mistaken for a capability refusal.

@@ -84,7 +84,6 @@ export const PROTOCOL_CHECK_FEATURES = {
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
-  "modern-subscription-graceful-close": ["subscriptions.stream-end"],
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",
