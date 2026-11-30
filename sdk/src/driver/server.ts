@@ -1,4 +1,5 @@
 import { readSdkVersion } from "../sdk-version.js";
+import { setSdkLanguage } from "../telemetry.js";
 import { createDriverContext, type MethodHandlers } from "./context.js";
 import { DriverError, DriverErrorCode } from "./errors.js";
 import { HandleTable } from "./handles.js";
@@ -43,6 +44,8 @@ export function serveDriver(connection: RpcConnection): {
         );
       }
       client = hello;
+      // The SDK's usage events say which SDK ran them (decision D40).
+      if (hello.name === "python") setSdkLanguage("python");
       return {
         protocolVersion: DRIVER_PROTOCOL_VERSION,
         sdkVersion: readSdkVersion(),

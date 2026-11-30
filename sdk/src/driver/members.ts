@@ -158,7 +158,8 @@ export const memberClassifications = {
     instance: {
       getApiKey: UNDOCUMENTED,
       getHostPolicy: UNDOCUMENTED,
-      getHostSnapshot: PYTHON,
+      // A driver-built runner has no `host` until Host crosses the driver.
+      getHostSnapshot: DEFERRED,
       getLastResult: UNDOCUMENTED,
       getMaxSteps: UNDOCUMENTED,
       getModel: UNDOCUMENTED,
