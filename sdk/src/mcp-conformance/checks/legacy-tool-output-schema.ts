@@ -143,6 +143,7 @@ export async function runLegacyToolOutputSchemaCheck(
     }
     let nextId = firstListId + walk.pagesRead;
     return await gradeToolOutputSchemas(meta, startedAt, {
+      era: ctx.config.era,
       fixtures: ctx.config.fixtures.toolCalls,
       declared,
       complete: walk.termination === "complete" && !walk.malformedPage,

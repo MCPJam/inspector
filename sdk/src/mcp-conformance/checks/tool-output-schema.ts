@@ -10,7 +10,7 @@
 
 import { DialectAwareJsonSchemaValidator } from "../../mcp-client-manager/dialect-aware-json-schema-validator.js";
 import { needsSetupDetails } from "../../conformance-input.js";
-import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
+import type { MCPCheckEra, MCPCheckResult, RawHttpCheckContext } from "../types.js";
 import type { RawHttpResult } from "../raw-http.js";
 import { jsonRpcError, jsonRpcResult } from "../raw-http.js";
 import {
@@ -28,6 +28,7 @@ export type ToolCallFixture =
 
 /** What the grading needs from the revision it runs on. */
 export interface ToolOutputSchemaProbe {
+  era: MCPCheckEra;
   /** The calls the operator named. */
   fixtures: readonly ToolCallFixture[];
   /** Tool name to the `outputSchema` it declares. */
@@ -61,25 +62,6 @@ export async function gradeToolOutputSchemas(
   probe: ToolOutputSchemaProbe
 ): Promise<MCPCheckResult> {
   const { fixtures, declared, complete } = probe;
-  if (fixtures.length === 0) {
-    // "No tool declares one" holds only over the whole listing: a walk cut
-    // short may have stopped before the tool that does.
-    return declared.size === 0 && complete
-      ? notApplicableResult(
-          meta,
-          "No tool declares an outputSchema, so there is no structured result to check"
-        )
-      : couldNotRunResult(
-          meta,
-          declared.size === 0
-            ? "The tools/list walk did not finish, so it could not show that no tool declares an outputSchema, and no tools/call fixture was configured"
-            : `${declared.size} tool(s) declare an outputSchema, but no tools/call fixture was configured: set fixtures.toolCalls to a tool that is safe to execute so its result can be checked against the schema`,
-          {
-            declaredOutputSchemas: [...declared.keys()],
-            ...(declared.size > 0 ? { missingInput: "toolCallProbe" } : {}),
-          }
-        );
-  }
   // The validator accepts every value under a dialect it does not support, so
   // a result "validated" against such a schema was never checked. Remember
   // those dialects: the default handler would only console.warn, and a
@@ -92,6 +74,7 @@ export async function gradeToolOutputSchemas(
   });
 
   const problems: string[] = [];
+  const inputRequired: string[] = [];
   /** Results that an output schema binds but this check could not validate. */
   const unvalidated: UnvalidatedToolResult[] = [];
   // `schemaBound` is the load-bearing field, not the prose: it records whether
@@ -164,6 +147,10 @@ export async function gradeToolOutputSchemas(
       await classifyFailedCall(fixture.toolName, fixture.arguments, result.status);
       continue;
     }
+    if (probe.era === "modern" && payload.resultType === "input_required") {
+      inputRequired.push(fixture.toolName);
+      continue;
+    }
     // An `isError: true` result reports a TOOL failure, which is a normal
     // outcome the server is entitled to return — and the spec's own example of
     // one carries no `structuredContent`. Grading it against the output schema
@@ -220,8 +207,41 @@ export async function gradeToolOutputSchemas(
     graded,
     problems,
     fixtureCount: fixtures.length,
+    ...(inputRequired.length > 0 ? { inputRequired } : {}),
     ...(unexercised.length > 0 ? { unexercised } : {}),
   };
+
+  // Keep the configured calls in the wire record even when the complete
+  // listing proves the output schema requirement does not apply.
+  if (declared.size === 0 && complete) {
+    return notApplicableResult(
+      meta,
+      "No tool declares an outputSchema, so there is no structured result to check",
+      details
+    );
+  }
+  if (fixtures.length === 0) {
+    return couldNotRunResult(
+      meta,
+      declared.size === 0
+        ? "The tools/list walk did not finish, so it could not show that no tool declares an outputSchema, and no tools/call fixture was configured"
+        : `${declared.size} tool(s) declare an outputSchema, but no tools/call fixture was configured: set fixtures.toolCalls to a tool that is safe to execute so its result can be checked against the schema`,
+      {
+        declaredOutputSchemas: [...declared.keys()],
+        ...(declared.size > 0 ? { missingInput: "toolCallProbe" } : {}),
+      }
+    );
+  }
+  if (
+    inputRequired.length > 0 &&
+    inputRequired.length === fixtures.filter((fixture) => declared.has(fixture.toolName)).length
+  ) {
+    return notApplicableResult(
+      meta,
+      "Every selected tool with an output schema requested more input, so there is no final output to check",
+      details
+    );
+  }
 
   if (problems.length > 0) {
     return failedResult(
