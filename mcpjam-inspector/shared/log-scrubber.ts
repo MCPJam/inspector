@@ -175,25 +175,25 @@ const EMAIL_LIKE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
  */
 const URL_LIKE = () => /\b(?:https?|wss?):\/\/[^\s"'`<>(){}]+/gi;
 
-function isForbiddenKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[-_\s]/g, "");
-  if (ALLOWLISTED_KEYS.has(compact)) return false;
-  if (compact.endsWith("email")) return true;
-  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+function compactKey(key: string): string {
+  return key.toLowerCase().replace(/[-_\s]/g, "");
 }
 
 /**
- * Whether a value saved under `key` would keep a secret: the key names one
- * (`password`, `apiKey`, `email`) or the value has a credential's or an
- * address's shape. A recording keeps a placeholder in its place.
+ * Whether a key names a credential (`password`, `apiKey`, `X-MCP-Session-Auth`).
+ * Narrower than what logs redact by key: an address is not a credential, and a
+ * recorded answer keeps one.
  */
-export function readsAsSecret(key: string, value: string): boolean {
-  if (isForbiddenKey(key)) return true;
-  return [
-    authHeaderLike(), tokenLike(), localSessionProtocolLike(), jwtLike(),
-    urlBasicAuthLike(), skKeyLike(), providerTokenLike(), secretParamLike(),
-    new RegExp(EMAIL_LIKE.source, "i"),
-  ].some((shape) => shape.test(value)) || scrubCredentialsInText(value) !== value;
+export function namesCredential(key: string): boolean {
+  const compact = compactKey(key);
+  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+}
+
+function isForbiddenKey(key: string): boolean {
+  const compact = compactKey(key);
+  if (ALLOWLISTED_KEYS.has(compact)) return false;
+  if (compact.endsWith("email")) return true;
+  return namesCredential(key);
 }
 
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
