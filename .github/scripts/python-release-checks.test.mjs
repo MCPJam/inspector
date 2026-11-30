@@ -151,3 +151,22 @@ test("the callback envelope is compared too", () => {
   assert.equal(protocolChange(base, envelope({ callbackId: { type: "number" }, args: { type: "array" } }, ["callbackId", "args"])).level, "major");
   assert.equal(protocolChange(base, { ...schema({}), callbacks: {} }).level, "major");
 });
+
+test("an open record that becomes a strict object narrows params; closing a result is safe", () => {
+  const open = { type: "object", additionalProperties: {} };
+  const strict = {
+    type: "object",
+    properties: { caseId: { type: "string" }, passed: { type: "boolean" } },
+    additionalProperties: false,
+  };
+  const params = (options) => schema({ "PromptResult.toEvalResult": method({ options }) });
+  const change = protocolChange(params(open), params(strict));
+  assert.equal(change.level, "major");
+  assert.ok(change.reasons.some((r) => /no longer takes keys beyond its fields/.test(r.text)), JSON.stringify(change.reasons));
+  // Reopening it, fields kept, accepts everything it did.
+  assert.equal(protocolChange(params(strict), params({ ...strict, additionalProperties: {} })).level, "minor");
+  // For a result, closing it is the safe direction.
+  const result = (shape) => ({ methods: { "M.read": { params: { type: "object" }, result: shape } }, constants: {} });
+  assert.equal(protocolChange(result(open), result(strict)).level, "minor");
+  assert.equal(protocolChange(result(strict), result(open)).level, "major");
+});

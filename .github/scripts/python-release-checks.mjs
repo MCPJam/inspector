@@ -40,6 +40,10 @@ const types = (schema) =>
 const values = (schema) =>
   Array.isArray(schema.enum) ? schema.enum : "const" in schema ? [schema.const] : null;
 const isSchema = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isObjectSchema = (schema) =>
+  types(schema)?.has("object") || "properties" in schema || "additionalProperties" in schema;
+/** Whether an object schema takes keys beyond its properties: true, absent or a schema. */
+const takesExtraKeys = (schema) => schema.additionalProperties !== false;
 
 /**
  * How the protocol changed between two schema files: `major` when a client
@@ -154,6 +158,10 @@ function compare(baseIn, headIn, path, note, baseRoot, headRoot, output = false,
   }
 
   if (base.items && head.items) compare(base.items, head.items, `${path}[]`, note, baseRoot, headRoot, output, seen);
+  if (isObjectSchema(base) && isObjectSchema(head) && takesExtraKeys(base) !== takesExtraKeys(head)) {
+    if (takesExtraKeys(base)) note(narrowed, `${path}: no longer takes keys beyond its fields`);
+    else note(widened, `${path}: now takes keys beyond its fields`);
+  }
   // A record's value schema, as for items.
   if (isSchema(base.additionalProperties) && isSchema(head.additionalProperties)) {
     compare(base.additionalProperties, head.additionalProperties, `${path}{}`, note, baseRoot, headRoot, output, seen);
