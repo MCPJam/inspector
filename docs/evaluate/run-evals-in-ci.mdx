@@ -214,6 +214,8 @@ All three authenticate with an MCPJam API key (`sk_…`) stored as a CI secret n
 
 A failed job blocks the merge only when GitHub requires it. Under **Settings → Branches**, add a branch protection rule (or ruleset) for your default branch and mark the eval job as a required status check.
 
+The examples skip the eval job on pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork PR can merge without running evals. Review fork PRs by hand, or re-run the evals on a branch in your own repository before merging.
+
 `eval run --wait` already fails the job on a failed verdict. Add `eval gate` for a policy on top: a different pass-rate bar, a baseline comparison, or a cost limit. The gate also applies the suite's stored [quality gate](/evaluate/configure-grading#quality-gate).
 
 | Condition | `cloud eval gate` flag |
