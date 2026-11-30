@@ -12,6 +12,7 @@ import { HOSTED_MRTR_DATA_PART_TYPE } from "@/shared/mrtr-continuation";
  */
 
 const mockState = vi.hoisted(() => ({
+  policyBlocked: false,
   chatOnData: null as ((part: unknown) => void) | null,
   chatBody: null as (() => Record<string, unknown>) | null,
   chatOnFinish: null as ((data: { isAbort: boolean; message: { id: string }; finishReason: string }) => void) | null,
@@ -173,6 +174,11 @@ vi.mock("@/lib/apis/mcp-tokenizer-api", () => ({
   countTextTokens: mockState.countTextTokens,
 }));
 
+vi.mock("../org-policy-chat", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../org-policy-chat")>()),
+  orgPolicyBlocksChatSend: () => mockState.policyBlocked,
+}));
+
 vi.mock("@/lib/session-token", () => ({
   authFetch: vi.fn(),
   getAuthHeaders: vi.fn(() => ({})),
@@ -241,6 +247,7 @@ describe("useChatSession hosted MRTR", () => {
     vi.clearAllMocks();
     mockState.chatOnData = null;
     mockState.chatStatus = "ready";
+    mockState.policyBlocked = false;
     mockState.idCounter = 0;
     mockState.messages = [openToolCallMessage];
     mockState.sendMessage.mockResolvedValue(undefined as never);
@@ -302,6 +309,25 @@ describe("useChatSession hosted MRTR", () => {
       },
     });
     expect(useHostedMrtrStore.getState().rounds).toHaveLength(0);
+  });
+
+  it("refuses a resume the organization's AI key policy blocks, sending and recording nothing", async () => {
+    mockState.policyBlocked = true;
+    const onMrtrRoundAnswered = vi.fn();
+    renderHook(() => useChatSession({ selectedServers: ["server-1"], onMrtrRoundAnswered }));
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    act(() => {
+      mockState.chatOnData?.(mrtrPart(inputRequired()));
+    });
+
+    await act(async () => {
+      await expect(useHostedMrtrStore.getState().submit(activeRoundKey(), answers)).rejects.toThrow();
+    });
+
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    expect(onMrtrRoundAnswered).not.toHaveBeenCalled();
+    // Kept with its answers, for a retry once a model is allowed.
+    expect(useHostedMrtrStore.getState().rounds).toHaveLength(1);
   });
 
   it("replaces the round when the resumed turn asks for another one", async () => {
