@@ -25,7 +25,9 @@ import {
   LISTEN_PROBE_TIMEOUT_MS,
   UndeclaredProbe,
   findRawResult,
-  findRawTaskResponse,
+  readRawTaskResponse,
+  findToolCallResult,
+  isDeclaredNonTaskResult,
   extractUndeclaredCreationTaskId,
   RawRequest,
   RAW_PROBE_RESULT_SCHEMA,
@@ -68,7 +70,7 @@ export class TaskOperations {
    * THREE places have to be read, and the wire is the last word. Beyond the
    * decoded result and the manager's `_meta` stash, the RAW response decides:
    * a task payload with no `resultType: "task"` is invisible to both of the
-   * others (see {@link findRawTaskResponse}), so a server that violates
+   * others (see {@link readRawTaskResponse}), so a server that violates
    * tasks.md:61 AND tasks.md:102 at once would otherwise score a pass on the
    * strength of its second violation.
    */
@@ -76,6 +78,7 @@ export class TaskOperations {
     manager: MCPClientManager,
     serverId: string,
     toolName: string,
+    sent: unknown[],
     received: unknown[]
   ): Promise<
     | { outcome: "created"; taskId: string; discriminated: boolean }
@@ -89,16 +92,23 @@ export class TaskOperations {
     | { outcome: "errored"; message: string }
   > {
     this.config.signal?.throwIfAborted();
+    const sentBefore = sent.length;
     const receivedBefore = received.length;
-    const rawTask = () => findRawTaskResponse(received.slice(receivedBefore));
+    const finalResult = () =>
+      findToolCallResult(sent.slice(sentBefore), received.slice(receivedBefore));
     try {
       const result = await manager.executeTool(
         serverId,
         toolName,
         this.config.toolArguments ?? {}
       );
-      const raw = rawTask();
-      const taskId = extractUndeclaredCreationTaskId(result) ?? raw?.taskId;
+      const rawResult = finalResult();
+      const raw = readRawTaskResponse(rawResult);
+      // The wire's resultType decides: a "complete" answer that carries a
+      // taskId member is the normal result the server owes this call.
+      const taskId = isDeclaredNonTaskResult(rawResult)
+        ? undefined
+        : (extractUndeclaredCreationTaskId(result) ?? raw?.taskId);
       return taskId === undefined
         ? { outcome: "answered" }
         : {
@@ -109,7 +119,7 @@ export class TaskOperations {
     } catch (error) {
       // An undiscriminated task can also blow up result decoding; the wire
       // still says a task was created, and that is the violation.
-      const raw = rawTask();
+      const raw = readRawTaskResponse(finalResult());
       if (raw) {
         return {
           outcome: "created",

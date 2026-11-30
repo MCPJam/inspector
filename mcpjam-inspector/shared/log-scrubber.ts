@@ -178,11 +178,25 @@ const EMAIL_LIKE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
  */
 const URL_LIKE = () => /\b(?:https?|wss?):\/\/[^\s"'`<>(){}]+/gi;
 
+function compactKey(key: string): string {
+  return key.toLowerCase().replace(/[-_\s]/g, "");
+}
+
+/**
+ * Whether a key names a credential (`password`, `apiKey`, `X-MCP-Session-Auth`).
+ * Narrower than what logs redact by key: an address is not a credential, and a
+ * recorded answer keeps one.
+ */
+export function namesCredential(key: string): boolean {
+  const compact = compactKey(key);
+  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+}
+
 function isForbiddenKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[-_\s]/g, "");
+  const compact = compactKey(key);
   if (ALLOWLISTED_KEYS.has(compact)) return false;
   if (FORBIDDEN_KEY_SUFFIXES.some((s) => compact.endsWith(s))) return true;
-  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+  return namesCredential(key);
 }
 
 /**
@@ -209,17 +223,6 @@ export const SECRET_SHAPE_RULES = {
   ].map(({ source, flags }) => ({ source, flags: flags.replace("g", "") })),
 };
 export type SecretShapeRules = typeof SECRET_SHAPE_RULES;
-
-/**
- * Whether a value saved under `key` would keep a secret: the key names one
- * (`password`, `apiKey`, `email`) or the value has a credential's or an
- * address's shape. A recording keeps a placeholder in its place.
- */
-export function readsAsSecret(key: string, value: string): boolean {
-  if (isForbiddenKey(key)) return true;
-  return SECRET_SHAPE_RULES.valueShapes.some(({ source, flags }) => new RegExp(source, flags).test(value)) ||
-    scrubCredentialsInText(value) !== value;
-}
 
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
 function keyWords(key: string): string[] {
