@@ -13,6 +13,7 @@ import { HOSTED_MRTR_DATA_PART_TYPE } from "@/shared/mrtr-continuation";
 
 const mockState = vi.hoisted(() => ({
   policyBlocked: false,
+  prepareAnswer: vi.fn(async (_value: unknown) => "blob-1"),
   chatOnData: null as ((part: unknown) => void) | null,
   chatBody: null as (() => Record<string, unknown>) | null,
   chatOnFinish: null as ((data: { isAbort: boolean; message: { id: string }; finishReason: string }) => void) | null,
@@ -179,6 +180,10 @@ vi.mock("../org-policy-chat", async (importOriginal) => ({
   orgPolicyBlocksChatSend: () => mockState.policyBlocked,
 }));
 
+vi.mock("@/lib/apis/private-form-answer", () => ({
+  createPrivateFormAnswer: () => ({ prepare: mockState.prepareAnswer, dispose: vi.fn() }),
+}));
+
 vi.mock("@/lib/session-token", () => ({
   authFetch: vi.fn(),
   getAuthHeaders: vi.fn(() => ({})),
@@ -327,6 +332,35 @@ describe("useChatSession hosted MRTR", () => {
     expect(mockState.sendMessage).not.toHaveBeenCalled();
     expect(onMrtrRoundAnswered).not.toHaveBeenCalled();
     // Kept with its answers, for a retry once a model is allowed.
+    expect(useHostedMrtrStore.getState().rounds).toHaveLength(1);
+  });
+
+  it("refuses an owned resume when the policy blocks while its answer is prepared", async () => {
+    let finishPrepare: (id: string) => void = () => {};
+    mockState.prepareAnswer.mockImplementationOnce(() => new Promise<string>((resolve) => { finishPrepare = resolve; }));
+    const onMrtrRoundAnswered = vi.fn();
+    const { rerender } = renderHook(() => useChatSession({ selectedServers: ["server-1"], onMrtrRoundAnswered }));
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    act(() => {
+      mockState.chatOnData?.(mrtrPart(inputRequired({
+        pluginModelOperation: { instanceToken: "a".repeat(43), toolCallId: "call-1", toolName: "create_issue" },
+      })));
+    });
+
+    let submitted: Promise<void> = Promise.resolve();
+    act(() => {
+      submitted = useHostedMrtrStore.getState().submit(activeRoundKey(), answers);
+    });
+    await waitFor(() => expect(mockState.prepareAnswer).toHaveBeenCalled());
+    mockState.policyBlocked = true;
+    rerender();
+    await act(async () => {
+      finishPrepare("blob-1");
+      await expect(submitted).rejects.toThrow();
+    });
+
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    expect(onMrtrRoundAnswered).not.toHaveBeenCalled();
     expect(useHostedMrtrStore.getState().rounds).toHaveLength(1);
   });
 
