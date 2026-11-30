@@ -52,6 +52,43 @@ describe("tool input schema grading", () => {
     expect(checkToolInputSchema({ ...schema, $ref: "#/definitions/missing" })?.status).toBe("invalid");
   });
 
+  it("ignores sibling applicators on Draft-07 reference objects", () => {
+    const schema = {
+      type: "object",
+      definitions: { name: { type: "string" } },
+      properties: {
+        name: {
+          $ref: "#/definitions/name",
+          allOf: [{ $ref: "#/missing" }],
+        },
+      },
+    };
+    expect(checkToolInputSchema({
+      ...schema,
+      $schema: "http://json-schema.org/draft-07/schema#",
+    })).toBeUndefined();
+    expect(checkToolInputSchema(schema)).toMatchObject({
+      status: "invalid",
+      reason: expect.stringContaining("#/missing"),
+    });
+  });
+
+  it("ignores a sibling $id on a Draft-07 reference object", () => {
+    const schema = {
+      type: "object",
+      $id: "https://example.com/root.json",
+      definitions: { name: { type: "string" } },
+      properties: {
+        name: { $id: "child.json", $ref: "#/definitions/name" },
+      },
+    };
+    expect(checkToolInputSchema({
+      ...schema,
+      $schema: "http://json-schema.org/draft-07/schema#",
+    })).toBeUndefined();
+    expect(checkToolInputSchema(schema)?.status).toBe("invalid");
+  });
+
   it.each([
     ["2020-12", "https://json-schema.org/draft/2020-12/schema", "$defs"],
     ["draft-07", "http://json-schema.org/draft-07/schema#", "definitions"],

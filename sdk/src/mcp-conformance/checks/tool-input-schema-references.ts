@@ -34,10 +34,19 @@ function isObject(value: unknown): value is SchemaObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isDraft07Reference(
+  schema: SchemaObject,
+  dialect: keyof typeof dialectKeywords,
+): boolean {
+  return dialect === "draft07" && typeof schema.$ref === "string";
+}
+
 function* appliedSubschemas(
   schema: SchemaObject,
   dialect: keyof typeof dialectKeywords,
 ): Iterable<unknown> {
+  if (isDraft07Reference(schema, dialect)) return;
+
   const keywords = dialectKeywords[dialect];
   for (const key of keywords.singles) yield schema[key];
   yield* Array.isArray(schema.items) && dialect === "draft07" ? schema.items : [schema.items];
@@ -99,7 +108,8 @@ export function checkSchemaReferences(
 
   function index(schema: unknown, parentUri: string, isRoot = false): void {
     if (!isObject(schema) || bases.has(schema)) return;
-    const id = typeof schema.$id === "string"
+    // In Draft-07, a sibling $id does not change the reference's base URI.
+    const id = typeof schema.$id === "string" && !isDraft07Reference(schema, dialect)
       ? resolve(parentUri, schema.$id)
       : undefined;
     const uri = documentUri(id ?? parentUri);
