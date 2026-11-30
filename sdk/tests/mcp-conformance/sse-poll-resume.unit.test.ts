@@ -693,8 +693,7 @@ describe("streams that are not handed to polling keep today's verdicts", () => {
           "Server did not return a JSON-RPC error object for an invalid method",
       },
     });
-    // The stream carried events but never the response to its request, and
-    // the call-back found nothing more: the SHOULD it is graded on went unmet.
+    // The stream closed cleanly. An eventual reply is a SHOULD.
     expect(byId(transport, "server-sse-streams-functional")).toMatchObject({
       status: "passed",
       details: {

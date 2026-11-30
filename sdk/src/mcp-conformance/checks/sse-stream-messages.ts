@@ -7,7 +7,7 @@ import type { RawHttpResult } from "../raw-http.js";
 
 type SseStream = {
   index: number;
-  response: Pick<RawHttpResult, "sse" | "bodyError" | "bodyTimedOut">;
+  response: Pick<RawHttpResult, "sse" | "bodyError" | "bodyTimedOut" | "resumed">;
 };
 
 type StreamViolation = {
@@ -104,14 +104,17 @@ export function inspectSseStreamMessages(
     }
     if (!answered) {
       unansweredStreams.push(index);
-      timedOutWithoutReply ||= response.bodyTimedOut === true;
-      if (unexpectedReplyIndex !== undefined) {
-        unexpectedReply ??= {
-          message: "A concurrent SSE stream sent a JSON-RPC response for a different request",
-          streamIndexes: [index],
-          eventIndex: unexpectedReplyIndex,
-        };
-      }
+      timedOutWithoutReply ||=
+        response.bodyTimedOut === true || response.resumed?.timedOut === true;
+    }
+    // A resumed stream MUST NOT replay messages belonging to another stream,
+    // even when it also delivers its own reply.
+    if (unexpectedReplyIndex !== undefined && (!answered || response.resumed)) {
+      unexpectedReply ??= {
+        message: "A concurrent SSE stream sent a JSON-RPC response for a different request",
+        streamIndexes: [index],
+        eventIndex: unexpectedReplyIndex,
+      };
     }
     // Our deadline can leave a partial frame on a stream that was still open.
     cutOff ||=

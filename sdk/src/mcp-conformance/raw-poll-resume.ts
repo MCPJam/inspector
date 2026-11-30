@@ -1,4 +1,3 @@
-import { withAbortSignalFetch } from "../abort-signal.js";
 import { drainFrames, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
@@ -11,6 +10,8 @@ export interface PolledStreamResume {
   lastEventId: string;
   /** Whether a JSON-RPC response arrived on a call-back. */
   gotResponse: boolean;
+  /** The probe deadline interrupted a call-back GET. */
+  timedOut?: boolean;
   /**
    * The `Mcp-Session-Id` of the call-back that carried the answer. A server
    * assigns the session on "the HTTP response containing the InitializeResult",
@@ -139,32 +140,36 @@ interface CallBack {
   events: RawSseEvent[];
   text: string;
   sessionId?: string;
+  timedOut?: boolean;
 }
 
 /**
- * One call-back GET, read frame by frame until a JSON-RPC response arrives,
- * the stream ends, or `deadline` passes. Read incrementally rather than
- * through `rawRequest`: a server may keep the resumed stream open, and a
- * capture that waits for the end would only time out and lose the text.
+ * Most probes stop at their answer. The stream grader reads until close or
+ * deadline so it can inspect later frames as well.
  */
 async function readCallBack(
   ctx: RawHttpCheckContext,
   headers: Headers,
   deadline: number,
-  isAnswer: (event: RawSseEvent) => boolean
+  isAnswer: (event: RawSseEvent) => boolean,
+  inspectAllMessages: boolean
 ): Promise<CallBack> {
   const events: RawSseEvent[] = [];
   let text = "";
   const controller = new AbortController();
+  const signal = ctx.config.signal
+    ? AbortSignal.any([ctx.config.signal, controller.signal])
+    : controller.signal;
   const timer = setTimeout(
     () => controller.abort(),
     Math.max(0, deadline - Date.now())
   );
   try {
-    const response = await withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
-      ctx.serverUrl,
-      { method: "GET", headers, signal: controller.signal }
-    );
+    const response = await ctx.fetchFn(ctx.serverUrl, {
+      method: "GET",
+      headers,
+      signal,
+    });
     const sessionId = response.headers.get("mcp-session-id") ?? undefined;
     const isStream = (response.headers.get("content-type") ?? "").includes(
       "text/event-stream"
@@ -180,21 +185,21 @@ async function readCallBack(
     if (!response.body) {
       return { status: response.status, events, text, sessionId };
     }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream(), { signal })
+      .getReader();
     let buffer = "";
     let status: number | string = response.status;
     try {
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) break;
-        const piece = decoder.decode(chunk.value, { stream: true });
-        text += piece;
-        buffer += piece;
+        text += chunk.value;
+        buffer += chunk.value;
         const drained = drainFrames(buffer);
         buffer = drained.rest;
         events.push(...drained.frames);
-        if (drained.frames.some(isAnswer)) {
+        if (!inspectAllMessages && drained.frames.some(isAnswer)) {
           break;
         }
       }
@@ -211,10 +216,15 @@ async function readCallBack(
         // The stream is already gone; the frames read are the evidence.
       }
     }
-    return { status, events, text, sessionId };
+    return { status, events, text, sessionId, timedOut: controller.signal.aborted };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
-    return { status: `request error: ${errorText(error)}`, events, text };
+    return {
+      status: `request error: ${errorText(error)}`,
+      events,
+      text,
+      timedOut: controller.signal.aborted,
+    };
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -286,6 +296,7 @@ export async function resumePolledStream(
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
+  let timedOut = false;
   let failures = 0;
   let answer: CallBack | undefined;
   while (attempts.length < RESUME_MAX_ATTEMPTS) {
@@ -328,13 +339,21 @@ export async function resumePolledStream(
       break;
     }
 
-    const callBack = await readCallBack(ctx, headers, deadline, isAnswer);
+    const callBack = await readCallBack(
+      ctx,
+      headers,
+      deadline,
+      isAnswer,
+      options.inspectAllMessages === true
+    );
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
+    timedOut = callBack.timedOut === true;
     if (callBack.events.some(isAnswer)) {
       answer = callBack;
       break;
     }
+    if (timedOut) break;
     // What a call-back delivered before it ended counts even when it then
     // broke: the next one resumes after it, at the pace it asked for.
     const newer = lastEventIdOf(callBack.events);
@@ -383,6 +402,7 @@ export async function resumePolledStream(
       attempts,
       lastEventId,
       gotResponse: answer !== undefined,
+      ...(timedOut ? { timedOut } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },
   };
