@@ -151,6 +151,34 @@ describe("tasks-status-payload-shape", () => {
     expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
   });
 
+  // Tasks extension tasks.md:338: "The `resultType` field MUST be set to
+  // "complete"" on the tasks/get result (catalog T10.F4).
+  it.each(["task", "bogus"])(
+    'fails a tasks/get result whose resultType is "%s" (T10.F4)',
+    async (resultType) => {
+      const entry = check(
+        await run(
+          await serve(quickPhases(), { misbehave: { getResultType: resultType } }),
+          [ID],
+        ),
+        ID,
+      );
+      expect(entry.status).toBe("failed");
+      expect(entry.error?.message).toContain(
+        `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(resultType)}`,
+      );
+    },
+  );
+
+  it("fails a tasks/get result with no resultType", async () => {
+    const entry = check(
+      await run(await serve(quickPhases(), { emitTaskResultType: false }), [ID]),
+      ID,
+    );
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain('missing the required resultType "complete"');
+  });
+
   it("fails a completed task with no result field", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, omit: ["result"] };
@@ -457,6 +485,53 @@ describe("tasks-update-ack-shape", () => {
     },
   };
 
+  it("answers only matching keys and grades the resulting terminal payload without T12", async () => {
+    const phases = defaultTaskPhases();
+    const gate = phases.find((phase) => phase.status === "input_required")!;
+    gate.extra = { inputRequests: gate.inputRequests, ttlMs: 1.5 };
+    gate.polls = 16;
+    const fixture = await serve(phases);
+    const result = await run(
+      fixture,
+      ["tasks-inline-result", "tasks-ttl-integer-shape"],
+      {
+        inputResponses: { ...RESPONSES, other: { action: "cancel" } },
+      }
+    );
+    expect(check(result, "tasks-inline-result").status).toBe("passed");
+    expect(check(result, "tasks-ttl-integer-shape").status).toBe("failed");
+    const updates = fixture.received.filter((r) => r.method === "tasks/update");
+    expect(updates.map((r) => r.params?.inputResponses)).toEqual([RESPONSES]);
+    expect(result.checks.some((entry) => entry.id === ID)).toBe(false);
+  });
+
+  it("reports the answered key at timeout without sending it twice", async () => {
+    const gate = defaultTaskPhases().find(phase => phase.status === "input_required")!;
+    const fixture = await serve([{ ...gate, extra: { inputRequests: gate.inputRequests } }]);
+    const id = "tasks-inline-result";
+    const entry = check(await run(fixture, [id], { inputResponses: RESPONSES, pollTimeoutMs: 1000 }), id);
+    expect(entry.skipReason).toBe("could-not-run");
+    expect(entry.error?.message).toContain("already answered");
+    expect(entry.error?.message).toContain(DEFAULT_INPUT_REQUEST_KEY);
+    expect(entry.error?.message).not.toContain("--poll-timeout");
+    expect(fixture.received.filter(r => r.method === "tasks/update")).toHaveLength(1);
+    expect(entry.error?.message).toContain("polling deadline");
+  });
+
+  it("stops without sending an unrelated answer", async () => {
+    const fixture = await serve(defaultTaskPhases());
+    const result = await run(fixture, ["tasks-inline-result", ID], {
+      inputResponses: { unrelated: { action: "cancel" } },
+    });
+    expect(check(result, "tasks-inline-result").skipReason).toBe(
+      "could-not-run"
+    );
+    expect(check(result, ID).skipReason).toBe("could-not-run");
+    expect(fixture.received.some((r) => r.method === "tasks/update")).toBe(
+      false
+    );
+  });
+
   it("passes an empty acknowledgement", async () => {
     const fixture = await serve(defaultTaskPhases());
     const result = await run(fixture, [ID], { inputResponses: RESPONSES });
@@ -606,10 +681,7 @@ describe("the mcp-tasks profile", () => {
     const fixture = await serve(quickPhases(), {
       misbehave: { answerUnknownTaskId: true },
     });
-    const result = await run(fixture, [
-      "tasks-invalid-task-id-rejected",
-      "tasks-wire-resolvable",
-    ]);
+    const result = await run(fixture, ["tasks-invalid-task-id-rejected"]);
     expect(check(result, "tasks-invalid-task-id-rejected").status).toBe(
       "failed",
     );
@@ -679,11 +751,7 @@ describe("per-check task subjects", () => {
   });
   it("makes no tool calls for task-free checks, even with a suite default", async () => {
     const fixture = await serve(quickPhases());
-    await run(fixture, [
-      "tasks-wire-resolvable",
-      "tasks-declaration-hygiene",
-      "tasks-invalid-task-id-rejected",
-    ]);
+    await run(fixture, ["tasks-invalid-task-id-rejected"]);
     expect(
       fixture.received.filter((r) => r.method === "tools/call")
     ).toHaveLength(0);
@@ -700,23 +768,170 @@ describe("per-check task subjects", () => {
       ["tasks-inline-result", "tasks-update-ack-shape"],
       {
         toolName: "success",
-        inputResponses: {
-          [DEFAULT_INPUT_REQUEST_KEY]: {
-            result: { action: "accept", content: { name: "Ada" } },
+        checkOverrides: {
+          "tasks-update-ack-shape": {
+            toolName: "input",
+            inputResponses: {
+              [DEFAULT_INPUT_REQUEST_KEY]: {
+                action: "accept",
+                content: { name: "Ada" },
+              },
+            },
           },
         },
-        checkOverrides: { "tasks-update-ack-shape": { toolName: "input" } },
       }
     );
     expect(result.checks.every((check) => check.status === "passed")).toBe(
       true
     );
-    const id = check(result, "tasks-update-ack-shape").details?.taskId;
+    const updates = fixture.received.filter((r) => r.method === "tasks/update");
+    expect(updates).toHaveLength(1);
+    const id = updates[0]?.params?.taskId;
+    expect(id).toBeTruthy();
     expect(
       fixture.received
         .filter((r) => r.method === "tasks/update")
         .map((r) => r.params?.taskId)
     ).toEqual([id]);
     expect(check(result, "tasks-inline-result").details?.taskId).not.toBe(id);
+  });
+});
+
+describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
+  // tasks.md (2026-07-28) "Polymorphic Results": the discriminator is
+  // `resultType`, and only "task" marks a CreateTaskResult. A result with
+  // resultType "complete" is the request's standard result, whatever other
+  // members it carries.
+  const ORDINARY_WITH_TASK_ID = {
+    content: [{ type: "text", text: "plain" }],
+    taskId: "not-a-task",
+  };
+
+  it("passes tasks-result-type-discipline when the declared call answers one", async () => {
+    const fixture = await serve(quickPhases(), {
+      tools: {
+        [TASK_TOOL_NAME]: { mode: "sync", result: ORDINARY_WITH_TASK_ID },
+      },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-result-type-discipline"]),
+      "tasks-result-type-discipline",
+    );
+
+    expect(entry.status).toBe("passed");
+    expect(entry.details).toMatchObject({
+      outcome: "non-task result (server declined the task)",
+    });
+  });
+
+  it("passes tasks-undeclared-creation-refused when the undeclared call answers one", async () => {
+    const fixture = await serve(quickPhases(), {
+      tools: {
+        [TASK_TOOL_NAME]: taskTool(quickPhases(), {
+          result: ORDINARY_WITH_TASK_ID,
+        }),
+      },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-undeclared-creation-refused"]),
+      "tasks-undeclared-creation-refused",
+    );
+
+    expect(entry.status).toBe("passed");
+    expect(fixture.tasks()).toHaveLength(0);
+  });
+
+  it("still fails a task payload labelled complete: it is not a valid tool result", async () => {
+    // Not a flat task any more (it says "complete"), but with no content it
+    // is not a CallToolResult either, and the client cannot read it.
+    const fixture = await serve(quickPhases(), {
+      misbehave: { createResultType: "complete" },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-result-type-discipline"]),
+      "tasks-result-type-discipline",
+    );
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toMatch(/^task-eligible tools\/call failed: /);
+  });
+
+  it("still fails an undeclared call that gets a real CreateTaskResult", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: { createTaskForUndeclaredCall: true },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-undeclared-creation-refused"]),
+      "tasks-undeclared-creation-refused",
+    );
+
+    expect(entry.status).toBe("failed");
+  });
+});
+
+describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
+  // 2026-07-28 basic/index.mdx:388-393: a server that needs a capability the
+  // client did not declare "MUST return a MissingRequiredClientCapabilityError
+  // (-32021) ... On HTTP, the response status MUST be 400 Bad Request."
+  const T4: MCPTasksCheckId = "tasks-undeclared-creation-refused";
+  const T5: MCPTasksCheckId = "tasks-undeclared-capability-rejected";
+
+  it("passes T5 when every undeclared task request gets -32021 on HTTP 400", async () => {
+    const entry = check(await run(await serve(quickPhases()), [T5]), T5);
+
+    expect(entry.status).toBe("passed");
+    expect(JSON.stringify(entry.details)).toContain('"httpStatus":400');
+  });
+
+  it("fails T5 when -32021 comes on HTTP 200", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: { missingCapabilityStatus: 200 },
+    });
+    const entry = check(await run(fixture, [T5]), T5);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      "tasks/get was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request",
+    );
+  });
+
+  it("passes T4 when the undeclared tools/call is refused with -32021 on HTTP 400", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: { refuseUndeclaredCall: true },
+    });
+    const entry = check(await run(fixture, [T4]), T4);
+
+    expect(entry.status).toBe("passed");
+    expect(entry.details).toMatchObject({ httpStatus: 400 });
+  });
+
+  it("names the status too when the T4 refusal is also missing the required extension", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: {
+        refuseUndeclaredCall: true,
+        missingCapabilityStatus: 200,
+        missingCapabilityData: { requiredCapabilities: {} },
+      },
+    });
+    const entry = check(await run(fixture, [T4]), T4);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("does not name");
+    expect(entry.error?.message).toContain(
+      "It also came on HTTP 200; on HTTP it must come with 400 Bad Request",
+    );
+    expect(entry.details).toMatchObject({ httpStatus: 200 });
+  });
+
+  it("fails T4 when that refusal comes on HTTP 200", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: { refuseUndeclaredCall: true, missingCapabilityStatus: 200 },
+    });
+    const entry = check(await run(fixture, [T4]), T4);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      "the undeclared tools/call was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request",
+    );
   });
 });

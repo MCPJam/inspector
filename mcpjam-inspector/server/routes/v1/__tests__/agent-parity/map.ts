@@ -45,6 +45,7 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
   judge: "suite grading model keys",
   lc: "canvas builder option strings",
   match: "suite grading model keys",
+  md: "Tailwind responsive class names",
   mode: "tool choice picker values",
   node: "Node built-in module specifiers in test fixtures",
   preset: "host capability catalog preset ids",
@@ -100,6 +101,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Onboarding and settings UI; agent routes later",
   "projectAccessRequests:listForOrganization":
     "Onboarding and settings UI; agent routes later",
+  "customJudgePreviewAuth:listCustomJudgePreviewIterations":
+    "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "customJudgePreview:previewCustomJudge":
+    "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
 };
 
 /**
@@ -108,4 +113,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 319;
+export const BACKLOG_MAX = 317;

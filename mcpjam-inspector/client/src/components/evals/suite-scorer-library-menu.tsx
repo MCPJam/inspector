@@ -7,7 +7,7 @@
  */
 
 import { EvalAddDrawer } from "@/components/evaluate/case-spine/assertion-drawer";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import type { Predicate } from "@mcpjam/sdk/predicates";
 import type { WidgetAssertion } from "@/shared/steps";
 import { SYNTHETIC_MONITOR_KINDS } from "./predicate-kind-meta";

@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { Avatar, AvatarFallback } from "@mcpjam/design-system/avatar";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  convexErrorCode,
-  type AccessDecision,
-  type DecisionResult,
+import type {
+  AccessDecision,
+  DecisionResult,
 } from "@/components/access-requests/access-request-api";
 import {
   outcomeOfJoinDecision,
   outcomeOfRefusal,
 } from "@/components/access-requests/access-request-outcome";
+import { convexErrorCode } from "@/lib/convex-error";
 import { matchesMember } from "@/components/settings/MemberSearch";
 import type { OrganizationAccessRequestRow } from "@/hooks/useWorkOrganizations";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";

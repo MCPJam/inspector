@@ -1,4 +1,5 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
@@ -57,7 +58,10 @@ import {
 } from "./harness-evidence-merge.js";
 import type { FrictionResultEntry } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
-import type { RunAssistantTurnOptions } from "../../utils/assistant-turn.js";
+import type {
+  RunAssistantTurnAuthContext,
+  RunAssistantTurnOptions,
+} from "../../utils/assistant-turn.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
@@ -332,7 +336,7 @@ export interface DriveHostedEvalTurnParams {
    *  re-derived per turn. */
   tasks?: RunAssistantTurnOptions["tasks"];
   mcpClientManager: MCPClientManager;
-  evalAuthContext: { kind: "user_bearer"; token: string };
+  evalAuthContext: RunAssistantTurnAuthContext;
   endpointPath: string;
   extraBodyFields: Record<string, unknown> | undefined;
   /**
@@ -531,6 +535,14 @@ export function failedTurnNeedsCapture(
   );
 }
 
+/** A renewing bearer is read on each evidence request, as the engine reads it on each step. */
+function evidenceReadAuthorization(
+  auth: RunAssistantTurnAuthContext,
+): string | (() => Promise<string>) {
+  const renewing = auth.turnAuthorization;
+  return renewing ? () => renewing.getAuthorization() : auth.token;
+}
+
 export async function driveHostedEvalTurn(
   params: DriveHostedEvalTurnParams,
   origin: "prompt" | "widget-follow-up" = "prompt",
@@ -562,7 +574,7 @@ export async function driveHostedEvalTurn(
   // land as tool spans in the trace UI like every other local tool.
   const traceCtx = createAiSdkEvalTraceContext(params.runStartedAt);
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, params.toolPolicyGate),
   };
@@ -814,7 +826,7 @@ export async function driveHostedEvalTurn(
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
-    turnResult = await runUnifiedAssistantTurn({
+    turnResult = await withEvalNativeModelApprovals(promptIndex, () => runUnifiedAssistantTurn({
       // Harness-gated selection: emulated evals forward none.
       runtime: {
         kind: "hosted",
@@ -841,6 +853,7 @@ export async function driveHostedEvalTurn(
             browser.browserInteractionSteps,
           )
         : prepared.enhancedSystemPrompt,
+      serverInstructions: prepared.serverInstructions,
       ...(prepared.resolvedTemperature != null
         ? { temperature: prepared.resolvedTemperature }
         : {}),
@@ -987,7 +1000,7 @@ export async function driveHostedEvalTurn(
       ...(browser.prepareAdvertisedTools
         ? { prepareAdvertisedTools: browser.prepareAdvertisedTools }
         : {}),
-    });
+    }));
   } catch (error) {
     return mapThrownTurnError(error, "runAssistantTurn");
   } finally {
@@ -1037,7 +1050,7 @@ export async function driveHostedEvalTurn(
   // disagree if the engine ever mutated the array between them.
   const { newMessages } = turnResult;
   const evidence = await reconcileTurnEvidence({
-    ...(params.harnessExecutionTarget ? { transport: createConvexEvidenceReadTransport(params.evalAuthContext.token) } : {}),
+    ...(params.harnessExecutionTarget ? { transport: createConvexEvidenceReadTransport(evidenceReadAuthorization(params.evalAuthContext)) } : {}),
     ...(params.evalIterationId ? { iterationId: params.evalIterationId } : {}),
     ...(harnessEvidence?.turnId ? { turnId: harnessEvidence.turnId } : {}),
     captureEnabled: harnessEvidence?.captureEnabled === true,
