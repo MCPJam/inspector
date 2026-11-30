@@ -45,7 +45,10 @@ const history = z.strictObject({
   limit: n.max(100).optional(),
 });
 const diff = z.strictObject({ from: n.optional(), to: n.optional() });
-const dl = z.strictObject({ kind: z.enum(["pack", "plugin"]).default("pack") });
+const dl = z.strictObject({
+  kind: z.enum(["pack", "plugin"]).default("pack"),
+  checkBinding: z.enum(["true", "false"]).optional(),
+});
 async function opened(c: Context) {
   const scope = scopeOf(c);
   const convex = createConvexClient(await getConvexBearerForRequest(c));
@@ -327,8 +330,25 @@ routes.get(base + "/compare", async (c) => {
 });
 routes.get(base + "/revisions/:number/download", async (c) => {
   const number = parseWithSchema(n, c.req.param("number"));
-  const { kind } = parseWithSchema(dl, c.req.query());
-  const result = await (await opened(c)).download(number, kind);
+  const { kind, checkBinding } = parseWithSchema(dl, c.req.query());
+  const store = await opened(c);
+  const result = await store.download(number, kind);
+  if (kind === "plugin" && checkBinding === "true") {
+    const { projectId, submissionId } = store.scope;
+    const { pluginVersionId } = await readSubmission(
+      store.convex,
+      projectId,
+      submissionId,
+    );
+    if (pluginVersionId) {
+      const bound = await optionalArtifact(
+        () => sourcePluginBytes(store, pluginVersionId, c.req.raw.signal),
+        c.req.raw.signal,
+      );
+      if (bound && sha256(bound) === result.sha256)
+        result.boundPluginVersionId = pluginVersionId;
+    }
+  }
   captureServerEvent(c, "directory_publishing_pack_exported_server", {
     artifact_kind: kind,
     revision: number,

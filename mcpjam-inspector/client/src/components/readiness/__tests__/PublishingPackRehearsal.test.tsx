@@ -140,6 +140,20 @@ describe("publisher-selected reviewer rehearsal", () => {
     });
     expect(actions.startDirectorySubmissionRun).not.toHaveBeenCalled();
   });
+  it("reuses the exact bound plugin without requiring another admin import", async () => {
+    actions.downloadPublishingPack.mockResolvedValue({
+      filename: "plugin.zip",
+      sha256: "verified",
+      url: "signed",
+      boundPluginVersionId: "bound-version",
+    });
+    await choose();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save plan and run case" }),
+    );
+    await waitFor(() => expect(onRun).toHaveBeenCalled());
+    expect(actions.startImport).not.toHaveBeenCalled();
+  });
   it("limits the run to one approved read and preserves the literal widget-hidden assertion", async () => {
     await choose();
     await userEvent.type(
@@ -174,6 +188,7 @@ describe("publisher-selected reviewer rehearsal", () => {
       ...scope,
       number: 2,
       kind: "plugin",
+      checkBinding:true,
     });
     expect(actions.commitImport).toHaveBeenCalledWith("import", {
       setActive: false,
