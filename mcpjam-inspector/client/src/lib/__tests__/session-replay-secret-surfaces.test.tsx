@@ -8,6 +8,7 @@ import { TokenValue } from "@/components/connection/shared/TokenValue";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
 import { TextPart } from "@/components/chat-v2/thread/parts/text-part";
 import { ToolPart } from "@/components/chat-v2/thread/parts/tool-part";
+import { FullscreenChatOverlay } from "@/components/chat-v2/fullscreen-chat-overlay";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { SESSION_RECORDING_OPTIONS } from "../session-privacy/posthog-replay";
 
@@ -113,6 +114,43 @@ describe("full replay of a chat", () => {
       TOOL_TOKEN,
       "Jane Roe",
     ]) {
+      expect(snapshot).not.toContain(content);
+    }
+  });
+
+  it("masks user messages and model replies in the fullscreen chat overlay", () => {
+    render(
+      <PreferencesStoreProvider themeMode="light" themePreset="default">
+        <FullscreenChatOverlay
+          open
+          onOpenChange={() => {}}
+          messages={[
+            {
+              id: "user-1",
+              role: "user",
+              parts: [{ type: "text", text: `Use my key ${PASTED_KEY} now` }],
+            },
+            {
+              id: "assistant-1",
+              role: "assistant",
+              parts: [{ type: "text", text: `Saved ${MODEL_TOKEN} for you` }],
+            },
+          ]}
+          input=""
+          onInputChange={() => {}}
+          placeholder="Message…"
+          disabled={false}
+          canSend={false}
+          isThinking={false}
+          onStop={() => {}}
+          onSend={() => {}}
+        />
+      </PreferencesStoreProvider>,
+    );
+    expect(screen.getByText(/Use my key/)).toBeInTheDocument();
+
+    const snapshot = recordedSnapshot();
+    for (const content of [PASTED_KEY, "Use my key", MODEL_TOKEN, "for you"]) {
       expect(snapshot).not.toContain(content);
     }
   });

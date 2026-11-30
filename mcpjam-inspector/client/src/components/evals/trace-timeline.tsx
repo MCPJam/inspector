@@ -1460,7 +1460,7 @@ function PayloadPreview({ value }: { value: unknown }) {
     const body =
       format === "markdown" ? (
         <div className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/10 p-3 text-xs leading-relaxed text-foreground">
-          <MemoizedMarkdown content={value} />
+          <MemoizedMarkdown content={value} hideFromReplay />
         </div>
       ) : (
         <pre className="max-h-44 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 text-xs whitespace-pre-wrap break-words">
