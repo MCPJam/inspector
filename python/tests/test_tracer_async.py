@@ -45,7 +45,7 @@ async def test_handshake_reports_versions() -> None:
     driver = await mcpjam.Driver.start()
     try:
         assert driver.hello["protocolVersion"] == "1"
-        assert driver.hello["nodeVersion"].split(".")[0] >= "22"
+        assert int(driver.hello["nodeVersion"].split(".")[0]) >= 24
     finally:
         driver.close()
 
@@ -138,24 +138,62 @@ async def test_a_wedged_callback_hits_the_call_timeout(fixtures: dict[str, str])
         )
 
 
-async def test_driver_exit_fails_pending_calls_with_the_tail() -> None:
+async def test_driver_exit_fails_pending_calls_with_the_tail(fixtures: dict[str, str]) -> None:
     driver = await mcpjam.Driver.start()
+    waiting = asyncio.Event()
+    never = asyncio.Event()
+
+    async def wedged(_request: dict[str, Any]) -> dict[str, Any]:
+        waiting.set()
+        await never.wait()
+        return {}
+
     try:
+        manager = mcpjam.MCPClientManager(driver=driver)
+        await manager.set_mrtr_input_collector("fixture", wedged)
+        await manager.connect_to_server(
+            "fixture", {"url": fixtures["mrtr"], "mcp_protocol_version": "2026-07-28", "timeout": 10_000}
+        )
+        handle = await manager._ensure()  # noqa: SLF001
+        pending = asyncio.create_task(
+            driver.call(
+                "MCPClientManager.executeTool",
+                {"self": {"$handle": handle}, "serverId": "fixture", "toolName": "confirm", "args": {"topic": "t"}},
+                timeout=None,
+            )
+        )
+        await asyncio.wait_for(waiting.wait(), 10)  # the call is mid-flight, held by the callback
         assert driver._process is not None  # noqa: SLF001
         driver._process.kill()  # noqa: SLF001
-        await asyncio.sleep(0.5)
+        with pytest.raises(mcpjam.DriverExitedError) as raised:
+            await asyncio.wait_for(pending, 10)
+        assert raised.value is driver.exited
+        assert raised.value.stderr_tail == driver.stderr_tail()
         with pytest.raises(mcpjam.DriverExitedError):
             await driver.call("MCPClientManager.new", {})
     finally:
+        never.set()
         driver.close()
 
 
 async def test_protocol_mismatch_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     import mcpjam._runtime.driver as driver_module
 
+    created: list[mcpjam.Driver] = []
+    original = driver_module.Driver.__init__
+
+    def recording(self: mcpjam.Driver, **kwargs: Any) -> None:
+        original(self, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(driver_module.Driver, "__init__", recording)
     monkeypatch.setattr(driver_module, "PROTOCOL_VERSION", "999")
     with pytest.raises(mcpjam.ProtocolMismatchError):
         await mcpjam.Driver.start()
+    # The failed start cleans up: no Node process or loop thread is left.
+    [driver] = created
+    assert driver._process is not None and driver._process.returncode is not None  # noqa: SLF001
+    assert not driver._thread.is_alive()  # noqa: SLF001
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a POSIX shell script as a fake node")
