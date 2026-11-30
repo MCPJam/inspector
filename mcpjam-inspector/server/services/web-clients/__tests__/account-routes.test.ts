@@ -253,9 +253,12 @@ describe("POST /accounts/:id/save-profile", () => {
     expect(deps.browser.release).toHaveBeenCalledOnce();
     expect(deps.saveProfile).not.toHaveBeenCalled();
     // The report keeps the class, status and daemon token, and none of the page's text.
-    const reported = vi.mocked(reportRouteFailure).mock.calls.at(-1)?.[1] as Error;
-    expect(reported.message).toBe("capture: BrowserdClientError: 500: profile_export_browser_closed");
-    expect(reported.cause).toBeInstanceOf(BrowserdClientError);
+    const [, reported, options] = vi.mocked(reportRouteFailure).mock.calls.at(-1) ?? [];
+    expect(reported).toBeInstanceOf(Error);
+    expect((reported as Error).name).toBe("BrowserdClientError");
+    expect((reported as Error).message).toBe("capture: BrowserdClientError: 500: profile_export_browser_closed");
+    expect((reported as Error).cause).toBeInstanceOf(BrowserdClientError);
+    expect(options?.context).toEqual({ daemonError: "profile_export_browser_closed" });
   });
 
   it("keeps the browser open while the person finishes signing in or switches accounts", async () => {

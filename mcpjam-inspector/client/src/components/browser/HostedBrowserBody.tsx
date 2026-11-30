@@ -1319,15 +1319,16 @@ export function HostedBrowserBody({
           tokensRef.current !== originalTokens
         )
           return;
-        if (!anchor) {
-          setTakeoverNotice(TAKEOVER_RETRY_NOTICE);
+        // A save that started while the acquire was in flight gets the
+        // browser back, and this input is dropped. Resumed directly: the
+        // handoff registry learns of this hold only on the next render.
+        if (agentHoldsBrowser(projectId, sessionId)) {
+          await setLeaseAction("resume");
+          setTakeoverNotice(AGENT_HOLDS_NOTICE);
           return;
         }
-        // A save that started while the acquire was in flight gets the
-        // browser back, and this input is dropped.
-        if (agentHoldsBrowser(projectId, sessionId)) {
-          await releaseBrowserForChat(projectId, sessionId);
-          setTakeoverNotice(AGENT_HOLDS_NOTICE);
+        if (!anchor) {
+          setTakeoverNotice(TAKEOVER_RETRY_NOTICE);
           return;
         }
         await sendHostedBrowserInput(originalTokens, { events, anchor });

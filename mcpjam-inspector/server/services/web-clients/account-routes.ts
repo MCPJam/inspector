@@ -38,6 +38,10 @@ import { PageDriverError, type PageDriver } from "../../utils/harness/real-ui/pa
 import { BrowserdClientError } from "../browserd/browserd-codec.js";
 import { PROFILE_EXPORT_BROWSER_CLOSED } from "../browserd/profile-export-errors.js";
 import {
+  WEB_ACCOUNT_SAVE_DAEMON_CODES,
+  type WebAccountSaveFailureFields,
+} from "../../utils/log-events/web-account-save.js";
+import {
   RealUiError,
   type RealUiPageModule,
 } from "../../utils/harness/real-ui/page-module.js";
@@ -163,24 +167,42 @@ const PERSON_HAS_BROWSER =
   "You have control of the browser, so the account couldn't be checked. Leave the browser alone for a moment, then save again.";
 
 /**
- * What a failure can say without page text: its class, a driver code, the
- * daemon's status and its snake_case reason. Browser messages can quote the
- * vendor page, so they stay out; the original rides along as `cause`.
+ * A failure as it can be reported without page text. Browser messages can
+ * quote the vendor page, so the message holds only the stage, class, driver
+ * code and daemon status. The class stays the error's `name`, so the log row's
+ * `errorClass` and Sentry's type carry it; the daemon's reason goes out as an
+ * approved field. The original rides along as `cause`, with its stack.
  */
-function safeFailure(stage: string, error: unknown): Error {
+function safeFailure(stage: string, error: unknown): { error: Error; context: WebAccountSaveFailureFields } {
   const parts: string[] = [stage, error instanceof Error ? error.name : typeof error];
   if (error instanceof RealUiError) parts.push(error.failure.kind);
   if (error instanceof PageDriverError) parts.push(error.code);
+  const context: WebAccountSaveFailureFields = {};
   if (error instanceof BrowserdClientError) {
     parts.push(String(error.httpStatus));
     const token = /"error":"([a-z][a-z0-9_]*)/.exec(error.message)?.[1];
-    if (token) parts.push(token);
+    const daemonError = WEB_ACCOUNT_SAVE_DAEMON_CODES.find((code) => code === token);
+    if (daemonError) {
+      parts.push(daemonError);
+      context.daemonError = daemonError;
+    }
   }
   const safe = new Error(parts.join(": "), { cause: error });
-  if (error instanceof Error && error.stack) {
-    safe.stack = [safe.message, ...error.stack.split("\n").slice(1)].join("\n");
+  if (error instanceof Error) {
+    safe.name = error.name;
+    if (error.stack) safe.stack = [`${safe.name}: ${safe.message}`, ...error.stack.split("\n").slice(1)].join("\n");
   }
-  return safe;
+  return { error: safe, context };
+}
+
+/** Report a save failure with its approved fields. */
+function reportSaveFailure(stage: "identity" | "capture", error: unknown) {
+  const safe = safeFailure(stage, error);
+  reportRouteFailure("Web account profile save interrupted", safe.error, {
+    source: `web-clients.save-profile.${stage}`,
+    hop: "mcpjam_internal",
+    context: safe.context,
+  });
 }
 
 /** The export closed the browser before it failed: nothing is left to retry on. */
@@ -273,9 +295,7 @@ export function createWebAccountRoutes(deps: WebAccountRouteDeps): Hono {
       // The person still holds the browser (the save's check, or the daemon's
       // export lease): their sign-in stays open for another save.
       if (personHasBrowser(error)) return c.json({ error: PERSON_HAS_BROWSER }, 409);
-      reportRouteFailure("Web account profile save interrupted", safeFailure(stage, error), {
-        source: `web-clients.save-profile.${stage}`, hop: "mcpjam_internal",
-      });
+      reportSaveFailure(stage, error);
       const message = stage === "identity"
         ? "Couldn’t check which account is signed in. Return to the chat in this browser, then save again."
         : "Couldn’t capture this browser profile. Keep the browser open and save again.";
@@ -299,9 +319,7 @@ export function createWebAccountRoutes(deps: WebAccountRouteDeps): Hono {
       profile = await deps.browser.captureProfile(browser);
     } catch (error) {
       if (browserClosedByExport(error)) {
-        reportRouteFailure("Web account profile save interrupted", safeFailure("capture", error), {
-          source: "web-clients.save-profile.capture", hop: "mcpjam_internal",
-        });
+        reportSaveFailure("capture", error);
         await release();
         return c.json({ code: "WEB_ACCOUNT_SIGN_IN_ENDED", message: SIGN_IN_ENDED }, 503);
       }

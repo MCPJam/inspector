@@ -291,7 +291,9 @@ async function main(): Promise<void> {
               await driver.close();
               return await exportBrowserProfileArchive(config.userDataDir);
             } catch (error) {
-              throw new Error(`${PROFILE_EXPORT_BROWSER_CLOSED}: ${error instanceof Error ? error.message : String(error)}`);
+              throw new Error(
+                `${PROFILE_EXPORT_BROWSER_CLOSED}: ${error instanceof Error ? error.message : String(error)}`,
+              );
             }
           },
         }
