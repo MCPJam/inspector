@@ -14,6 +14,15 @@ import {
   type PluginContextSnapshot,
 } from "../../shared/plugin-model-context.js";
 import { createHash } from "node:crypto";
+import { cspSourceMatchesUrl, injectCspMeta, pushBoundedDiagnostic } from "./browser-harness/view-policy";
+import {
+  parseSnapshotElements, SNAPSHOT_ATTRIBUTE_TIMEOUT_MS, SNAPSHOT_MAX_CHARS, type WidgetSnapshot,
+} from "./browser-harness/widget-snapshot";
+export {
+  cspSourceMatchesUrl, injectCspMeta, pushBoundedDiagnostic,
+  MAX_DIAGNOSTIC_ENTRIES, MAX_DIAGNOSTIC_ENTRY_CHARS,
+} from "./browser-harness/view-policy";
+export { parseSnapshotElements, type SnapshotElement, type WidgetSnapshot } from "./browser-harness/widget-snapshot";
 import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 /**
  * mcp-app-browser-harness.ts — headless-Chromium host harness for MCP App evals.
@@ -216,139 +225,6 @@ export interface ScriptedStepResult {
   note?: string;
 }
 
-/**
- * One interactive element the caller can address, in the SAME vocabulary
- * `runScriptedStep` accepts.
- *
- * The point is that a snapshot is ACTIONABLE, not merely descriptive: an
- * agent reads `{role: {role: "button", name: "Submit"}}` here and posts it
- * straight back as a step target. A snapshot that described the DOM in some
- * other vocabulary would still leave the caller guessing which locator this
- * harness would accept.
- */
-export interface SnapshotElement {
-  /**
-   * `exact` is always TRUE on a generated target, and that is load-bearing:
-   * Playwright's `getByRole` name matching is substring and case-insensitive
-   * by default, so a widget with `Save` and `Save as` buttons would emit two
-   * unambiguous-looking targets, and posting `{ name: "Save" }` back would
-   * match both and fail the step with a strict-mode violation. The names here
-   * come from the ARIA tree and are already complete, so exact matching is
-   * both correct and what makes them usable.
-   */
-  role?: { role: string; name?: string; exact?: boolean };
-  testId?: string;
-  /** Visible text, when neither an accessible name nor a test id is available. */
-  text?: string;
-  /**
-   * Which occurrence this is, when a `(role, name)` pair repeats. Present
-   * exactly when `ambiguous` is — a target the caller must disambiguate is
-   * given the means to do it in the same object.
-   */
-  nth?: number;
-  /** True when more than one element matched — use `nth` to disambiguate. */
-  ambiguous?: true;
-}
-
-/**
- * A text view of the mounted widget, for callers that cannot see pixels.
- *
- * WHY THIS EXISTS. Every other way to drive a widget here is COORDINATE-based
- * (`executeAction` takes `[x, y]`), which silently assumes a multimodal
- * caller: a text-only model can be handed a screenshot and still have nothing
- * to click. Chrome DevTools MCP hit the same wall and solved it the same way —
- * pair the pixels with an accessibility tree carrying addressable handles.
- * Without this, half the agents that could debug an MCP App cannot reach it.
- */
-export interface WidgetSnapshot {
-  mode: "a11y";
-  /** Playwright ARIA snapshot (YAML-ish) of the widget frame. */
-  tree: string;
-  /** Interactive elements, ready to use as `runScriptedStep` targets. */
-  elements: SnapshotElement[];
-  /** The tree hit the character ceiling and was clipped. */
-  truncated?: true;
-  capturedAt: number;
-  /** `"no_rendered_widget"` when nothing is mounted. */
-  note?: string;
-}
-
-/**
- * Ceiling on a captured tree.
- *
- * A snapshot is handed to a model, so its cost is tokens. A deeply nested
- * widget can produce an enormous tree, and an unbounded one would blow the
- * caller's context on the one call that was supposed to make the widget
- * legible.
- */
-const SNAPSHOT_MAX_CHARS = 32_000;
-/** How many addressable elements to list. Beyond this the tree is the answer. */
-const SNAPSHOT_MAX_ELEMENTS = 100;
-/** Roles worth listing: the ones a scripted step can actually act on. */
-const SNAPSHOT_INTERACTIVE_ROLES = [
-  "button",
-  "link",
-  "textbox",
-  "checkbox",
-  "radio",
-  "combobox",
-  "slider",
-  "switch",
-  "tab",
-  "menuitem",
-  "option",
-  "searchbox",
-  "spinbutton",
-] as const;
-
-/** Per-element attribute lookup budget while enriching a snapshot. */
-const SNAPSHOT_ATTRIBUTE_TIMEOUT_MS = 1_000;
-
-/**
- * Pull addressable `(role, name)` pairs out of a Playwright ARIA snapshot.
- *
- * The snapshot is line-oriented YAML-ish: `- button "Submit"`, `- textbox`,
- * `- link "Docs" [ref=e3]`. Only the roles a scripted step can act on are
- * listed, because a target the caller cannot use is noise they still pay
- * tokens for.
- *
- * A `(role, name)` pair seen more than once is marked `ambiguous` on EVERY
- * occurrence — including the first, which only the second sighting proves —
- * so a caller knows to add `nth` before using it rather than discovering the
- * collision when the step fails.
- */
-export function parseSnapshotElements(tree: string): SnapshotElement[] {
-  const roles = new Set<string>(SNAPSHOT_INTERACTIVE_ROLES);
-  const elements: SnapshotElement[] = [];
-  const counts = new Map<string, number>();
-  for (const line of tree.split("\n")) {
-    if (elements.length >= SNAPSHOT_MAX_ELEMENTS) break;
-    // `- <role>` optionally followed by a quoted accessible name. Anything
-    // after (refs, state flags like `[checked]`) is deliberately ignored.
-    const match = /^\s*-\s+([a-z]+)(?:\s+"((?:[^"\\]|\\.)*)")?/.exec(line);
-    if (!match) continue;
-    const role = match[1]!;
-    if (!roles.has(role)) continue;
-    const name = match[2] ? match[2].replace(/\\(["\\])/g, "$1") : undefined;
-    const key = `${role}\u0000${name ?? ""}`;
-    const occurrence = counts.get(key) ?? 0;
-    counts.set(key, occurrence + 1);
-    elements.push({
-      role: { role, ...(name ? { name, exact: true } : {}) },
-      // Carried on every element and only KEPT below for the ambiguous ones —
-      // an unambiguous target reads cleaner without it, and `nth` on a unique
-      // match adds nothing.
-      nth: occurrence,
-    });
-  }
-  for (const element of elements) {
-    const key = `${element.role!.role}\u0000${element.role!.name ?? ""}`;
-    if ((counts.get(key) ?? 0) > 1) element.ambiguous = true;
-    else delete element.nth;
-  }
-  return elements;
-}
-
 export interface HarnessBudgets {
   /** Per-rendered-widget cap on `executeAction` calls before forced dismiss. */
   maxBrowserStepsPerWidget: number;
@@ -472,137 +348,12 @@ export interface McpAppBrowserHarnessOptions {
   blockPrivateNetworks?: boolean;
 }
 
-/**
- * Match a URL against one CSP host-source expression, at origin granularity:
- * scheme (when given), host (with `*.` wildcard subdomains), and port. Paths
- * in host-sources are deliberately ignored — the real CSP inside the widget
- * iframe still enforces them; this gate only decides whether the request may
- * leave the harness at all. Quoted keywords (`'self'`, `'unsafe-inline'`, …)
- * never match: "self" for a srcdoc widget is the loopback host page, which
- * the gate's standing rules already cover.
- *
- * Scheme handling mirrors CSP: a scheme-only source (`https:`) allows any
- * host on that scheme; a scheme-less host-source matches http(s)/ws(s).
- */
-export function cspSourceMatchesUrl(source: string, url: URL): boolean {
-  const src = source.trim();
-  if (!src || src.startsWith("'")) return false;
-
-  // Scheme-only source, e.g. "https:".
-  if (/^[a-z][a-z0-9+.-]*:$/i.test(src)) {
-    return url.protocol.toLowerCase() === src.toLowerCase();
-  }
-
-  let scheme: string | undefined;
-  let rest = src;
-  const schemeMatch = /^([a-z][a-z0-9+.-]*):\/\//i.exec(src);
-  if (schemeMatch) {
-    scheme = `${schemeMatch[1].toLowerCase()}:`;
-    rest = src.slice(schemeMatch[0].length);
-  }
-  const slash = rest.indexOf("/");
-  if (slash !== -1) rest = rest.slice(0, slash);
-  if (!rest) return false;
-
-  let port: string | undefined;
-  let hostPattern = rest;
-  const portMatch = /^(.+):(\d+|\*)$/.exec(rest);
-  if (portMatch) {
-    hostPattern = portMatch[1];
-    port = portMatch[2];
-  }
-
-  if (scheme) {
-    if (url.protocol.toLowerCase() !== scheme) return false;
-  } else if (!/^(https?:|wss?:)$/.test(url.protocol)) {
-    return false;
-  }
-
-  // Port matching (CSP semantics): `*` = any port; an explicit port must equal
-  // the URL's port; an OMITTED source port matches only the scheme's default
-  // port (so `https://api.example.com` matches `:443`/default but not `:8443`).
-  if (port !== "*") {
-    const defaultPort =
-      url.protocol === "https:" || url.protocol === "wss:" ? "443" : "80";
-    const urlPort = url.port || defaultPort;
-    if (urlPort !== (port ?? defaultPort)) return false;
-  }
-
-  const host = url.hostname.toLowerCase();
-  const pattern = hostPattern.toLowerCase();
-  if (pattern === "*") return true;
-  if (pattern.startsWith("*.")) return host.endsWith(pattern.slice(1));
-  return host === pattern;
-}
-
 // The SSRF host check lives in `hosted-egress-guard` — the harness is one of
 // two callers (the hosted conformance routes are the other), and that module
 // carries no Playwright/bundle dependencies, so a route can import the guard
 // without dragging the harness in. Re-exported here so existing callers and
 // tests keep their import path.
 export { isBlockedEgressHost };
-
-/**
- * Per-render cap on collected diagnostics. `consoleErrors` and
- * `blockedRequests` are WIDGET-controlled — a widget decides what it logs and
- * how many blocked requests it triggers — so without a bound a buggy or hostile
- * widget can grow them without limit: harness memory during the render, and,
- * once persisted, the iteration's Convex document (overflowing its ~1MB limit
- * would drop the whole record for that run). Entries past the cap are dropped
- * after a single sentinel marker; each entry is length-truncated.
- */
-export const MAX_DIAGNOSTIC_ENTRIES = 50;
-export const MAX_DIAGNOSTIC_ENTRY_CHARS = 2000;
-
-/** Append to a bounded diagnostics array (see {@link MAX_DIAGNOSTIC_ENTRIES}). */
-export function pushBoundedDiagnostic(arr: string[], value: string): void {
-  if (arr.length > MAX_DIAGNOSTIC_ENTRIES) return;
-  if (arr.length === MAX_DIAGNOSTIC_ENTRIES) {
-    arr.push("… additional entries suppressed (limit reached)");
-    return;
-  }
-  arr.push(
-    value.length > MAX_DIAGNOSTIC_ENTRY_CHARS
-      ? `${value.slice(0, MAX_DIAGNOSTIC_ENTRY_CHARS)}…`
-      : value,
-  );
-}
-
-/**
- * Inject a `<meta http-equiv="Content-Security-Policy">` as the FIRST child of
- * `<head>` so the browser enforces the widget's declared policy at directive
- * granularity inside the iframe — the headless analog of the sandbox proxy's
- * CSP injection. First-in-head matters: a meta CSP only governs resources
- * parsed after it, and `guestDoc.write(html)` parses top-down.
- *
- * Falls back to creating a `<head>` (or prepending) when the document omits
- * one, so even minimal widget HTML is governed rather than running unpoliced.
- *
- * `cspContent` is derived from widget-controlled metadata (the declared domain
- * arrays are joined verbatim into the policy), so it is HTML-attribute-escaped
- * before interpolation: a stray `"` must not be able to break out of
- * `content="…"` and truncate or disable the policy we are injecting. A
- * well-formed CSP never contains `&"<>`, so this is a no-op for real policies.
- */
-export function injectCspMeta(html: string, cspContent: string, prefix = ""): string {
-  const escaped = cspContent
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  const tag = prefix + `<meta http-equiv="Content-Security-Policy" content="${escaped}">`;
-  const headOpen = /<head\b[^>]*>/i.exec(html);
-  if (headOpen) {
-    const at = headOpen.index + headOpen[0].length;
-    return html.slice(0, at) + tag + html.slice(at);
-  }
-  const htmlOpen = /<html\b[^>]*>/i.exec(html);
-  if (htmlOpen) {
-    const at = htmlOpen.index + htmlOpen[0].length;
-    return html.slice(0, at) + `<head>${tag}</head>` + html.slice(at);
-  }
-  return tag + html;
-}
 
 // Paint detection (see `waitForWidgetPaint`) compares whole-frame PNG
 // screenshots byte-for-byte. Chromium encodes identical pixels to identical
