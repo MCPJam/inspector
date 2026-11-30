@@ -56,6 +56,9 @@ import { CombinedRunContent } from "./combined-run-content";
 import { launchRuns } from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
+import { useCaseResultLinks } from "./run-result-pages/result-page-links";
+import { useRunScrollMemory } from "./run-result-pages/run-view-memory";
+import { RunScriptNotices } from "../evals/code-grading/script-failure-cards";
 
 export function EvaluateRunContent(
   props: Parameters<typeof SingleRunContent>[0],
@@ -86,6 +89,7 @@ export function SingleRunContent({
   onOpenIteration,
   onEditCase,
   onEditEvaluator,
+  onEditScripts,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -104,6 +108,8 @@ export function SingleRunContent({
   }) => void;
   onEditCase?: (testCaseId: string) => void;
   onEditEvaluator?: (testCaseId: string) => void;
+  /** Opens suite settings from a failed run setup or cleanup script's card. */
+  onEditScripts?: () => void;
   fallbackBody?: ReactNode;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
@@ -368,6 +374,11 @@ export function SingleRunContent({
     [onOpenIteration, iterations],
   );
 
+  const caseResultLinks = useCaseResultLinks(run);
+  const scroll = useRunScrollMemory(
+    caseResultLinks.viewMemoryRunId,
+    iterations.length > 0,
+  );
   const inRunPageHeader = useEvaluateRunPageHeaderActions(
     canOpenFailingTrace || improvePrompt
       ? {
@@ -381,6 +392,7 @@ export function SingleRunContent({
 
   return (
     <div
+      {...scroll}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid="evaluate-run-content"
     >
@@ -423,6 +435,7 @@ export function SingleRunContent({
           ) : null
         }
       />
+      <RunScriptNotices run={run} onEditScripts={onEditScripts} />
 
       {changeSummary ? (
         <p
@@ -439,6 +452,7 @@ export function SingleRunContent({
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}
+          {...caseResultLinks}
           key={run._id}
           run={run}
           suiteName={suiteName}

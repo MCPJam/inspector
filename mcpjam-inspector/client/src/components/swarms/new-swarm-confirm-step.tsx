@@ -81,6 +81,8 @@ export type ReusedPersona = {
 /** One journey to launch, with the persona it belongs to (for the Running matrix). */
 export type LaunchTarget = {
   journeyId: string;
+  /** Local proposal identity until a launch returns a real run id. */
+  launchProgressKey?: string;
   label: string;
   /** Goal/journey name alone — Running-step cells lead with this. */
   goalLabel?: string;
@@ -132,11 +134,12 @@ export type ConfirmLaunchPayload = {
    * swarm-level grading, so this is empty from this screen. */
   reusedGrading: { journeyId: string; existingRubric: JourneyCriterion[] }[];
   /**
-   * What the person was shown about sponsored conversations when they pressed
-   * launch, scoped to the goals the preview covered. New goals do not have a
-   * preview yet, but must not erase the baseline shown for existing goals.
+   * The sponsored conversations the person was shown when they pressed
+   * launch, for the goals the preview covered; null when none was shown. New
+   * goals do not have a preview yet. The launch is refused if fewer would be
+   * sponsored now.
    */
-  funding: { shownSponsored: number | null; shownJourneyIds: string[] };
+  funding: { shownSponsored: number | null };
 };
 
 type SelectedPersona =
@@ -1656,12 +1659,7 @@ export function NewSwarmConfirmStep({
               ...(judgeConfig ? { judgeConfig } : {}),
               reusedTargets: activeReusedTargets,
               reusedGrading: [],
-              funding: {
-                shownSponsored: shownSplit?.sponsored ?? null,
-                shownJourneyIds: shownSplit
-                  ? previewTargets.map((target) => target.journeyId)
-                  : [],
-              },
+              funding: { shownSponsored: shownSplit?.sponsored ?? null },
             })
           }
         />

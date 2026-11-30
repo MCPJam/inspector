@@ -1,8 +1,12 @@
-import { useCallback, useState } from "react";
-import { Hammer, History, PanelLeftClose } from "lucide-react";
+import { PlaygroundEventsPane } from "./events/PlaygroundEventsPane";
+import { usePlaygroundEvents } from "./events/PlaygroundEventsProvider";
+import { useCurrentSearchParam } from "@/lib/app-navigation";
+import { useCallback, useEffect, useState } from "react";
+import { Hammer, History, PanelLeftClose, Radio } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { ChatHistoryRail } from "@/components/chat-v2/history/ChatHistoryRail";
-import { AddServerModal } from "@/components/connection/AddServerModal";
+import { PlaygroundServerConnectButton } from "./PlaygroundServerConnectButton";
+import { getConnectionStatusMeta } from "@/components/connection/server-card-utils";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { PlaygroundLeft } from "@/components/ui-playground/PlaygroundLeft";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
@@ -26,7 +30,7 @@ import {
 } from "@/stores/compare-pane-store";
 import { cn } from "@/lib/utils";
 
-type LeftRailTab = "sessions" | "tools";
+type LeftRailTab = "sessions" | "tools" | "events";
 
 /**
  * Playground left rail — Sessions (`ChatHistoryRail`) and Tools tabs in a
@@ -47,7 +51,10 @@ export function PlaygroundLeftRail({
   /** Shows a Collapse panel control, as the right rail has (phone layout). */
   onClose?: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<LeftRailTab>("tools");
+  const requestedPanel = useCurrentSearchParam("panel");
+  const events = usePlaygroundEvents();
+  const [activeTab, setActiveTab] = useState<LeftRailTab>(requestedPanel === "events" ? "events" : "tools");
+  useEffect(() => { if (requestedPanel === "events") setActiveTab("events"); }, [requestedPanel]);
   // While Compare runs clients, the tools are the selected pane's.
   const comparePane = useSelectedComparePane();
 
@@ -75,6 +82,7 @@ export function PlaygroundLeftRail({
           isActive={activeTab === "tools"}
           onClick={() => handleTabClick("tools")}
         />
+        {events ? <TabButton icon={Radio} label="Events" isActive={activeTab === "events"} onClick={() => handleTabClick("events")} /> : null}
         <TabButton
           icon={History}
           label="Sessions"
@@ -95,7 +103,9 @@ export function PlaygroundLeftRail({
         ) : null}
       </div>
       <div className="flex-1 min-h-0">
-        {activeTab === "sessions" ? (
+        {activeTab === "events" && events ? (
+          <PlaygroundEventsPane />
+        ) : activeTab === "sessions" ? (
           <SessionsBody />
         ) : (
           <div className="flex h-full min-h-0 flex-col">
@@ -105,7 +115,6 @@ export function PlaygroundLeftRail({
                 previewedHostId={
                   comparePane ? comparePane.hostId : (previewedHostId ?? null)
                 }
-                serverNames={comparePane?.serverNames ?? null}
                 comparePane={comparePane}
                 projectId={projectId ?? null}
               />
@@ -180,21 +189,41 @@ function SessionsBody() {
 
 function ToolsBody({
   previewedHostId,
-  serverNames,
   comparePane,
   projectId,
 }: {
   previewedHostId: string | null;
-  /** A Compare pane's own servers, or null for every active server. */
-  serverNames: string[] | null;
   /** The selected Compare pane, whose environment (or none) the rail shows. */
   comparePane: ComparePaneOption | null;
   projectId: string | null;
 }) {
   const state = usePlaygroundStateContext();
-  const activeServerNames = serverNames
-    ? state.activeServerNames.filter((name) => serverNames.includes(name))
+  const [pendingScope, setPendingScope] = useState<string | null>(null);
+  const scope = `${projectId ?? state.activeProjectId}:${comparePane?.paneId}:${previewedHostId}`;
+  const handlePendingChange = useCallback(
+    (pending: boolean) => {
+      setPendingScope((current) =>
+        pending ? scope : current === scope ? null : current,
+      );
+    },
+    [scope],
+  );
+  const paneServerNames = comparePane?.serverNames ?? null;
+  const activeServerNames = paneServerNames
+    ? paneServerNames.filter((name) => {
+        const status = state.servers[name]?.connectionStatus;
+        return status === "connected" || status === "connecting";
+      })
     : state.activeServerNames;
+  const offlinePaneServers = Object.fromEntries(
+    (paneServerNames ?? []).flatMap((name) => {
+      const server = state.servers[name];
+      return server && server.connectionStatus !== "connected"
+        ? [[name, server] as const]
+        : [];
+    }),
+  );
+  const offlinePaneServerNames = Object.keys(offlinePaneServers);
   // The agent browser the previewed host attaches, if any: the six `browser_*`
   // tools plus whatever the page it has open offers. Resolved HERE, beside the
   // harness built-ins, and fed into both panes below for the same reason they
@@ -242,14 +271,12 @@ function ToolsBody({
       />
     );
   }
-  // The Playground is multi-server by nature: its active set mirrors the
-  // connected servers. Aggregate tools across ALL active servers whenever
-  // there's at least one — not only when there's more than one. Using `> 1`
-  // meant disconnecting down to a single server fell back to the single-
-  // server pane (keyed on the stale `serverName` pointer), so the remaining
-  // server's tools vanished. Only the zero-server case falls back to
-  // PlaygroundLeft for its empty/onboarding state.
-  if (activeServerNames.length >= 1) {
+  // An explicitly assigned Compare server stays in the rail when its
+  // connection closes, so it can be reconnected without changing the pane.
+  if (
+    (activeServerNames.length > 0 || offlinePaneServerNames.length > 0) &&
+    pendingScope !== scope
+  ) {
     return (
       <MultiServerToolsPaneInner
         previewedHarnessId={previewedHarnessId}
@@ -257,6 +284,30 @@ function ToolsBody({
         builtinTools={harnessBuiltinTools}
         builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
+        serverConnectionControl={
+          offlinePaneServerNames.length > 0 ? (
+            <div className="space-y-2 px-3 pb-2 text-xs text-muted-foreground">
+              {offlinePaneServerNames.map((name) => (
+                <p key={name}>
+                  {name} ·{" "}
+                  {
+                    getConnectionStatusMeta(
+                      offlinePaneServers[name].connectionStatus,
+                    ).label
+                  }
+                </p>
+              ))}
+              {state.ensureServersReady ? (
+                <PlaygroundServerConnectButton
+                  key={scope}
+                  servers={offlinePaneServers}
+                  catalogKnown={state.areServersHydrated}
+                  ensureServersReady={state.ensureServersReady}
+                />
+              ) : null}
+            </div>
+          ) : undefined
+        }
       />
     );
   }
@@ -265,34 +316,36 @@ function ToolsBody({
   // but suppress its inline LoggerView since the logger lives in the right rail.
   return (
     <ZeroServerToolsBody
+      key={scope}
       previewedHarnessId={previewedHarnessId}
       builtinTools={harnessBuiltinTools}
       builtinToolsRunLocally={builtinToolsRunLocally}
       browserTools={browserTools}
+      onChooseServer={comparePane?.onServerChosen}
+      onPendingChange={handlePendingChange}
     />
   );
 }
 
 /**
- * Zero-server Tools body. Owns the Add Server modal so the empty state's
- * "Connect a server" button connects here instead of navigating to Servers and
- * dropping the user out of the Playground mid-flow. Split out of `ToolsBody`
- * because that function returns early above, and a hook declared past those
- * returns would run conditionally.
+ * Evals without a connect handler retain the Servers navigation fallback.
  */
 function ZeroServerToolsBody({
   previewedHarnessId,
   builtinTools,
   builtinToolsRunLocally,
   browserTools,
+  onChooseServer,
+  onPendingChange,
 }: {
   previewedHarnessId?: string | null;
   builtinTools: HarnessBuiltinToolInfo[];
   builtinToolsRunLocally: boolean;
   browserTools: BrowserToolsState;
+  onChooseServer?: (name: string) => (() => void) | undefined;
+  onPendingChange: (pending: boolean) => void;
 }) {
   const state = usePlaygroundStateContext();
-  const [isAddServerOpen, setIsAddServerOpen] = useState(false);
   const { onConnect } = state;
 
   return (
@@ -321,25 +374,30 @@ function ZeroServerToolsBody({
         builtinToolsRunLocally={builtinToolsRunLocally}
         browserTools={browserTools}
         hasConnectedServer={false}
-        // The Evals embedded chat provides no connect handler; there the
-        // button keeps its Servers navigation.
-        onAddServerRequested={
-          onConnect ? () => setIsAddServerOpen(true) : undefined
+        connectServerControl={
+          onConnect ? (
+            <PlaygroundServerConnectButton
+              servers={state.servers}
+              catalogKnown={state.areServersHydrated}
+              onAddServer={onConnect}
+              ensureServersReady={state.ensureServersReady}
+              onChooseServer={onChooseServer}
+              onConnected={(name) => {
+                if (onChooseServer) return;
+                const selected = state.selectedServerNames?.length
+                  ? state.selectedServerNames
+                  : state.activeServerNames;
+                if (!state.selectedServerNames?.includes(name)) {
+                  state.onSelectMultipleServers?.([
+                    ...new Set([...selected, name]),
+                  ]);
+                }
+              }}
+              onPendingChange={onPendingChange}
+            />
+          ) : undefined
         }
       />
-      {onConnect && (
-        <AddServerModal
-          isOpen={isAddServerOpen}
-          onClose={() => setIsAddServerOpen(false)}
-          onSubmit={(formData) => {
-            track("connecting_server", {
-              location: "playground_tools_rail",
-            });
-            onConnect(formData);
-            setIsAddServerOpen(false);
-          }}
-        />
-      )}
     </>
   );
 }

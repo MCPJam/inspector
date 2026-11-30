@@ -1,3 +1,4 @@
+import { inspectorDiscoveryRunMetadata } from "../../utils/discovery-run-metadata";
 import { capRequestPayloadsForPersist } from "../../utils/live-chat-trace-stream";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
@@ -58,9 +59,12 @@ import {
 import {
   isDualWrite,
   isEnforcing,
-  resolveGradingEngineMode,
   type GradingEngineMode,
 } from "./grading-mode.js";
+import {
+  codeEvaluatorLogs,
+  type CodeGradingResult,
+} from "./sandbox-phases/code-score-family.js";
 import {
   buildHostedScoreContract,
   shadowVerdictFromScores,
@@ -72,6 +76,7 @@ import { buildShadowMismatch, emitShadowMismatch } from "./shadow-mismatch.js";
 import {
   lockEvalSessionAfterUpdate,
   persistEvalTraceFanout,
+  type EvalTraceModelSource,
 } from "./persist-eval-trace.js";
 import { isEvalIterationTerminalStatus } from "@mcpjam/sdk/contract";
 import {
@@ -79,6 +84,7 @@ import {
   type SelectionCatalogToolLike,
 } from "./selection-tool-catalog.js";
 import type { AgentActivityAssessment } from "./agent-activity.js";
+import type { PlatformGateEvidence } from "./platform-gate-rows.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -411,6 +417,7 @@ function narrowEvaluation(
 function buildScoreMetadata(args: {
   mode: GradingEngineMode;
   agentActivity?: AgentActivityAssessment;
+  platformGates?: PlatformGateEvidence;
   predicateResults?: unknown[];
   evaluation: Record<string, unknown>;
   matchOptions?: Record<string, unknown>;
@@ -421,6 +428,7 @@ function buildScoreMetadata(args: {
   /** The authoritative verdict, compared against but never derived from. */
   passed: boolean;
   stageMetadata: Record<string, unknown>;
+  codeGrading?: CodeGradingResult;
 }): {
   keys: Record<string, unknown>;
   /** Present ONLY at `enforce`. The verdict the gating rows derive. */
@@ -436,6 +444,8 @@ function buildScoreMetadata(args: {
     ...(args.matchOptions ? { matchOptions: args.matchOptions } : {}),
     ...(args.isNegativeTest ? { isNegativeTest: true } : {}),
     ...(args.agentActivity ? { agentActivity: args.agentActivity } : {}),
+    ...(args.platformGates ? { platformGates: args.platformGates } : {}),
+    ...(args.codeGrading ? { codeGrading: args.codeGrading } : {}),
     // The judge has not run yet on this pass; its row arrives in the second.
   });
   if (scores.length === 0) {
@@ -628,19 +638,27 @@ function buildSelectionToolCatalogMetadata(args: {
 export function buildIterationFinishParams(args: {
   iterationId: string | undefined;
   passed: boolean;
+  /** EFTW-90: the code evaluators' outcomes, or why grading didn't run. */
+  codeGrading?: CodeGradingResult;
   /** @see assessAgentActivity */
   agentActivity?: AgentActivityAssessment;
+  /** The verdict's gate inputs, for the platform score rows. */
+  platformGates?: PlatformGateEvidence;
   /** `evaluation` drives both `toolsCalled` and `buildIterationMetadata`. */
   evaluation: { toolsCalled: ToolCallRecord[] } & Record<string, unknown>;
   usage: UsageTotals;
   messages: ModelMessage[];
   /** The model selected for this iteration, used for session attribution. */
   modelId?: string;
+  /** Whose spend that model was; absent reads as MCPJam's. */
+  modelSource?: EvalTraceModelSource;
   systemPrompt?: string;
   spans?: EvalTraceSpan[];
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /** Each harness turn's MCP route, by promptIndex. */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
+  /** The skills every turn of the iteration ran with (see the finalize param). */
+  skillsAtTurn?: Array<Record<string, unknown>>;
   prompts?: PromptTraceSummary[];
   widgetSnapshots?: EvalTraceWidgetSnapshot[];
   widgetRenderObservations?: RunnerWidgetRenderObservation[];
@@ -717,6 +735,7 @@ export function buildIterationFinishParams(args: {
   // Metadata includes structured timeout and experiment attribution.
   iterationMetadataBase: Record<string, unknown>;
   hostPolicy?: HostExecutionPolicy;
+  nativeHarness?: boolean;
   toolSignals?: ToolExposureSignals;
   /**
    * Folded run-level connect / tools-list evidence. Threaded into the
@@ -734,9 +753,8 @@ export function buildIterationFinishParams(args: {
   setupAudit?: Record<string, unknown>;
   injectOpenAiCompat?: boolean;
   /**
-   * The run's resolved grading-engine mode. ABSENT ⇒ resolve from the env kill
-   * switch alone, which is `off` unless an operator set it, so a caller that
-   * knows nothing about the score engine keeps today's payload byte for byte.
+   * The run's resolved grading-engine mode. ABSENT ⇒ `off`, so a caller that
+   * knows nothing about the score engine keeps its payload byte for byte.
    *
    *   `off`        → no score keys at all.
    *   `shadow`     → `scoresShadow` / `evaluationConfigShadow` ONLY.
@@ -795,6 +813,7 @@ export function buildIterationFinishParams(args: {
     spans,
     requestPayloads,
     harnessMcpByPromptIndex,
+    skillsAtTurn,
     prompts,
     widgetSnapshots,
     widgetRenderObservations,
@@ -822,7 +841,7 @@ export function buildIterationFinishParams(args: {
     isNegativeTest,
     selectionTools,
   } = args;
-  const gradingMode = args.gradingMode ?? resolveGradingEngineMode();
+  const gradingMode = args.gradingMode ?? "off";
   const persistedSpans = [...(setupSpans ?? []), ...(spans ?? [])];
   const stageMetadata = buildStageMetadata({
     ...(stageCase ? { stageCase } : {}),
@@ -855,10 +874,12 @@ export function buildIterationFinishParams(args: {
     passed,
     stageMetadata,
     ...(args.agentActivity ? { agentActivity: args.agentActivity } : {}),
+    ...(args.platformGates ? { platformGates: args.platformGates } : {}),
     ...(args.runId ? { runId: args.runId } : {}),
     ...(iterationId ? { iterationId } : {}),
     ...(scoreMatchOptions ? { matchOptions: scoreMatchOptions } : {}),
     ...(isNegativeTest ? { isNegativeTest } : {}),
+    ...(args.codeGrading ? { codeGrading: args.codeGrading } : {}),
   });
   // Gated on the same `gradingMode` that decides whether `scoreMetadata`
   // above writes anything — D7 changes nothing outside `dual_write` (see the
@@ -965,10 +986,12 @@ export function buildIterationFinishParams(args: {
     usage,
     messages,
     ...(modelId ? { modelId } : {}),
+    ...(args.modelSource ? { modelSource: args.modelSource } : {}),
     ...(systemPrompt ? { systemPrompt } : {}),
     ...(persistedSpans.length ? { spans: persistedSpans } : {}),
     ...(requestPayloads?.length ? { requestPayloads } : {}),
     ...(harnessMcpByPromptIndex?.size ? { harnessMcpByPromptIndex } : {}),
+    ...(skillsAtTurn ? { skillsAtTurn } : {}),
     ...(prompts?.length ? { prompts } : {}),
     ...(widgetSnapshots?.length ? { widgetSnapshots } : {}),
     ...(widgetRenderObservations?.length ? { widgetRenderObservations } : {}),
@@ -1022,6 +1045,9 @@ export function buildIterationFinishParams(args: {
         ? { agentActivity: args.agentActivity }
         : {}),
       ...scoreMetadata,
+      ...(args.codeGrading && Object.keys(args.codeGrading.outcomes).length
+        ? { codeEvaluatorLogs: codeEvaluatorLogs(args.codeGrading) }
+        : {}),
       ...selectionToolCatalogMetadata,
       ...(setupAudit ?? {}),
       ...(hostPolicy && toolSignals
@@ -1032,6 +1058,7 @@ export function buildIterationFinishParams(args: {
             injectOpenAiCompat === true,
           )
         : {}),
+      ...inspectorDiscoveryRunMetadata(hostPolicy?.runUnloadedToolCalls, args.nativeHarness),
     },
   };
 }
@@ -1051,6 +1078,8 @@ export type FinalizeEvalIterationParams = {
   messages: ModelMessage[];
   /** Effective model used by the iteration; persisted on the eval session. */
   modelId?: string;
+  /** Whose spend that model was, on the eval session; absent is MCPJam's. */
+  modelSource?: EvalTraceModelSource;
   spans?: EvalTraceSpan[];
   requestPayloads?: LiveChatTraceRequestPayloadEntry[];
   /**
@@ -1058,6 +1087,12 @@ export type FinalizeEvalIterationParams = {
    * sends it; the W1 fallback has no field for it.
    */
   harnessMcpByPromptIndex?: ReadonlyMap<number, HarnessMcpAtTurn>;
+  /**
+   * The `skillsAtTurn` rows every turn of the iteration ran with, from the
+   * turn's skill plan. Absent when the run froze no skills. Only the per-turn
+   * fanout sends it; the W1 fallback has no field for it.
+   */
+  skillsAtTurn?: Array<Record<string, unknown>>;
   prompts?: PromptTraceSummary[];
   widgetSnapshots?: EvalTraceWidgetSnapshot[];
   /**
@@ -1190,9 +1225,11 @@ export async function finalizeEvalIteration(
     usage,
     messages,
     modelId,
+    modelSource,
     spans,
     requestPayloads,
     harnessMcpByPromptIndex,
+    skillsAtTurn,
     prompts,
     widgetSnapshots,
     systemPrompt,
@@ -1321,13 +1358,23 @@ export async function finalizeEvalIteration(
 
   const fanout = await persistEvalTraceFanout({
     convexClient,
+    ...(typeof metadata?.engineVersion === "string" ? {
+      discoveryAtTurn: {
+        engineVersion: metadata.engineVersion,
+        ...(typeof metadata.runUnloadedToolCalls === "boolean"
+          ? { runUnloadedToolCalls: metadata.runUnloadedToolCalls }
+          : {}),
+      },
+    } : {}),
     iterationId,
     iterationStartedAt: startedAt,
     messages,
     ...(modelId ? { modelId } : {}),
+    ...(modelSource ? { modelSource } : {}),
     spans,
     requestPayloads,
     harnessMcpByPromptIndex,
+    ...(skillsAtTurn ? { skillsAtTurn } : {}),
     prompts,
     widgetSnapshots,
     systemPrompt,

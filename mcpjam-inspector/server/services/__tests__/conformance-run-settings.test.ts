@@ -9,6 +9,7 @@ vi.mock("../../routes/shared/conformance-connection.js", () => ({
     checkConformanceConnectionMock(...args),
 }));
 
+import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk";
 import {
   readConformanceRunSettings,
   suiteConfigsForRun,
@@ -105,7 +106,7 @@ describe("suitesKeptBySettings", () => {
   it("keeps the requested suites the settings select, in request order", () => {
     const settings: ConformanceRunSettings = {
       source: "saved",
-      selection: { apps: [], tasks: ["tasks-wire-resolvable"] },
+      selection: { apps: [], tasks: ["tasks-invalid-task-id-rejected"] },
       probes: {},
       runTimeoutSeconds: 300,
     };
@@ -143,14 +144,21 @@ describe("suiteConfigsForRun", () => {
     checkConformanceConnectionMock.mockReset();
   });
 
-  it("leaves a run without saved settings to the SDK", async () => {
+  it("leaves a run without saved settings to the SDK, but for the update check", async () => {
     const configs = await suiteConfigsForRun(
       { source: "none", probes: {}, runTimeoutSeconds: 300 },
       SERVER,
       "2025-11-25",
       new AbortController().signal,
     );
-    expect(configs).toEqual({ protocolVersion: "2025-11-25" });
+    expect(configs).toEqual({
+      protocolVersion: "2025-11-25",
+      tasks: {
+        checkIds: MCP_TASKS_CHECK_IDS.filter(
+          (id) => id !== "tasks-update-ack-shape",
+        ),
+      },
+    });
     expect(checkConformanceConnectionMock).not.toHaveBeenCalled();
   });
 
@@ -191,7 +199,12 @@ describe("suiteConfigsForRun", () => {
       new AbortController().signal,
     );
     expect(configs.protocolVersion).toBeUndefined();
-    // Unpinned, the 2026-07-28 output-schema check never calls its tool.
-    expect(configs.protocol).not.toHaveProperty("fixtures");
+    // Unpinned, the run negotiates a 2025 revision. The output-schema check
+    // runs there too, so its tool is still sent.
+    expect(configs.protocol).toMatchObject({
+      fixtures: {
+        toolCalls: [{ toolName: "echo", arguments: { message: "hi" } }],
+      },
+    });
   });
 });

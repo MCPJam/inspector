@@ -38,6 +38,13 @@ export class SwarmSetupError extends Error {
      * server sign-in failure as that, rather than as missing prerequisites.
      */
     cause?: unknown,
+    /**
+     * True when `cause` came from a step talking to the target's MCP servers.
+     * Only then does the cause's origin say whose problem it is: a refused
+     * connection from a Convex lookup or the model call classifies the same
+     * way and is still MCPJam's.
+     */
+    readonly fromTargetServer = false,
   ) {
     super("Prerequisites unavailable", { cause });
     this.name = "SwarmSetupError";
@@ -60,12 +67,22 @@ export function setupFailureMessage(
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
   if (setup.reason === "transport_failed")
     return "Setup couldn't reach the MCP server, so this target's conversations didn't run. Check the server's connection, then run it again.";
+  // The server is not implicated, so the sentence does not send anyone to it.
+  if (setup.reason === "model_failed")
+    return "Setup couldn't get a reply from the model, so this target's conversations didn't run. Run it again later.";
   // No re-run advice: another run would create another batch.
   if (setup.reason === "entity_record_limit")
     return "Setup created more test data than it can track, so this target's conversations didn't run.";
   if (setup.reason === "call_record_limit")
     return "Setup made more tool calls than it can track, so this target's conversations didn't run.";
   return "Setup couldn't create this target's test data, so its conversations didn't run. Run it again.";
+}
+/**
+ * The model turn itself failed. Matched by name, as `spendRefusalOf` does,
+ * because the runner keeps the class private.
+ */
+function isModelTurnFailure(error: unknown): boolean {
+  return error instanceof Error && error.name === "RecordedAssistantTurnError";
 }
 export function swarmSetupChatSessionId(
   runId: string,
@@ -164,10 +181,17 @@ export async function runSwarmSetupTurn(args: {
   };
   const results = new Map<number, unknown>();
   let connection: Awaited<ReturnType<JourneyManagerFactory>> | undefined;
+  // Set while setup waits on the target's MCP servers, so a failure there can
+  // be told apart from one in the Convex lookups before it or the model call
+  // after it.
+  let reachingTargetServer = false;
+  const onConnecting = () => {
+    reachingTargetServer = true;
+  };
   try {
     deadline.signal.throwIfAborted();
     connection = await abortable(
-      args.managerFactory(args.target).then(async (built) => {
+      args.managerFactory(args.target, { onConnecting }).then(async (built) => {
         if (deadline.signal.aborted) {
           await built.dispose();
           throw deadline.signal.reason;
@@ -177,6 +201,7 @@ export async function runSwarmSetupTurn(args: {
       deadline.signal,
     );
     if (!connection) throw new Error("Target connection unavailable");
+    reachingTargetServer = true;
     const catalog = (
       await abortable(
         Promise.all(
@@ -220,7 +245,6 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
         requireToolApproval: false,
         respectToolVisibility: args.target.respectToolVisibility,
         excludeMcpToolNames: policy.excluded,
-        skillsSource: { kind: "none" },
         progressiveToolDiscovery: { enabled: false },
       }),
       deadline.signal,
@@ -229,6 +253,7 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
       ...policy.admittedReadTools,
       ...policy.admittedWriteTools,
     ]);
+    reachingTargetServer = false;
     const tools = createSetupToolGate({
       tools: Object.fromEntries(
         Object.entries(prepared.allTools).filter(([name]) => allowed.has(name)),
@@ -300,14 +325,17 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     setup.readiness = "unavailable";
     // A record-limit overflow would have stopped the target anyway, and its
     // sentence leaves out the "Run it again" a timeout or lost connection
-    // gives: another run creates another batch.
+    // gives: another run creates another batch. A failed model turn is the
+    // engine's own error (`RecordedAssistantTurnError`), not the server's.
     setup.reason = setup.createdEntitiesTruncated
       ? "entity_record_limit"
       : setup.toolCallsTruncated
         ? "call_record_limit"
         : deadline.signal.aborted
           ? "timeout"
-          : "transport_failed";
+          : isModelTurnFailure(error)
+            ? "model_failed"
+            : "transport_failed";
     const platformFailure = args.sponsored
       ? sponsoredPlatformFailure({
           code:
@@ -317,7 +345,12 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
           message: error instanceof Error ? error.message : String(error),
         })
       : undefined;
-    throw new SwarmSetupError(setup, platformFailure, error);
+    throw new SwarmSetupError(
+      setup,
+      platformFailure,
+      error,
+      reachingTargetServer,
+    );
   } finally {
     setup.durationMs = Date.now() - setup.startedAt;
     deadline.dispose();

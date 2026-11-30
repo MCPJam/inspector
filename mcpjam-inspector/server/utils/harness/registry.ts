@@ -1,3 +1,4 @@
+import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 /**
  * Harness runtime registry — the ONLY place that knows an adapter is "Claude
@@ -13,20 +14,29 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
  * adapter is a COMPILE error.
  */
 import type { ForwardingRuntimeContract } from "./forwarding/runtime-contract.js";
+import {
+  CLAUDE_CODE_NATIVE_CLIENT,
+  CODEX_NATIVE_CLIENT,
+  COPILOT_CLI_NATIVE_CLIENT,
+  CURSOR_CLI_NATIVE_CLIENT,
+} from "./forwarding/native-clients.js";
 import { withForwardingResume } from "./forwarding/bridge-refresh.js";
 import { withClaudeForwardingResume } from "./forwarding/claude-resume.js";
 import { createClaudeCodeHarness } from "./claude-code-bootstrap.js";
 import { createHostedClaudeCodeHarness } from "./claude-code-typed-errors.js";
 export { patchClaudeCodeHarnessBootstrap } from "./claude-code-bootstrap.js";
 import { createCursor } from "@ai-sdk/harness-cursor";
-import { pinCursorHarnessBootstrap } from "./cursor-bootstrap.js";
-import { withCursorLoginAuthentication } from "./cursor-login-auth.js";
+import { createCursorHarness } from "./cursor-harness.js";
 import { EXTERNAL_ACCOUNT_CREDENTIALS } from "@/shared/external-credential-selection";
 export {
   CURSOR_CLI_CHECKSUMS,
   CURSOR_CLI_VERSION,
 } from "./cursor-bootstrap.js";
-import { createCopilotCli } from "./copilot-cli/index.js";
+import {
+  createCopilotCli,
+  refuseForwardedContinuation,
+} from "./copilot-cli/index.js";
+import { COPILOT_CORRELATION_KEY } from "./copilot-cli/bridge/native-mcp.js";
 import { createCodexAppServer } from "./codex-appserver/index.js";
 import { createOpenCode } from "@ai-sdk/harness-opencode";
 import { createOpenCodeHarness } from "./opencode-adapter.js";
@@ -55,6 +65,7 @@ import {
   toOpenCodeNativeModel,
   type HarnessNativeUpstream,
 } from "./runtime-model-ids.js";
+import { claudeCodeOrgGatewayPins } from "./org-gateway-model-ids.js";
 import {
   HARNESS_MCP_DELIVERY,
   type HarnessMcpDelivery,
@@ -66,18 +77,15 @@ import {
   type HarnessMcpJson,
 } from "./mcp-config.js";
 import {
-  prepareClaudeCodeSkills,
-  prepareCodexSkills,
-  prepareNoSkills,
-  type PreparedHarnessSkills,
-  type RuntimeSkill,
-} from "./runtime-skills.js";
+  HARNESS_SKILLS,
+  type HarnessSkillsDescriptor,
+} from "./skills-descriptor.js";
 import {
-  CLAUDE_CODE_SKILLS_BASE,
-  CODEX_SKILLS_BASE,
-  CURSOR_SKILLS_BASE,
-  OPENCODE_SKILLS_BASE,
-} from "./skill-roots.js";
+  HARNESS_CONVERSATION_STATE,
+  type HarnessConversationState,
+} from "./conversation-state.js";
+import { chatgptWebAdapter, claudeWebAdapter } from "./web-client-adapters.js";
+import type { WebClientVendor } from "@/shared/web-clients";
 
 /** A harness id this inspector has a runtime adapter for. Derived from the SDK's
  *  portable `Harness` union (the persistence-contract source of truth), so the
@@ -109,7 +117,7 @@ export type HarnessAuth = HarnessV1AuthenticationEnvironment;
 const BROKER_DUMMY_CREDENTIAL = "mcpjam-broker-dummy";
 
 /**
- * OpenCode 1.18.23's Anthropic client appends `/messages` to
+ * OpenCode 1.18.34's Anthropic client appends `/messages` to
  * `ANTHROPIC_BASE_URL`. Claude Code and the official SDK append
  * `/v1/messages` to the lease origin (`…/model-proxy/anthropic`). Give OpenCode
  * the `/v1` suffix so both hit the backend allowlist.
@@ -168,6 +176,12 @@ export function buildBrokerDummyAuth(
         "The Cursor harness authenticates with the customer's own Cursor " +
           "account (modelAccess: 'external-account') and takes no broker " +
           "lease — buildBrokerDummyAuth must not be called for it.",
+      );
+    case "claude-web":
+    case "chatgpt-web":
+      throw new Error(
+        "A web client runs on a project's own web account " +
+          "(modelAccess: 'external-account') and takes no broker lease.",
       );
     default: {
       const unhandled: never = harnessId;
@@ -384,35 +398,36 @@ type HarnessRuntimeAdapterBase = {
   /** Can host-executed AI SDK tools (run on MCPJam's server) be approval-gated?
    *  Modeled separately; false for v1 (not wired/tested in MCPJam yet). */
   supportsHostExecutedToolApproval: boolean;
+  hostToolApprovalAtRuntime?: boolean;
   /** HOW this adapter gets the host's selected MCP servers to the model — see
    *  `HarnessMcpDelivery`. Every adapter delivers them one way or the other, so
    *  there is no "MCP unsupported" arm and no MCP pre-flight refusal. */
   mcpDelivery: HarnessMcpDelivery;
   /** Qualified vendor continuation hook for the shared forwarding route. */
   forwardingRuntime?: ForwardingRuntimeContract;
+  /** The runtime refuses to resume a session whose MCP configuration changed,
+   *  header values included, so its lane's configuration carries nothing that
+   *  varies between turns: no tool-catalog version, no added headers. */
+  fingerprintsMcpConfig?: true;
+  /**
+   * How an agent kept running in a hosted box between messages takes each
+   * message's MCP configuration: `refresh` applies it to the live agent
+   * through the qualified forwarding contract, `restart` resumes the runtime's
+   * session with it. Absent: every message starts the agent cold.
+   */
+  hostedWarmAgent?: "refresh" | "restart";
   /** Does the adapter deliver runtime (Cloud) skills into the sandbox? Claude
    *  Code: yes. Codex: yes (INS-8) — its `writeSkills` materializes the same
    *  `skills` param under its own root before the CLI starts. */
   supportsSkills: boolean;
-  /** Where THIS runtime keeps skills on the box. MCPJam's own passes (stale-dir
-   *  reconcile, supporting-file materialization, extra-frontmatter rewrite,
-   *  turn-end adoption) must address the dirs the ADAPTER wrote, so the root
-   *  travels with the adapter instead of being hardcoded per pass. */
-  skillsBaseDir: string;
-  /** The options THIS adapter's runtime passes to `writeSkills` for its
-   *  turn-time on-box write, mirrored exactly so the `onSandboxSession`
-   *  pre-seed (see `preseed-adapter-skills.ts`) produces the identical
-   *  projected content hash and the adapter's own write becomes a no-op.
-   *  Claude Code passes `trailingNewline: true`; Codex takes the default.
-   *  Verified against the installed packages' `writeClaudeCodeSkills` /
-   *  `writeCodexSkills` — re-verify on adapter bumps. */
-  skillsWriteOptions: { trailingNewline: boolean };
-  /** Shape the runtime skills into this adapter's `skills` param, and report
-   *  which skills that actually amounts to (a runtime may reject a name outright
-   *  — Codex throws mid-`doStart`, which would fail the whole turn). The caller
-   *  drives its own passes off `delivered`, so they never target a dir the
-   *  adapter will not create. */
-  prepareSkills(skills: RuntimeSkill[]): PreparedHarnessSkills;
+  /** What the runtime does with skills on its box: the folders it writes and
+   *  reads, the names it takes, its frontmatter rules. The box writer reads
+   *  this and nothing else about the runtime, `supportsSkills` off included:
+   *  a runtime that takes no skills still reads folders other runtimes write. */
+  skills: HarnessSkillsDescriptor;
+  /** The files its conversation resumes from, which a replaced box gets back
+   *  (`conversation-state.ts`), or null when it does not survive one. */
+  conversationState: HarnessConversationState | null;
   /** Can the adapter install a whole PLUGIN BUNDLE natively (the plugin folder
    *  as the runtime's own plugin/marketplace unit), rather than MCPJam projecting
    *  the bundle's components into per-kind channels (skills, native MCP config)?
@@ -515,6 +530,12 @@ export type HarnessCreateArgs = {
   /** Only set after exact-route discovery admission. */
   requireNativeToolDiscovery?: boolean;
   /**
+   * Start the runtime without its non-essential network traffic. Set only for
+   * a hosted box, where the CLI holds a placeholder credential; a local run
+   * keeps the person's own settings. Adapters without such traffic ignore it.
+   */
+  quietStartup?: boolean;
+  /**
    * The reasoning effort this turn asked for. An adapter that lists efforts in
    * `supportedReasoningEfforts` MUST apply it through its own runtime option;
    * one that lists none never receives it (the refusal helper stops the turn
@@ -552,7 +573,7 @@ export type HarnessCreateArgs = {
 type BrokeredModelAccessArm = {
   modelAccess: "broker";
   externalAccountCredentialEnv?: never;
-  externalAccountBrokerBinding?: never;
+  webAccount?: never;
 };
 
 /** External-account model access: the runtime authenticates with the
@@ -560,57 +581,30 @@ type BrokeredModelAccessArm = {
 type ExternalAccountModelAccessArm = {
   modelAccess: "external-account";
   /**
-   * The environment variable names this runtime needs from the project's
-   * secrets, e.g. `["CURSOR_API_KEY"]` (which is exactly what
-   * `@ai-sdk/harness-cursor` declares as its own `credentialEnv`).
+   * The environment variable names the runtime authenticates with, e.g.
+   * `["CURSOR_API_KEY"]` (which is exactly what `@ai-sdk/harness-cursor`
+   * declares as its own `credentialEnv`).
    *
    * REQUIRED on this arm, and that is the point: an external-account harness
    * that did not name its credential would have the turn runner silently start
    * it with no auth at all, and the failure would surface as an opaque error
-   * from inside the box. A missing secret is refused up front instead, with
-   * copy that names the variable and where to set it.
+   * from inside the box. A turn whose organization has no ready key is refused
+   * up front instead.
    *
-   * The turn runner treats every name here as required, pulls them OUT of the
-   * box's session env (so they are not also handed to every other command that
-   * runs there) and passes them to the adapter as its auth environment.
+   * The turn runner hands the adapter a placeholder under each name (the
+   * backend's egress injects the organization's key on the vendor's hosts)
+   * and keeps a project secret of the same name out of the box's session env.
    */
   externalAccountCredentialEnv: readonly [string, ...string[]];
-  /**
-   * How each credential above can be satisfied by a BROKERED project secret
-   * instead of a materialized one — the binding the row has to carry for the
-   * backend's egress transform to actually deliver it.
-   *
-   * Keyed by the same env-var name. A name with no entry here can only ever be
-   * satisfied materialized, which is the honest default: brokering works only
-   * when the runtime authenticates by putting the credential in a HEADER, on a
-   * host we can name up front.
-   *
-   * These values are not a guess. They are read off the adapter's own
-   * `credentialBrokering` declaration — the request it says carries the key —
-   * so a runtime that changes where it authenticates changes this too, rather
-   * than silently brokering nothing.
-   */
-  externalAccountBrokerBinding?: Readonly<
-    Record<string, HarnessExternalAccountBrokerBinding>
-  >;
+  webAccount?: never;
 };
 
-/**
- * The project-secret binding that makes one external-account credential
- * deliverable by MCPJam's egress proxy rather than as a value in the box.
- *
- * Mirrors the backend's `projectSecrets` broker triple exactly
- * (`brokerHosts` / `brokerHeader` / `brokerTemplate`), because that is what a
- * user has to type into Project Settings → Secrets and what the refusal copy
- * has to be able to quote back at them.
- */
-export type HarnessExternalAccountBrokerBinding = {
-  /** Exact hostnames the credential header must be injected on. */
-  hosts: readonly [string, ...string[]];
-  /** HTTP header name, LOWERCASE — the backend canonicalizes rows that way. */
-  header: string;
-  /** Header value template; `{}` is where the plaintext is substituted. */
-  template: string;
+/** External-account model access through a website: the vendor's app runs on
+ *  a project's web account (a saved browser profile), not on a key. */
+type WebAccountModelAccessArm = {
+  modelAccess: "external-account";
+  externalAccountCredentialEnv?: never;
+  webAccount: { vendor: WebClientVendor };
 };
 
 /** NATIVE delivery, `sandbox-files` mechanism: MCPJam writes runtime config
@@ -638,6 +632,18 @@ type NativeSessionConfigArm = {
   createHarness(
     args: HarnessCreateArgs & { mcpJson: HarnessMcpJson },
   ): HarnessAgentAdapter;
+};
+
+/** NATIVE delivery through a website: the vendor's own MCP client dials
+ *  MCPJam's forwarding endpoint for each server, set up as a connector in the
+ *  vendor's app. Nothing is written into a box and nothing is constructed:
+ *  `runHarnessTurn` hands these turns to the web runtime before either. */
+type WebConnectorArm = {
+  mcpDelivery: "harness";
+  mcpNativeDelivery: "web-connector";
+  deliverMcpServers?: never;
+  /** Throws: a website has no runtime to start in a box. */
+  createHarness(args: HarnessCreateArgs): HarnessAgentAdapter;
 };
 
 /** HOST-EXECUTED delivery: the servers reach the model as host-executed tools
@@ -668,8 +674,17 @@ type HostExecutedArm = {
  * is `mcpNativeDelivery` and is invisible to everything but construction.
  */
 export type HarnessRuntimeAdapter = HarnessRuntimeAdapterBase &
-  (BrokeredModelAccessArm | ExternalAccountModelAccessArm) &
-  (NativeSandboxFilesArm | NativeSessionConfigArm | HostExecutedArm);
+  (
+    | BrokeredModelAccessArm
+    | ExternalAccountModelAccessArm
+    | WebAccountModelAccessArm
+  ) &
+  (
+    | NativeSandboxFilesArm
+    | NativeSessionConfigArm
+    | HostExecutedArm
+    | WebConnectorArm
+  );
 
 /**
  * Model support is no longer decided here. Which models each harness can run
@@ -679,12 +694,10 @@ export type HarnessRuntimeAdapter = HarnessRuntimeAdapterBase &
  * CLI version — see {@link modelSupportFor}.
  *
  * The Codex tool-less gate that used to live here (`gpt-5.6*` refused because
- * the pinned 0.149.x CLI resolves the line but equips it with NO tools —
- * measured by `.spike-codex-appserver` gate P5, re-run with
- * `node probe/run-gates.mjs --gate P5` on a version bump) is now the table's
- * `codex <=0.149.x` row, with the measurement as its evidence. A newer CLI
- * reads that pair as `unknown` until someone measures it, instead of silently
- * inheriting the old verdict.
+ * Codex 0.149.x resolves the line but equips it with NO tools) is now the
+ * table's `codex <=0.149.x` row, with that measurement as its evidence. A
+ * newer CLI reads that pair as `unknown` until someone measures it, instead
+ * of silently inheriting the old verdict.
  */
 
 /** The evidence-table verdict for `modelId` on `harnessId` at its pinned
@@ -812,7 +825,9 @@ function claudeCodeTurnEnv(
   return {
     ...(upstream?.profile === "anthropic-native"
       ? claudeCodeNativeModelPins(upstream.nativeModelId)
-      : claudeCodeModelPins(modelId)),
+      : upstream?.profile === "org-gateway"
+        ? claudeCodeOrgGatewayPins(upstream.nativeModelId)
+        : claudeCodeModelPins(modelId)),
     ...(permissionMode === "allow-all"
       ? {}
       : { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" }),
@@ -860,6 +875,7 @@ function claudeCodeModelPins(modelId: string): Record<string, string> {
 
 const claudeCodeAdapter: HarnessRuntimeAdapter = {
   id: "claude-code",
+  hostedWarmAgent: "refresh",
   promptImageInput: true,
   displayName: HARNESS_DESCRIPTORS["claude-code"].displayName,
   // Nothing verified yet: an effort on this harness is refused, not dropped.
@@ -879,12 +895,17 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
   // "allow-reads", NOT "allow-edits" — and the difference is what makes MCP
   // tools approvable at all.
   //
-  // The adapter's in-sandbox bridge routes EVERY tool call through a
-  // `canUseTool` callback before the CLI may run it, MCP tools included: it
+  // Not every tool call reaches the host. Under "allow-all" the adapter's
+  // in-sandbox bridge runs the CLI with `bypassPermissions` and no `canUseTool`
+  // callback. Under the other modes the CLI calls `canUseTool` only for a call
+  // its own permission check would ask about. The callback allows MCPJam's host
+  // tools (`mcp__harness-tools__*`) without asking; for any other tool the
+  // bridge's `nativeToolRequiresApproval` decides by kind, and a gated call
   // emits `tool-approval-request` over the bridge socket and awaits the host's
-  // `submitToolApproval`. Which calls reach that pause is decided by the
-  // bridge's `nativeToolRequiresApproval`, and the load-bearing line is its
-  // default: a tool name it does not recognize is treated as kind "edit".
+  // `submitToolApproval`. Read-only kinds (Read, Glob, Grep, WebFetch,
+  // WebSearch, ReadMcpResource, Skill, …) are never gated. The load-bearing
+  // line is the kind table's default: a tool name it does not recognize is
+  // treated as kind "edit".
   // An external MCP tool (`mcp__<server>__<tool>`) is never in that table, so
   //   - "allow-all"   → never pauses.
   //   - "allow-edits" → pauses only on kind "bash", so MCP tools run free.
@@ -917,15 +938,16 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
   forwardingRuntime: {
     runtimeVersion: "2.1.290",
     configurationVersion: "tool-search-auto-v1",
+    // Claude Code stamps its tool use id on every MCP call it sends.
+    correlationKey: "claudecode/toolUseId",
     ownedInput: true,
+    nativeClient: CLAUDE_CODE_NATIVE_CLIENT,
     refresh: withClaudeForwardingResume,
   },
   liveApprovalRuntime: true,
   supportsSkills: true,
-  skillsBaseDir: CLAUDE_CODE_SKILLS_BASE,
-  // Mirrors `writeClaudeCodeSkills` in `@ai-sdk/harness-claude-code`.
-  skillsWriteOptions: { trailingNewline: true },
-  prepareSkills: prepareClaudeCodeSkills,
+  skills: HARNESS_SKILLS["claude-code"],
+  conversationState: HARNESS_CONVERSATION_STATE["claude-code"],
   // No native plugin-unit install: this adapter delivers a plugin's COMPONENTS
   // (skills param + MCP configuration), which is not the same contract.
   supportsPluginBundles: false,
@@ -953,8 +975,12 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     elicitationHandler,
     forwardingMcpJson,
     requireNativeToolDiscovery,
+    quietStartup,
   }) {
     const env = claudeCodeTurnEnv(permissionMode, modelId, upstream);
+    // Telemetry, error reports, auto-update, feature flags and availability
+    // checks (https://code.claude.com/docs/en/network-config).
+    if (quietStartup) env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
     // This pin disables discovery behind a gateway unless explicitly enabled.
     // Preserve the existing eager route; small forwarded catalogs stay eager.
     if (
@@ -978,8 +1004,9 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
       // changing whose key pays never changes the effort a turn runs at.
       //
       // On the organization's own Anthropic key the runtime talks to
-      // Anthropic natively, so with no effort the CLI's defaults stand. On the
-      // AI Gateway they are pinned instead:
+      // Anthropic natively, so with no effort the CLI's defaults stand. Its
+      // gateway gets the same: a gateway that serves Anthropic Messages takes
+      // Anthropic's request shape. On the AI Gateway they are pinned instead:
       //  - Unset, Claude Code defaults to ADAPTIVE thinking, a first-party
       //    Anthropic API shape the Gateway's Anthropic-compat schema rejects
       //    (400: expected 'disabled' | 'enabled'). (`"off"` on the canary
@@ -1006,7 +1033,8 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
             thinking: { type: "adaptive" as const },
             env: { ...env, CLAUDE_CODE_EFFORT_LEVEL: reasoningEffort },
           }
-        : upstream?.profile === "anthropic-native"
+        : upstream?.profile === "anthropic-native" ||
+            upstream?.profile === "org-gateway"
           ? { env }
           : {
               thinking: { type: "disabled" as const },
@@ -1041,6 +1069,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
  */
 const codexAdapter: HarnessRuntimeAdapter = {
   id: "codex",
+  hostedWarmAgent: "refresh",
   promptImageInput: true,
   // Folded into the runtime fingerprint, so a lane saved under the retired
   // exec transport forks (with a visible "runtime-changed" reset) instead of
@@ -1092,15 +1121,16 @@ const codexAdapter: HarnessRuntimeAdapter = {
     configurationVersion: "native-mcp-v1",
     correlationKey: "callId",
     ownedInput: true,
-    refresh: withForwardingResume,
+    nativeClient: CODEX_NATIVE_CLIENT,
+    refresh: (runtime, servers, policyDigest) =>
+      withForwardingResume(runtime, servers, policyDigest),
   },
   // INS-8: skills ARE delivered. The adapter writes every `skills` entry to
   // `$HOME/.agents/skills/<name>/SKILL.md` before it starts Codex, the same
   // root the retired exec transport used.
   supportsSkills: true,
-  skillsBaseDir: CODEX_SKILLS_BASE,
-  skillsWriteOptions: { trailingNewline: false },
-  prepareSkills: prepareCodexSkills,
+  skills: HARNESS_SKILLS.codex,
+  conversationState: HARNESS_CONVERSATION_STATE.codex,
   // Codex has no plugin-install interface — MCPJam still projects a plugin's
   // components (skills param, host-executed MCP tools), which is not the same
   // contract as a native bundle install.
@@ -1150,6 +1180,8 @@ const codexAdapter: HarnessRuntimeAdapter = {
 
 const cursorAdapter: HarnessRuntimeAdapter = {
   id: "cursor",
+  // No `hostedWarmAgent`: a CLI kept running between messages would hold the
+  // turn's Cursor login after the turn removed it from the box.
   promptImageInput: true,
   // "Cursor CLI", not "Cursor" — the emulated `cursor` host style (the IDE's
   // chat panel) keeps that name, and the two are different products with
@@ -1172,32 +1204,6 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // the backend's egress injects the key. No ready key ⇒ the turn is refused
   // up front, never defaulted.
   externalAccountCredentialEnv: [EXTERNAL_ACCOUNT_CREDENTIALS.cursor.env],
-  // …and it can be BROKERED, which is the preferred delivery and the only
-  // one hosted evals and swarms accept at all (they refuse an environment that
-  // selects materialized secrets — `evalSandboxes.ts`'s
-  // `materialized_secrets_unsupported`, `journeyRuns.ts`'s
-  // `ENV_MATERIALIZED_SECRETS_UNSUPPORTED` — because only the chat path
-  // resolves and injects a materialized value, so on a runner-claimed attempt
-  // it would be silently absent).
-  //
-  // The triple is READ OFF THE ADAPTER, not invented: `@ai-sdk/harness-cursor`
-  // declares its own `credentialBrokering` against
-  // `POST https://api2.cursor.sh/auth/exchange_user_api_key` carrying
-  // `Authorization: Bearer <CURSOR_API_KEY>`. MCPJam's egress transform is
-  // host-scoped rather than path-scoped, so brokering the host covers that
-  // exchange and any sibling call that authenticates the same way.
-  //
-  // Declared in `shared/external-credential-selection.ts` so the composer and
-  // the setup step that creates the secret use the SAME binding. (Lowercase
-  // header: `validateBrokerBinding` canonicalizes stored rows that way, so this
-  // is what a saved secret compares equal to.)
-  externalAccountBrokerBinding: {
-    [EXTERNAL_ACCOUNT_CREDENTIALS.cursor.env]: {
-      hosts: [...EXTERNAL_ACCOUNT_CREDENTIALS.cursor.binding.hosts],
-      header: EXTERNAL_ACCOUNT_CREDENTIALS.cursor.binding.header,
-      template: EXTERNAL_ACCOUNT_CREDENTIALS.cursor.binding.template,
-    },
-  },
   defaultPermissionMode: "allow-all",
   // The ACP bridge routes every tool call through `session/request_permission`
   // and emits `tool-approval-request` for anything it does not auto-approve,
@@ -1212,28 +1218,11 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // work while leaving reads free: the faithful mapping to the emulated engine,
   // which gates tool CALLS and never reads.
   approvalPermissionMode: "allow-reads",
-  // FALSE pending a live measurement, and deliberately not inferred.
-  //
-  // The mechanism is clearly there — an MCP call reaches the same
-  // `requestPermission` path as a native one, and the bridge's
-  // `claimHostToolPermission` short-circuit covers only HarnessAgent's OWN tool
-  // channel, not the host's servers. What is NOT established is the one fact
-  // that decides the answer: which ACP `toolCall.kind` cursor-agent reports for
-  // an MCP tool. `other`/`execute` would pause under "allow-reads"; a kind of
-  // read/search/fetch/think would be auto-approved and the call would run with
-  // no prompt at all.
-  //
-  // Claiming `true` on the strength of the mechanism would mean a host that
-  // explicitly asked for approval could silently execute MCP tools unapproved —
-  // the one failure this flag exists to prevent. At `false`, such a host is
-  // refused at preflight with a message that says why
-  // (`harnessToolApprovalRefusalReason`), and approval-free Cursor hosts are
-  // unaffected. Flip this to `true` — a one-line change — once a live run with
-  // `requireToolApproval` and a selected MCP server is observed pausing on the
-  // MCP call.
-  supportsMcpToolApproval: false,
-  // Not wired or tested for this adapter; same posture as Codex.
-  supportsHostExecutedToolApproval: false,
+  // Cursor pauses MCP calls and binds forwarded approvals to one request.
+  supportsMcpToolApproval: true,
+  // The ACP permission grant authorizes one host execution before dispatch.
+  supportsHostExecutedToolApproval: true,
+  hostToolApprovalAtRuntime: true,
   // NATIVE: the CLI's own MCP client dials MCPJam's signed per-server proxy, so
   // every `tools/call` crosses the seam where firsthand evidence is captured.
   // Read from the shared declaration, which the client's Behavior tab derives
@@ -1243,34 +1232,37 @@ const cursorAdapter: HarnessRuntimeAdapter = {
   // servers are a CONSTRUCTOR setting (see createHarness). Same mode, different
   // mechanism — which is exactly the distinction this field carries.
   mcpNativeDelivery: "session-config",
-  // OFF for v1. ACP supports skills (`DEFAULT_ACP_SKILLS_DIRECTORY`), so this
-  // is a scope decision rather than a capability wall: shipping skills means
-  // owning the same delivery/reconcile/adopt passes the other two adapters
-  // have, plus a parity test against the real adapter. Tracked as a follow-up.
-  supportsSkills: false,
-  // Dormant while the flag above is false; see CURSOR_SKILLS_BASE.
-  skillsBaseDir: CURSOR_SKILLS_BASE,
-  skillsWriteOptions: { trailingNewline: false },
-  // Never called (`runHarnessTurn` guards on supportsSkills), and honest if the
-  // guard ever moves: nothing delivered, every skill reported skipped.
-  prepareSkills: prepareNoSkills,
+  // The ACP adapter fingerprints its MCP servers, headers included, on every
+  // resume, so any value that varies between turns would end the session.
+  fingerprintsMcpConfig: true,
+  // Approval bindings correlate calls (no tool-call id reaches the server),
+  // Cursor declines elicitation itself, and the session-stable config never
+  // changes between turns, so there is nothing to refresh.
+  forwardingRuntime: {
+    runtimeVersion: "2026.11.05-86047df",
+    configurationVersion: "acp-forward-v1",
+    ownedInput: false,
+    boundApprovals: true,
+    nativeClient: CURSOR_CLI_NATIVE_CLIENT,
+    refresh: (runtime) => runtime,
+  },
+  // The ACP adapter writes each turn's skills to the CLI's private home
+  // (`cursor-skill-parity.test.ts`).
+  supportsSkills: true,
+  skills: HARNESS_SKILLS.cursor,
+  conversationState: HARNESS_CONVERSATION_STATE.cursor,
   supportsPluginBundles: false,
   // Cursor does not emit file-change stream parts.
   fileChangeToolName: undefined,
   // The ACP wrapper carries a static builtin catalog (31 tools), so the generic
   // `/v1/harness/:id/builtin-tools` route works with no per-harness edits.
   listBuiltinTools: memoizedBuiltinTools(() => createCursor()),
-  // AUTO. The adapter passes no model, so Cursor picks — which is the only
-  // honest thing to do while MCPJam has no view of the account's entitlements
-  // (a plan-gated model does not error; it answers "Upgrade your plan to
-  // continue" in a normal end_turn, which the turn runner detects separately).
-  toNativeModel: () => undefined,
-  // Never consulted by the gates: `runHarnessTurn` and the preflight skip every
-  // model gate for an external-account harness, because the model MCPJam knows
-  // about is not the model that runs (the sentinel rule replaces them). Read
-  // from the same table anyway — it says `cursor/auto` only — so a picker that
-  // asks gets the same answer. The CLI build is pinned (see
-  // `cursor-bootstrap.ts`), and every Cursor row is version-independent.
+  // Auto delegates to the account default; explicit catalog IDs stay explicit.
+  toNativeModel: (modelId) => isRuntimeAccountModel(modelId)
+    ? modelId === "cursor/auto" ? "default" : modelId.slice("cursor/".length)
+    : undefined,
+  // Namespace compatibility is checked here; current account membership is
+  // rechecked by the backend before installing the runtime login.
   pinnedRuntimeVersion: harnessPinnedVersion("cursor"),
   modelSupport: modelSupportFor("cursor"),
   supportsModel: supportsModelFor("cursor"),
@@ -1299,26 +1291,16 @@ const cursorAdapter: HarnessRuntimeAdapter = {
     // host-configured workdir here used to be an injection surface.
     '"$HOME/.ai-sdk-harness/.harness-bootstrap/cursor/implementation/home/.local/bin/agent" --version',
   createHarness({ auth, mcpJson }) {
-    // Dual-`ai` boundary cast, same as the other two adapters.
-    return withCursorLoginAuthentication(pinCursorHarnessBootstrap(
-      createCursor({
-        // An explicit empty key prevents ambient credential lookup. The backend
-        // installs the temporary login before the runtime process starts.
-        auth,
-        // The framework replaces even empty keys with placeholders by default.
-        // Keep the CLI on its installed login instead of trying a fake API key.
-        credentialForwarding: () => "",
-        // REQUIRED by this arm's signature: `session-config` delivery has no
-        // other channel, so a construction that forgot the servers would be a
-        // silently tool-less turn. The type makes that unwritable.
-        mcpServers: toAcpMcpServers(mcpJson),
-      }) as unknown as HarnessAgentAdapter,
-    ));
+    // REQUIRED by this arm's signature: `session-config` delivery has no
+    // other channel, so a construction that forgot the servers would be a
+    // silently tool-less turn. The type makes that unwritable.
+    return createCursorHarness({ auth, mcpServers: toAcpMcpServers(mcpJson) });
   },
 };
 
 const copilotCliAdapter: HarnessRuntimeAdapter = {
   id: "copilot-cli",
+  hostedWarmAgent: "restart",
   promptImageInput: false,
   displayName: HARNESS_DESCRIPTORS["copilot-cli"].displayName,
   modelAccess: "broker",
@@ -1327,15 +1309,32 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   defaultPermissionMode: "allow-all",
   approvalPermissionMode: "allow-reads",
   liveApprovalRuntime: true,
-  // Only registered host tools are exposed. The CLI denies any other request.
+  // Only registered host tools, forwarded servers and the built-in `skill`
+  // tool are exposed. The CLI denies any other request.
   supportsNativeToolApproval: true,
   supportsHostExecutedToolApproval: true,
-  supportsMcpToolApproval: false,
+  // The CLI asks before each MCP call and the bridge puts that to the host.
+  // On a forwarded turn MCPJam answers it, and the forwarder's gate asks.
+  supportsMcpToolApproval: true,
+  // The CLI's own MCP client dials MCPJam's per-server proxy, or the
+  // forwarder when forwarding opens. The VS Code and Microsoft 365 Copilot
+  // profiles keep MCPJam's client (`resolveAgentLoop`).
   mcpDelivery: HARNESS_MCP_DELIVERY["copilot-cli"],
-  supportsSkills: false,
-  skillsBaseDir: "",
-  skillsWriteOptions: { trailingNewline: false },
-  prepareSkills: prepareNoSkills,
+  mcpNativeDelivery: "session-config",
+  forwardingRuntime: {
+    runtimeVersion: "1.0.92",
+    configurationVersion: "copilot-native-mcp-v1",
+    // Stamped by the bridge's pre-call hook with the stream's tool call id.
+    correlationKey: COPILOT_CORRELATION_KEY,
+    nativeClient: COPILOT_CLI_NATIVE_CLIENT,
+    // The lane's session configuration is the one the paused turn started
+    // with, so only a turn on per-turn credentials has anything to refuse.
+    refresh: (runtime, _servers, _policyDigest, context) =>
+      context?.sessionStable ? runtime : refuseForwardedContinuation(runtime),
+  },
+  supportsSkills: true,
+  skills: HARNESS_SKILLS["copilot-cli"],
+  conversationState: HARNESS_CONVERSATION_STATE["copilot-cli"],
   supportsPluginBundles: false,
   listBuiltinTools: () => [],
   parseToolName: parseHarnessToolName,
@@ -1343,16 +1342,21 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   modelSupport: modelSupportFor("copilot-cli"),
   supportsModel: supportsModelFor("copilot-cli"),
   toNativeModel: (modelId, upstream) => upstream?.nativeModelId ?? modelId,
-  createHarness: ({ modelId, upstream, auth, startupTimeoutMs }) =>
+  createHarness: ({ modelId, upstream, auth, startupTimeoutMs, mcpJson, forwardingMcpJson }) =>
     createCopilotCli({
       model: upstream?.nativeModelId ?? modelId,
       auth,
       startupTimeoutMs,
+      nativeMcpServers: mcpJson.mcpServers,
+      ...(forwardingMcpJson ? { correlateNativeMcp: true } : {}),
     }),
 };
 
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
+  // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
+  // until `openCodeConfig` changes, so an agent kept between messages would
+  // answer with the previous message's tools and MCP servers.
   promptImageInput: false,
   displayName: HARNESS_DESCRIPTORS.opencode.displayName,
   supportedReasoningEfforts: HARNESS_REASONING_EFFORTS.opencode,
@@ -1365,10 +1369,9 @@ const opencodeAdapter: HarnessRuntimeAdapter = {
   supportsMcpToolApproval: false,
   supportsHostExecutedToolApproval: true,
   mcpDelivery: HARNESS_MCP_DELIVERY.opencode,
-  supportsSkills: false,
-  skillsBaseDir: OPENCODE_SKILLS_BASE,
-  skillsWriteOptions: { trailingNewline: false },
-  prepareSkills: prepareNoSkills,
+  supportsSkills: true,
+  skills: HARNESS_SKILLS.opencode,
+  conversationState: HARNESS_CONVERSATION_STATE.opencode,
   supportsPluginBundles: false,
   fileChangeToolName: undefined,
   listBuiltinTools: memoizedBuiltinTools(() => createOpenCode()),
@@ -1395,6 +1398,8 @@ const HARNESS_ADAPTERS: Record<HarnessId, HarnessRuntimeAdapter> = {
   "copilot-cli": copilotCliAdapter,
   cursor: cursorAdapter,
   opencode: opencodeAdapter,
+  "claude-web": claudeWebAdapter,
+  "chatgpt-web": chatgptWebAdapter,
 };
 
 /** Membership test against the installed adapters (own-property, prototype-safe).
@@ -1432,6 +1437,13 @@ export function registeredHarnessIds(): HarnessId[] {
  */
 export function harnessSupportsSkills(id: string): boolean {
   return isHarnessId(id) ? HARNESS_ADAPTERS[id].supportsSkills : false;
+}
+
+/** A runtime's conversation-state declaration, or null for an unknown id. */
+export function harnessConversationState(
+  id: string,
+): HarnessConversationState | null {
+  return isHarnessId(id) ? HARNESS_ADAPTERS[id].conversationState : null;
 }
 
 /**

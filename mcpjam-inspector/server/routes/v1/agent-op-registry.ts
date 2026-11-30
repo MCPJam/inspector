@@ -39,6 +39,8 @@ import {
   renderServerWidgetOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  compileRecordedAppCaseOperation,
+  summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
   observeChatSessionBrowserOperation,
@@ -46,6 +48,9 @@ import {
   backtestEvalRunOperation,
   backtestEvalRunJudgeOperation,
   requestEvalRunJudgeOperation,
+  requestEvalRunInsightsOperation,
+  cancelEvalRunInsightsOperation,
+  buildEvalRunFindingsOperation,
   listEvalGithubReposOperation,
   connectEvalGithubRepoOperation,
   listEvalCheckReposOperation,
@@ -61,7 +66,37 @@ import {
   getReadinessRunOperation,
   listReadinessRunsOperation,
   cancelReadinessRunOperation,
+  resumeReadinessRunOperation,
   getReadinessReportOperation,
+  listDirectoryFlowsOperation,
+  getDirectoryFlowOperation,
+  createDirectorySubmissionOperation,
+  listDirectorySubmissionsOperation,
+  getDirectorySubmissionOperation,
+  updateDirectorySubmissionOperation,
+  startDirectorySubmissionRunOperation,
+  getDirectorySubmissionResultsOperation,
+  createReviewerAttemptOperation,
+  listReviewerAttemptsOperation,
+  getReviewerAttemptOperation,
+  resumeReviewerAttemptOperation,
+  cancelReviewerAttemptOperation,
+  getDirectorySubmissionHandoffOperation,
+  listDirectorySubmissionFindingsOperation,
+  getDirectorySubmissionFindingOperation,
+  exportDirectorySubmissionOperation,
+  listDirectorySubmissionEventsOperation,
+  recordDirectorySubmissionStatusOperation,
+  recordDirectorySubmissionSnapshotOperation,
+  importDirectoryFindingOperation,
+  draftDirectorySubmissionTestPlanOperation,
+  getDirectorySubmissionTestPlanOperation,
+  getDirectorySubmissionToolTestsOperation,
+  saveDirectorySubmissionTestPlanOperation,
+  exportDirectorySubmissionTestCasesOperation,
+  getDirectorySubmissionEvalsOperation,
+  importDirectorySubmissionTestCasesOperation,
+  setDirectorySubmissionEvalsOperation,
   startConformanceRunOperation,
   getConformanceRunOperation,
   listConformanceRunsOperation,
@@ -116,6 +151,21 @@ import {
   listServerPromptsOperation,
   listServerResourcesOperation,
   listServerToolsOperation,
+  listServerRevisionsOperation,
+  getServerRevisionOperation,
+  diffServerRevisionsOperation,
+  createMockServerOperation,
+  updateMockServerOperation,
+  getMockServerOperation,
+  patchMockServerOperation,
+  refreshMockServerOperation,
+  openMockRunOperation,
+  resetMockRunOperation,
+  closeMockRunOperation,
+  getMockForwardingPolicyOperation,
+  setMockForwardingPolicyOperation,
+  listServerAccountsOperation,
+  getServerAccountOperation,
   readServerResourceOperation,
   listServerSkillsOperation,
   getServerSkillOperation,
@@ -139,6 +189,11 @@ import {
   updateSwarmOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
+  getSwarmRunOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -181,6 +236,12 @@ import {
   derivePermalinksFor,
   type PlatformApiClient,
 } from "@mcpjam/sdk/platform";
+import {
+  describeSwarmRunLaunch,
+  describeSwarmRunResume,
+  describeSwarmRunStop,
+  swarmRunTarget,
+} from "./swarm-run-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -1557,6 +1618,112 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: getReadinessRunOperation, tier: "direct" },
   { operation: listReadinessRunsOperation, tier: "direct" },
   { operation: getReadinessReportOperation, tier: "direct" },
+  // Directory submissions. Answers spend nothing and name the agent as their
+  // author; a run dials the submission's server, so a person approves it.
+  { operation: listDirectoryFlowsOperation, tier: "direct" },
+  { operation: getDirectoryFlowOperation, tier: "direct" },
+  { operation: createDirectorySubmissionOperation, tier: "direct" },
+  { operation: listDirectorySubmissionsOperation, tier: "direct" },
+  { operation: getDirectorySubmissionOperation, tier: "direct" },
+  {
+    operation: updateDirectorySubmissionOperation,
+    tier: "direct",
+    promptNotes: [
+      "- `update_directory_submission` records you as the author of each answer you write. `confirm` states that a declaration (data handling, acknowledgments) is true: confirm one only when the user told you it is. A 409 names the `conflictingKeys` someone else changed since your `expectedRevision`; read the submission again before you reapply your change.",
+    ],
+  },
+  {
+    operation: startDirectorySubmissionRunOperation,
+    tier: "gated",
+    proposal: {
+      // Naming a plan revision authorizes its calls, so the approval says so.
+      describe: (input) =>
+        `Run the checks for directory submission ${named(input, "submission") ?? "(unnamed)"}${
+          typeof input.testPlanRevision === "number"
+            ? `, with the calls of its test plan revision ${input.testPlanRevision}`
+            : ""
+        }`,
+      buttonLabel: "Run it",
+      kind: "start",
+      // Platform-paid, like the readiness starts: no money to warn about.
+      confirmSeverity: "none",
+    },
+    promptNotes: [
+      "- `start_directory_submission_run` returns a RECEIPT. Poll `get_readiness_run` until it finishes, then read `get_directory_submission_results`, which places each finding under the portal step and field it belongs to.",
+    ],
+  },
+  { operation: getDirectorySubmissionResultsOperation, tier: "direct" },
+  // A plan is saved like answers; its calls run only in a start a person approves.
+  { operation: getDirectorySubmissionTestPlanOperation, tier: "direct" },
+  { operation: draftDirectorySubmissionTestPlanOperation, tier: "direct" },
+  {
+    operation: saveDirectorySubmissionTestPlanOperation,
+    tier: "direct",
+    promptNotes: [
+      "- `save_directory_submission_test_plan` calls no tool. A run makes the plan's calls, destructive ones included, only when `start_directory_submission_run` names the plan's `revision` as `testPlanRevision`: name it only for a plan the user has reviewed.",
+    ],
+  },
+  { operation: getDirectorySubmissionToolTestsOperation, tier: "direct" },
+  // A submission's test cases live in an eval suite. Linking it and importing
+  // a package's cases write MCPJam rows and call no tool; a run of the suite
+  // goes through run_eval_suite's own approval.
+  { operation: getDirectorySubmissionEvalsOperation, tier: "direct" },
+  { operation: setDirectorySubmissionEvalsOperation, tier: "direct" },
+  { operation: importDirectorySubmissionTestCasesOperation, tier: "direct" },
+  { operation: exportDirectorySubmissionTestCasesOperation, tier: "direct" },
+  // Reviewer sign-in: each start or resume begins a run that signs in to the
+  // submission's server, so a person approves it. Reading and stopping do not.
+  {
+    operation: createReviewerAttemptOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Sign in as the reviewer for directory submission ${named(input, "submission") ?? "(unnamed)"}`,
+      buttonLabel: "Sign in",
+      kind: "start",
+      // MCPJam runs the sign-in; there is no money to warn about.
+      confirmSeverity: "none",
+    },
+    promptNotes: [
+      "- `create_reviewer_attempt` takes secret NAMES only. Never write a password into a call: ask the user to save it in the app as a materialized project secret whose name starts with `MCPJAM_REVIEWER_`, then pass that name.",
+    ],
+  },
+  { operation: listReviewerAttemptsOperation, tier: "direct" },
+  { operation: getReviewerAttemptOperation, tier: "direct" },
+  {
+    operation: resumeReviewerAttemptOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Continue the reviewer sign-in ${named(input, "attempt") ?? "(unnamed)"}`,
+      buttonLabel: "Continue",
+      kind: "start",
+      confirmSeverity: "none",
+    },
+  },
+  { operation: cancelReviewerAttemptOperation, tier: "direct" },
+  // Picking a submission up from its id, and recording what happened in the
+  // directory. The records spend nothing and name the agent's principal.
+  {
+    operation: getDirectorySubmissionHandoffOperation,
+    tier: "direct",
+    promptNotes: [
+      "- Given a directory submission's id or link, call `get_directory_submission_handoff` first: it says where the submission stands and lists `nextActions`, each an operation with the input to send. Do not ask the user again for anything it already holds.",
+    ],
+  },
+  { operation: listDirectorySubmissionFindingsOperation, tier: "direct" },
+  { operation: getDirectorySubmissionFindingOperation, tier: "direct" },
+  { operation: exportDirectorySubmissionOperation, tier: "direct" },
+  { operation: listDirectorySubmissionEventsOperation, tier: "direct" },
+  {
+    operation: recordDirectorySubmissionStatusOperation,
+    tier: "direct",
+    promptNotes: [
+      "- Record a directory status, snapshot or finding only as the user told you (`reported`) or as you saw it in the portal (`observed`), never inferred from MCPJam's own results. A record is never edited: to correct one, record a newer one.",
+    ],
+  },
+  { operation: recordDirectorySubmissionSnapshotOperation, tier: "direct" },
+  { operation: importDirectoryFindingOperation, tier: "direct" },
   {
     operation: startConformanceRunOperation,
     tier: "gated",
@@ -1608,7 +1775,49 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       "- Cancelling a readiness run STOPS traffic to somebody else's server, so it needs no approval. The run's real terminal state arrives on a later `get_readiness_run` — the cancel response reports the request, not the outcome.",
     ],
   },
+  {
+    // The requester finishing the run a person already approved: it creates
+    // nothing, so it needs no second approval.
+    operation: resumeReadinessRunOperation,
+    tier: "direct",
+    promptNotes: [
+      "- When `get_readiness_run` reports `resumable: true`, the run stopped on the server before it finished. Call `resume_readiness_run` once, then keep polling `get_readiness_run`. Only the person who started the run can resume it; if it is refused, say so and do not retry.",
+    ],
+  },
   { operation: listServerToolsOperation, tier: "direct" },
+  { operation: listServerRevisionsOperation, tier: "direct" },
+  { operation: getServerRevisionOperation, tier: "direct" },
+  { operation: diffServerRevisionsOperation, tier: "direct" },
+  // A mock server and its versions: saved, free, and undone by saving the
+  // version before. The backend holds the tier and the flag.
+  { operation: createMockServerOperation, tier: "direct" },
+  { operation: updateMockServerOperation, tier: "direct" },
+  { operation: getMockServerOperation, tier: "direct" },
+  { operation: patchMockServerOperation, tier: "direct" },
+  { operation: refreshMockServerOperation, tier: "direct" },
+  { operation: openMockRunOperation, tier: "direct" },
+  { operation: resetMockRunOperation, tier: "direct" },
+  { operation: closeMockRunOperation, tier: "direct" },
+  { operation: getMockForwardingPolicyOperation, tier: "direct" },
+  {
+    // Decides whether every mock in a workspace may call its real server: who
+    // can reach those servers through a mock, so a person approves it.
+    operation: setMockForwardingPolicyOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `${input.forwarding === "block" ? "Block" : "Allow"} mock servers calling their real servers${
+          named(input, "project") ? ` in project ${named(input, "project")}` : ""
+        }`,
+      buttonLabel: "Change the policy",
+      kind: "external",
+      confirmSeverity: "external",
+    },
+  },
+  // Account metadata only, structurally without a token, like the secrets
+  // reads; the three writes are in EXCLUDED_FROM_AGENT.
+  { operation: listServerAccountsOperation, tier: "direct" },
+  { operation: getServerAccountOperation, tier: "direct" },
   { operation: listServerPromptsOperation, tier: "direct" },
   { operation: listServerResourcesOperation, tier: "direct" },
   {
@@ -1833,6 +2042,8 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     operation: getChatSessionTraceOperation,
     tier: "direct",
   },
+  { operation: compileRecordedAppCaseOperation, tier: "direct" },
+  { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",
@@ -1991,6 +2202,42 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     },
     promptNotes: [
       "- `request_eval_run_judge` returns a pending receipt, not results. Read the grades from `get_eval_run`'s `judges.goalCompletion` once its `status` is `completed`; requesting again only spends again.",
+    ],
+  },
+  { operation: cancelEvalRunInsightsOperation, tier: "direct" },
+  {
+    operation: buildEvalRunFindingsOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Build findings for eval run ${named(input, "runId") ?? "(unnamed)"}${
+          input.force === true ? " again" : ""
+        }`,
+      buttonLabel: "Build them",
+      kind: "generate",
+      // The build makes no model call, but on a run never analyzed a
+      // finished build starts the automatic analysis, which takes a unit of
+      // the shared daily insight quota. Gated on that quota, like the
+      // request below; there is no money to warn about.
+      confirmSeverity: "none",
+    },
+  },
+  {
+    operation: requestEvalRunInsightsOperation,
+    tier: "gated",
+    proposal: {
+      describe: (input) =>
+        `Analyze eval run ${named(input, "runId") ?? "(unnamed)"}${
+          input.force === true ? " again" : ""
+        } with a model`,
+      buttonLabel: "Analyze it",
+      kind: "generate",
+      // Platform-paid; gated on the shared daily quota, like
+      // `request_swarm_run_insights`.
+      confirmSeverity: "none",
+    },
+    promptNotes: [
+      "- `request_eval_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with goal, study and user-testing insights. Most finished runs are analyzed automatically: read `get_eval_run`'s `insights` first. The findings are `currentFindings`, and `unifiedFindings.snapshot.enrichment.status` says whether a model explained them. Request only when there is no explanation or it is `stale`, and never when `unifiedFindings.job.errorCode` is `org_model_unavailable`: that analysis cannot run until the organization's AI key policy changes.",
     ],
   },
   {
@@ -2245,6 +2492,14 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     ],
   },
   {
+    operation: getSwarmRunOperation,
+    tier: "direct",
+    promptNotes: [
+      "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
+    ],
+  },
+  { operation: planSwarmRunOperation, tier: "direct" },
+  {
     operation: getSwarmOverviewOperation,
     tier: "direct",
     promptNotes: [
@@ -2304,6 +2559,43 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     },
   },
   {
+    operation: launchSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunLaunch,
+      buttonLabel: "Launch it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+    ],
+  },
+  {
+    operation: stopSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunStop,
+      buttonLabel: "Stop the run",
+      kind: "cancel",
+      // Stopping saves money, as cancel_goal_run's does.
+      confirmSeverity: "none",
+      target: swarmRunTarget,
+    },
+  },
+  {
+    operation: resumeSwarmRunOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunResume,
+      buttonLabel: "Resume it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+  },
+  {
     operation: generatePersonasOperation,
     tier: "gated",
     proposal: {
@@ -2340,7 +2632,9 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     tier: "gated",
     proposal: {
       describe: (input) =>
-        `Analyze wave ${named(input, "wave") ?? "(unnamed)"} with a model`,
+        `Analyze swarm run ${
+          named(input, "swarmRun") ?? named(input, "wave") ?? "(unnamed)"
+        } with a model`,
       buttonLabel: "Analyze it",
       kind: "generate",
       // The insight model call is on MCPJam, so there is no money to warn
@@ -2350,7 +2644,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       confirmSeverity: "none",
     },
     promptNotes: [
-      "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with user-testing insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
+      "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
       "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
     ],
   },
@@ -2389,7 +2683,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     proposal: {
       describe: (input) =>
         `Analyze user testing on ${
-          named(input, "scenario") ?? "(unnamed)"
+          named(input, "study") ?? named(input, "scenario") ?? "(unnamed)"
         } with a model`,
       buttonLabel: "Analyze it",
       kind: "generate",
@@ -2619,12 +2913,16 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  create_reviewer_handoff:
+    "The response contains a single-use browser sign-in link for the requester. Create it from Readiness or a direct API or CLI call so it does not enter the agent transcript.",
   // Swarms operations the agent may not even PROPOSE. All three are
   // `risk: destructive` in the SDK catalog, and the rule this surface applies
   // is the one the gated block above states: a proposal makes spend
   // deliberate, it does not make a removal recoverable.
   delete_persona:
     "Removes a persona from the roster; the agent proposes authoring, never destruction.",
+  delete_directory_submission:
+    "Deletes a submission and every answer in it, and nothing here can restore them; the agent proposes authoring, never destruction.",
   // PROJECT SECRET WRITES. The first two are excluded for a reason that is not
   // about risk appetite at all: their INPUT carries the plaintext credential,
   // so it would transit model context and be written into this turn's
@@ -2639,6 +2937,13 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Same as create_secret: a rotation carries the new plaintext as an argument. Available on REST/SDK/CLI.",
   delete_secret:
     "Hard-revokes a credential — the row and the encrypted value both go, and nothing here can put it back; the agent proposes authoring, never destruction.",
+  // SERVER ACCOUNT WRITES, on the same three grounds as the secrets above.
+  upload_server_account_tokens:
+    "The access token is an argument, so it would reach model context and the turn transcript before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the token comes from.",
+  update_server_account:
+    "Making an account the default decides which account runs with no saved account choice sign in as. That is a person's choice, made on REST, the SDK or the CLI.",
+  delete_server_account:
+    "Deletes an account and asks its issuer to revoke the token, which nothing here can undo; the agent proposes authoring, never destruction.",
   // TRACE DESTINATIONS — all ten, and the reasons split into three groups.
   //
   // The two credential-carrying writes are excluded on the same argument as
@@ -2690,6 +2995,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // the CLI and MCP, where the caller is asking for them explicitly.
   list_goal_run_sessions:
     "Session bodies are conversations; reading them is not a turn concern. Available on REST/CLI/MCP.",
+  list_swarm_run_sessions:
+    "The sessions of every goal run in a swarm run, with first-message previews: conversations, not a turn concern. Available on REST/CLI/MCP.",
   // User testing: session listings and transcripts. PRIVACY, not risk — real
   // visitors' conversations, and a chat surface that can page them is a
   // transcript reader. Mirrors the `list_chat_sessions` precedent below.
@@ -2830,6 +3137,27 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // honest options here are all-or-nothing.
   search_sessions:
     "Other people's conversations are not the agent's to read. Available on REST/CLI/MCP.",
+  // Session exports: whole transcripts in bulk. The session listings above and
+  // the visitor transcripts are already out for privacy, and a ready export's
+  // answer carries bearer links, which would then sit in the chat transcript.
+  request_session_export:
+    "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat turn.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and the turn transcript before any approval could run. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination on or off decides where exports can go. Available on REST/SDK/CLI.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials; an admin's decision, not a turn's. Available on REST/SDK/CLI.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials. Bucket control is an admin task. Available on REST/SDK/CLI.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a turn concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Same as list_export_destinations: bucket configuration for an admin. Available on REST/SDK/CLI.",
   uninstall_registry_server:
     "Agent proposes authoring, never destruction — same rule as delete_project_server.",
   // Platform feedback ships to MCP, the CLI and the app first. The Slack and

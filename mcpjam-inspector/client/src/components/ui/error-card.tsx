@@ -49,12 +49,11 @@ export type ErrorCardProps = {
    * than none.
    */
   action?: { label: string; onClick: () => void };
-  variant?: "inline" | "banner" | "toast";
   /**
    * `row` is the server-card density: one line the height of the support
    * pill, with the diagnostic rows behind the clickable title. `card` is the
-   * diagnostic report. A primary `action` also selects `row` — the action
-   * is the thing to do, and the rest is secondary.
+   * diagnostic report. Left unset, a primary `action` selects `row`; pass
+   * `card` to keep the bordered card and show the action as its main button.
    */
   density?: "card" | "row";
   /**
@@ -73,6 +72,11 @@ export type ErrorCardProps = {
    * both controlled and uncontrolled modes.
    */
   onOpenChange?: (open: boolean) => void;
+  /**
+   * The heading over the raw text, in the panel and in Copy. "Raw error"
+   * fits a thrown error; a setup script's output is "Script output".
+   */
+  rawLabel?: string;
   /**
    * Optional extra class to merge into the root container. Lets callers
    * tighten spacing without re-styling the whole card.
@@ -181,7 +185,7 @@ export function severityStyles(severity: NormalizedError["severity"]) {
  * who just read the headline; a bug report wants the literal string that came
  * off the wire regardless, so this keeps every field.
  */
-function copyText(normalized: NormalizedError): string {
+function copyText(normalized: NormalizedError, rawLabel: string): string {
   const lines = [normalized.title, normalized.oneLine];
   if (normalized.likelyCauses.length > 0) {
     lines.push(
@@ -199,7 +203,7 @@ function copyText(normalized: NormalizedError): string {
   }
   lines.push(
     "",
-    `Raw error: ${normalized.rawMessage}${
+    `${rawLabel}: ${normalized.rawMessage}${
       normalized.rawCode !== undefined ? ` (code: ${normalized.rawCode})` : ""
     }`,
   );
@@ -346,8 +350,9 @@ function SectionBody({ items }: { items: string[] }) {
  * made ordinary prose look like corrupted output.
  */
 function MonoBlock({ children }: { children: React.ReactNode }) {
+  // Ligatures off: a script's `!=` must not render as `≠`.
   return (
-    <div className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground">
+    <div className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground [font-variant-ligatures:none]">
       {children}
     </div>
   );
@@ -358,11 +363,11 @@ export function ErrorCard({
   onRetry,
   onDismiss,
   action,
-  variant = "inline",
-  density = "card",
+  density,
   defaultOpen = false,
   open,
   onOpenChange,
+  rawLabel = "Raw error",
   className,
 }: ErrorCardProps) {
   const normalized = useMemo(() => resolveNormalized(error), [error]);
@@ -406,7 +411,7 @@ export function ErrorCard({
   );
   const handleCopy = async () => {
     // `copyToClipboard` reports failure by returning false, not by throwing.
-    const copied = await copyToClipboard(copyText(normalized));
+    const copied = await copyToClipboard(copyText(normalized, rawLabel));
     setCopyState(copied ? "copied" : "failed");
     if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
     copyResetTimer.current = setTimeout(() => setCopyState("idle"), 2000);
@@ -439,12 +444,13 @@ export function ErrorCard({
     Boolean(normalized.cause) ||
     hasTechnical;
   /**
-   * `row` (or a primary `action`) is one line the height of the server
-   * card's support pill: a clickable title and the click. Badge,
-   * one-liner, Copy, and evidence wait behind the title. `card` stays a
-   * diagnostic report.
+   * `row` (or a primary `action` with no density given) is one line the
+   * height of the server card's support pill: a clickable title and the
+   * click. Badge, one-liner, Copy, and evidence wait behind the title.
+   * `card` stays a diagnostic report, action or not.
    */
-  const compact = density === "row" || Boolean(action);
+  const compact =
+    density === "row" || (density === undefined && Boolean(action));
   const showDetailsPanel = isOpen && (hasDetail || compact);
 
   const detailsPanel = showDetailsPanel ? (
@@ -498,7 +504,7 @@ export function ErrorCard({
       ) : null}
       {showRaw ? (
         <div>
-          <SectionLabel>Raw error</SectionLabel>
+          <SectionLabel>{rawLabel}</SectionLabel>
           <MonoBlock>
             {normalized.rawMessage}
             {normalized.rawCode !== undefined ? (
@@ -695,7 +701,6 @@ export function ErrorCard({
       className={cn(
         "rounded-lg border border-l-2 border-border bg-muted/40 p-3 text-xs select-text nodrag nopan dark:bg-muted/20",
         styles.accent,
-        variant === "banner" ? "shadow-sm" : "",
         className,
       )}
     >
@@ -751,10 +756,21 @@ export function ErrorCard({
               behind the disclosure would undo that. "Learn more" is reading,
               not repair, so it sits in the panel with the rest of the detail. */}
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-            {onRetry ? (
+            {action ? (
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
+                onClick={action.onClick}
+                data-testid="error-card-action"
+              >
+                {action.label}
+              </Button>
+            ) : null}
+            {onRetry ? (
+              <Button
+                type="button"
+                variant={action ? "ghost" : "secondary"}
                 size="sm"
                 onClick={onRetry}
               >

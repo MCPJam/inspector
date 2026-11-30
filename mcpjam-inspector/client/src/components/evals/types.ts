@@ -1,5 +1,8 @@
 import type { JudgeRubric } from "@mcpjam/sdk/contract";
-import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
+import type {
+  ModelCostRollup,
+  RequestedModelSelection,
+} from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
 import type {
   EvalSuiteFileCaseImport,
@@ -265,6 +268,7 @@ export type EvalSuiteEnvironmentTarget = {
 
 export type EvalSuite = {
   _id: string;
+  accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
   projectId?: string;
   name: string;
@@ -379,6 +383,16 @@ export type EvalSuite = {
    * Absent on a backend that predates B2.
    */
   gatePolicy?: SuiteGatePolicyV1;
+  /** EFTW-90: scripts around runs and iterations, and the grading box. */
+  scripts?: import("./code-grading/code-grading-values").SuiteScripts;
+  grading?: import("./code-grading/code-grading-values").SuiteGrading;
+  codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
+  /**
+   * The grading mode runs start from: `off`, `shadow`, `dual_write` or
+   * `enforce`, read as `off` when absent. Code evaluators need `dual_write`,
+   * and a Required one `enforce`.
+   */
+  gradingEngine?: { mode?: string };
   _creationTime?: number; // Convex auto field
   tags?: string[];
   defaultConfig?: {
@@ -471,6 +485,7 @@ export type EvalServerAttachment = {
 
 export type EvalCase = {
   _id: string;
+  accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   testSuiteId: string;
   createdBy: string;
   projectId?: string;
@@ -576,6 +591,8 @@ export type EvalIterationUsage = {
   estimatedCostUsd?: number;
   cacheHit?: boolean;
   costBasis?: EvalIterationCostBasis;
+  /** Sum of the iteration's per-call cost evidence, beside the estimate above. */
+  costRollup?: ModelCostRollup;
 };
 export type EvalIteration = {
   _id: string;
@@ -917,6 +934,49 @@ export type EvalSuiteRunSummary = {
   policyBlockedIterations?: number;
 };
 
+/**
+ * One account a run had for one server, recorded when the run started. The
+ * name is the one the account had then, so a later rename does not rewrite
+ * history. Names never carry an email.
+ */
+export type EvalRunAccount = {
+  serverId: string;
+  cases?: Array<{
+    testCaseId: string;
+    source: "case" | "run" | "suite" | "default";
+  }>;
+  /** A person's own account, a shared server's project account, or an XAA identity. */
+  kind: "account" | "shared" | "xaa";
+  connectionId?: string;
+  name: string;
+  profileId?: string;
+  /** The simulated identity an XAA server ran as. */
+  xaaSubject?: string;
+  // The stored token's facts when the run started; absent from older backends.
+  /** Who stored the token, by the name teammates see. */
+  tokenStoredBy?: string;
+  tokenStoredAt?: number;
+  /** Uploaded through the accounts API rather than signed in. */
+  tokenUploaded?: boolean;
+  tokenExpiresAt?: number;
+  identity?: EvalRunAccountIdentity;
+};
+
+/**
+ * Whose an account's token was: from the server's profile tool (`profile`)
+ * or from the token's own unverified claims (`token`). Only `email` holds an
+ * address, and the backend leaves it out for a viewer who may not see it.
+ */
+export type EvalRunAccountIdentity = {
+  source: "profile" | "token";
+  name?: string;
+  subject?: string;
+  issuer?: string;
+  email?: string;
+  /** Where `email` came from, which can differ from `source`. */
+  emailSource?: "profile" | "token";
+};
+
 export type EvalSuiteRun = {
   name?: string;
   tags?: string[];
@@ -1022,6 +1082,10 @@ export type EvalSuiteRun = {
      */
     executionEngine?: string;
     executionVenue?: "hosted" | "local";
+    /** EFTW-90 fields as the run froze them; a replay runs these. */
+    scripts?: import("./code-grading/code-grading-values").SuiteScripts;
+    grading?: import("./code-grading/code-grading-values").SuiteGrading;
+    codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
     /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
@@ -1057,6 +1121,8 @@ export type EvalSuiteRun = {
     | "cancelled"
     | "timed_out";
   summary?: EvalSuiteRunSummary;
+  /** Run setup and cleanup outcomes, recorded by the runner (EFTW-90). */
+  scriptResults?: import("./code-grading/script-failures").RunScriptResults;
   /**
    * Server-stored per-run rollup (tokens, latency, cost, models, result
    * counts), written when the run goes terminal. Absent on runs that finished
@@ -1140,6 +1206,14 @@ export type EvalSuiteRun = {
     surface: "rest" | "cli" | "mcp" | "slack" | "discord" | "workspace";
     apiKeyId?: string | null;
   };
+  /**
+   * The accounts this run connected with, per server. Absent on runs from
+   * before accounts were recorded, which is how readers tell "not recorded"
+   * from "no accounts".
+   */
+  accountsAtRun?: EvalRunAccount[];
+  /** Whose accounts the run used: who clicked Run, the schedule's or the key's owner. */
+  ranAsName?: string;
   replayedFromRunId?: string;
   /**
    * Set when this run re-ran a SUBSET of `rerunOfRunId`: only the cases that
@@ -1615,6 +1689,8 @@ export type EvalSuiteRunListItem = Pick<
   | "source"
   | "launcher"
   | "attribution"
+  | "accountsAtRun"
+  | "ranAsName"
   | "ciMetadata"
   | "replayedFromRunId"
   | "rerunOfRunId"
@@ -1641,6 +1717,7 @@ export type EvalSuiteRunListItem = Pick<
 /** One-case suite launch, with the same transient setup as the suite sheet. */
 export type CaseRunLaunchOptions = {
   caseLaunchId?: string;
+  runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   iterationOverride?: number;
   skipJudge?: boolean;
   ephemeralEnvironment?: boolean;

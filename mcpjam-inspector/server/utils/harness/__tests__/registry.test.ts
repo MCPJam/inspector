@@ -14,10 +14,8 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import {
-  harnessOrgUpstream,
-  HARNESS_PINNED_VERSIONS,
-} from "@/shared/harness-model-support";
+import { HARNESS_PINNED_VERSIONS } from "@/shared/harness-model-support";
+import { harnessOrgUpstreamProfile } from "@/shared/harness-gateway-model";
 import { PINNED_CODEX_VERSION } from "../codex-appserver/bridge/app-server-protocol";
 import {
   buildBrokerDummyAuth,
@@ -51,7 +49,9 @@ import { LOCAL_UNATTENDED_SANDBOX_POLICY } from "../codex-appserver/shared/sandb
 describe("harness registry", () => {
   it("authenticates the registered Cursor adapter through its restricted sandbox", async () => {
     const spawn = vi.fn(async () => ({} as never));
+    const real = await vi.importActual<typeof import("@ai-sdk/harness-cursor")>("@ai-sdk/harness-cursor");
     vi.mocked(createCursor).mockReturnValueOnce({
+      getBootstrap: real.createCursor().getBootstrap,
       specificationVersion: "harness-v1", harnessId: "cursor", builtinTools: {},
       doStart: async (options) => {
         const sandbox = options.sandboxSession;
@@ -88,7 +88,7 @@ describe("harness registry", () => {
     expect(a.transport).toBe("app-server");
     expect(a.mcpDelivery).toBe("mcpjam");
     expect(a.supportsSkills).toBe(true);
-    expect(a.skillsBaseDir).toBe("/home/user/.agents/skills");
+    expect(a.skills.writeFolder).toBe(".agents/skills");
     expect(a.supportsPluginBundles).toBe(false);
     expect(a.supportsNativeToolApproval).toBe(true);
     expect(a.requiresComputer).toBe(true);
@@ -120,6 +120,14 @@ describe("harness registry", () => {
         if (adapter.mcpNativeDelivery === "sandbox-files") {
           // Writes runtime config into the box before the process starts.
           expect(adapter.deliverMcpServers).toBeTypeOf("function");
+        } else if (adapter.mcpNativeDelivery === "web-connector") {
+          // The vendor's app holds a connector to the forwarding endpoint:
+          // nothing is written and nothing is constructed.
+          expect(adapter.webAccount).toBeDefined();
+          expect(adapter.deliverMcpServers).toBeUndefined();
+          expect(() => adapter.createHarness({ modelId: "m", auth: {} })).toThrow(
+            /runs in a browser/,
+          );
         } else {
           // The servers are a CONSTRUCTOR setting instead, so there must be
           // nothing to write — a `session-config` adapter that also carried a
@@ -136,17 +144,44 @@ describe("harness registry", () => {
       // must NAME the credential it needs — otherwise the turn runner would
       // start it with no auth and the failure would surface from inside the box.
       expect(["broker", "external-account"]).toContain(adapter.modelAccess);
-      if (adapter.modelAccess === "external-account") {
-        expect(adapter.externalAccountCredentialEnv.length).toBeGreaterThan(0);
+      if (adapter.webAccount) {
+        // A web account is a browser profile, never a key in the env.
+        expect(adapter.modelAccess).toBe("external-account");
+        expect(adapter.externalAccountCredentialEnv).toBeUndefined();
+      } else if (adapter.modelAccess === "external-account") {
+        expect(adapter.externalAccountCredentialEnv?.length).toBeGreaterThan(0);
       } else {
         expect(adapter.externalAccountCredentialEnv).toBeUndefined();
       }
       if (adapter.supportsPluginBundles) {
         expect(adapter.deliverPluginBundles).toBeTypeOf("function");
       }
-      if (adapter.supportsSkills) {
-        expect(adapter.skillsBaseDir.startsWith("/")).toBe(true);
+      // A runtime takes skills only where its headless mode loads them: on
+      // its own, or once MCPJam's bridge switches them on, as Copilot CLI's
+      // does (`copilot-cli-skills.test.ts`). Turning another runtime on with
+      // its bridge still off would deliver folders nobody reads.
+      if (
+        adapter.supportsSkills &&
+        adapter.skills.headlessLoading !== "native"
+      ) {
+        expect(adapter.id).toBe("copilot-cli");
       }
+      // The writer cleans what a runtime reads and writes where its adapter
+      // does, so both must be relative to the box's home. A web client has no
+      // box, so it names no folder at all.
+      if (adapter.mcpNativeDelivery === "web-connector") {
+        expect(adapter.supportsSkills).toBe(false);
+        expect(adapter.skills.readFolders).toEqual([]);
+        expect(adapter.skills.acceptsName("any-skill")).toBe(false);
+        continue;
+      }
+      for (const folder of [
+        adapter.skills.writeFolder,
+        ...adapter.skills.readFolders,
+      ]) {
+        expect(folder.startsWith("/")).toBe(false);
+      }
+      expect(adapter.skills.readFolders).toContain(adapter.skills.writeFolder);
     }
   });
 
@@ -345,6 +380,13 @@ describe("harness registry", () => {
     expect(
       withEnv("claude-sonnet-4-5", {
         MCPJAM_HARNESS_UPSTREAM_PROFILE: "anthropic-native",
+      }),
+    ).toBeUndefined();
+    // Nor on its gateway, whose names are its own.
+    expect(
+      withEnv("haiku", {
+        MCPJAM_HARNESS_UPSTREAM_PROFILE: "org-gateway",
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-4-5",
       }),
     ).toBeUndefined();
     expect(
@@ -1280,11 +1322,12 @@ describe("cursor adapter (Cursor CLI / ACP)", () => {
     );
   });
 
-  it("passes NO native model (Cursor Auto picks on the customer's account)", () => {
+  it("sets Auto and explicit Cursor native model IDs", () => {
     expect(
       cursor.toNativeModel?.("anthropic/claude-sonnet-4.5"),
     ).toBeUndefined();
-    expect(cursor.toNativeModel?.("cursor/auto")).toBeUndefined();
+    expect(cursor.toNativeModel?.("cursor/auto")).toBe("default");
+    expect(cursor.toNativeModel?.("cursor/mini")).toBe("mini");
   });
 
   it("declares the approval posture it can actually keep", () => {
@@ -1292,12 +1335,10 @@ describe("cursor adapter (Cursor CLI / ACP)", () => {
     // built-ins under "allow-reads".
     expect(cursor.supportsNativeToolApproval).toBe(true);
     expect(cursor.approvalPermissionMode).toBe("allow-reads");
-    // NOT claimed, pending a live MCP-approval measurement. False means an
-    // approval host with servers attached is REFUSED at preflight rather than
-    // run with some MCP calls unapproved — the conservative direction, and the
-    // one this flag exists to protect.
-    expect(cursor.supportsMcpToolApproval).toBe(false);
-    expect(cursor.supportsHostExecutedToolApproval).toBe(false);
+    expect(cursor.supportsMcpToolApproval).toBe(true);
+    expect(cursor.forwardingRuntime?.boundApprovals).toBe(true);
+    expect(cursor.supportsHostExecutedToolApproval).toBe(true);
+    expect(cursor.hostToolApprovalAtRuntime).toBe(true);
   });
 
   it("constructs a harness from the MCP json it is handed", () => {
@@ -1542,17 +1583,17 @@ describe("the organization's own key (native upstream profiles)", () => {
   };
   const mcpJson = { mcpServers: {} };
 
-  it("only Claude Code and Codex admit an organization key", () => {
-    expect(harnessOrgUpstream("claude-code")).toEqual({
-      provider: "anthropic",
-      profile: "anthropic-native",
-    });
-    expect(harnessOrgUpstream("codex")).toEqual({
-      provider: "openai",
-      profile: "openai-native",
-    });
-    expect(harnessOrgUpstream("cursor")).toBeNull();
-    expect(harnessOrgUpstream("opencode")).toBeNull();
+  it("every harness with an organization path runs on its API's native profile", () => {
+    expect(
+      harnessOrgUpstreamProfile("claude-code", "anthropic/claude-sonnet-4.5"),
+    ).toBe("anthropic-native");
+    expect(harnessOrgUpstreamProfile("codex", "openai/gpt-5.5")).toBe(
+      "openai-native",
+    );
+    expect(
+      harnessOrgUpstreamProfile("opencode", "anthropic/claude-haiku-4.5"),
+    ).toBe("anthropic-native");
+    expect(harnessOrgUpstreamProfile("cursor", "cursor/auto")).toBeUndefined();
   });
 
   it("Claude Code runs the leased native id on the native profile, the alias on the Gateway", () => {
@@ -1651,6 +1692,64 @@ describe("the organization's own key (native upstream profiles)", () => {
     }
   });
 
+  it("on an org gateway, Claude Code pins every model to the leased name with no vendor overrides", () => {
+    const leased = "anthropic/claude-sonnet-4-5";
+    const adapter = getHarnessAdapter("claude-code");
+    const upstream = { profile: "org-gateway" as const, nativeModelId: leased };
+    // The turn's model id names the gateway; the leased name is what runs.
+    expect(adapter.toNativeModel?.("custom:litellm/claude", upstream)).toBe(leased);
+    expect(
+      adapter.toNativeModel?.("custom:litellm/haiku", {
+        profile: "org-gateway",
+        nativeModelId: "claude-haiku-4-5",
+      }),
+    ).toBe("haiku");
+    vi.mocked(createClaudeCodeHarness).mockClear();
+    adapter.createHarness({
+      modelId: "custom:litellm/claude",
+      auth: {},
+      mcpJson,
+      upstream,
+    } as never);
+    const settings = lastClaudeCodeSettings();
+    // Thinking and effort stay as on the vendor-native profile.
+    expect(settings?.thinking).toBeUndefined();
+    expect(settings?.env?.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
+    expect(settings?.env).toMatchObject({
+      MCPJAM_HARNESS_UPSTREAM_PROFILE: "org-gateway",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: leased,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: leased,
+      ANTHROPIC_DEFAULT_OPUS_MODEL: leased,
+      ANTHROPIC_SMALL_FAST_MODEL: leased,
+      CLAUDE_CODE_SUBAGENT_MODEL: leased,
+    });
+  });
+
+  it("on an org gateway, Codex, Copilot CLI and OpenCode run the leased name as is", () => {
+    const upstream = {
+      profile: "org-gateway" as const,
+      nativeModelId: "openai/gpt-5.5",
+    };
+    for (const id of ["codex", "copilot-cli"] as const) {
+      expect(
+        getHarnessAdapter(id).toNativeModel?.("custom:litellm/openai/gpt-5.5", upstream),
+      ).toBe("openai/gpt-5.5");
+    }
+    expect(
+      getHarnessAdapter("opencode").toNativeModel?.("custom:litellm/claude", {
+        profile: "org-gateway",
+        nativeModelId: "anthropic/claude-haiku-4.5",
+      }),
+    ).toBe("anthropic/anthropic/claude-haiku-4.5");
+    // The vendor-native profile keeps OpenCode's hyphenated spelling.
+    expect(
+      getHarnessAdapter("opencode").toNativeModel?.("anthropic/claude-haiku-4.5", {
+        profile: "anthropic-native",
+        nativeModelId: "claude-haiku-4.5",
+      }),
+    ).toBe("anthropic/claude-haiku-4-5");
+  });
+
   it("the Gateway profile is unchanged: no native pins, no profile marker", () => {
     vi.mocked(createClaudeCodeHarness).mockClear();
     getHarnessAdapter("claude-code").createHarness({
@@ -1672,6 +1771,71 @@ it("keeps every declared forwarding contract aligned with its qualified runtime 
   }
   expect(getHarnessAdapter("codex").forwardingRuntime).toMatchObject({runtimeVersion: PINNED_CODEX_VERSION, correlationKey: "callId"});
   expect(getHarnessAdapter("claude-code").forwardingRuntime).toBeDefined();
-  expect(getHarnessAdapter("cursor").forwardingRuntime).toBeUndefined();
+  // Approval bindings correlate Cursor's calls, it declines elicitation
+  // itself, and its config never changes.
+  const cursor = getHarnessAdapter("cursor").forwardingRuntime;
+  expect(cursor).toMatchObject({
+    runtimeVersion: getHarnessAdapter("cursor").pinnedRuntimeVersion,
+    configurationVersion: "acp-forward-v1",
+    ownedInput: false,
+  });
+  // No contract keeps MCPJam's client from standing in for its runtime's:
+  // the capability check alone decides whether a turn takes the bridge.
+  for (const id of registeredHarnessIds())
+    expect(getHarnessAdapter(id).forwardingRuntime ?? {}).not.toHaveProperty(
+      "passThroughOnly",
+    );
+  expect(cursor).not.toHaveProperty("correlationKey");
+  // Every other contract names where its runtime stamps a call's id, which a
+  // session envelope carries to the forwarder.
+  expect(getHarnessAdapter("claude-code").forwardingRuntime?.correlationKey).toBe(
+    "claudecode/toolUseId",
+  );
+  expect(getHarnessAdapter("codex").forwardingRuntime?.correlationKey).toBe("callId");
+  const runtime = { harnessId: "cursor" } as never;
+  expect(cursor?.refresh(runtime, {}, "digest")).toBe(runtime);
   expect(getHarnessAdapter("opencode").forwardingRuntime).toBeUndefined();
+});
+
+it("gives the dedicated Copilot CLI client its own MCP client: proxied, or forwarded on pass-through", async () => {
+  const copilot = getHarnessAdapter("copilot-cli");
+  // The CLI's own client dials MCPJam's per-server proxy from its session
+  // configuration, and forwards natively where pass-through is admitted.
+  expect(copilot).toMatchObject({
+    mcpDelivery: "harness",
+    mcpNativeDelivery: "session-config",
+    supportsMcpToolApproval: true,
+  });
+  expect(copilot.forwardingRuntime).toMatchObject({
+    runtimeVersion: copilot.pinnedRuntimeVersion,
+    configurationVersion: "copilot-native-mcp-v1",
+    correlationKey: "mcpjam/toolCallId",
+  });
+  // No runtime is refused for its route any more.
+  for (const id of registeredHarnessIds())
+    expect(getHarnessAdapter(id)).not.toHaveProperty("requiredForwarding");
+
+  const doStart = vi.fn(async () => "session");
+  const refreshed = copilot.forwardingRuntime!.refresh(
+    { doStart } as never,
+    {},
+    "digest",
+  );
+  await expect(refreshed.doStart({ continueFrom: {} } as never)).rejects.toThrow(
+    "GitHub Copilot CLI cannot continue this turn after a pause.",
+  );
+  expect(doStart).not.toHaveBeenCalled();
+  await expect(refreshed.doStart({} as never)).resolves.toBe("session");
+
+  // A chat lane's session configuration is the one the paused turn started
+  // with, so the continuation goes through.
+  const sessionStable = copilot.forwardingRuntime!.refresh(
+    { doStart } as never,
+    {},
+    "digest",
+    { sessionStable: true },
+  );
+  await expect(
+    sessionStable.doStart({ continueFrom: {} } as never),
+  ).resolves.toBe("session");
 });

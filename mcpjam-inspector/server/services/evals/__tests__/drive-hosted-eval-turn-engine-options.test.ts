@@ -1,3 +1,5 @@
+import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
+import { resolveTurnSkills } from "../../environments/turn-skills";
 import { jsonSchema } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +24,7 @@ import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.j
 import {
   createDiscoveryState,
   DEFAULT_TOOL_DISCOVERY_POLICY,
-} from "@/shared/progressive-tool-discovery";
+} from "@mcpjam/sdk";
 
 const manager = { id: "manager" };
 const selection = {
@@ -67,6 +69,7 @@ function browserWithoutWidgets(): BrowserSessionContext {
 const PREPARED: PrepareChatV2Result = {
   allTools: {},
   enhancedSystemPrompt: "sys",
+  serverInstructions: "# MCP Server Instructions\n\n## srv\nSearch first.",
   resolvedTemperature: undefined,
   scrubMessages: (messages) => messages,
   progressivePlan: {
@@ -134,6 +137,8 @@ const COMMON = {
   messages: [{ role: "user", content: "hello" }],
   modelDefinition: { id: "anthropic/m", provider: "anthropic" },
   systemPrompt: "sys",
+  // The prepared section rides every engine; a harness uses it on host tools.
+  serverInstructions: PREPARED.serverInstructions,
   tools: expect.any(Object),
   selectedServerIds: ["srv"],
   mcpClientManager: manager,
@@ -204,7 +209,16 @@ describe("hosted eval turn engine options", () => {
       environmentId: "env-1",
       evalIterationId: "iteration-1",
       requireToolApproval: true,
-      pinnedHarnessSkills: [],
+      // The run's frozen-and-empty plan: a harness clears its box for it.
+      skillPlan: resolveTurnSkills({
+        source: {
+          kind: "pins",
+          pins: [],
+          set: buildLiveEffectiveCapabilities({}),
+          harnessSkills: [],
+        },
+        runtime: { kind: "harness", harnessId: "claude-code" },
+      }),
       respectToolVisibility: false,
     } satisfies Partial<DriveHostedEvalTurnParams>;
     const options = await engineOptions({
@@ -216,6 +230,8 @@ describe("hosted eval turn engine options", () => {
     expect(options).toEqual({
       ...COMMON,
       ...harnessFields,
+      // An eval runs a harness as approval off, as it does MCPJam's engine.
+      requireToolApproval: false,
       endpointPath: "/stream",
       extraBodyFields: { maxOutputTokens: HOSTED_STEP_MAX_OUTPUT_TOKENS },
       harness: "claude-code",

@@ -31,8 +31,10 @@ import type {
   ToolResultAuthChallengeTrigger,
   UnauthorizedChallengeTrigger,
 } from "../mcp-client-manager/auth-challenge.js";
+import type { VersionNegotiationPreference } from "../mcp-client-manager/version-negotiation.js";
 
 import type { ModelSelection } from "./model-selection.js";
+import type { HostConfigPluginExtensionBehaviorV1 } from "./plugin-extension-behavior.js";
 
 export type { McpProtocolVersion };
 
@@ -51,6 +53,10 @@ export type HostConfigStyle = string;
  * host styles via the client's `lib/host-styles` registry without an SDK or
  * backend deploy). Don't "tighten" this to `'mcpjam' | 'claude' | 'chatgpt'`;
  * it would break BYO hosts.
+ *
+ * The MCP Apps rendering style. A client's protocol behavior and capabilities
+ * live in `mcpProfile`; read them through their feature's resolver, not by
+ * comparing styles.
  */
 export type HostStyleId = HostConfigStyle;
 
@@ -77,6 +83,8 @@ export const HARNESS_IDS = [
   "cursor",
   "copilot-cli",
   "opencode",
+  "claude-web",
+  "chatgpt-web",
 ] as const;
 
 /**
@@ -87,6 +95,9 @@ export const HARNESS_IDS = [
  * OpenAI Codex; `"cursor"` runs the Cursor CLI (`cursor-agent`) over ACP;
  * `"opencode"` runs OpenCode through the published AI SDK adapter, with MCPJam
  * host-executed tools and a platform-brokered Anthropic lease.
+ * `"claude-web"` and `"chatgpt-web"` drive the vendor's own website in a
+ * browser on a project's web account; the vendor's MCP client reaches the
+ * servers through MCPJam's forwarding endpoint.
  * Extensible to additional runtimes (e.g. `"pi"`) later without a schema
  * migration.
  */
@@ -328,6 +339,7 @@ export const CONFORMANCE_PROFILE_KEYS = [
   "unauthorizedChallengeTrigger",
   "toolResultAuthChallenge",
   "toolResultAuthChallengeTrigger",
+  "versionNegotiation",
 ] as const;
 
 /**
@@ -355,14 +367,15 @@ export type PluginExtensionCapabilityKey =
 
 /**
  * Per-client "OpenAI plugin extensions" setting. `enabled` is the master
- * switch. `capabilities` is sparse: an absent key means "on whenever the
- * master switch is on", so only switched-off extensions need to be stored.
- * The whole object absent means "use the client style's default" (on for
- * ChatGPT and Codex, off for everything else).
+ * switch. `capabilities` and `behavior` are sparse: an absent key means the
+ * client style's default (`PLUGIN_EXTENSION_STYLE_DEFAULTS`), so only choices
+ * that differ from it need to be stored. The whole object absent means "use
+ * the client style's default" for the master switch too.
  */
 export type HostConfigPluginExtensionsV1 = {
-  enabled: boolean;
+  behavior?: HostConfigPluginExtensionBehaviorV1;
   capabilities?: Partial<Record<PluginExtensionCapabilityKey, boolean>>;
+  enabled: boolean;
 };
 
 /**
@@ -398,6 +411,11 @@ export type HostConfigMcpProfileV1 = {
   // concrete revisions pin that exact wire era. Per-server pins live on
   // serverConnectionOverrides and win over this default.
   mcpProtocolVersion?: McpProtocolVersion | "auto";
+  // How the client negotiates while `mcpProtocolVersion` is absent, in place
+  // of Auto: `"legacy-first"` is Cursor CLI's measured handshake (see
+  // `version-negotiation.ts`). Inert beside any `mcpProtocolVersion`, an
+  // explicit `"auto"` included. Absent = Auto, omitted from canonical output.
+  versionNegotiation?: VersionNegotiationPreference;
   // Whether the simulated client mirrors `x-mcp-header` tool arguments into
   // `Mcp-Param-*` request headers (SEP-2243). Absent → `"mirror"`, the
   // spec-conforming default; `"omit"` simulates a non-conforming client so a
@@ -1076,7 +1094,24 @@ export type McpToolResultBlobVisibility = {
   otherBinary?: boolean;
 };
 
+/**
+ * Which of a tool result's two representations the emulated client shows its
+ * model. The MCP spec leaves this to each client, so each catalog row records
+ * what the real client was measured to do.
+ *
+ * - `fallback`: the content blocks; structuredContent only when content has no
+ *   blocks (Claude Desktop).
+ * - `preferred`: structuredContent when present, otherwise the content blocks
+ *   (Claude Code, Codex CLI).
+ * - `both`: the content blocks, then structuredContent (ChatGPT's docs).
+ *
+ * Any value also keeps result and block `_meta` out of the model's input.
+ * Unset keeps the projection every host had before the setting existed.
+ */
+export type ModelVisibleStructuredContent = "fallback" | "preferred" | "both";
+
 export type ModelVisibleMcpToolResults = {
+  structuredContent?: ModelVisibleStructuredContent;
   directContent?: {
     text?: boolean;
     image?: boolean;
@@ -1145,6 +1180,7 @@ export type HostConfigInputV2 = {
   // `false` → show every tool (faithful to hosts that don't implement
   // SEP-1865). `undefined` → "use the spec default" (filter).
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   // Personal computer opt-in (resource only; capabilities ride
   // `builtInToolIds`). Optional + absent ⇒ no computer, hashing
   // byte-identically to pre-feature rows (the `progressiveToolDiscovery`
@@ -1253,6 +1289,7 @@ export type CanonicalHostConfigV2 = {
   // Mirrors HostConfigInputV2.respectToolVisibility. Same undefined-vs-set
   // policy.
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   // Mirrors HostConfigInputV2.computer with input `null` collapsed to
   // undefined, so the canonical JSON for "no computer" is byte-identical to
   // pre-feature rows.

@@ -15,8 +15,13 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
 import { GUEST_ISSUER } from "../src/auth.js";
-import { EXCLUDED_FROM_CATALOG } from "../src/tools/platformTools.js";
-import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
+import {
+  PLATFORM_CATALOG_OPERATIONS,
+  runPlatformOperation,
+} from "../src/tools/platformTools.js";
+import type { PlatformToolContext } from "../src/server.js";
+import { ALL_OPERATIONS, operationFeature } from "@mcpjam/sdk/platform";
+import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
 
 const ORIGIN = "https://mcp.test";
@@ -27,42 +32,6 @@ const AUTHKIT_JWKS_URL = `${AUTHKIT_ISSUER}/oauth2/jwks`;
 const GUEST_JWKS_URL = "https://app.example.test/api/web/guest-jwks";
 const GUEST_MINT_URL = "https://app.example.test/api/web/guest-token";
 const RESOURCE_METADATA_URL = `${ORIGIN}/.well-known/oauth-protected-resource/mcp`;
-
-/**
- * The tools held off this surface while their feature is in beta. Spelled out
- * rather than read from `HELD_WHILE_IN_BETA`, so a tool silently released
- * from the hold fails here instead of passing by construction.
- */
-const HELD_TOOLS = [
-  "start_claude_readiness_run",
-  "start_openai_readiness_run",
-  "start_muse_readiness_run",
-  "get_readiness_run",
-  "list_readiness_runs",
-  "cancel_readiness_run",
-  "get_readiness_report",
-  "search_sessions",
-  "search_registry_directory",
-  "get_registry_directory_server",
-  "list_registry_directory_sources",
-  "install_registry_directory_server",
-  "drive_chat_session_browser",
-  "observe_chat_session_browser",
-  "list_project_skills",
-  "get_project_skill",
-  "list_sandbox_images",
-  "get_sandbox_image",
-  "list_project_plugins",
-  "get_plugin_version",
-  "list_eval_github_repos",
-  "connect_eval_github_repo",
-  "list_eval_check_repos",
-  "connect_eval_check_repo",
-  "propose_eval_description_rewrite",
-  "start_eval_description_experiment",
-  "get_eval_description_experiment",
-  "set_eval_suite_schedule",
-];
 
 type GuestAccessSetting = "off" | "mixed" | undefined;
 
@@ -130,6 +99,7 @@ function stubOutboundFetch(extra: Record<string, unknown> = {}) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  clearCallerFeaturesCache();
 });
 
 async function authkitToken(): Promise<string> {
@@ -374,42 +344,182 @@ describe("/mcp with guests (mixed)", () => {
   });
 });
 
-describe("held beta tools", () => {
-  it("are missing from tools/list", async () => {
-    stubOutboundFetch();
+describe("tools listed per caller", () => {
+  const FEATURES_URL = "https://app.example.test/api/v1/me/features";
+  const GATED_TOOLS = PLATFORM_CATALOG_OPERATIONS.map(({ name }) => name).filter(
+    (name) => operationFeature(name) !== null
+  );
+
+  async function listedFor(token: string): Promise<string[]> {
     const response = await worker.fetch(
-      mcpRequest("tools/list", {}, await authkitToken()),
-      makeEnv({ guestAccess: "off" })
+      mcpRequest("tools/list", {}, token),
+      makeEnv({ guestAccess: "mixed" })
     );
-    const names: string[] = (await jsonRpcResult(response)).tools.map(
+    return (await jsonRpcResult(response)).tools.map(
       (tool: { name: string }) => tool.name
     );
-    expect(names.filter((name) => HELD_TOOLS.includes(name))).toEqual([]);
+  }
+
+  it("lists a beta only to a caller whose organization has it", async () => {
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled: ["mock-servers"],
+        organizations: [{ organizationId: "org-a", enabled: ["mock-servers"] }],
+      },
+    });
+    const names = await listedFor(await authkitToken());
+    expect(names).toEqual(expect.arrayContaining(["create_mock_server", "close_mock_run"]));
+    expect(names).not.toContain("list_directory_submissions");
+    expect(fetched.filter((url) => url === FEATURES_URL)).toHaveLength(1);
   });
 
-  it("are excluded from the catalog with a held-in-beta reason", () => {
-    for (const name of HELD_TOOLS) {
-      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(
-        /^Held while .+ is in beta\./
-      );
-    }
-    const held = Object.entries(EXCLUDED_FROM_CATALOG)
-      .filter(([, reason]) => reason.startsWith("Held while "))
-      .map(([name]) => name)
-      .sort();
-    expect(held).toEqual([...HELD_TOOLS].sort());
+  it("lists released tools only when the report can't be read", async () => {
+    // The stub throws for the report URL, as a deployment without it would fail.
+    stubOutboundFetch();
+    const names = await listedFor(await authkitToken());
+    expect(names).toContain("list_projects");
+    expect(names.filter((name) => GATED_TOOLS.includes(name))).toEqual([]);
+  });
+
+  it("lists a guest released tools without asking for a report", async () => {
+    stubOutboundFetch();
+    const names = await listedFor(await guestToken());
+    expect(names.filter((name) => GATED_TOOLS.includes(name))).toEqual([]);
+    expect(fetched).not.toContain(FEATURES_URL);
   });
 
   it("are not named by any skill this worker serves", () => {
-    // A served skill that teaches a held tool sends the model after a tool
-    // that tools/list never offered.
+    // Skills are served to every caller, so one that teaches a beta sends a
+    // model without it after a tool its list never offered.
     const named = Object.entries(SKILLS_BUNDLE_CONTENTS).flatMap(
       ([uri, text]) =>
-        HELD_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
+        GATED_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
           (name) => `${uri}: ${name}`
         )
     );
     expect(named).toEqual([]);
+  });
+});
+
+describe("directory readiness over MCP alone", () => {
+  it("lists the readiness-run tools, and does not run an unlisted submission tool", async () => {
+    // An agent with only connected tools: no CLI, no app, one JSON-RPC
+    // endpoint. A readiness run is outside the beta unless it grades a
+    // submission, so these are listed for every caller.
+    stubOutboundFetch();
+    const env = makeEnv({ guestAccess: "off" });
+    const token = await authkitToken();
+    const listed = await jsonRpcResult(
+      await worker.fetch(mcpRequest("tools/list", {}, token), env)
+    );
+    const names: string[] = listed.tools.map(
+      (tool: { name: string }) => tool.name
+    );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "start_claude_readiness_run",
+        "start_openai_readiness_run",
+        "start_muse_readiness_run",
+        "get_readiness_run",
+        "list_readiness_runs",
+        "cancel_readiness_run",
+        "resume_readiness_run",
+        "get_readiness_report",
+      ])
+    );
+
+    const called = await worker.fetch(
+      mcpRequest(
+        "tools/call",
+        {
+          name: "get_directory_flow",
+          arguments: { flow: "claude-connector", step: "listing" },
+        },
+        token
+      ),
+      env
+    );
+    expect(await called.text()).toContain("Tool get_directory_flow not found");
+    // Only the features report: the unlisted tool never reached the API.
+    expect(
+      fetched.filter(
+        (url) => url.includes("/api/v1/") && !url.endsWith("/me/features")
+      )
+    ).toEqual([]);
+  });
+
+  it("resumes a submission from its id: the handoff, the findings it points at, then the pack", async () => {
+    // A second agent given only the link's project and submission, with no
+    // history: what to do next comes from the record, as data it can call.
+    // Runs the tools directly, as the worker does for a caller whose
+    // organization has directory readiness.
+    const api = "https://app.example.test/api/v1";
+    const submission = `${api}/projects/project-1/directory-submissions/sub-1`;
+    const scope = { project: "project-1", submission: "sub-1" };
+    const pageFindings = {
+      operation: "list_directory_submission_findings",
+      why: "12 checks fail the run, and this summary lists the first 10. Page through the violated findings for the rest.",
+      input: { ...scope, status: "violated" },
+    };
+    const pack = {
+      format: "markdown",
+      filename: "claude-connector-sub-1-r4.md",
+      mediaType: "text/markdown",
+      content: "# Claude connector: sub-1\n",
+    };
+    stubOutboundFetch({
+      [`${api}/projects`]: {
+        items: [{ id: "project-1", name: "Acme", organizationId: "org-a", updatedAt: 1 }],
+      },
+      [`${submission}/handoff`]: {
+        submission: { id: "sub-1", projectId: "project-1", revision: 4 },
+        currentStep: "connection",
+        nextActions: [pageFindings],
+      },
+      [`${submission}/findings?status=violated`]: {
+        items: [{ checkId: "claude.endpoint.https", status: "violated", step: "connection" }],
+      },
+      [`${submission}/export?format=markdown`]: pack,
+    });
+    const context: PlatformToolContext = {
+      getBearerToken: async () => ({ ok: true, token: await authkitToken() }),
+      runtimeEnv: { PLATFORM_API_URL: api, MCPJAM_APP_ORIGIN: "https://app.example.test" },
+      features: { "directory-readiness": true },
+    };
+    type Called = {
+      isError?: boolean;
+      structuredContent: {
+        currentStep: string;
+        nextActions: Array<{ operation: string; input: Record<string, unknown> }>;
+        findings: Array<{ checkId: string }>;
+      };
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const operation = ALL_OPERATIONS.find((candidate) => candidate.name === name);
+      if (!operation) throw new Error(`No operation named ${name}`);
+      return (await runPlatformOperation(context, operation, args)) as Called;
+    };
+
+    const handoff = await call("get_directory_submission_handoff", scope);
+    expect(handoff.isError).toBeFalsy();
+    expect(handoff.structuredContent.currentStep).toBe("connection");
+    const [next] = handoff.structuredContent.nextActions;
+    const page = await call(next.operation, next.input);
+    expect(page.isError).toBeFalsy();
+    expect(
+      page.structuredContent.findings.map((entry: { checkId: string }) => entry.checkId)
+    ).toEqual(["claude.endpoint.https"]);
+    const exported = await call("export_directory_submission", {
+      ...scope,
+      format: "markdown",
+    });
+    expect(exported.isError).toBeFalsy();
+    expect(exported.structuredContent).toMatchObject({ submissionId: "sub-1", ...pack });
+    expect(fetched.filter((url) => url.startsWith(submission))).toEqual([
+      `${submission}/handoff`,
+      `${submission}/findings?status=violated`,
+      `${submission}/export?format=markdown`,
+    ]);
   });
 });
 

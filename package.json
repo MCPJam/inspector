@@ -14,7 +14,8 @@
     "slack-app",
     "surface-core",
     "discord-app",
-    "vitest"
+    "vitest",
+    "python"
   ],
   "scripts": {
     "prepare": "node -e \"require('fs').existsSync('scripts/git-hooks/install.mjs') && import('./scripts/git-hooks/install.mjs').then((m) => m.main())\" && node -e \"require('fs').existsSync('scripts/generate-telemetry-catalogs.mjs') && import('./scripts/generate-telemetry-catalogs.mjs').then((m) => m.writeTelemetryCatalogs()).catch((e) => console.warn('[telemetry] catalogs not generated: ' + e.message))\"",
@@ -32,13 +33,13 @@
     "check:service-credential-reads": "node mcpjam-inspector/scripts/check-service-credential-reads.mjs",
     "check:turn-entry-point": "node mcpjam-inspector/scripts/check-turn-entry-point.mjs",
     "check:platform-runtime-safety:dist": "node scripts/check-runtime-guards.mjs platform-runtime-safety-dist && node scripts/check-runtime-guards.mjs platform-entry-runtime-safety-dist",
-    "test:checks": "npm run check:mcp-v1-runtime-imports && npm run check:bundled-runtime-paths && npm run check:permalink-concatenation && npm run check:hosted-manager-base-fetch && npm run check:service-credential-reads && npm run check:turn-entry-point && npm run check:platform-runtime-safety && npm run check:cloud-default-literals && npm run build -w @mcpjam/sdk && npm run check:platform-runtime-safety:dist",
+    "test:checks": "node --test scripts/__tests__/test-script-parity.test.mjs && npm run check:mcp-v1-runtime-imports && npm run check:bundled-runtime-paths && npm run check:permalink-concatenation && npm run check:hosted-manager-base-fetch && npm run check:service-credential-reads && npm run check:turn-entry-point && npm run check:platform-runtime-safety && npm run check:cloud-default-literals && npm run build -w @mcpjam/sdk && npm run check:platform-runtime-safety:dist",
     "test": "npm run test:checks && npm run test:parallel && npm run test:packaging -w @mcpjam/sdk",
-    "test:ci:rest": "npm run test:checks && npm run test:parallel:rest && npm run test:packaging:assert -w @mcpjam/sdk",
+    "test:ci:rest": "npm run test:checks && npm run test:parallel:rest && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk",
     "test:ci:packaging": "npm run build -w @mcpjam/sdk && npm run test:packaging -w @mcpjam/vitest",
     "test:parallel": "concurrently -n rest,inspector -c gray,magenta --kill-others-on-fail \"npm run test:parallel:rest\" \"npm run test -w @mcpjam/inspector\"",
     "test:parallel:rest": "npm test -w @mcpjam/evaluators && concurrently -n sdk,cli,vitest,design,chatui,widget,mcp,slack,core,discord -c blue,green,magenta,yellow,white,red,cyan,gray,black,green --kill-others-on-fail \"npm run test -w @mcpjam/sdk\" \"npm run test:fast -w @mcpjam/cli\" \"npm run test -w @mcpjam/vitest\" \"npm run test -w @mcpjam/design-system\" \"npm run test -w @mcpjam/chat-ui\" \"npm run test -w @mcpjam/widget-react\" \"npm run test:fast -w @mcpjam/mcp && npm run typecheck:fast -w @mcpjam/mcp\" \"npm run verify -w @mcpjam/slack-app\" \"npm run verify -w @mcpjam/surface-core\" \"npm run verify -w @mcpjam/discord-app\"",
-    "test:ordered": "npm run test -w @mcpjam/sdk && npm run test:packaging -w @mcpjam/sdk && npm run test -w @mcpjam/cli && npm run test -w @mcpjam/vitest && npm run test:packaging -w @mcpjam/vitest && npm run test -w @mcpjam/design-system && npm run test -w @mcpjam/chat-ui && npm run test -w @mcpjam/widget-react && npm run test -w @mcpjam/inspector && npm run test -w @mcpjam/mcp && npm run typecheck -w @mcpjam/mcp && npm run verify -w @mcpjam/slack-app",
+    "test:ordered": "npm test -w @mcpjam/evaluators && npm run test -w @mcpjam/sdk && npm run test:packaging -w @mcpjam/sdk && npm run test -w @mcpjam/cli && npm run test -w @mcpjam/vitest && npm run test:packaging -w @mcpjam/vitest && npm run test -w @mcpjam/design-system && npm run test -w @mcpjam/chat-ui && npm run test -w @mcpjam/widget-react && npm run test -w @mcpjam/inspector && npm run test -w @mcpjam/mcp && npm run typecheck -w @mcpjam/mcp && npm run verify -w @mcpjam/slack-app && npm run verify -w @mcpjam/surface-core && npm run verify -w @mcpjam/discord-app",
     "verify": "npm run typecheck && npm run test && npm run build:inspector",
     "docs:sync-tokens": "node scripts/sync-docs-tokens.mjs",
     "docs:check-tokens": "node scripts/sync-docs-tokens.mjs --check",
@@ -60,7 +61,8 @@
     "slop:measure": "node scripts/slop/measure.mjs",
     "slop:check": "node scripts/slop/ratchet.mjs",
     "slop:size": "node scripts/slop/pr-size.mjs",
-    "slop:copy": "node scripts/slop/copy-review.mjs"
+    "slop:copy": "node scripts/slop/copy-review.mjs",
+    "errors:check": "node scripts/check-error-rules.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
@@ -102,6 +104,8 @@
     },
     "@sentry/bundler-plugins": {
       "glob": "^14.0.2"
-    }
+    },
+    "minimatch@^9.0.0": "^11.0.4",
+    "minimatch@^10.0.0": "^11.0.4"
   }
 }

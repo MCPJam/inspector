@@ -21,6 +21,7 @@ import {
   TERMINAL_STATUSES,
   PARKED_INPUT_REQUIRED_POLLS,
   INVALID_PARAMS,
+  legacyHttp400RpcCode,
   LISTEN_PROBE_TIMEOUT_MS,
   UndeclaredProbe,
   findRawResult,
@@ -216,15 +217,25 @@ export class TaskOperations {
     taskId: string,
     task: Record<string, unknown>,
     /** Live rpc-log window, so the ack can be judged as it arrived. */
-    received: unknown[]
+    received: unknown[],
+    alreadyAnswered: Set<string>
   ): Promise<InputRequiredLeg> {
     const requested = isRecord(task.inputRequests)
       ? Object.keys(task.inputRequests)
       : [];
-    const responses = this.config.inputResponses;
+    const responses = Object.fromEntries(
+      Object.entries(this.config.inputResponses ?? {}).filter(
+        ([key]) => requested.includes(key) && !alreadyAnswered.has(key)
+      )
+    );
 
-    if (!responses || Object.keys(responses).length === 0) {
-      return { outcome: "no-responses-configured", requested };
+    if (Object.keys(responses).length === 0) {
+      return {
+        outcome: Object.keys(this.config.inputResponses ?? {}).length
+          ? "no-matching-responses"
+          : "no-responses-configured",
+        requested,
+      };
     }
 
     const answered = Object.keys(responses);
@@ -361,6 +372,76 @@ export class TaskOperations {
   }
 
   /**
+   * The 2025-11-25 form of {@link probeUnknownTaskId}: `tasks/get`,
+   * `tasks/result` and `tasks/cancel` for a made-up id. On this wire all
+   * three must answer `-32602` (tasks.mdx:766-768). `tasks/cancel` goes only
+   * to a server that declares `tasks.cancel`; otherwise it is reported as
+   * `not-declared` and not sent.
+   */
+  async probeUnknownTaskIdLegacy(
+    manager: MCPClientManager,
+    serverId: string,
+    declaresCancel: boolean,
+    sent: unknown[]
+  ): Promise<{
+    taskId: string;
+    calls: Array<{
+      method: "tasks/get" | "tasks/result" | "tasks/cancel";
+      outcome:
+        | "answered"
+        | "malformed"
+        | "rejected"
+        | "local-failure"
+        | "not-declared";
+      code?: number;
+      message?: string;
+    }>;
+    detail: Record<string, unknown>;
+  }> {
+    const taskId = `mcpjam-conformance-unknown-task-${Date.now()}`;
+    const observe = async (call: () => Promise<unknown>) => {
+      this.config.signal?.throwIfAborted();
+      const start = sent.length;
+      try {
+        await call();
+        return { outcome: "answered" as const };
+      } catch (error) {
+        this.config.signal?.throwIfAborted();
+        if (sent.length > start && isMalformedResponseError(error)) {
+          return {
+            outcome: "malformed" as const,
+            message: errorMessage(error),
+          };
+        }
+        const code =
+          errorCode(error) ??
+          legacyHttp400RpcCode(error, sent.slice(start), taskId);
+        return code === undefined
+          ? { outcome: "local-failure" as const, message: errorMessage(error) }
+          : {
+              outcome: "rejected" as const,
+              code,
+              message: errorMessage(error),
+            };
+      }
+    };
+    const get = await observe(() => manager.getTask(serverId, taskId));
+    const result = await observe(() => manager.getTaskResult(serverId, taskId));
+    const cancel = declaresCancel
+      ? await observe(() => manager.cancelTask(serverId, taskId))
+      : { outcome: "not-declared" as const };
+    return {
+      taskId,
+      calls: [
+        { method: "tasks/get", ...get },
+        { method: "tasks/result", ...result },
+        { method: "tasks/cancel", ...cancel },
+      ],
+      detail: { get, result, cancel },
+    };
+  }
+
+  /**
    * `tasks/cancel` on a real task.
    *
    * Asserts ONLY what the extension states: "On success, the server MUST
@@ -454,18 +535,34 @@ export class TaskOperations {
     serverId: string,
     wire: TasksWire,
     taskId: string,
-    options?: { stopOnInputRequired?: boolean }
+    options?: {
+      stopOnInputRequired?: boolean;
+      /**
+       * Called when the task is seen parked. `remainingMs` is what is left of
+       * the poll budget: whatever the callback does is paid for out of it.
+       * `false` stops on the parked task; `true` goes on polling; `"reread"`
+       * reads the task again at once (the one in hand is stale), even when
+       * the deadline has passed.
+       */
+      continueAfterInput?: (
+        task: Record<string, unknown>,
+        remainingMs: number
+      ) => Promise<boolean | "reread">;
+    }
   ): Promise<{
     task?: Record<string, unknown>;
     error?: unknown;
     /** Set when polling stopped because the task parked on `input_required`. */
     inputRequired?: boolean;
+    timedOut?: boolean;
   }> {
     const deadline = Date.now() + this.config.pollTimeoutMs;
     let last: Record<string, unknown> | undefined;
     let consecutiveInputRequired = 0;
+    let rereadNow = false;
 
-    while (Date.now() < deadline) {
+    while (rereadNow || Date.now() < deadline) {
+      rereadNow = false;
       this.config.signal?.throwIfAborted();
       try {
         const task =
@@ -502,7 +599,21 @@ export class TaskOperations {
       ) {
         consecutiveInputRequired += 1;
         if (consecutiveInputRequired >= PARKED_INPUT_REQUIRED_POLLS) {
-          return { task: last, inputRequired: true };
+          const next = await options.continueAfterInput?.(
+            last,
+            deadline - Date.now()
+          );
+          if (!next) return { task: last, inputRequired: true };
+          if (next === "reread") {
+            // The task in hand is from before the callback, and it has moved
+            // or will not: read it now, not a poll interval later, or a task
+            // that ended near the deadline is reported as never ending. If it
+            // is still parked, that read is enough to ask the callback again.
+            consecutiveInputRequired = PARKED_INPUT_REQUIRED_POLLS - 1;
+            rereadNow = true;
+            continue;
+          }
+          consecutiveInputRequired = 0;
         }
       } else {
         consecutiveInputRequired = 0;
@@ -523,7 +634,7 @@ export class TaskOperations {
       });
     }
 
-    return { task: last };
+    return { task: last, timedOut: true };
   }
 }
 

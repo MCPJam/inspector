@@ -8,23 +8,20 @@ import type { HostListItem } from "@/hooks/useClients";
 import { getSupportLevel, isSupportField } from "./support-level";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
-export const CANIUSE_LAST_VERIFIED_DATE = "2026-08-14";
-
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
   // Ranked order for the caniuse chip row. Grouped by vendor — the two
   // Anthropic siblings follow Claude, Codex follows ChatGPT — with VS Code and
   // Slackbot pinned rightmost in that order.
   //
-  // `claude-code` and `codex` appear here but carry no "Verify against your
-  // server" link: that is driven separately by FLAG_GATED_HOST_IDS, because
-  // the link auto-creates a host and the app refuses while the rollout flag is
-  // off. Listing them here changes their position, not their verify state.
+  // FLAG_GATED_HOST_IDS controls which presets can offer a verify link.
   "preset:claude",
   "preset:claude-desktop",
   "preset:claude-code",
   "preset:chatgpt",
   "preset:codex",
+  "preset:codex-cli",
   "preset:copilot",
+  "preset:copilot-cli",
   "preset:cursor",
   "preset:vscode",
   "preset:slack",
@@ -181,11 +178,27 @@ export function clientCompareFieldsWithData(
   );
 }
 
-export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> =
-  PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
+export const CANIUSE_TASKS: CaniuseCapability = {
+  slug: "mcp-tasks",
+  field: {
+    id: "mcpTasks",
+    section: "protocol",
+    subsection: "Extensions",
+    label: "MCP Tasks",
+    path: "clientCapabilities.tasks",
+    description: "Run long-lived MCP operations and check their progress.",
+    kind: { kind: "string" },
+    read: () => undefined,
+  },
+};
+
+export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
+  ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
     slug: slugForField(field),
     field,
-  }));
+  })),
+  CANIUSE_TASKS,
+];
 
 const capabilitiesBySlug = new Map<string, CaniuseCapability>();
 const capabilitiesByFieldId = new Map<string, CaniuseCapability>();
@@ -259,12 +272,25 @@ export function getCaniuseSupportLevel(
       field.id === "toolResultAuthChallenge" ||
       // A client with no saved Event delivery has only MCPJam's default for
       // its style, which is not a measurement.
-      field.id === "eventsDeliveryModes") &&
+      field.id === "eventsDeliveryModes" ||
+      // A catalog row reads `undefined` for an app or image value its probe
+      // did not measure (see `untestedCatalogAppValue`), rather than the
+      // client style's default. Missing resolved CSP subtypes are untested too.
+      field.id.startsWith("appsCap.") ||
+      field.id.startsWith("modelVisibleMcpToolResults.") ||
+      field.id.startsWith("mcpToolResultImageRendering")) &&
     field.read(config) === undefined
   ) {
     return "unknown";
   }
-  return getSupportLevel(field, config) ?? "unknown";
+  const level = getSupportLevel(field, config);
+  if (level !== null) return level;
+  // The other boolean rows keep their established reading: absent is not
+  // supported.
+  if (field.kind.kind === "boolean" && field.read(config) === undefined) {
+    return "neutral";
+  }
+  return "unknown";
 }
 
 // Rows that describe a sandboxing choice rather than a feature a client can

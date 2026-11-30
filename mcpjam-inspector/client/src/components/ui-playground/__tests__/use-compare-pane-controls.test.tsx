@@ -9,9 +9,11 @@ import {
   type PlaygroundClientResolution,
 } from "@/lib/playground-client-columns";
 import { resolveEnvironmentPaneColumn } from "@/lib/compare-environment-columns";
+import { getScenarioHostLogo } from "@/lib/scenario-client-style";
 import type { ComparePaneEnvironment } from "@/hooks/use-compare-environment-panes";
 import type { ComparePaneTargetOption } from "../compare-pane-target-select";
 import { useComparePaneStore } from "@/stores/compare-pane-store";
+import { useComparePaneDisplayStore } from "@/stores/compare-pane-display-store";
 import {
   useComparePaneControls,
   type ComparePaneSections,
@@ -60,6 +62,8 @@ function client(hostId: string, harness: string, modelId: string): HostDetail {
   };
 }
 
+catalog.push({ id: "cursor/auto", name: "Cursor Auto", provider: "cursor", hosted: false }, { id: "cursor/mini", name: "Cursor Mini", provider: "cursor", hosted: false });
+
 const codex = client("codex", "codex", "openai/gpt-5.5");
 const cursor = client("cursor", "cursor", "cursor/auto");
 const panes: RecoveryPane[] = [
@@ -78,6 +82,7 @@ const resolutions = [codex, cursor].map((host) =>
 const serverIdByName = new Map([
   ["GitHub", "srv-github"],
   ["Docs", "srv-docs"],
+  ["Linear", "srv-linear"],
 ]);
 
 const clientTargets = [codex, cursor].map((host) => ({
@@ -95,6 +100,7 @@ function Harness({
   lineupResolutions = resolutions,
   environments = [],
   paneEnvironments = new Map(),
+  connectedServers,
 }: {
   paneId: string;
   lane?: ComparePaneLane;
@@ -110,12 +116,14 @@ function Harness({
   lineupResolutions?: PlaygroundClientResolution[];
   environments?: ComparePaneTargetOption[];
   paneEnvironments?: ReadonlyMap<string, ComparePaneEnvironment>;
+  connectedServers?: string[];
 }) {
   const controls = useComparePaneControls({
     active: true,
     panes: lineup.map((pane) => ({ ...pane, ...overrides[pane.paneId] })),
     resolutions: lineupResolutions,
     sharedServers: ["GitHub", "Docs"],
+    connectedServers,
     serverIdByName,
     orgConfig: undefined,
     sections,
@@ -158,6 +166,80 @@ function spies() {
 describe("Compare pane settings", () => {
   beforeEach(() => {
     useComparePaneStore.setState({ panes: [], selectedPaneId: null });
+  });
+
+  it("adds a saved server to a narrowed pane without changing other panes", () => {
+    const calls = spies();
+    render(
+      <Harness
+        paneId={panes[0].paneId}
+        spies={calls}
+        overrides={{
+          [panes[0].paneId]: { serverIds: [] },
+        }}
+      />,
+    );
+    const pane = useComparePaneStore.getState().panes[0];
+    expect(pane.serverSummary).toBe("No servers");
+    act(() => pane.onServerChosen?.("Docs"));
+    expect(calls.setPaneOverrides).toHaveBeenCalledExactlyOnceWith(
+      panes[0].paneId,
+      {
+        serverIds: [serverIdByName.get("Docs")],
+      },
+    );
+  });
+
+  it("undoes a failed pick against the pane's current servers", () => {
+    const calls = spies();
+    const docs = serverIdByName.get("Docs")!;
+    const github = serverIdByName.get("GitHub")!;
+    const { rerender } = render(
+      <Harness
+        paneId={panes[0].paneId}
+        spies={calls}
+        overrides={{ [panes[0].paneId]: { serverIds: [] } }}
+      />,
+    );
+    const undo = useComparePaneStore.getState().panes[0].onServerChosen?.("Docs");
+    rerender(
+      <Harness
+        paneId={panes[0].paneId}
+        spies={calls}
+        overrides={{ [panes[0].paneId]: { serverIds: [docs, github] } }}
+      />,
+    );
+    calls.setPaneOverrides.mockClear();
+    act(() => undo?.());
+    expect(calls.setPaneOverrides).toHaveBeenCalledExactlyOnceWith(
+      panes[0].paneId,
+      { serverIds: [github] },
+    );
+  });
+
+  it("leaves a server the pane already had alone", () => {
+    const calls = spies();
+    render(
+      <Harness
+        paneId={panes[0].paneId}
+        spies={calls}
+        overrides={{
+          [panes[0].paneId]: { serverIds: [serverIdByName.get("Docs")!] },
+        }}
+      />,
+    );
+    const undo = useComparePaneStore.getState().panes[0].onServerChosen?.("Docs");
+    expect(undo).toBeUndefined();
+    expect(calls.setPaneOverrides).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pane following the shared selection when a server connects", () => {
+    const calls = spies();
+    render(<Harness paneId={panes[0].paneId} spies={calls} />);
+    act(() =>
+      useComparePaneStore.getState().panes[0].onServerChosen?.("Docs"),
+    );
+    expect(calls.setPaneOverrides).not.toHaveBeenCalled();
   });
 
   it.each([false, undefined])("offers only clients for a hidden saved pane (%s)", async (visible) => {
@@ -215,6 +297,65 @@ describe("Compare pane settings", () => {
     });
   });
 
+  it("sets Device and Theme for one pane only", async () => {
+    useComparePaneDisplayStore.setState({ byPane: {} });
+    const user = userEvent.setup();
+    render(<Harness paneId="codex" spies={spies()} />);
+    expect(screen.getByTestId("compare-pane-summary")).not.toHaveTextContent(
+      "Phone",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pane settings for codex" }),
+    );
+    expect(screen.getByTestId("compare-pane-device")).toHaveTextContent("Fill");
+    const theme = screen.getByRole("combobox", { name: "Theme for codex" });
+    expect(theme).toHaveTextContent("Match MCPJam");
+    await user.click(theme);
+    await user.click(screen.getByRole("option", { name: "Dark" }));
+    expect(useComparePaneDisplayStore.getState().byPane).toEqual({
+      codex: { theme: "dark" },
+    });
+    act(() =>
+      useComparePaneDisplayStore
+        .getState()
+        .setPaneDisplay("codex", { deviceType: "mobile" }),
+    );
+    expect(screen.getByTestId("compare-pane-device")).toHaveTextContent("Phone");
+    expect(screen.getByTestId("compare-pane-summary")).toHaveTextContent(
+      "Phone",
+    );
+    expect(theme).toHaveTextContent("Dark");
+    await user.click(theme);
+    await user.click(screen.getByRole("option", { name: "Match MCPJam" }));
+    expect(theme).toHaveTextContent("Match MCPJam");
+    expect(useComparePaneDisplayStore.getState().byPane).toEqual({
+      codex: { deviceType: "mobile", theme: "app" },
+    });
+    useComparePaneDisplayStore.setState({ byPane: {} });
+  });
+
+  it("keeps a turned-off pane-only server in settings while it is connected", async () => {
+    const user = userEvent.setup();
+    const calls = spies();
+    render(
+      <Harness
+        paneId="codex"
+        overrides={{ codex: { serverIds: ["srv-github"] } }}
+        connectedServers={["GitHub", "Linear"]}
+        spies={calls}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pane settings for codex" }),
+    );
+    const linear = screen.getByRole("switch", { name: "Use Linear in codex" });
+    expect(linear).not.toBeChecked();
+    await user.click(linear);
+    expect(calls.setPaneOverrides).toHaveBeenLastCalledWith("codex", {
+      serverIds: ["srv-github", "srv-linear"],
+    });
+  });
+
   it("leaves a pane that follows the chat on the chat's servers", () => {
     render(<Harness paneId="cursor" spies={spies()} />);
     expect(screen.getByTestId("servers").textContent).toBe("null");
@@ -235,11 +376,11 @@ describe("Compare pane settings", () => {
     expect(calls.restorePanes).toHaveBeenCalledWith([panes[1], panes[0]]);
   });
 
-  it("shows Cursor Auto as fixed, with no model menu or effort", async () => {
+  it("shows Cursor account models in the model menu without unsupported effort", async () => {
     const user = userEvent.setup();
     render(<Harness paneId="cursor" spies={spies()} />);
     expect(screen.getByTestId("compare-pane-summary")).toHaveTextContent(
-      "Chosen by Cursor CLI",
+      "Cursor Auto",
     );
     await user.click(
       screen.getByRole("button", { name: "Pane settings for cursor" }),
@@ -247,11 +388,11 @@ describe("Compare pane settings", () => {
     const settings = screen.getByTestId("compare-pane-settings");
     expect(within(settings).getByText("Cursor Auto")).toBeInTheDocument();
     expect(
-      within(settings).queryByRole("button", { name: "Model for cursor" }),
-    ).toBeNull();
+      within(settings).getByRole("button", { name: "Model for cursor" }),
+    ).toBeInTheDocument();
   });
 
-  it("offers only the rows the pane's harness runs, and picks one for that pane", async () => {
+  it("offers only the rows the pane's harness runs, listing the rest disabled, and picks one for that pane", async () => {
     const user = userEvent.setup();
     const calls = spies();
     render(<Harness paneId="codex" spies={calls} />);
@@ -259,7 +400,9 @@ describe("Compare pane settings", () => {
       screen.getByRole("button", { name: "Pane settings for codex" }),
     );
     await user.click(screen.getByRole("button", { name: "Model for codex" }));
-    expect(screen.queryByText("anthropic/claude-haiku-4.5")).toBeNull();
+    expect(
+      screen.getByText("anthropic/claude-haiku-4.5").closest("[cmdk-item]"),
+    ).toHaveAttribute("aria-disabled", "true");
     await user.click(await screen.findByText("openai/gpt-5-mini"));
     expect(calls.setPanePick).toHaveBeenCalledWith(
       "codex",
@@ -277,6 +420,9 @@ describe("Compare pane settings", () => {
       {
         paneId: "codex",
         label: "codex",
+        logoSrc: getScenarioHostLogo("chatgpt", undefined, "light"),
+        modelName: "openai/gpt-5.5",
+        serverSummary: "2 servers",
         hostId: "codex",
         environmentId: null,
         serverNames: null,
@@ -284,6 +430,9 @@ describe("Compare pane settings", () => {
       {
         paneId: "cursor",
         label: "cursor",
+        logoSrc: getScenarioHostLogo("chatgpt", undefined, "light"),
+        modelName: "Cursor Auto",
+        serverSummary: "2 servers",
         hostId: "cursor",
         environmentId: null,
         serverNames: null,
@@ -296,7 +445,7 @@ describe("Compare pane settings", () => {
     expect(useComparePaneStore.getState().selectedPaneId).toBe("cursor");
   });
 
-  it("hands later sections the pane and the lane its card composed", async () => {
+  it("hands later sections the pane, its model and the lane its card composed", async () => {
     const user = userEvent.setup();
     const sections = vi.fn<ComparePaneSections>(() => <p>Skills section</p>);
     render(
@@ -314,6 +463,7 @@ describe("Compare pane settings", () => {
     expect(sections).toHaveBeenCalledWith({
       pane: panes[0],
       lane: { environmentId: "hidden-env", pending: false },
+      model: expect.objectContaining({ id: "openai/gpt-5.5" }),
     });
   });
 
@@ -519,16 +669,37 @@ describe("Compare pane settings", () => {
 
     it("publishes an environment pane for the Tools rail with its narrowing", () => {
       render(
-        <EnvHarness spies={spies()} overrides={{ env_1: { serverIds: [] } }} />,
+        <EnvHarness
+          spies={spies()}
+          overrides={{ env_1: { serverIds: ["srv-notion"] } }}
+        />,
       );
       expect(useComparePaneStore.getState().panes[0]).toEqual({
         paneId: "env_1",
         label: "E1",
+        logoSrc: getScenarioHostLogo("chatgpt", undefined, "light"),
+        modelName: "openai/gpt-5-mini",
+        serverSummary: "1 server",
         hostId: "codex",
         environmentId: "env_1",
-        environmentOverrides: { serverIds: [] },
+        environmentOverrides: { serverIds: ["srv-notion"] },
         serverNames: null,
       });
+    });
+
+    it.each([
+      ["hidden", { ...environment, visible: false }],
+      ["without a preview", { ...environment, preview: null }],
+    ])("reports no server count for an environment pane %s", (_, entry) => {
+      render(
+        <EnvHarness
+          spies={spies()}
+          paneEnvironments={new Map([["env_1", entry]])}
+        />,
+      );
+      expect(
+        useComparePaneStore.getState().panes[0].serverSummary,
+      ).toBeUndefined();
     });
   });
 });

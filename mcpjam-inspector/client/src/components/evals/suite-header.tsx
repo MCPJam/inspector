@@ -1,4 +1,12 @@
 import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@mcpjam/design-system/breadcrumb";
+import {
   useState,
   useCallback,
   useEffect,
@@ -64,6 +72,10 @@ import { cn } from "@/lib/utils";
 import { countSuiteRunPlans } from "./helpers";
 import { SuiteRunCostEstimateHint } from "./run-cost-estimate-hint";
 import { SuiteRunDisclosureHint } from "./run-disclosure-hint";
+import {
+  SuiteSettingsEyebrow,
+  SuiteSettingsSubtitle,
+} from "./suite-settings-tabs";
 import type { SuiteOverviewView } from "@/lib/eval-route-types";
 
 interface SuiteHeaderProps {
@@ -72,6 +84,10 @@ interface SuiteHeaderProps {
   selectedRunDetails: EvalSuiteRun | null;
   isEditMode: boolean;
   settingsActions?: ReactNode;
+  /** Tabbed Suite settings: the tab strip, which also adds the eyebrow and subtitle. */
+  settingsTabStrip?: ReactNode;
+  /** Untabbed Suite settings: the breadcrumb's way back to the suite. */
+  onBackToSuite?: () => void;
   onRerun: (
     suite: EvalSuite,
     opts?: {
@@ -159,6 +175,8 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     selectedRunDetails,
     isEditMode,
     settingsActions,
+    settingsTabStrip,
+    onBackToSuite,
     onRerun,
     onReplayRun,
     onCancelRun,
@@ -324,9 +342,38 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     };
 
     return (
-      <div className="mb-1 w-full max-w-5xl px-6 pt-8 mx-auto min-w-0">
+      <div
+        className={
+          // Tabbed: left-aligned with the breadcrumb, tabs on a full-width divider.
+          settingsTabStrip
+            ? "w-full min-w-0 pt-6"
+            : "mb-1 w-full max-w-5xl px-6 pt-8 mx-auto min-w-0"
+        }
+      >
+        {!settingsTabStrip && onBackToSuite ? (
+          <Breadcrumb className="mb-1 min-w-0">
+            <BreadcrumbList className="min-w-0 flex-nowrap text-xs">
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbLink asChild>
+                  <button
+                    type="button"
+                    className="truncate border-0 bg-transparent p-0"
+                    onClick={onBackToSuite}
+                  >
+                    {suite.name}
+                  </button>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>Settings</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+        ) : null}
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0" data-setting-key="name">
+            {settingsTabStrip ? <SuiteSettingsEyebrow /> : null}
             {/*
             The name is the ONE setting that lives outside the sheet's
             `fieldset[disabled]`, so it needs its own lock. It became reachable
@@ -367,9 +414,13 @@ export function SuiteHeader(props: SuiteHeaderProps) {
             {nameError ? (
               <p className="mt-1 text-xs text-destructive">{nameError}</p>
             ) : null}
+            {settingsTabStrip ? <SuiteSettingsSubtitle /> : null}
           </div>
           {settingsActions}
         </div>
+        {settingsTabStrip ? (
+          <div className="mt-4 border-b border-border/60">{settingsTabStrip}</div>
+        ) : null}
       </div>
     );
   }
@@ -739,7 +790,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           onClick={onSetupCi}
         >
           <GitBranch className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          Setup CI
+          Set up CI
         </Button>
       ) : null}
     </>
@@ -854,7 +905,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
       onClick={onOpenExportSuite}
     >
       <Code2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      Setup SDK
+      Set up SDK
     </Button>
   ) : null;
 

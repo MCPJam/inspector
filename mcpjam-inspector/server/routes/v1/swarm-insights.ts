@@ -46,6 +46,10 @@ import { v1PageJson, v1Resource } from "./envelope.js";
 import { translateConvexWriteError } from "./convex-errors.js";
 import { translateConvexReadError } from "./convex-read-errors.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
+import {
+  toOverviewSwarmRunDto,
+  type OverviewSwarmRunRow,
+} from "./swarm-run-dto.js";
 
 const swarmInsights = new Hono();
 
@@ -124,6 +128,8 @@ type OverviewRow = {
       environmentName?: string;
     }>;
   }>;
+  /** The runs grouped by swarm run. Absent from backends before the grouping. */
+  swarmRuns?: OverviewSwarmRunRow[];
   runsConsidered: number;
   goalCompletion: {
     gradedCount: number;
@@ -251,6 +257,9 @@ function toOverviewDto(row: OverviewRow) {
       })),
       createdAt: run.createdAt,
     })),
+    ...(row.swarmRuns
+      ? { swarmRuns: row.swarmRuns.map(toOverviewSwarmRunDto) }
+      : {}),
     runsConsidered: row.runsConsidered,
     goalCompletion: {
       gradedCount: row.goalCompletion.gradedCount,
@@ -573,10 +582,10 @@ const requestInsightsSchema = z
 //
 // Answers **202**: generation is scheduled, not done. Poll the GET above.
 //
-// SPENDS, and now in two ways. The org's `insightsPerDay` ledger is shared with
-// user-testing window insights, so a caller that burns it here has taken it
-// from there too — and the generation itself DEBITS the org's model budget
-// (it used to be priced and charged to nobody).
+// Included with MCPJam: the generation is platform-paid and charges no
+// credits. It counts against the org's `insightsPerDay` ledger, which is
+// shared with study, user-testing and eval run insights, so a caller that
+// burns it here has taken it from there too.
 //
 // Two 429s can come back, and they mean different waits: the per-minute burst
 // brake (`rate_limited`, seconds) and the daily ledger

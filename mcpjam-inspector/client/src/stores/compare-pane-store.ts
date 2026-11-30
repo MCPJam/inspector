@@ -5,6 +5,10 @@ import type { EnvironmentOverrides } from "@/shared/execution-target";
 export interface ComparePaneOption {
   paneId: string;
   label: string;
+  logoSrc?: string;
+  modelName?: string;
+  /** The pane's configured servers, absent when its environment is unresolved. */
+  serverSummary?: string;
   /** The client the pane runs; its built-in and browser tools are listed. */
   hostId: string | null;
   /** The environment an environment pane runs; null for a client pane. */
@@ -16,6 +20,8 @@ export interface ComparePaneOption {
   environmentOverrides?: EnvironmentOverrides;
   /** The pane's own servers, or null when it follows the shared selection. */
   serverNames: string[] | null;
+  /** Adds a server to the pane before it connects; returns how to undo that. */
+  onServerChosen?: (serverName: string) => (() => void) | undefined;
 }
 
 interface ComparePaneState {
