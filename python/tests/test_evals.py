@@ -127,9 +127,7 @@ async def test_a_suites_default_evaluator_decides_cases_with_none_of_their_own(
         {"name": f"defaults-{api.mode}", "defaults": {"evaluators": [mcpjam.evaluator(DEFINITION, refuse)]}},
     )
     for case in ("a", "b"):
-        await api.call(
-            suite.add, await api.new("EvalTest", {"id": case, "name": case, "execute": api.execute(lambda _r: None)})
-        )
+        suite.add(await api.new("EvalTest", {"id": case, "name": case, "execute": api.execute(lambda _r: None)}))
     result = await api.call(suite.run, host, {"iterations": 1, "concurrency": 2})
     assert result["aggregate"]["successes"] == 0
     assert result["aggregate"]["iterations"] == 2
