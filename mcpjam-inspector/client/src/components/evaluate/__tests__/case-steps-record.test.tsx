@@ -161,6 +161,8 @@ async function recordATurn() {
 }
 
 beforeEach(() => {
+  delete storedCase.inputAnswers;
+  delete storedCase.toolApprovals;
   state.update = vi.fn().mockResolvedValue(null);
   state.create = vi.fn().mockResolvedValue("case-new");
   state.written = vi.fn().mockResolvedValue(true);
@@ -288,5 +290,41 @@ describe("Record in the steps editor", () => {
     });
     expect(state.create).not.toHaveBeenCalled();
     expect(props.navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1", { replace: true });
+  });
+
+  it("clears the saved case's replies and approvals when the recording has none", async () => {
+    Object.assign(storedCase, {
+      inputAnswers: proposal.case.inputAnswers,
+      toolApprovals: proposal.case.toolApprovals,
+    });
+    act(() =>
+      setSessionCaseDraft({
+        sessionId: "cs_doc",
+        projectId: "project-1",
+        suiteId: "suite-1",
+        serverNames: ["flights"],
+        origin: "recording",
+        testCaseId: "case-1",
+        proposed: [],
+        notes: [],
+        draft: {
+          title: "Book the cheapest flight",
+          runs: 2,
+          scenario: "",
+          expectedOutput: "",
+          toolsChoice: "tools",
+          stashedTools: [],
+          steps: proposal.case.steps as never,
+        },
+      }),
+    );
+    renderCase("draft:session");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledOnce());
+    expect(state.update.mock.lastCall![0]).toMatchObject({
+      testCaseId: "case-1",
+      inputAnswers: null,
+      toolApprovals: null,
+    });
   });
 });
