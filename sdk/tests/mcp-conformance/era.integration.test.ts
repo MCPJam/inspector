@@ -7,6 +7,7 @@ import {
   type MCPCheckId,
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
+import { parseSseEvents } from "../../src/mcp-conformance/raw-capture.js";
 import {
   createFixtureHandler,
   type BuildFixtureServerOptions,
@@ -86,8 +87,15 @@ const MODERN_ONLY_UNPREFIXED: MCPCheckId[] = [
   "tools-x-mcp-header-declarations-valid",
 ];
 
+/**
+ * Named `modern-` but not modern-only: "Servers MUST provide structured
+ * results that conform to this schema" is in 2025-06-18 and 2025-11-25 too.
+ */
+const OUTPUT_SCHEMA_CHECK: MCPCheckId = "modern-tool-output-schema-conformant";
+
 const isModernOnly = (id: MCPCheckId) =>
-  id.startsWith("modern-") || MODERN_ONLY_UNPREFIXED.includes(id);
+  id !== OUTPUT_SCHEMA_CHECK &&
+  (id.startsWith("modern-") || MODERN_ONLY_UNPREFIXED.includes(id));
 
 // Phase 7 §15.3 modern MUST checks the conforming beta.4 fixture satisfies.
 //
@@ -96,10 +104,6 @@ const isModernOnly = (id: MCPCheckId) =>
 // and reports `could-not-run` (see the could-not-run assertion above). Listing
 // it here asserted the opposite — that an unprobed run establishes the MUST —
 // which is exactly the free pass the check used to hand out.
-//
-// `modern-no-session-id` stays: this fixture completes the modern handshake, so
-// its responses are real exchanges the server could have attached a session to,
-// and their silence is a verdict rather than an artifact of a dead session.
 const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-client-handshake",
   "modern-server-discover",
@@ -111,7 +115,6 @@ const MODERN_MUST_PASSING: MCPCheckId[] = [
   "modern-unsupported-version-error",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
-  "modern-no-session-id",
 ];
 
 // The two-fact rule: a raw rejection check must record the HTTP status AND the
@@ -351,7 +354,14 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
 
     // Only the modern-only checks may be era-skipped on a legacy pin; every
     // pre-Phase-7 check keeps its original status.
+    // The output-schema check now asks its question here: this fixture's
+    // tools declare no outputSchema, which it found out by listing them.
+    const outputSchema = byId(pinned.checks, OUTPUT_SCHEMA_CHECK);
+    expect(outputSchema.skipReason).toBe("not-applicable");
+    expect(outputSchema.error?.message).toMatch(/No tool declares an outputSchema/);
+
     for (const check of pinned.checks) {
+      if (check.id === OUTPUT_SCHEMA_CHECK) continue;
       if (isModernOnly(check.id)) {
         expect(check.status).toBe("skipped");
         expect(check.error?.message).toMatch(
@@ -372,6 +382,88 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
   });
 });
 
+describe("Tool Input Schemas Valid", () => {
+  const checkId = "tools-input-schemas-valid";
+  const invalid = { type: "object", properties: { name: { type: 42 } } };
+  const draft07 = {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    type: "object",
+    properties: { pair: { type: "array", items: [{ type: "string" }] } },
+  };
+  const externalRef = {
+    type: "object",
+    properties: { name: { $ref: "https://example.com/schemas/name.json" } },
+  };
+  const embeddedRef = {
+    ...externalRef,
+    $defs: {
+      name: { $id: "https://example.com/schemas/name.json", type: "string" },
+    },
+  };
+  const brokenLocalRef = { type: "object", $ref: "#/$defs/missing" };
+  const externalDynamicRef = {
+    type: "object",
+    $dynamicRef: "https://example.com/schemas/name.json#name",
+  };
+  const mixed = [invalid, externalRef];
+
+  it.each([
+    ["2025-03-26", invalid, "passed"],
+    ["2025-06-18", invalid, "passed"],
+    ["2025-11-25", invalid, "failed"],
+    ["2026-07-28", invalid, "failed"],
+    [undefined, invalid, "failed"],
+    ["2025-11-25", undefined, "passed"],
+    ["2026-07-28", undefined, "passed"],
+    ["2026-07-28", draft07, "passed"],
+    ["2026-07-28", { ...draft07, $schema: "https://json-schema.org/draft/2019-09/schema" }, "skipped"],
+    ["2025-06-18", externalRef, "passed"],
+    ["2025-11-25", externalRef, "skipped"],
+    ["2026-07-28", externalRef, "skipped"],
+    ["2026-07-28", embeddedRef, "passed"],
+    ["2026-07-28", brokenLocalRef, "failed"],
+    ["2026-07-28", externalDynamicRef, "skipped"],
+    ["2026-07-28", mixed, "failed"],
+  ] as const)("on %s with schema %j returns %s", async (protocolVersion, inputSchema, status) => {
+    const handler = createFixtureHandler();
+    const result = await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion,
+      checkIds: [checkId],
+      readinessIds: [],
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        const method = request.method === "POST" ? (await request.clone().json()).method : undefined;
+        const response = await handler.fetch(request);
+        if (method !== "tools/list" || !inputSchema) return response;
+
+        const isSse = response.headers.get("content-type")?.includes("text/event-stream");
+        const body = isSse
+          ? JSON.parse(parseSseEvents(await response.text()).find(({ data }) => data)?.data ?? "")
+          : await response.json();
+        if (inputSchema === mixed) {
+          body.result.tools[0].inputSchema = invalid;
+          body.result.tools.push({ name: "unsupported", inputSchema: externalRef });
+        } else {
+          body.result.tools[0].inputSchema = inputSchema;
+        }
+        if (isSse) {
+          return new Response(`event: message\ndata: ${JSON.stringify(body)}\n\n`, response);
+        }
+        return Response.json(body, { headers: response.headers });
+      },
+    }).run();
+    const check = byId(result.checks, checkId);
+    expect(check.status, check.error?.message).toBe(status);
+    if (status === "failed" && (inputSchema === invalid || inputSchema === mixed)) {
+      expect(check.error?.message).toContain("inputSchema/properties/name/type");
+    }
+    if (inputSchema === brokenLocalRef) expect(check.error?.message).toContain("no target schema in the local document");
+    if (inputSchema === mixed) expect(check.details?.unsupported).toMatchObject([{ tool: "unsupported" }]);
+    if (status === "skipped") expect(check.skipReason).toBe("could-not-run");
+  });
+});
+
 describe.each([undefined, "2026-07-28"] as const)("handshake selection %s", (protocolVersion) => {
   it.each([
     ["partial", true, "failed"],
@@ -379,7 +471,9 @@ describe.each([undefined, "2026-07-28"] as const)("handshake selection %s", (pro
     ["input_required", true, "failed"],
     ["complete", true, "passed"],
     [undefined, true, "passed"],
-    ["complete", false, "failed"],
+    // No identity: `io.modelcontextprotocol/serverInfo` is a SHOULD and an
+    // optional field on 2026-07-28, so the handshake is still complete.
+    ["complete", false, "passed"],
   ] as const)("checks discovery type %s with identity %s", async (resultType, identity, status) => {
     const handler = createFixtureHandler();
     let discoveries = 0;
@@ -406,6 +500,88 @@ describe.each([undefined, "2026-07-28"] as const)("handshake selection %s", (pro
   });
 });
 
+it.each([
+  {
+    label: "an internal error",
+    status: 200,
+    reply: { error: { code: -32603, message: "Discovery failed in the fixture" } },
+    verdict: "failed",
+    reason: /-32603.*Discovery failed in the fixture/,
+  },
+  {
+    label: "missing supportedVersions",
+    status: 200,
+    reply: { result: { resultType: "complete", capabilities: {} } },
+    verdict: "failed",
+    reason: /supportedVersions must be a non-empty array of strings/,
+  },
+  {
+    label: "missing capabilities",
+    status: 200,
+    reply: { result: { resultType: "complete", supportedVersions: ["2026-07-28"] } },
+    verdict: "failed",
+    reason: /capabilities must be an object/,
+  },
+  {
+    label: "array capabilities",
+    status: 200,
+    reply: {
+      result: {
+        resultType: "complete",
+        supportedVersions: ["2026-07-28"],
+        capabilities: [],
+      },
+    },
+    verdict: "failed",
+    reason: /capabilities must be an object/,
+  },
+  {
+    label: "an explicit version refusal",
+    status: 400,
+    reply: {
+      error: {
+        code: -32022,
+        message: "Unsupported protocol version",
+        data: { requested: "2026-07-28", supported: ["2099-01-01"] },
+      },
+    },
+    verdict: "skipped",
+    reason: /It offers only 2099-01-01/,
+  },
+  {
+    label: "a legacy method-not-found error",
+    status: 200,
+    reply: { error: { code: -32601, message: "Method not found" } },
+    verdict: "skipped",
+    reason: /does not support protocol version 2026-07-28/,
+  },
+])("grades $label from a pinned discovery probe", async ({ status, reply, verdict, reason }) => {
+  const checkIds = ["modern-client-handshake", "modern-server-discover"] as const;
+  const methods: string[] = [];
+  const result = await new MCPConformanceTest({
+    serverUrl: "http://localhost/mcp",
+    protocolVersion: "2026-07-28",
+    checkIds: [...checkIds],
+    readinessIds: [],
+    fetchFn: async (input, init) => {
+      const request = new Request(input, init);
+      const method = request.headers.get("Mcp-Method") ?? request.method;
+      methods.push(method);
+      const { id }: { id: string | number } = await request.json();
+      return Response.json({ jsonrpc: "2.0", id, ...reply }, { status });
+    },
+  }).run();
+
+  for (const id of checkIds) {
+    const check = byId(result.checks, id);
+    expect(check.status, `${id}: ${check.error?.message}`).toBe(verdict);
+    expect(check.error?.message).toMatch(reason);
+    if (verdict === "skipped") expect(check.skipReason).toBe("could-not-run");
+  }
+  expect(result.outcome).toBe(verdict === "failed" ? "failed" : "incomplete");
+  expect(methods).toEqual(["server/discover"]);
+});
+
 describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode => {
   it.each(["partial", "input_required", null])("grades only usable evidence for %s", async resultType => {
     const handler = createFixtureHandler();
@@ -414,7 +590,6 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
       "modern-server-discover", "modern-result-type-present",
       "modern-cacheable-result-hints", "modern-cache-hint-coverage",
       "modern-cache-hint-values-valid", "modern-cache-scope-stable-across-pages",
-      "modern-no-session-id",
     ];
     if (mode === "mixed") checkIds.push("capabilities-consistent", "modern-client-handshake");
     const result = await new MCPConformanceTest({
@@ -442,8 +617,7 @@ describe.each(["raw", "mixed"] as const)("invalid discovery in a %s run", mode =
             'server/discover returned "input_required", which the MCP spec forbids for this request',
           );
         }
-      } else if (id === "modern-no-session-id") expect(check.status).toBe("passed");
-      else expect(check.skipReason, id).toBe("could-not-run");
+      } else expect(check.skipReason, id).toBe("could-not-run");
     }
     expect(methods).toEqual(mode === "raw" ? ["server/discover"] : ["server/discover", "server/discover"]);
   });

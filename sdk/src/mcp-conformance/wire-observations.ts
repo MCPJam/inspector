@@ -4,10 +4,8 @@
  * WHY THIS EXISTS. Before it, "everything this run observed" was not a thing
  * that existed anywhere. The raw check families (`protocol`, `security`,
  * `transport`, `modern`) run concurrently, each building its own requests and
- * reading its own responses; `ModernRunState.observed` was the closest thing
- * to a shared view and it covers exactly one family. So a check that has to
- * reason about EVERY message — which is what schema validation is — had no
- * input to read. This is that input.
+ * reading its own responses. This recorder gives schema checks and header
+ * advice a shared view of those responses.
  *
  * TWO FEEDS, NO OVERLAP.
  *   - The raw path records at one seam, inside `rawRequest`, so every raw
@@ -86,6 +84,7 @@ function responseMessages(exchange: RawExchange): unknown[] {
   const { response } = exchange;
   if (response.sse) {
     return response.sse
+      .filter((event) => event.terminated)
       .map((event) => event.json)
       .filter((json): json is unknown => json !== undefined);
   }
@@ -127,6 +126,15 @@ function idEchoMismatchOf(
 export class WireObservationRecorder {
   private readonly entries: ObservedWireMessage[] = [];
 
+  /** First response with a session header. Keep the method, never the ID itself. */
+  sessionIdObservedOn?: string;
+
+  recordResponseHeaders(method: string, headers: Record<string, string>): void {
+    if (headers["mcp-session-id"] !== undefined) {
+      this.sessionIdObservedOn ??= method;
+    }
+  }
+
   /**
    * Record one bounded request/response exchange. The request side is read for
    * correlation only — the check judges what the SERVER sent, never what we
@@ -136,6 +144,7 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
+    this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
     const requestId = request?.id as ObservedRequestId;
     // A body that did not parse, or parsed without an `id`, gives the server
     // nothing to echo. `null` counts as undeterminable too: it is what a

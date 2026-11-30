@@ -12,7 +12,7 @@ import { formatDistanceToNow } from "date-fns";
 import { usePluginsEnabledState } from "@/hooks/usePluginsEnabled";
 import { createDirectorySubmission, listServerSubmissions } from "@/lib/apis/directory-submissions-api";
 import { MarketplaceOverview } from "./MarketplaceOverview";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { directoryFlowField } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";

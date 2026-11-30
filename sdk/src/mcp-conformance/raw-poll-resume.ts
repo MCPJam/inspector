@@ -1,5 +1,4 @@
-import { withAbortSignalFetch } from "../abort-signal.js";
-import { drainFrames, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
+import { drainFrames, parseSseEvents, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
 
@@ -11,6 +10,10 @@ export interface PolledStreamResume {
   lastEventId: string;
   /** Whether a JSON-RPC response arrived on a call-back. */
   gotResponse: boolean;
+  /** The probe deadline interrupted a call-back GET. */
+  timedOut?: boolean;
+  /** A resumed body failed while the stream grader was reading it. */
+  bodyError?: string;
   /**
    * The `Mcp-Session-Id` of the call-back that carried the answer. A server
    * assigns the session on "the HTTP response containing the InitializeResult",
@@ -103,22 +106,6 @@ function answersRequest(message: unknown, requestId: unknown): boolean {
   );
 }
 
-/**
- * Whether a request's stream delivered its answer: "The SSE stream SHOULD
- * eventually include a JSON-RPC response for the JSON-RPC request sent in the
- * POST body." Only a complete event counts, and only the response with this
- * request's id. Other events, or a response to another request, do not.
- * `events` includes what a call-back added (see {@link resumePolledStream}).
- */
-export function streamAnswersRequest(
-  events: readonly RawSseEvent[] | undefined,
-  requestId: unknown
-): boolean {
-  return (events ?? []).some(
-    (event) => event.terminated && answersRequest(event.json, requestId)
-  );
-}
-
 /** The id of the last complete event that had one: the next `Last-Event-ID`. */
 function lastEventIdOf(events: readonly RawSseEvent[]): string | undefined {
   let lastEventId: string | undefined;
@@ -155,32 +142,37 @@ interface CallBack {
   events: RawSseEvent[];
   text: string;
   sessionId?: string;
+  timedOut?: boolean;
+  bodyError?: string;
 }
 
 /**
- * One call-back GET, read frame by frame until a JSON-RPC response arrives,
- * the stream ends, or `deadline` passes. Read incrementally rather than
- * through `rawRequest`: a server may keep the resumed stream open, and a
- * capture that waits for the end would only time out and lose the text.
+ * Most probes stop at their answer. The stream grader reads until close or
+ * deadline so it can inspect later frames as well.
  */
 async function readCallBack(
   ctx: RawHttpCheckContext,
   headers: Headers,
   deadline: number,
-  requestId: unknown
+  isAnswer: (event: RawSseEvent) => boolean,
+  inspectAllMessages: boolean
 ): Promise<CallBack> {
   const events: RawSseEvent[] = [];
   let text = "";
   const controller = new AbortController();
+  const signal = ctx.config.signal
+    ? AbortSignal.any([ctx.config.signal, controller.signal])
+    : controller.signal;
   const timer = setTimeout(
     () => controller.abort(),
     Math.max(0, deadline - Date.now())
   );
   try {
-    const response = await withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
-      ctx.serverUrl,
-      { method: "GET", headers, signal: controller.signal }
-    );
+    const response = await ctx.fetchFn(ctx.serverUrl, {
+      method: "GET",
+      headers,
+      signal,
+    });
     const sessionId = response.headers.get("mcp-session-id") ?? undefined;
     const isStream = (response.headers.get("content-type") ?? "").includes(
       "text/event-stream"
@@ -196,30 +188,30 @@ async function readCallBack(
     if (!response.body) {
       return { status: response.status, events, text, sessionId };
     }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream(), { signal })
+      .getReader();
     let buffer = "";
+    let bodyError: string | undefined;
     let status: number | string = response.status;
     try {
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) break;
-        const piece = decoder.decode(chunk.value, { stream: true });
-        text += piece;
-        buffer += piece;
+        text += chunk.value;
+        buffer += chunk.value;
         const drained = drainFrames(buffer);
         buffer = drained.rest;
         events.push(...drained.frames);
-        if (
-          drained.frames.some((frame) => answersRequest(frame.json, requestId))
-        ) {
+        if (!inspectAllMessages && drained.frames.some(isAnswer)) {
           break;
         }
       }
     } catch (error) {
       // The stream broke or ran out of time; the frames read so far still count.
       ctx.config.signal?.throwIfAborted();
-      if (!events.some((event) => answersRequest(event.json, requestId))) {
+      if (inspectAllMessages && !controller.signal.aborted) bodyError = errorText(error);
+      if (!events.some(isAnswer)) {
         status = `stream error: ${errorText(error)}`;
       }
     } finally {
@@ -229,10 +221,17 @@ async function readCallBack(
         // The stream is already gone; the frames read are the evidence.
       }
     }
-    return { status, events, text, sessionId };
+    const timedOut = controller.signal.aborted;
+    if (inspectAllMessages && !timedOut) events.push(...parseSseEvents(buffer));
+    return { status, events, text, sessionId, timedOut, bodyError };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
-    return { status: `request error: ${errorText(error)}`, events, text };
+    return {
+      status: `request error: ${errorText(error)}`,
+      events,
+      text,
+      timedOut: controller.signal.aborted,
+    };
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -269,13 +268,21 @@ async function readCallBack(
 export async function resumePolledStream(
   ctx: RawHttpCheckContext,
   result: RawHttpResult,
-  options: { sessionId?: string; protocolVersion?: string } = {}
+  options: {
+    sessionId?: string;
+    protocolVersion?: string;
+    /** Keep other requests' responses and handle March 2025 batches for the stream grader. */
+    inspectAllMessages?: boolean;
+  } = {}
 ): Promise<RawHttpResult> {
   if (ctx.config.era === "modern") return result;
   const request = asRecord(result.exchange.request.json);
   const requestId = request?.id;
   const requestMethod =
     typeof request?.method === "string" ? request.method : undefined;
+  const allowBatch = options.inspectAllMessages && options.protocolVersion === "2025-03-26";
+  const messagesIn = (event: RawSseEvent): readonly unknown[] =>
+    allowBatch && Array.isArray(event.json) ? event.json : [event.json];
   if (
     requestMethod === undefined ||
     requestId === undefined ||
@@ -283,17 +290,21 @@ export async function resumePolledStream(
     result.status < 200 ||
     result.status >= 300 ||
     !result.sse ||
-    result.sse.some((event) => isJsonRpcResponse(event.json))
+    result.sse.some((event) => messagesIn(event).some(isJsonRpcResponse))
   ) {
     return result;
   }
   let lastEventId = lastEventIdOf(result.sse);
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
+  const isAnswer = (event: RawSseEvent) =>
+    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
+  let timedOut = false;
+  let bodyError: string | undefined;
   let failures = 0;
   let answer: CallBack | undefined;
   while (attempts.length < RESUME_MAX_ATTEMPTS) {
@@ -336,15 +347,22 @@ export async function resumePolledStream(
       break;
     }
 
-    const callBack = await readCallBack(ctx, headers, deadline, requestId);
+    const callBack = await readCallBack(
+      ctx,
+      headers,
+      deadline,
+      isAnswer,
+      options.inspectAllMessages === true
+    );
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
-    if (
-      callBack.events.some((event) => answersRequest(event.json, requestId))
-    ) {
+    bodyError ??= callBack.bodyError;
+    timedOut = callBack.timedOut === true;
+    if (callBack.events.some(isAnswer)) {
       answer = callBack;
       break;
     }
+    if (timedOut) break;
     // What a call-back delivered before it ended counts even when it then
     // broke: the next one resumes after it, at the pace it asked for.
     const newer = lastEventIdOf(callBack.events);
@@ -369,6 +387,7 @@ export async function resumePolledStream(
   }
 
   const messages = resumedEvents
+    .filter((event) => event.terminated)
     .map((event) => event.json)
     .filter((json): json is unknown => json !== undefined);
   if (messages.length > 0) {
@@ -380,10 +399,12 @@ export async function resumePolledStream(
   }
   // Every message enters the wire record, but a response to another request
   // must not be graded as this one's answer.
-  const answerEvents = resumedEvents.filter(
-    (event) =>
-      !isJsonRpcResponse(event.json) || answersRequest(event.json, requestId)
-  );
+  const answerEvents = options.inspectAllMessages
+    ? resumedEvents
+    : resumedEvents.filter(
+        (event) =>
+          !isJsonRpcResponse(event.json) || answersRequest(event.json, requestId)
+      );
   return {
     ...result,
     sse: [...result.sse, ...answerEvents],
@@ -391,6 +412,8 @@ export async function resumePolledStream(
       attempts,
       lastEventId,
       gotResponse: answer !== undefined,
+      ...(timedOut ? { timedOut } : {}),
+      ...(bodyError !== undefined ? { bodyError } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },
   };

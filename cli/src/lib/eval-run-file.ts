@@ -8,6 +8,10 @@
  * offline and still exits 1 for a contract-invalid file.
  */
 
+import {
+  declaredCodeGrading,
+  staleCodeGrading,
+} from "./eval-run-file-code-grading.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   declareEvalSuiteFileValidity,
@@ -169,6 +173,10 @@ export function fileCaseToCreateBody(
     // here" and "imported, claim unknown" are different facts, and once a case
     // is persisted nothing downstream can tell them apart again.
     ...(testCase.import ? { import: testCase.import } : {}),
+    // The replies the run gives a server's question; omitted when none.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
   };
 }
 
@@ -180,7 +188,8 @@ export function fileCaseToCreateBody(
 export function fileCaseToUpdateBody(
   testCase: ResolvedEvalSuiteFileCase,
   previousSuppression?: readonly string[],
-  vocabulary: EvalVocabulary = 1
+  vocabulary: EvalVocabulary = 1,
+  previousInputAnswers?: readonly unknown[]
 ): Record<string, unknown> {
   return {
     judge: testCase.judge ?? null,
@@ -208,6 +217,14 @@ export function fileCaseToUpdateBody(
     // block would otherwise leave a stale claim describing a conversion that
     // is no longer being asserted.
     import: testCase.import ?? null,
+    // A file that dropped its replies must clear them, but `null` is sent
+    // only when the hosted case has some: an Inspector that predates the field
+    // refuses an unknown key, and that would fail every sync of every file.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : previousInputAnswers?.length
+        ? { inputAnswers: null }
+        : {}),
     // A file sync clears a removed scenario; ordinary PATCH callers can omit
     // the field to preserve the existing value.
     scenario: testCase.scenario ?? null,
@@ -646,7 +663,8 @@ export async function syncFileOwnedCases(
             ...fileCaseToUpdateBody(
               file,
               row.suppressedSuiteStandardCheckIds,
-              vocabulary
+              vocabulary,
+              row.inputAnswers
             ),
             declaredSuiteId: params.declaredSuiteId,
           },
@@ -1092,6 +1110,7 @@ export async function executeEvalRunFromFile(
       projectId: project.id,
       body: {
         judge: authored.defaults.judge ?? null,
+        ...declaredCodeGrading(authored.defaults),
         declaredSuiteId: authored.suite.id,
         name: authored.suite.name,
         ...(authored.suite.description !== undefined
@@ -1137,6 +1156,14 @@ export async function executeEvalRunFromFile(
     },
     { signal: context.signal }
   );
+  // EFTW-90: clear what the file no longer declares (see the module).
+  const staleGrading = staleCodeGrading(authored.defaults, syncedOnWire.suite);
+  if (staleGrading) {
+    await negotiated.client.syncFileOwnedEvalSuite(
+      { projectId: project.id, body: { declaredSuiteId: authored.suite.id, name: authored.suite.name, sourceHash, ...staleGrading } },
+      { signal: context.signal }
+    );
+  }
   const synced = {
     ...syncedOnWire,
     suite: suiteDetailFromWire(negotiated.vocabulary, syncedOnWire.suite),
