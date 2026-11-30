@@ -9,13 +9,14 @@ clientSessionContractSuite("Playground client session", (now) => {
   let sessionId = "chat-1";
   const source: Parameters<typeof adapter.update>[0] = {
     sessionId, messages: [], pendingElicitations: [], status: "streaming",
-    addToolApprovalResponse: vi.fn(),
+    addToolApprovalResponse: vi.fn(async () => true),
     respondToElicitation: vi.fn(async (answer) => {
       executions.push({
         kind: "answer", id: answer.rendezvousId, target: playgroundSelection(sessionId),
         request: { requestId: answer.rendezvousId, ownerId: "server-a" },
         action: answer.action, content: answer.content,
       });
+      return true;
     }),
   };
   adapter.update(source);
@@ -68,7 +69,7 @@ describe("Playground decision recording", () => {
     const base = {
       sessionId: "chat", status: "streaming" as const, decisionRecorder: { add: recordDecision, flush },
       toolServerMap: { book_flight: "flights", list_bookings: "flights" },
-      addToolApprovalResponse: vi.fn(), respondToElicitation: vi.fn(),
+      addToolApprovalResponse: vi.fn(async () => true), respondToElicitation: vi.fn(async () => true),
     };
     const messages = [
       { id: "u1", role: "user" as const, parts: [{ type: "text" as const, text: "Book a flight" }] },
@@ -130,5 +131,92 @@ describe("Playground decision recording", () => {
     await adapter.decide(playgroundSelection("chat"), "approval", "ap", (request) => ({ kind: "decide", request, approved: true }));
     expect(addToolApprovalResponse).toHaveBeenCalledOnce();
   });
+
+  it("records nothing for an answer the server refused or that failed to send", async () => {
+    const adapter = createPlaygroundClientSession(() => 1_000);
+    const add = vi.fn();
+    const respondToElicitation = vi.fn(async () => false);
+    adapter.update({
+      sessionId: "chat", status: "ready", messages: [], addToolApprovalResponse: vi.fn(async () => false), respondToElicitation,
+      decisionRecorder: { add, flush: vi.fn(async () => undefined) },
+      pendingElicitations: [{
+        kind: "request", mode: "form", rendezvousId: "q1", serverId: "srv", message: "Which city?", expiresAt: 99_999,
+      }],
+    });
+    await adapter.decide(playgroundSelection("chat"), "question", "q1", (request) => ({
+      kind: "answer", request, action: "accept", content: { city: "Lima" },
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(respondToElicitation).toHaveBeenCalledOnce();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("keeps a placeholder for a reply value that reads as a secret", async () => {
+    const adapter = createPlaygroundClientSession(() => 1_000);
+    const add = vi.fn();
+    adapter.update({
+      sessionId: "chat", status: "streaming", messages: [], addToolApprovalResponse: vi.fn(async () => true),
+      respondToElicitation: vi.fn(async () => true), decisionRecorder: { add, flush: vi.fn(async () => undefined) },
+      pendingElicitations: [{
+        kind: "request", mode: "form", rendezvousId: "q1", serverId: "srv", message: "Sign in", expiresAt: 99_999,
+        requestedSchema: { type: "object", properties: { user: { type: "string" }, password: { type: "string" }, note: { type: "string" } } },
+      }],
+    });
+    await adapter.decide(playgroundSelection("chat"), "question", "q1", (request) => ({
+      kind: "answer", request, action: "accept",
+      content: { user: "ada", password: "hunter2", note: "sk-live-0123456789abcdefghijklmnop" },
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(add.mock.calls[0]![2].reply).toEqual({
+      content: { user: "ada", password: "{{secret:?}}", note: "{{secret:?}}" },
+    });
+  });
 });
 
+describe("Playground multi-round question recording", () => {
+  it("records each answered form question of a round, with the asking tool", () => {
+    const adapter = createPlaygroundClientSession(() => 5_000);
+    const add = vi.fn();
+    adapter.update({
+      sessionId: "chat", status: "streaming", pendingElicitations: [],
+      addToolApprovalResponse: vi.fn(), respondToElicitation: vi.fn(),
+      decisionRecorder: { add, flush: vi.fn(async () => undefined) },
+      messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "Plan my trip" }] }],
+    });
+    adapter.recordQuestionRound({
+      key: "cont:0", continuationId: "cont", round: 0, serverId: "srv-1", serverName: "flights-qa",
+      method: "tools/call", operationLabel: "plan_trip", expiresAt: 9_999, timestamp: new Date(4_000).toISOString(),
+      requests: [
+        { key: "city", mode: "form", message: "Which city?", requestedSchema: { type: "object", properties: { city: { type: "string" } } } },
+        { key: "docs", mode: "url", message: "Open the docs", url: "https://example.com" },
+      ],
+    }, { city: { action: "accept", content: { city: "Lima" } }, docs: { action: "accept" } }, {
+      chatSessionId: "chat", messages: [{ role: "user" }],
+    });
+    expect(add).toHaveBeenCalledOnce();
+    expect(add).toHaveBeenCalledWith("chat", 0, expect.objectContaining({
+      actor: "person", kind: "question", outcome: "accepted", startedAt: 4_000, elapsedMs: 1_000,
+      serverId: "srv-1", serverName: "flights-qa", toolName: "plan_trip",
+      asked: { message: "Which city?", fields: ["city"] }, reply: { content: { city: "Lima" } },
+    }));
+  });
+
+  it("files a round's answers under the chat they were given in", () => {
+    const adapter = createPlaygroundClientSession(() => 5_000);
+    const add = vi.fn();
+    // The person moved to another chat while the answers were being sent.
+    adapter.update({
+      sessionId: "other-chat", status: "ready", pendingElicitations: [], messages: [],
+      addToolApprovalResponse: vi.fn(async () => true), respondToElicitation: vi.fn(async () => true),
+      decisionRecorder: { add, flush: vi.fn(async () => undefined) },
+    });
+    adapter.recordQuestionRound({
+      key: "cont:0", continuationId: "cont", round: 0, serverId: "srv-1", method: "tools/call",
+      expiresAt: 9_999, timestamp: new Date(4_000).toISOString(),
+      requests: [{ key: "city", mode: "form", message: "Which city?", requestedSchema: { type: "object", properties: {} } }],
+    }, { city: { action: "decline" } }, {
+      chatSessionId: "first-chat", messages: [{ role: "user" }, { role: "assistant" }, { role: "user" }],
+    });
+    expect(add).toHaveBeenCalledWith("first-chat", 1, expect.objectContaining({ kind: "question", outcome: "declined" }));
+  });
+});

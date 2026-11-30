@@ -71,6 +71,7 @@ import { logger } from "../../utils/logger.js";
 import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
 import type { AgentStepModel } from "./agent-step/model";
 import type { AgentStepSecrets } from "./agent-step/secrets";
+import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
 export interface UsageSummary {
@@ -157,6 +158,8 @@ export interface StepExecutionState {
   declarationsCaptured?: "complete" | "partial" | "absent";
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
+  /** The decisions channel so far (live); absent where the runner can't see it. */
+  clientDecisionLog?: ClientDecisionLog;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -369,7 +372,7 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  return buildIterationTranscript({
+  const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
@@ -393,6 +396,9 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
+  return state.clientDecisionLog
+    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
+    : transcript;
 }
 
 async function runInteractStep(

@@ -27,6 +27,7 @@ import {
   getChatSessionTraceOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
   listChatSessionsOperation,
   resolveProject,
   searchSessionsOperation,
@@ -393,6 +394,28 @@ export function registerSessionsCommands(program: Command): void {
       // default stays the source of truth for everyone else.
       includeSpans: options.spans === false ? false : undefined,
       includeAppRecording: options.appRecording === true ? true : undefined,
+    })
+  );
+  bindOperation(
+    addProjectOption(
+      sessions
+        .command("propose-case")
+        .description(
+          "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at what was approved, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`."
+        )
+        .requiredOption("--session <sessionId>", "The session to turn into a case")
+        .option(
+          "--prompt <promptIndex>",
+          "Compile only the turn this prompt opened (0-based). Defaults to the whole session."
+        )
+        .option("--title <title>", "The case title. Defaults to the first prompt.")
+    ),
+    proposeEvalCaseOperation,
+    (options: PlatformOptions & { project?: string; session?: string; prompt?: string; title?: string }) => ({
+      session: options.session ?? "",
+      project: options.project,
+      promptIndex: parseIntegerOption(options.prompt, "--prompt", { min: 0 }),
+      title: options.title,
     })
   );
   bindOperation(

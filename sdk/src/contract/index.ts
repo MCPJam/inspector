@@ -736,6 +736,7 @@ export {
   SWARM_FINDING_SIGNAL_LABELS,
   DECISION_LABEL_VOCABULARIES,
   DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION,
   DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION,
   DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION,
   EVAL_VERDICT_DECISION_REASON_LABELS,
@@ -1231,6 +1232,7 @@ export * from "./swarm-finding.js";
 export * from "./eval-lifecycle.js";
 
 export * from "./recorded-app-case.js";
+export * from "./session-case.js";
 export * from "./recorded-app-trace.js";
 export * from "./input-answers.js";
 export * from "./tool-approvals.js";

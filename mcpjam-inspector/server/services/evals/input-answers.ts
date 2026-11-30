@@ -22,6 +22,7 @@ import {
 } from "../../utils/harness/harness-evidence-client.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { activeAgentStepDecider } from "./agent-step/decisions.js";
+import { currentClientDecisionLog, type ClientDecisionLog } from "./client-decisions.js";
 
 /**
  * What an eval answers when a server asks a question: one pure resolver over a
@@ -91,7 +92,10 @@ export function createInputAnswerResolver(
 ): InputAnswerResolver {
   const exchanges: InputExchange[] = [];
   let names: Record<string, string> = {};
-  const activeCalls = new Map<ToolCallScope, PresentQuestion | undefined>();
+  const activeCalls = new Map<
+    ToolCallScope,
+    { present?: PresentQuestion; decisions?: ClientDecisionLog }
+  >();
   const nextAnswerIndex = new WeakMap<ToolCallScope, number>();
 
   function activeCallFor(serverId: string | undefined): ToolCallScope | undefined {
@@ -126,6 +130,7 @@ export function createInputAnswerResolver(
     if (matched && scope?.orderedAnswers) nextAnswerIndex.set(scope, matched.index + 1);
     // A question no saved reply fits goes to the agent step running now, if any.
     const agent = matched || question.mode === "url" ? undefined : activeAgentStepDecider();
+    const askedAt = Date.now();
     const reply = agent
       ? await agent.answer({
           ...(question.serverId !== undefined && { serverId: question.serverId }),
@@ -134,7 +139,8 @@ export function createInputAnswerResolver(
           schema: question.schema,
         })
       : inputAnswerResult(matched?.answer);
-    const present = scope ? activeCalls.get(scope) : questionPresenterScope.getStore();
+    const call = scope ? activeCalls.get(scope) : undefined;
+    const present = scope ? call?.present : questionPresenterScope.getStore();
     if (present && question.mode !== "url" && question.serverId) {
       await present({
         kind: "request",
@@ -156,6 +162,7 @@ export function createInputAnswerResolver(
       action: reply.action,
       ...(reply.content !== undefined && { content: reply.content }),
       ...(matched && { replyIndex: matched.index }),
+      ...(agent && { byAgent: true }),
       ...(!matched && {
         note: question.mode === "url"
           ? "declined, URL questions are unsupported in evals"
@@ -166,6 +173,9 @@ export function createInputAnswerResolver(
     };
     exchanges.push(exchange);
     scope?.record?.(exchange);
+    // The iteration's decisions channel, held with the call when the question
+    // arrived outside its async chain.
+    (call?.decisions ?? currentClientDecisionLog())?.question(exchange, Date.now() - askedAt);
     return reply;
   }
 
@@ -184,7 +194,10 @@ export function createInputAnswerResolver(
     exchanges,
     elicitationCallback,
     async withToolCall(scope, run) {
-      activeCalls.set(scope, questionPresenterScope.getStore());
+      activeCalls.set(scope, {
+        present: questionPresenterScope.getStore(),
+        decisions: currentClientDecisionLog(),
+      });
       try {
         return await run();
       } finally {

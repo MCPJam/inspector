@@ -1,6 +1,8 @@
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { useState } from "react";
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
+import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
+import { createAppStepClock, type PersonAppStep } from "@/lib/app-step-recording";
 import { resolveClientSessionCapabilities } from "@/shared/client-session/capabilities";
 import { buildDecisionReceipt, type DecisionContext } from "@/shared/client-session/decision-receipt";
 import { createClientSession } from "@/shared/client-session/session";
@@ -8,6 +10,8 @@ import type { ClientDecision, PendingItem, SessionView } from "@/shared/client-s
 import { isForwardingApprovalId } from "@/shared/forwarding-approval";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import type { HostedElicitationRequestEvent } from "@/shared/hosted-elicitation";
+import type { MrtrElicitationResponse } from "@/shared/mrtr-continuation";
+import type { HostedMrtrRound } from "@/stores/hosted-mrtr-store";
 import type { UseChatSessionReturn } from "./use-chat-session";
 
 type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingElicitations" |
@@ -24,6 +28,11 @@ type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingEli
     /** Writes kept receipts; called once a turn has ended and been saved. */
     flush(): Promise<void>;
   };
+  /** Set while recording is on: keeps the person's clicks and typing in the chat's apps. */
+  appStepRecorder?: {
+    add(chatSessionId: string, promptIndex: number, step: PersonAppStep): void;
+    flush(): Promise<void>;
+  };
 };
 
 export function createPlaygroundClientSession(now: () => number = Date.now) {
@@ -35,6 +44,21 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
   // question removes it from the pending list.
   const contexts = new Map<string, { chatSessionId: string; promptIndex: number; context: DecisionContext; startedAt: number }>();
   let lastOrder = -1;
+  const appSteps = createAppStepClock(now);
+  // Stable, so passing it to the thread doesn't re-render every message. Each
+  // step lands on the turn the chat is on when the person acts, as a decision does.
+  const appRecorder: RecorderProps = {
+    recordCapable: true,
+    onRecorderReady: ({ toolCallId }) => appSteps.started(toolCallId),
+    onRecorderStep({ toolCallId, toolName, step }) {
+      const recorder = source?.appStepRecorder;
+      if (!recorder || !source?.sessionId) return;
+      const row = appSteps.step(toolCallId, toolName, step);
+      if (!row) return;
+      recorder.add(source.sessionId, currentPromptIndex(source.messages), row);
+      if (isTurnOver(source.status)) void recorder.flush();
+    },
+  };
 
   function view(): SessionView {
     const { sessionId, selectionId } = playgroundSelection(source?.sessionId ?? null, source?.projectId, source?.profileId);
@@ -79,16 +103,19 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     },
     async execute(intent) {
       if (!source) return { ok: false, reason: "stale" };
+      // Only a decision the server or the chat took counts: a refused or
+      // failed one must not leave a receipt behind.
+      let taken: boolean;
       if (intent.kind === "answer") {
-        await source.respondToElicitation({
+        taken = await source.respondToElicitation({
           rendezvousId: intent.request.requestId, action: intent.action, content: intent.content,
         });
       } else if (intent.kind === "decide") {
-        await source.addToolApprovalResponse({ id: intent.request.requestId, approved: intent.approved, reason: intent.reason });
+        taken = await source.addToolApprovalResponse({ id: intent.request.requestId, approved: intent.approved, reason: intent.reason });
       } else {
         return { ok: false, reason: "unsupported" };
       }
-      return { ok: true, outcome: "accepted" };
+      return taken ? { ok: true, outcome: "accepted" } : { ok: false, reason: "lost" };
     },
     onDecided(decision) {
       const captured = contexts.get(decision.id);
@@ -131,18 +158,64 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     await session.dispatch({ ...makeDecision(matches[0]), target: expected, id });
   }
 
+  /**
+   * A server question answered through a suspended multi-round request
+   * (MCP 2026-07-28). Those rounds have their own form host rather than the
+   * question dialog, so the chat reports them here once the answers are sent,
+   * with the chat they were given in.
+   */
+  function recordQuestionRound(
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly Pick<UIMessage, "role">[] },
+  ) {
+    const recorder = source?.decisionRecorder;
+    if (!recorder || !origin.chatSessionId) return;
+    const startedAt = Date.parse(round.timestamp);
+    const decidedAt = now();
+    const promptIndex = currentPromptIndex(origin.messages);
+    for (const request of round.requests) {
+      const response = responses[request.key];
+      if (!response || request.mode !== "form") continue;
+      lastOrder = Math.max(decidedAt, lastOrder + 1);
+      const receipt = buildDecisionReceipt({
+        id: crypto.randomUUID(), order: lastOrder,
+        startedAt: Number.isFinite(startedAt) ? startedAt : decidedAt, decidedAt,
+        decision: {
+          kind: "answer", request: { ownerId: round.serverId, requestId: request.key },
+          action: response.action, ...(response.content && { content: response.content }),
+        },
+        context: {
+          serverId: round.serverId,
+          ...(round.serverName && { serverName: round.serverName }),
+          ...(round.method === "tools/call" && round.operationLabel && { toolName: round.operationLabel }),
+          message: request.message,
+          fields: formFieldNames(request.requestedSchema),
+        },
+      });
+      if (receipt) recorder.add(origin.chatSessionId, promptIndex, receipt);
+    }
+    if (isTurnOver(source?.status)) void recorder.flush();
+  }
+
   return {
     session,
+    recordQuestionRound,
     update(next: ChatSource) {
       source = next;
       // Notes when each request first showed, for the receipt's elapsed time.
       view();
       // The server saves a turn before its stream closes, so a chat that is no
       // longer streaming has a saved turn to write receipts onto.
-      if (isTurnOver(next.status)) void next.decisionRecorder?.flush();
+      if (isTurnOver(next.status)) {
+        void next.decisionRecorder?.flush();
+        void next.appStepRecorder?.flush();
+      }
       for (const listener of listeners) listener();
     },
     decide,
+    /** The thread's recorder bundle: every app in the chat records the person's steps. */
+    appRecorder,
   };
 }
 

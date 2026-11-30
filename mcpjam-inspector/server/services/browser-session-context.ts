@@ -91,6 +91,7 @@ import {
   type LiveBrowserFrame,
 } from "@/shared/browser-live-frame";
 import { logger } from "../utils/logger";
+import { targetWaitMs, waitForApp } from "../utils/browser-harness/app-wait";
 
 /** Cap on the number of `ui/message` follow-ups recorded as a per-step artifact
  *  (the *driven* count is bounded separately by `MAX_WIDGET_FOLLOWUP_TURNS`). */
@@ -935,6 +936,7 @@ export async function createBrowserSessionContext(
     step: ScriptedStep,
     personaTarget?: RunnerBrowserInteractionStep["target"],
     shownText?: string,
+    timeoutMs?: number,
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -946,6 +948,7 @@ export async function createBrowserSessionContext(
       toolCallId,
       step,
       priorWidgetToolCalls,
+      ...(timeoutMs !== undefined && { timeoutMs }),
     });
     if (res.widgetToolCalls.length) {
       priorWidgetCallsByToolCallId.set(toolCallId, [
@@ -1284,7 +1287,7 @@ export async function createBrowserSessionContext(
       toolName: string,
       action: InteractAction,
     ): Promise<WidgetStepOutcome> {
-      const toolCallId = widgetForTool(toolName);
+      const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
       if (!toolCallId) {
         return {
           ok: false,
@@ -1296,6 +1299,9 @@ export async function createBrowserSessionContext(
       return replayWidgetScriptedStep(
         toolCallId,
         interactActionToScriptedStep(action),
+        undefined,
+        undefined,
+        targetWaitMs(waitedMs),
       );
     },
     async evaluateWidgetAssertion(

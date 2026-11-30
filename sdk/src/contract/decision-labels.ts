@@ -369,6 +369,14 @@ export const DECISION_SUMMARY_FALLBACK_NEXT_ACTION =
   "inspect the case trace; no failure category was recorded";
 
 /**
+ * The action for a `left_recording` iteration: it failed after the run met a
+ * question or approval its recorded script didn't cover, so the case, not the
+ * server, is what to look at first.
+ */
+export const DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION =
+  "the run left its recording before it failed; find where in the case trace, then record the case again or add the reply or approval rule it was missing";
+
+/**
  * The action when the recorded verdict and the measured chain DISAGREE.
  *
  * A narrower, and therefore more useful, statement than the fallback above:

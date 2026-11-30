@@ -1,21 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { redactSensitiveValue } from "@mcpjam/sdk";
+import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
+import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { activeAgentStepDecider } from "./agent-step/decisions";
-
-const authoredApprovals = z.array(z.strictObject({
-  serverId: z.string().min(1).max(256),
-  tool: z.string().min(1).max(256),
-  arguments: z.record(z.string(), z.unknown()),
-  action: z.enum(["approve", "deny"]),
-})).max(20).refine((rules) => JSON.stringify(rules).length <= 24_000);
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
@@ -32,24 +26,40 @@ type ApprovalDriver = {
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
 
+/** How the trace names a denial the recording didn't cover. */
+const OFF_RECORDING_SPAN: Record<ApprovalOffRecording, string> = {
+  "no-rule": "no rule fits this call",
+  "over-cap": "past the rule's limit",
+};
+
 export class InvalidModelToolApprovalsError extends Error {
   constructor() {
-    super("The case's saved model tool approvals are invalid.");
+    super("Couldn't run this case because its tool approval rules aren't valid. Fix the rules and run it again.");
   }
 }
 
+/**
+ * Decides the calls the model makes to tools that need approval from the
+ * case's `toolApprovals`, for one iteration: the first rule that fits the
+ * call's tool, server and arguments decides it, until its `times` cap is used
+ * up. A call no rule fits, or past the cap, is denied and marked as leaving
+ * the recording. A case without the field keeps today's behaviour.
+ */
 export function withModelToolApprovals<T>(options: {
   rules: unknown;
   selectedServerIds: readonly string[];
+  /** The suite's name for a connection's server; a rule's `server` matches it. */
+  serverName: (serverId: string) => string | undefined;
   requireToolApproval: boolean;
   browser: Pick<BrowserSessionContext, "performClientAction">;
   onDecision?: (span: EvalTraceSpan) => void;
+  decisions?: ClientDecisionLog;
 }, run: () => T): T {
   if (options.rules === undefined) return run();
-  const parsed = authoredApprovals.safeParse(options.rules);
+  const parsed = toolApprovalsSchema.safeParse(options.rules);
   if (!parsed.success) throw new InvalidModelToolApprovalsError();
+  const ledger = createToolApprovalLedger(parsed.data);
   const requests = new Set<string>();
-  const consumed = new Set<number>();
   const started = Date.now();
   const driver: ApprovalDriver = {
     serverIds: new Set(options.selectedServerIds),
@@ -58,20 +68,21 @@ export function withModelToolApprovals<T>(options: {
       signal?.throwIfAborted();
       if (!invocationId || requests.has(invocationId) || requests.size >= 120) return false;
       requests.add(invocationId);
-      const matches = parsed.data.flatMap((rule, index) =>
-        rule.serverId === serverId && rule.tool === toolName && isDeepStrictEqual(rule.arguments, input)
-          ? [index]
-          : [],
-      );
-      const matchingIndex = matches.length === 1 ? matches[0] : undefined;
-      const rule = matchingIndex !== undefined && !consumed.has(matchingIndex)
-        ? parsed.data[matchingIndex]
+      const server = options.serverName(serverId);
+      const decision = ledger.decide({
+        ...(server !== undefined && { server }),
+        tool: toolName,
+        arguments: input,
+      });
+      // A call no rule fits (not one past its rule's limit) goes to the
+      // running agent step, which decides it only with `canApprove`.
+      const agent = "reason" in decision && decision.reason === "no-rule"
+        ? activeAgentStepDecider()
         : undefined;
-      if (rule && matchingIndex !== undefined) consumed.add(matchingIndex);
-      // A call no rule fits (not one past its rule) goes to the running agent step.
-      const agent = matches.length === 0 ? activeAgentStepDecider() : undefined;
+      const byAgent = agent?.canApprove ? agent : undefined;
 
-      const ms = Date.now() - started;
+      const askedAt = Date.now();
+      const ms = askedAt - started;
       const inspection = z.record(z.string(), z.unknown()).safeParse(input);
       const serialized = inspection.success ? JSON.stringify(inspection.data) : undefined;
       const inspectable = inspection.success && serialized !== undefined &&
@@ -81,9 +92,9 @@ export function withModelToolApprovals<T>(options: {
       const id = randomUUID();
       if (inspectable) {
         try {
-          const expected = agent?.canApprove
-            ? await agent.approve({ serverId, toolName, invocationId, input: inspection.data, signal })
-            : rule?.action === "approve";
+          const expected = byAgent
+            ? await byAgent.approve({ serverId, toolName, invocationId, input: inspection.data, signal })
+            : decision.action === "approve";
           await options.browser.performClientAction({
             control: { kind: "approval", requestId: id, toolName, input: inspection.data },
             expected,
@@ -96,11 +107,17 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
+      // The agent step deciding is part of the case, so it doesn't leave the recording.
+      const offRecording = !byAgent && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
-        name: agent?.canApprove
+        name: byAgent
           ? `Agent step ${approved ? "approved" : "denied"} the call`
-          : approved ? "Saved client approval granted" : "Saved client approval denied",
+          : approved
+            ? "Saved client approval granted"
+            : offRecording
+              ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
+              : "Saved client approval denied",
         category: "step",
         promptIndex,
         serverId,
@@ -108,6 +125,12 @@ export function withModelToolApprovals<T>(options: {
         startMs: ms,
         endMs: Date.now() - started,
       });
+      options.decisions?.approval({
+        ...(server !== undefined && { server }),
+        tool: toolName,
+        approved,
+        ...(offRecording && { offRecording }),
+      }, Date.now() - askedAt);
       return approved;
     },
   };
