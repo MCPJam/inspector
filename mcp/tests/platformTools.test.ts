@@ -1834,6 +1834,17 @@ describe("swarm run launch tools", () => {
     ).toBe(true);
   });
 
+  it("takes a run mode on the eval run tools, from their operations' own input", () => {
+    for (const [name, request] of [
+      ["run_eval_suite", { suite: "s1" }],
+      ["run_eval_case", { suite: "s1", case: "c1" }],
+    ] as const) {
+      const input = registered(name).config.inputSchema as Schema;
+      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(true);
+      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(false);
+    }
+  });
+
   it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
     expect(registered("plan_swarm_run").config.annotations).toMatchObject({
       readOnlyHint: true,

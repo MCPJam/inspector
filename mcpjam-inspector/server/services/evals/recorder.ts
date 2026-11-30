@@ -8,7 +8,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, toolApprovalsSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -600,6 +600,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  mode,
   environmentOverride,
   githubCheckServerOverride,
   toolSnapshot,
@@ -646,6 +647,8 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
+  mode?: EvalRunMode;
   environmentOverride?: {
     servers: string[];
     serverBindings?: Array<{
@@ -819,6 +822,7 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
@@ -1102,9 +1106,15 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
-      const inputAnswers = tc.inputAnswers === undefined
-        ? {}
-        : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) };
+      // The case's replies and approval rules, pinned like the rest of it.
+      const decisionRules = {
+        ...(tc.inputAnswers === undefined
+          ? {}
+          : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) }),
+        ...(tc.toolApprovals === undefined
+          ? {}
+          : { toolApprovals: toolApprovalsSchema.parse(tc.toolApprovals) }),
+      };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1120,7 +1130,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...decisionRules,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1152,7 +1162,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...decisionRules,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1174,7 +1184,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...decisionRules,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,

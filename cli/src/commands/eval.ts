@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -113,10 +113,12 @@ import {
   type SuiteFileFailureStage,
 } from "@mcpjam/sdk";
 import {
+  EVAL_RUN_MODES,
   EVAL_SUITE_SCHEMA_VERSION,
   EVAL_SUITE_SCHEMA_VERSIONS,
   composeSuiteGateWithBaseReport,
   isEvalRunTerminalStatus,
+  type EvalRunMode,
   type EvalSuiteSchemaVersion,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -339,6 +341,14 @@ function selectorField(
   return values.length === 1
     ? { [singular]: values[0]! }
     : { [plural]: values };
+}
+
+/** `--mode`, shared by every command that starts a run. */
+function runModeOption(): Option {
+  return new Option(
+    "--mode <mode>",
+    "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
+  ).choices(EVAL_RUN_MODES);
 }
 
 /**
@@ -3620,6 +3630,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
+    .addOption(runModeOption())
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3724,6 +3735,7 @@ export function registerEvalCommands(program: Command): void {
           minPassRate?: number;
           matchOptions?: string;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3891,6 +3903,7 @@ export function registerEvalCommands(program: Command): void {
                       ...(options.idempotencyKey
                         ? { idempotencyKey: options.idempotencyKey }
                         : {}),
+                      ...(options.mode ? { mode: options.mode } : {}),
                       ...(approvals ? { approvals } : {}),
                       ...composeField(options),
                     },
@@ -3944,6 +3957,7 @@ export function registerEvalCommands(program: Command): void {
                     ...(options.idempotencyKey
                       ? { idempotencyKey: options.idempotencyKey }
                       : {}),
+                    ...(options.mode ? { mode: options.mode } : {}),
                     ...composeField(options),
                   },
                   {
@@ -6371,6 +6385,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry-safety key: repeating the call returns the run it already started"
     )
+    .addOption(runModeOption())
     .option(
       "--compose-client <id-or-name>",
       "Compose a stack to run this case instead of naming a saved environment: the client it runs as. Default is EPHEMERAL."
@@ -6434,6 +6449,7 @@ export function registerEvalCommands(program: Command): void {
           repetitions?: number;
           iterations?: number;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
         },
         command
       ) => {
@@ -6467,6 +6483,7 @@ export function registerEvalCommands(program: Command): void {
                 ...(options.idempotencyKey
                   ? { idempotencyKey: options.idempotencyKey }
                   : {}),
+                ...(options.mode ? { mode: options.mode } : {}),
                 ...composeField(options),
               },
               options,

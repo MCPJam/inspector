@@ -431,6 +431,18 @@ export const CLIENT_DECISION_PREDICATE_KINDS = [
   "approvalDecided",
 ] as const satisfies readonly PredicateType[];
 
+/**
+ * Predicates that grade the model's reply (`finalAssistantMessage`). A run
+ * with no model, such as a frozen run, has no reply for them to read.
+ */
+export const FINAL_MESSAGE_PREDICATE_KINDS = [
+  "responseCloseTo",
+  "responseContains",
+  "responseMatches",
+  "finalAssistantMessageNonEmpty",
+  "noEndingQuestion",
+] as const satisfies readonly PredicateType[];
+
 export function requiresRenderObservations(kind: string): boolean {
   return (RENDER_OBSERVATION_PREDICATE_KINDS as readonly string[]).includes(
     kind
