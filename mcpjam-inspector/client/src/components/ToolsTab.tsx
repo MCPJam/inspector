@@ -997,6 +997,8 @@ export function ToolsTab({
     restoreReplaySelection(descriptor);
     setToolCallRunning(true);
     setError("");
+    // A throw inside handleExecutionResponse comes after it reported the call.
+    let responded = false;
     void executeToolApi(
       descriptor.serverName,
       descriptor.toolName,
@@ -1007,6 +1009,7 @@ export function ToolsTab({
       .then((response) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
         // Carry the claimed generation so a further redirect can replace it safely.
+        responded = true;
         handleExecutionResponse(
           response,
           descriptor.toolName,
@@ -1017,6 +1020,9 @@ export function ToolsTab({
       })
       .catch((error) => {
         if (selectionIdentityRef.current !== replayIdentity) return;
+        if (!responded) {
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
+        }
         setError(
           `Authorization finished, but the tool could not be replayed safely: ${
             error instanceof Error ? error.message : String(error)
@@ -1201,6 +1207,8 @@ export function ToolsTab({
     }
 
     setElicitationLoading(true);
+    // As in executeTool: once handleExecutionResponse runs, the call is reported.
+    let responded = false;
     try {
       const content = normalizeElicitationContent(parameters);
       const payload: ElicitResult =
@@ -1214,6 +1222,7 @@ export function ToolsTab({
       );
       // The resume reads the scope from ITS OWN execution's record, not from
       // any shared state a later execution could have overwritten.
+      responded = true;
       handleExecutionResponse(
         response,
         activeElicitation.toolName,
@@ -1228,6 +1237,9 @@ export function ToolsTab({
         action,
         error: message,
       });
+      if (!responded) {
+        trackToolCallCompleted({ source: "tools_tab", isError: true });
+      }
       setError(message);
     } finally {
       setElicitationLoading(false);

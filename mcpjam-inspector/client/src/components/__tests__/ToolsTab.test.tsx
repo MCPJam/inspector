@@ -1368,5 +1368,74 @@ describe("ToolsTab", () => {
       expect(completedEvents()).toHaveLength(1);
       expect(completedEvents()[0][1]).toMatchObject({ is_error: false });
     });
+
+    it("reports one failed event when answering the elicitation rejects", async () => {
+      mockExecuteToolApi.mockResolvedValue({
+        status: "elicitation_required",
+        executionId: "exec-1",
+        requestId: "req-1",
+        request: { message: "Need input" },
+        timestamp: "2026-01-01T00:00:00Z",
+      });
+      mockRespondToElicitationApi.mockRejectedValue(new Error("resume boom"));
+
+      await runTool("ask-tool");
+      fireEvent.click(await screen.findByTestId("elicitation-accept"));
+
+      await waitFor(() => {
+        expect(screen.getByText("resume boom")).toBeInTheDocument();
+      });
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
+
+    it("reports one failed event when the replay after sign-in rejects", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem(
+        "mcp-scope-step-up-replay-v1",
+        JSON.stringify({
+          version: 1,
+          phase: "ready",
+          operation: {
+            resourceUrl: "https://orders.example/mcp",
+            method: "tools/call",
+            operation: "list_orders",
+          },
+          descriptor: {
+            kind: "tool",
+            surface: "tools",
+            serverName: "test-server",
+            toolName: "list_orders",
+            parameters: {},
+          },
+          returnPath: "/",
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60000,
+        })
+      );
+      mockListTools.mockResolvedValue({
+        tools: [
+          {
+            name: "list_orders",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+      });
+      mockExecuteToolApi.mockRejectedValue(new Error("replay boom"));
+
+      render(
+        <ToolsTab
+          serverConfig={createServerConfig()}
+          serverName="test-server"
+        />
+      );
+
+      await waitFor(() => {
+        expect(document.body.textContent).toContain("replay boom");
+      });
+      expect(mockExecuteToolApi).toHaveBeenCalledTimes(1);
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
   });
 });
