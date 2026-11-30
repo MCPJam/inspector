@@ -149,20 +149,27 @@ export function PlaygroundCompareLayout({
                 title={`${lane.label}: ${label}`}
                 aria-label={lane.label}
                 aria-describedby={descriptionId}
-                className="@container min-w-[5.25rem] justify-start text-xs"
+                className="@container min-w-0 justify-start gap-1 px-1.5 text-xs"
               >
-                {lane.logoSrc && (
-                  <img
-                    src={lane.logoSrc}
-                    alt=""
-                    className="size-4 shrink-0 object-contain"
+                <span className="relative inline-flex size-5 shrink-0 items-center">
+                  {lane.logoSrc && (
+                    <img
+                      src={lane.logoSrc}
+                      alt=""
+                      className="size-4 object-contain"
+                    />
+                  )}
+                  <StatusIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3",
+                      lane.logoSrc &&
+                        "absolute -right-0.5 bottom-0 rounded-full bg-muted",
+                      color,
+                    )}
                   />
-                )}
-                <StatusIcon
-                  aria-hidden
-                  className={cn("size-3", color)}
-                />
-                <span className="truncate">{lane.label}</span>
+                </span>
+                <span className="min-w-0 truncate">{lane.label}</span>
                 <span
                   id={descriptionId}
                   className="sr-only @min-[10rem]:not-sr-only @min-[10rem]:ml-auto"
