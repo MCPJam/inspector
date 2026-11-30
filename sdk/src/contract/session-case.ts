@@ -348,8 +348,13 @@ function compileReplies(
   for (const receipt of questions) {
     const replyAction = action[receipt.outcome as keyof typeof action];
     if (!replyAction) continue;
+    const question = receipt.asked?.message
+      ? `"${receipt.asked.message}"`
+      : "a question";
     if (replyAction === "accept" && !receipt.reply) {
-      notes.push(`The reply to "${receipt.asked?.message ?? "a question"}" wasn't recorded. Add it before saving.`);
+      notes.push(
+        `The reply to ${question} wasn't recorded. Add it before saving.`
+      );
       continue;
     }
     // Message text only tells apart two questions from the same tool, and
@@ -363,7 +368,25 @@ function compileReplies(
       action: replyAction,
       ...(replyAction === "accept" && receipt.reply && { content: receipt.reply.content }),
     };
-    if (!answers.some((existing) => JSON.stringify(existing) === JSON.stringify(answer))) answers.push(answer);
+    if (
+      !answers.some(
+        (existing) => JSON.stringify(existing) === JSON.stringify(answer)
+      )
+    ) {
+      answers.push(answer);
+      // The recorder keeps back a reply value that reads as a secret, as it
+      // does typing in an app.
+      const secrets = Object.values(answer.content ?? {})
+        .flatMap((value) => (Array.isArray(value) ? value : [value]))
+        .filter(
+          (value) => typeof value === "string" && value.includes(UNNAMED_SECRET)
+        ).length;
+      if (secrets) {
+        notes.push(
+          `${secrets === 1 ? "A value" : `${secrets} values`} in the reply to ${question} ${secrets === 1 ? "was" : "were"} recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.`
+        );
+      }
+    }
     const asked = receipt.asked && stablePart(receipt.asked.message);
     if (asked && !proposals.some((p) => "messageContains" in p && p.messageContains === asked)) {
       proposals.push({

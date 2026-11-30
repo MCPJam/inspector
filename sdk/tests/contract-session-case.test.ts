@@ -334,6 +334,67 @@ describe("typing recorded as a secret", () => {
   });
 });
 
+describe("a reply recorded as a secret", () => {
+  it("keeps the placeholder in the saved reply and asks the author to name the secret", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages,
+      soleServer: "flights",
+      receipts: [
+        receipt(1, {
+          serverName: "flights",
+          toolName: "book_flight",
+          invocationId: "call-book",
+          asked: {
+            message: "Confirm with your loyalty PIN",
+            fields: ["pin", "codes", "seat"],
+          },
+          reply: {
+            content: {
+              pin: "{{secret:?}}",
+              codes: ["{{secret:?}}", "A1"],
+              seat: "1A",
+            },
+          },
+        }),
+      ],
+    });
+    expect(result.case.inputAnswers).toEqual([
+      {
+        server: "flights",
+        tool: "book_flight",
+        action: "accept",
+        content: {
+          pin: "{{secret:?}}",
+          codes: ["{{secret:?}}", "A1"],
+          seat: "1A",
+        },
+      },
+    ]);
+    expect(result.notes).toEqual([
+      '2 values in the reply to "Confirm with your loyalty PIN" were recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.',
+    ]);
+  });
+
+  it('says "a question" when the question itself wasn\'t recorded', () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages,
+      soleServer: "flights",
+      receipts: [
+        receipt(1, {
+          serverName: "flights",
+          toolName: "book_flight",
+          reply: { content: { pin: "{{secret:?}}" } },
+        }),
+      ],
+    });
+    expect(result.notes).toEqual([
+      "A value in the reply to a question was recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.",
+    ]);
+  });
+});
+
 describe("stablePart", () => {
   it("keeps the words before the first that carries a number", () => {
     expect(stablePart("Which city? (ref 81)")).toBe("Which city?");
