@@ -645,9 +645,7 @@ export function ServerConnectionHandoff() {
             </>
           ) : (
             <div className="space-y-3 text-sm text-foreground/80">
-              <p>
-                You don’t have a project yet. Create one for this connection.
-              </p>
+              <p>Create a project to continue.</p>
               <p className="break-words">
                 If authorization is needed, you’ll review what MCPJam is asking
                 to access on {serverName} and decide whether to allow it.
