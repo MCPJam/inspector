@@ -813,6 +813,21 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     expect(fixture.tasks()).toHaveLength(0);
   });
 
+  it("still fails a task payload labelled complete: it is not a valid tool result", async () => {
+    // Not a flat task any more (it says "complete"), but with no content it
+    // is not a CallToolResult either, and the client cannot read it.
+    const fixture = await serve(quickPhases(), {
+      misbehave: { createResultType: "complete" },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-result-type-discipline"]),
+      "tasks-result-type-discipline",
+    );
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toMatch(/^task-eligible tools\/call failed: /);
+  });
+
   it("still fails an undeclared call that gets a real CreateTaskResult", async () => {
     const fixture = await serve(quickPhases(), {
       misbehave: { createTaskForUndeclaredCall: true },
