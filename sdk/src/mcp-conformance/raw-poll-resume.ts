@@ -12,8 +12,8 @@ export interface PolledStreamResume {
   gotResponse: boolean;
   /** The probe deadline interrupted a call-back GET. */
   timedOut?: boolean;
-  /** The final call-back failed before an HTTP response arrived. */
-  requestError?: string;
+  /** Why the final reconnect attempt failed. */
+  reconnectError?: string;
   /** A resumed body failed while the stream grader was reading it. */
   bodyError?: string;
   /**
@@ -58,8 +58,8 @@ export function pollingOutcome(
 } {
   const unread = streams.flatMap(({ index, response }) => {
     const resumed = response.resumed;
-    const message = resumed?.requestError !== undefined
-      ? `Could not reconnect to the SSE stream: ${resumed.requestError}`
+    const message = resumed?.reconnectError !== undefined
+      ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
       : unreadPolledAnswerMessage(resumed);
     return message === undefined ? [] : [{ index, message }];
   });
@@ -312,7 +312,7 @@ export async function resumePolledStream(
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
   let timedOut = false;
-  let requestError: string | undefined;
+  let reconnectError: string | undefined;
   let bodyError: string | undefined;
   let failures = 0;
   let answer: CallBack | undefined;
@@ -363,7 +363,7 @@ export async function resumePolledStream(
       isAnswer,
       options.inspectAllMessages === true
     );
-    requestError = callBack.requestError;
+    reconnectError = callBack.requestError;
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
     bodyError ??= callBack.bodyError;
@@ -392,6 +392,7 @@ export async function resumePolledStream(
       failures = 0;
       continue;
     }
+    if (typeof callBack.status === "number") reconnectError = `HTTP ${callBack.status}`;
     failures += 1;
     if (failures >= RESUME_MAX_FAILED_ATTEMPTS) break;
   }
@@ -423,7 +424,7 @@ export async function resumePolledStream(
       lastEventId,
       gotResponse: answer !== undefined,
       ...(timedOut ? { timedOut } : {}),
-      ...(requestError !== undefined ? { requestError } : {}),
+      ...(reconnectError !== undefined ? { reconnectError } : {}),
       ...(bodyError !== undefined ? { bodyError } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },

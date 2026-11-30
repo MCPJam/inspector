@@ -346,17 +346,19 @@ describe("Functional SSE Streams validates all messages", () => {
     "grades the final polling attempt after a connection reset on %s",
     async (version) => {
       const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
-      for (const recovery of ["reset", "reply", "clean close"]) {
+      for (const recovery of ["reset", "HTTP 500", "HTTP 405", "reply", "clean close"]) {
         let attempts = 0;
         const result = await run(["poll"], version, () => {
           if (++attempts === 1 || recovery === "reset") throw new Error("connection reset");
+          if (recovery === "HTTP 500") return new Response(null, { status: 500 });
+          if (recovery === "HTTP 405") return new Response(null, { status: 405 });
           return sse(recovery === "reply" ? [reply] : []);
         });
         expect(attempts).toBe(2);
-        if (recovery === "reset") {
+        if (recovery === "reset" || recovery === "HTTP 500") {
           expect(result).toMatchObject({
             status: "skipped", skipReason: "could-not-run",
-            error: { message: expect.stringContaining("connection reset") },
+            error: { message: expect.stringContaining(recovery === "reset" ? "connection reset" : "HTTP 500") },
             details: { unreadStreams: [0] },
           });
         } else {
