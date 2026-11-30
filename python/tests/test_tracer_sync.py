@@ -47,12 +47,17 @@ def test_sync_execute_calls_the_sync_runner_at_concurrency_5_while_callbacks_arr
         outcome: dict[str, Any] = {}
 
         def run(outcome: dict[str, Any] = outcome, label: str = f"sync-{attempt}") -> None:
-            outcome["value"] = _run_once(fixtures, label)
+            try:
+                outcome["value"] = _run_once(fixtures, label)
+            except BaseException as error:  # noqa: BLE001 - re-raised on the test's thread below
+                outcome["error"] = error
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
         thread.join(60)
         assert not thread.is_alive(), f"run {attempt + 1} of {runs} hung for 60 s"
+        if "error" in outcome:
+            raise outcome["error"]
         result, selected = outcome["value"]
         assert result["aggregate"]["successes"] == 5, result["aggregate"]
         assert selected == 5
