@@ -167,6 +167,7 @@ export class RpcConnection {
       return;
     }
     const rawId = isRecord(decoded) ? decoded.id : undefined;
+    if (rawId === null && !("method" in (decoded as Json))) return; // an error reply to a bad line; answering it could loop
     if (
       !isRecord(decoded) ||
       decoded.jsonrpc !== "2.0" ||
