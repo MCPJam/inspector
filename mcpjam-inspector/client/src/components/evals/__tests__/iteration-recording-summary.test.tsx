@@ -130,7 +130,7 @@ describe("IterationRecordingSummary", () => {
       "Left the recording at step 2 by declining “Seat preference?”",
     );
     expect(notice).toHaveTextContent(
-      "No saved reply fits this question, so the run declined it. The iteration then failed, so pass rates and gates leave it out.",
+      "No saved reply fits this question, so the run declined it. This iteration failed and is left out of pass rates and gates.",
     );
     const more = screen.getByText("Also off the recording").parentElement!;
     expect(within(more).getByText("Denied book_flight on flights-mcp at step 2")).toBeTruthy();
