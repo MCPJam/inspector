@@ -16,12 +16,23 @@ import { logger } from "./logger.js";
  * (request flow + background eval task closures) and is never returned to
  * the API caller.
  */
+import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { ConvexHttpClient } from "convex/browser";
 import {
   AuthKitVerificationError,
   verifyAuthKitToken,
 } from "../services/authkit-jwt.js";
+import {
+  bindGrant,
+  exchangeForApprovedAction,
+  requestBackgroundGrant,
+  startGrantBearer,
+  type BackgroundRunKind,
+  type GrantBearer,
+  type GrantSubject,
+} from "../services/run-tokens.js";
+import { isTokenExchangeEnabled } from "../services/token-exchange.js";
 import {
   ErrorCode,
   WebRouteError,
@@ -31,6 +42,7 @@ import {
 import {
   agentAttributionCacheKey,
   agentAttributionHeaders,
+  resolveAgentSurface,
   stableAgentAttribution,
   volatileAgentAttribution,
   type AgentAttribution,
@@ -303,12 +315,123 @@ export function getConvexBearerThunkForRequest(
   return async () => bearer;
 }
 
-/** Authorize detached work while the browser token is still valid. */
+/** The run a background bearer is for: its kind, and an id for the logs. */
+export type BackgroundRun = { kind: BackgroundRunKind; id?: string };
+
+/**
+ * The caller's own credential, when it can make a background grant: an `sk_`
+ * key, or a first-party browser session, whose revocation the backend checks
+ * on every renewal. Agents, bots and tokens for the MCP resource resolve
+ * their bearer as before.
+ */
+async function grantSubjectOf(
+  c: Context,
+): Promise<{ subject: GrantSubject; sessionId?: string } | undefined> {
+  const header = c.req.header("authorization");
+  const bearer = header?.startsWith("Bearer ") ? header.slice(7) : "";
+  const surface = resolveAgentSurface(c);
+  if (c.get("authMethod") === "workos_api_key") {
+    return bearer.startsWith("sk_")
+      ? { subject: { type: "api_key", key: bearer, surface } }
+      : undefined;
+  }
+  if (c.get("authMethod") !== "authkit_jwt" || !bearer) return undefined;
+  let sessionId: string | undefined;
+  try {
+    sessionId = (await verifyAuthKitToken(bearer)).sid;
+  } catch (error) {
+    // Not a first-party session; the path below decides what it may do.
+    if (error instanceof AuthKitVerificationError) return undefined;
+    throw error;
+  }
+  if (!sessionId) return undefined;
+  assertSessionServable(sessionId, { requireFresh: false, path: c.req.path });
+  return { subject: { type: "session", bearer, surface }, sessionId };
+}
+
+async function grantForRequest(
+  c: Context,
+  projectId: string,
+  run: BackgroundRun,
+): Promise<{ grant: GrantBearer; sessionId?: string } | undefined> {
+  if (!HOSTED_MODE || !isTokenExchangeEnabled() || c.get("guestId")) return;
+  const held = await grantSubjectOf(c);
+  if (!held) return undefined;
+  let answer: Awaited<ReturnType<typeof requestBackgroundGrant>>;
+  try {
+    answer = await requestBackgroundGrant(held.subject, {
+      kind: run.kind,
+      runId: run.id ?? randomUUID(),
+      projectId,
+    });
+  } catch (error) {
+    throw new WebRouteError(
+      502,
+      ErrorCode.SERVER_UNREACHABLE,
+      `Background authorization failed: ${parseErrorMessage(error)}`,
+    );
+  }
+  if (answer.kind === "unsupported") {
+    logger.info("Backend has no background grants; delegating as before", {
+      event: "auth.background_grant_unsupported",
+      status: answer.status,
+    });
+    return undefined;
+  }
+  if (answer.kind === "refused") {
+    throw new WebRouteError(
+      answer.status,
+      answer.status === 401 ? ErrorCode.UNAUTHORIZED : ErrorCode.FORBIDDEN,
+      answer.message ??
+        "Cannot authorize background execution for this project",
+    );
+  }
+  return { grant: startGrantBearer(answer.grant), sessionId: held.sessionId };
+}
+
+/**
+ * A background grant for work this request leaves running
+ * (`services/run-tokens.ts`), or undefined where none applies: the switch
+ * `MCPJAM_TOKEN_EXCHANGE` is off, the deployment isn't hosted, the caller is
+ * a guest or holds a credential grants don't take, or the backend has no
+ * grants yet. The run ends it with `release()`. Call while the request lives.
+ */
+export async function getBackgroundGrantForRequest(
+  c: Context,
+  projectId: string,
+  run: BackgroundRun,
+): Promise<GrantBearer | undefined> {
+  return (await grantForRequest(c, projectId, run))?.grant;
+}
+
+/**
+ * Authorize detached work while the browser token is still valid. With
+ * `run`, a background grant replaces delegation where one applies, and
+ * `releaseRunBearer` on the returned thunk ends it.
+ */
 export async function getBackgroundRunBearerForRequest(
   c: Context,
   projectId: string,
-  options: { requireFreshSessionOnUse?: boolean; allowOriginalBearerOnMintFailure?: boolean } = {},
+  options: {
+    requireFreshSessionOnUse?: boolean;
+    allowOriginalBearerOnMintFailure?: boolean;
+    run?: BackgroundRun;
+  } = {},
 ): Promise<() => Promise<string>> {
+  const granted = options.run
+    ? await grantForRequest(c, projectId, options.run)
+    : undefined;
+  if (granted) {
+    const { grant, sessionId } = granted;
+    const path = c.req.path;
+    return bindGrant(async () => {
+      // The backend checks the session at each renewal; this keeps the
+      // per-use check a delegated run has.
+      if (options.requireFreshSessionOnUse && sessionId)
+        assertSessionServable(sessionId, { requireFresh: true, path });
+      return grant.current();
+    }, grant);
+  }
   if (usesDelegatedToken(c) || c.get("guestId")) {
     return getConvexBearerThunkForRequest(c);
   }
@@ -419,6 +542,28 @@ export async function getConvexBearerForApprovedAction(
 ): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
+  }
+  // An `sk_` key the backend exchanges (`MCPJAM_TOKEN_EXCHANGE`): once more,
+  // uncached, so the token names this action.
+  const key = assertBearerToken(c);
+  if (
+    isTokenExchangeEnabled() &&
+    c.get("authMethod") === "workos_api_key" &&
+    key.startsWith("sk_")
+  ) {
+    const { surface, requestId } = volatileAgentAttribution(c, agentActionId);
+    const answer = await exchangeForApprovedAction(key, surface, {
+      agentActionId,
+      ...(requestId ? { requestId } : {}),
+    });
+    if (answer.kind === "exchanged") return answer.token;
+    if (answer.kind === "refused") {
+      throw new WebRouteError(
+        answer.status,
+        answer.status === 401 ? ErrorCode.UNAUTHORIZED : ErrorCode.FORBIDDEN,
+        answer.message ?? "API key exchange refused",
+      );
+    }
   }
   const { workosUserId, organizationId } = delegationContext(c);
   const minted = await mintDelegatedToken(

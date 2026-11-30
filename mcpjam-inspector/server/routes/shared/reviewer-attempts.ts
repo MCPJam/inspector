@@ -11,6 +11,11 @@ import { ErrorCode, WebRouteError } from "../web/errors.js";
 import { authorizeServerAs, callerContextFromHono } from "../web/auth.js";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
 import { logger } from "../../utils/logger.js";
+import {
+  bindRelease,
+  callerContextForRun,
+  releaseRunBearer,
+} from "../../services/run-tokens.js";
 import type { ReadinessReviewerAccount } from "../../services/readiness/reviewer-path.js";
 import {
   readinessMcpHeaders,
@@ -161,8 +166,10 @@ export async function authorizedReviewerAccount(
 /**
  * How a run authorizes the reviewer account its sign-in connects, minutes
  * after the request that started it ended: a background credential that is
- * re-minted near expiry, and the caller as the request named it. Without one
- * (a self-hosted node), the request's own bearer, for as long as it lasts.
+ * re-minted near expiry (or a grant that renews), and the caller as the
+ * request named it. Without one (a self-hosted node), the request's own
+ * bearer, for as long as it lasts. The run ends a grant with
+ * `releaseRunBearer` on the authorizer.
  */
 export async function reviewerAuthorizerFor(
   c: Context,
@@ -170,20 +177,25 @@ export async function reviewerAuthorizerFor(
   projectId: string,
   serverId: string,
 ): Promise<(accountId: string) => Promise<ReadinessReviewerAccount>> {
-  const caller = callerContextFromHono(c);
   let bearer: () => Promise<string>;
   try {
-    bearer = await getBackgroundRunBearerForRequest(c, projectId);
+    bearer = await getBackgroundRunBearerForRequest(c, projectId, {
+      run: { kind: "reviewer_attempt" },
+    });
   } catch (error) {
     logger.warn("[readiness] no background credential for the reviewer account", {
       detail: error instanceof Error ? error.message : String(error),
     });
     bearer = async () => token;
   }
-  return (accountId) =>
-    authorizedReviewerAccount(accountId, async (connectionId) =>
-      authorizeServerAs({ caller }, await bearer(), projectId, serverId, {
-        connectionId,
-      }),
-    );
+  const caller = callerContextForRun(callerContextFromHono(c), bearer);
+  return bindRelease(
+    (accountId: string) =>
+      authorizedReviewerAccount(accountId, async (connectionId) =>
+        authorizeServerAs({ caller }, await bearer(), projectId, serverId, {
+          connectionId,
+        }),
+      ),
+    () => releaseRunBearer(bearer),
+  );
 }

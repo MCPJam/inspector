@@ -238,7 +238,14 @@ import {
   assembleStepResults,
   type EvalStepReplay,
 } from "@/shared/eval-step-replay";
-import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import {
+  getBackgroundGrantForRequest,
+  getConvexBearerForRequest,
+} from "../../utils/v1-convex-token.js";
+import {
+  callerContextForRun,
+  type GrantBearer,
+} from "../../services/run-tokens.js";
 import {
   measureTraceBytes,
   recordEvalIterationRead,
@@ -4303,7 +4310,28 @@ interface LaunchedEvalRun {
  * group holds one slot across N siblings and must release it only after the
  * last of them settles, however each of them ended.
  */
-async function launchEvalRun(params: {
+const EVAL_RUN = { kind: "eval_run" } as const;
+
+/**
+ * A grant (`MCPJAM_TOKEN_EXCHANGE`) renews for as long as the run lasts, and
+ * the run ends it when it settles. Without one the run keeps the request's
+ * token, as before. A launch that throws ends its grant here.
+ */
+async function launchEvalRun(
+  params: Parameters<typeof launchEvalRunWith>[0] & {
+    background: () => Promise<GrantBearer | undefined>;
+  },
+): Promise<LaunchedEvalRun> {
+  const grant = await params.background();
+  try {
+    return await launchEvalRunWith({ ...params, grant });
+  } catch (error) {
+    void grant?.release();
+    throw error;
+  }
+}
+
+async function launchEvalRunWith(params: {
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
@@ -4349,10 +4377,14 @@ async function launchEvalRun(params: {
    */
   launchContext?: LaunchContext;
   onSettled: () => void;
+  /** The run's background grant, if it has one (see `launchEvalRun`). */
+  grant?: GrantBearer;
 }): Promise<LaunchedEvalRun> {
+  const { grant } = params;
+  const runBearer = grant ?? params.convexAuthToken;
+  const callerContext = callerContextForRun(params.callerContext, grant);
   const {
     projectId,
-    convexAuthToken,
     body,
     suiteRerun,
     environmentId,
@@ -4394,7 +4426,7 @@ async function launchEvalRun(params: {
     serverId,
     connectionId: accountId,
   }));
-  const { convexClient } = createConvexClients(convexAuthToken);
+  const { convexClient } = createConvexClients(runBearer);
   const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
@@ -4406,8 +4438,8 @@ async function launchEvalRun(params: {
       })
     : null;
   const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
-    params.callerContext,
-    convexAuthToken,
+    callerContext,
+    runBearer,
     projectId,
     serverIds,
     hostPins?.timeoutMs ?? WEB_CALL_TIMEOUT_MS,
@@ -4481,7 +4513,7 @@ async function launchEvalRun(params: {
         evalAccounts: { plan, requested: runAccounts, managerForCase: groups.forCase },
       } : {}),
       suiteRerun,
-      convexAuthToken,
+      convexAuthToken: runBearer,
       // STAMPED, and deliberately unchanged. Everything that reaches this
       // route is an API call, whatever it calls itself; `launchContext` below
       // carries the caller's own claim as a separate, clearly-labelled field.
@@ -4502,11 +4534,12 @@ async function launchEvalRun(params: {
   // manager are settled either way.
   detachPreparedEvalRun({
     prepared,
-    convexAuthToken,
+    convexAuthToken: runBearer,
     logPrefix: "[v1 evals]",
     logContext: { projectId },
     cleanup: () => {
       onSettled();
+      void grant?.release();
       return close();
     },
   });
@@ -4837,6 +4870,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
       projectId,
       convexAuthToken,
       vocabulary: vocabularyOf(c),
+      background: () => getBackgroundGrantForRequest(c, projectId, EVAL_RUN),
       hostConfig: runHostConfig,
       hostAttachments,
       launchContext: readLaunchContext(c),
@@ -5240,6 +5274,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
         projectId,
         convexAuthToken,
         vocabulary: vocabularyOf(c),
+        background: () => getBackgroundGrantForRequest(c, projectId, EVAL_RUN),
         hostConfig,
         launchContext,
         body: {
@@ -6145,6 +6180,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
       projectId,
       convexAuthToken: token,
       vocabulary: vocabularyOf(c),
+      background: () => getBackgroundGrantForRequest(c, projectId, EVAL_RUN),
       hostConfig: runHostConfig,
       launchContext: readLaunchContext(c),
       body: {
@@ -8187,6 +8223,7 @@ evals.post(
         projectId,
         convexAuthToken: token,
         vocabulary: vocabularyOf(c),
+        background: () => getBackgroundGrantForRequest(c, projectId, EVAL_RUN),
         launchContext,
         body: {
           ...armBodyBase,
@@ -8219,6 +8256,7 @@ evals.post(
         projectId,
         convexAuthToken: token,
         vocabulary: vocabularyOf(c),
+        background: () => getBackgroundGrantForRequest(c, projectId, EVAL_RUN),
         launchContext,
         body: {
           ...armBodyBase,

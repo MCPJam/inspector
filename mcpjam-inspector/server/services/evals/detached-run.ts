@@ -3,6 +3,7 @@ import { createConvexClient } from "./route-helpers.js";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 import { shouldSkipExecution } from "../../routes/shared/evals.js";
 import { serverDrain } from "../lifecycle/drain.js";
+import { bearerForCleanup, type RunBearer } from "../../utils/run-bearer.js";
 
 type DetachableEvalRun = {
   suiteId: string;
@@ -60,7 +61,8 @@ function formatBackgroundFailureNote(error: unknown): string {
 
 export function detachPreparedEvalRun(args: {
   prepared: DetachableEvalRun;
-  convexAuthToken: string;
+  /** Read when the run fails, so a renewing bearer's last token is used. */
+  convexAuthToken: RunBearer;
   logPrefix: string;
   logContext: Record<string, unknown>;
   cleanup?: () => Promise<void> | void;
@@ -89,7 +91,12 @@ export function detachPreparedEvalRun(args: {
         runId: prepared.runId,
       });
 
-      if (await isRunAlreadyTerminal(convexAuthToken, prepared.runId)) {
+      if (
+        await isRunAlreadyTerminal(
+          bearerForCleanup(convexAuthToken),
+          prepared.runId,
+        )
+      ) {
         return;
       }
 
