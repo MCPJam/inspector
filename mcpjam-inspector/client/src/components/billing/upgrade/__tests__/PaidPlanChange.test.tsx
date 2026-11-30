@@ -83,6 +83,7 @@ describe("PaidPlanChange", () => {
       expect.objectContaining({
         prorationDate: preview.prorationDate,
         expectedAmountDueCents: 13_200,
+        attemptId: expect.any(String),
         paymentMethodId: undefined,
       }),
     );

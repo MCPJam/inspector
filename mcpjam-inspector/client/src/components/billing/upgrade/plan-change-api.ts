@@ -48,6 +48,8 @@ export const confirmPlanChange = makeFunctionReference<
   PlanTarget & {
     prorationDate: number;
     expectedAmountDueCents: number;
+    /** One per Confirm press; the backend's Stripe idempotency key. */
+    attemptId: string;
     paymentMethodId?: string;
   },
   PlanChangeConfirmResult

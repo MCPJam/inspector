@@ -154,6 +154,7 @@ export function PaidPlanChange(props: {
         ...target,
         prorationDate: state.prorationDate,
         expectedAmountDueCents: state.amountDueCents,
+        attemptId: crypto.randomUUID(),
         paymentMethodId,
       });
       if (result.status === "paid") return props.onPaid();
