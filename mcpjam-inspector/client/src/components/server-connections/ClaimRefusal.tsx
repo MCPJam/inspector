@@ -37,7 +37,7 @@ export function ClaimRefusal({
           <h1 className="text-2xl font-semibold tracking-tight">
             Sign in to finish connecting
           </h1>
-          <p className="break-words text-sm text-muted-foreground">
+          <p className="break-words text-sm text-foreground/80">
             {owner
               ? `This connection request was created by ${owner}. Sign in to that account to continue.`
               : "This connection request was created by an MCPJam account. Sign in to continue."}
@@ -50,7 +50,7 @@ export function ClaimRefusal({
           />
           <div className="space-y-1">
             <p className="font-medium">Signing in does not grant server access.</p>
-            <p className="text-muted-foreground">
+            <p className="text-foreground/80">
               You’ll review the connection after signing in.
             </p>
           </div>
@@ -64,7 +64,7 @@ export function ClaimRefusal({
         >
           {busy ? "Opening sign-in…" : "Sign in to MCPJam"}
         </Button>
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-xs text-foreground/80">
           Your connection link is still valid.
         </p>
       </Shell>
@@ -77,7 +77,7 @@ export function ClaimRefusal({
         <h1 className="text-2xl font-semibold tracking-tight">
           This link belongs to a different account
         </h1>
-        <p className="break-words text-sm text-muted-foreground">
+        <p className="break-words text-sm text-foreground/80">
           {signedInAs ? (
             <>
               You are signed in as{" "}
@@ -94,12 +94,12 @@ export function ClaimRefusal({
             mismatch is almost always "the browser and the terminal are logged
             into different accounts", and `whoami` is the one command that
             settles it. */}
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-foreground/80">
           If you started this from the MCPJam CLI, that is the account it is
           logged into. <code className="font-mono text-xs">mcpjam whoami</code>{" "}
           will confirm which.
         </p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-foreground/80">
           This link is still valid. Switch accounts and open it again.
         </p>
       </div>

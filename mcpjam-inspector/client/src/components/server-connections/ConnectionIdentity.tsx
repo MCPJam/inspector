@@ -27,7 +27,7 @@ export function ConnectionIdentity({
             : `Connect ${name ?? "a server"} to MCPJam`}
         </h1>
         {!state.isGuestOwner && email && (
-          <div className="flex items-start gap-2 text-sm text-muted-foreground">
+          <div className="flex items-start gap-2 text-sm text-foreground/80">
             <UserRound className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p className="min-w-0 break-words">
               Signed in to MCPJam as{" "}
@@ -36,17 +36,17 @@ export function ConnectionIdentity({
           </div>
         )}
         {state.isGuestOwner && (
-          <p className="text-sm text-muted-foreground">Guest connection</p>
+          <p className="text-sm text-foreground/80">Guest connection</p>
         )}
       </div>
       <div className="space-y-2 rounded-lg border p-4">
-        <p className="text-xs text-muted-foreground">MCP server</p>
+        <p className="text-xs text-foreground/80">MCP server</p>
         <p className="break-words text-sm font-medium">{name ?? "MCP server"}</p>
-        <p className="break-all font-mono text-xs text-muted-foreground">
+        <p className="break-all font-mono text-xs text-foreground/80">
           {state.displayUrl}
         </p>
         {state.hasQuery && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-foreground/80">
             Query values are hidden because they may contain credentials.
           </p>
         )}

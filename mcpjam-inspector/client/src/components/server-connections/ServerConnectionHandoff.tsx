@@ -488,7 +488,7 @@ export function ServerConnectionHandoff() {
               : "This link cannot be used"}
         </h1>
         {usedLink ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-foreground/80">
             Connection links only work in the browser that first opened them.
             Create a new link from the CLI to connect again.
           </p>
@@ -517,7 +517,7 @@ export function ServerConnectionHandoff() {
       <Shell>
         <div className="flex items-center gap-3">
           <Spinner />
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-foreground/80">
             Opening this connection request…
           </span>
         </div>
@@ -538,7 +538,7 @@ export function ServerConnectionHandoff() {
       {isWaitingHandoffStatus(state.status) && (
         <div className="flex items-center gap-3">
           <Spinner />
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-foreground/80">
             {state.status === "discovering"
               ? "Checking what this server requires…"
               : state.status === "authorizing"
@@ -552,7 +552,7 @@ export function ServerConnectionHandoff() {
         <div className="space-y-3">
           <div className="space-y-1">
             <h2 className="text-sm font-medium">MCPJam project</h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-foreground/80">
               {state.projects.length
                 ? "Choose where MCPJam will save this connection."
                 : "You don’t have a project yet. Create one for this connection."}
@@ -606,7 +606,7 @@ export function ServerConnectionHandoff() {
               </p>
             </div>
           )}
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-foreground/80">
             MCPJam will save this connection in your selected project. Next,
             review and approve access on the server’s own authorization page.
           </p>
@@ -614,7 +614,7 @@ export function ServerConnectionHandoff() {
             <summary className="cursor-pointer font-medium">
               What am I allowing?
             </summary>
-            <p className="pt-2 text-muted-foreground">
+            <p className="pt-2 text-foreground/80">
               Continuing opens the server’s sign-in and permission review.
               Approve access there only if you agree. You’ll return to MCPJam
               after authorization.
@@ -636,7 +636,7 @@ export function ServerConnectionHandoff() {
             </span>
             <ArrowUpRight className="shrink-0" aria-hidden="true" />
           </Button>
-          <p className="flex items-start justify-center gap-1.5 text-xs text-muted-foreground">
+          <p className="flex items-start justify-center gap-1.5 text-xs text-foreground/80">
             <LockKeyhole className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
             Access is approved on the server’s authorization page.
           </p>
@@ -661,7 +661,7 @@ export function ServerConnectionHandoff() {
               status: offering "try again" for a refusal that will never clear
               is worse than offering nothing. */}
           {state.errorRetryable === true && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground/80">
               Starting a new request from where you began may work.
             </p>
           )}
@@ -673,7 +673,7 @@ export function ServerConnectionHandoff() {
           type="button"
           variant="ghost"
           disabled={busy}
-          className="w-full text-muted-foreground"
+          className="w-full text-foreground/80"
           onClick={() => void cancel()}
         >
           Cancel this request
