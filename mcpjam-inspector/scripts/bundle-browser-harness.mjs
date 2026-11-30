@@ -85,11 +85,16 @@ try {
   ]);
   const controlsScript = controls.outputFiles.find((file) => file.path.endsWith(".js"))?.text;
   if (!controlsScript) throw new Error("Client controls JavaScript output missing");
-  const controlsCss = controls.outputFiles.find((file) => file.path.endsWith(".css"))?.text;
-  const controlBundle = controlsCss
-    ? `(function(){const style=document.createElement("style");style.textContent=${JSON.stringify(controlsCss)};document.head.appendChild(style);})();
-${controlsScript}`
-    : controlsScript;
+  const controlsCss = controls.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
+  const controlStyles = await postcss([
+    tailwind({ base: inspectorRoot, optimize: false }),
+  ]).process(
+    `${readFileSync(resolve(clientSrc, "index.css"), "utf8")}
+${controlsCss}`,
+    { from: resolve(clientSrc, "index.css") },
+  );
+  const controlBundle = `(function(){const style=document.createElement("style");style.textContent=${JSON.stringify(controlStyles.css)};document.head.appendChild(style);})();
+${controlsScript}`;
 
   const script = result.outputFiles.find((file) =>
     file.path.endsWith(".js"),

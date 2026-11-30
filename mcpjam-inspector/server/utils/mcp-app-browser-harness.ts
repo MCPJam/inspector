@@ -791,13 +791,10 @@ export class McpAppBrowserHarness {
       await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
       this.clientControlReady = true;
     }
-    const presentation = this.opts.getWorkspacePresentation?.();
-    if (presentation) {
-      await this.page.evaluate((value) => {
-        (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
-          .__mcpjamHarness.updatePresentation(value);
-      }, presentation);
-    }
+    await this.page.evaluate((value) => {
+      (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+        .__mcpjamHarness.updatePresentation(value, true);
+    }, this.opts.getWorkspacePresentation?.() ?? {});
     await driveClientControl(this.page, action, signal);
   }
 
@@ -2196,5 +2193,5 @@ interface HarnessPageApi {
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
   isBlank: (widgetId: string) => boolean;
-  updatePresentation: (value: HarnessPresentation) => void;
+  updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
 }
