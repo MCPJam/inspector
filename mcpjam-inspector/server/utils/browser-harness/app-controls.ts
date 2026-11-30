@@ -41,3 +41,29 @@ export async function readAppControls(
   }
   return controls;
 }
+
+/** At most this much of an app's text goes to an agent step's model. */
+export const MAX_APP_TEXT_CHARS = 4_000;
+
+/** A field's line in an ARIA snapshot: role, name and attributes, then its value. */
+const FIELD_LINE =
+  /^(\s*- (?:textbox|searchbox|spinbutton|combobox|slider)(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*):.*$/;
+
+/**
+ * The mounted app's text as its accessibility snapshot reads it, for an agent
+ * step that has to read the screen, such as a price. A field's value is left
+ * out, since the snapshot shows even a password's; past the limit the text is
+ * cut, and says so.
+ */
+export async function readAppScreenText(
+  harness: Pick<McpAppBrowserHarness, "captureSnapshot">,
+  toolCallId: string,
+): Promise<string> {
+  const { tree } = await harness.captureSnapshot(toolCallId);
+  const text = tree
+    .split("\n")
+    .map((line) => line.replace(FIELD_LINE, "$1"))
+    .join("\n")
+    .trim();
+  return text.length > MAX_APP_TEXT_CHARS ? `${text.slice(0, MAX_APP_TEXT_CHARS)}\n… [cut]` : text;
+}
