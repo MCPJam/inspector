@@ -1344,17 +1344,14 @@ export async function createBrowserSessionContext(
         host: options.host,
         surface: scope === "sessionSimulation" ? "swarms" : "evals",
         presentation,
-        perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
+        perform: (action, signal) => ensureWidgetHarness().performClientAction(action, signal),
         ended: () => disposed,
       });
       if (options.discoverApps && mcpClientManager) {
         appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
       }
-      if (appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed)) {
+      if (options.hasClientDecisions || appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed)) {
         await ensureWidgetHarness().showWorkspace();
-      }
-      if (options.hasClientDecisions) {
-        await ensureControlHarness().showWorkspace(true);
       }
     },
     performClientAction(action, signal) {

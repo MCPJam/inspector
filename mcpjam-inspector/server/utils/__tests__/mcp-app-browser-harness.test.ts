@@ -917,6 +917,26 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(h.isWidgetMounted("first")).toBe(false);
     }, 20_000);
 
+    it("renders a saved approval in the same workspace as the retained App", async () => {
+      const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      const frame = page.frames()[1];
+      const input = frame.getByTestId("name");
+      await input.fill("Lima");
+      await h.performClientAction({
+        control: { kind: "approval", requestId: "different-request", toolName: "Save quote", input: {} },
+        expected: false,
+      });
+      expect(await page.getByRole("region", { name: "Pending client action" }).count()).toBe(1);
+      expect(page.frames()[1]).toBe(frame);
+      expect(await input.inputValue()).toBe("Lima");
+      expect(await page.getByRole("tab", { name: "Shipping form" }).isVisible()).toBe(true);
+      expect(h.calls).toHaveLength(0);
+    }, 20_000);
+
     it("types by testId, clicks by role+name, and asserts widget state", async () => {
       const h = makeHarness();
       const render = await h.renderWidget({
