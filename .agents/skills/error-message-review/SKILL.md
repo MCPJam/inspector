@@ -34,6 +34,11 @@ Read the full working tree, not only the diff. Open the surrounding function whe
 deciding the surface, and grep sibling messages when checking E4's one-name-per-
 thing rule. Neither judgment is safe from the changed line alone.
 
+Use [Storybook's error surface guide](../../../mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx#pick-the-surface)
+to see the component patterns. For a changed error path, check that a test sends
+a representative failure through the affected screen and verifies the message,
+recovery, and collapsed placement of any raw diagnostics.
+
 ## Order of decision
 
 Apply every check in order to in-scope messages and report all established

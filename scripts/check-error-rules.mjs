@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REVIEW = ".agents/skills/error-message-review/SKILL.md";
+const PR_TEMPLATE = ".github/pull_request_template.md";
+const STORYBOOK = "mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx";
+const SURFACE_GUIDE = `${STORYBOOK}#pick-the-surface`;
 
 export function errorsSection(design) {
   return design.match(/(?:^|\n)## Errors\r?\n([\s\S]*?)(?=\n## |$)/)?.[1];
@@ -38,9 +41,26 @@ export function checkErrorRules(design, skill, rubric) {
   return errors;
 }
 
+export function checkSurfaceGuide(storybook, reviewer, template) {
+  const errors = [];
+  if (!/^## Pick the surface\r?$/m.test(storybook)) {
+    errors.push(`${STORYBOOK} must define the Pick the surface section.`);
+  }
+  for (const [path, contents] of [[REVIEW, reviewer], [PR_TEMPLATE, template]]) {
+    if (!contents.includes(`${SURFACE_GUIDE})`)) {
+      errors.push(`${path} must link to ${SURFACE_GUIDE}.`);
+    }
+  }
+  return errors;
+}
+
 export function main() {
   const read = path => readFileSync(resolve(ROOT, path), "utf8");
-  const errors = checkErrorRules(read("DESIGN.md"), read(REVIEW), read(".agents/skills/ui-copy/SKILL.md"));
+  const reviewer = read(REVIEW);
+  const errors = [
+    ...checkErrorRules(read("DESIGN.md"), reviewer, read(".agents/skills/ui-copy/SKILL.md")),
+    ...checkSurfaceGuide(read(STORYBOOK), reviewer, read(PR_TEMPLATE)),
+  ];
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;

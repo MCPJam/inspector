@@ -385,7 +385,20 @@ describe("copy review", () => {
   const git = (...args) =>
     execFileSync("git", args, { cwd: repo, encoding: "utf8" });
   const ui = "mcpjam-inspector/client/src/A.tsx";
+  const catalog = "sdk/src/error-describer/catalog.ts";
+  const policyCatalog = "sdk/src/error-describer/org-policy-catalog.ts";
+  const catalogBefore = `const entries = {
+  "test/save": entry(
+    "test/save",
+    "Save interrupted",
+    "The server stopped before saving.",
+    ["The connection closed."],
+    ["Try again."],
+    "save-interrupted",
+  ),
+};`;
   mkdirSync(join(repo, "mcpjam-inspector/client/src"), { recursive: true });
+  mkdirSync(join(repo, "sdk/src/error-describer"), { recursive: true });
   mkdirSync(join(repo, ".agents/skills/ui-copy"), { recursive: true });
   writeFileSync(
     join(repo, ".agents/skills/ui-copy/SKILL.md"),
@@ -419,6 +432,7 @@ describe("copy review", () => {
     env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
   });
   writeFileSync(join(repo, ui), '<p>Try again</p>\n');
+  writeFileSync(join(repo, catalog), catalogBefore);
   git("init", "-q");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "test");
@@ -466,6 +480,40 @@ describe("copy review", () => {
       { id: 1, path: ui, line: 2, text: "Something went wrong", source: 'toast.error("Something went wrong");' },
       { id: 2, path: ui, line: 3, text: "Saved ${name} to your project", source: "toast.error(`Saved ${name} to your project`);" },
     ]);
+  });
+
+  it("reviews edited catalog copy and new policy entries from the trusted checkout", () => {
+    writeFileSync(join(repo, catalog), catalogBefore
+      .replace('"Save interrupted"', '"Interrupted"')
+      .replace('"Try again."', '"Check the server; then try again."'));
+    writeFileSync(join(repo, policyCatalog), `const entries = {
+  "org/save": entry(
+    "org/save",
+    "Couldn't save the server",
+    "The server is outside this organization's project.",
+    ["The organization changed."],
+    ["Open the server from its own project."],
+    "save-outside-org",
+    "warning",
+  ),
+};`);
+    try {
+      const items = inRepo(() => collectAdded("HEAD")).filter(item => item.path !== ui);
+      assert.deepEqual(items.map(({ path, line, text }) => [path, line, text]), [
+        [catalog, 4, "Interrupted"],
+        [catalog, 7, "Check the server; then try again."],
+        [policyCatalog, 4, "Couldn't save the server"],
+        [policyCatalog, 5, "The server is outside this organization's project."],
+        [policyCatalog, 6, "The organization changed."],
+        [policyCatalog, 7, "Open the server from its own project."],
+      ]);
+      const result = runSparse();
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /8 new strings, none matched a pattern/);
+    } finally {
+      writeFileSync(join(repo, catalog), catalogBefore);
+      rmSync(join(repo, policyCatalog));
+    }
   });
 
   it("turns a rewrite into a one-line suggestion when the copy sits on one line", () => {
