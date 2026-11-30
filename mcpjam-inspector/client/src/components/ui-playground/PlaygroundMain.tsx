@@ -1,5 +1,7 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
+import { chatOffersEventAgentTools } from "@/components/playground/events/agent-tools-gate";
 import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import {
   hasComparisonAuthRecoveryRequest,
@@ -73,7 +75,7 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
-import { HostWorkspace } from "@/components/host-workspace/HostWorkspace";
+import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -100,7 +102,7 @@ import {
 } from "@/components/host-workspace/extension-owners";
 import { openChatDeepLink } from "@/components/host-workspace/chat-deep-links";
 import { ChatDeepLinkProvider } from "@/components/chat-v2/thread/chat-links";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { ensureLocalHarnessReady } from "@/lib/local-harness-consent";
 import { useBrowserWorkspaceStore } from "@/stores/browser-workspace-store";
 import { resolveRestoredModel } from "@/lib/model-selection";
@@ -143,6 +145,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  * which manages PiP/fullscreen at the widget level.
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
+import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
 
 import {
   FormEvent,
@@ -1420,16 +1423,17 @@ export function PlaygroundMain({
     [hostStyle, previewedHost?.config?.agentLoop, previewedHost?.config?.harness, previewedHost?.config?.mcpProfile],
   );
   const pluginExtensionsEnabled = pluginExtensions.enabled;
-  // The MCPJam client lets its agent subscribe to MCP Events from the
-  // conversation (ChatGPT's behaviour). Other client styles keep their own
-  // tool surface, and a harness or a study has no Events pane to run them.
+  // The agent subscribes to MCP Events from the conversation when the chat's
+  // client receives events by a mode it can use here (ChatGPT's behaviour).
   const eventAgentToolExecutor = usePlaygroundEventAgentTools();
-  const eventAgentTools =
-    hostStyle === "mcpjam" &&
-    !tester &&
-    !(previewedHost?.config?.agentLoop ?? previewedHost?.config?.harness)
-      ? (eventAgentToolExecutor ?? undefined)
-      : undefined;
+  const eventAgentTools = chatOffersEventAgentTools({
+    config: previewedHost?.config ?? null,
+    configUnresolved: previewedHostConfigUnresolved,
+    study: !!tester,
+    hosted: HOSTED_MODE,
+  })
+    ? (eventAgentToolExecutor ?? undefined)
+    : undefined;
   // ChatGPT's or Claude's rules for this client's Apps: how they choose a
   // display mode, and where an entry App that can't go fullscreen opens.
   const pluginExtensionHost = {
@@ -2461,9 +2465,17 @@ export function PlaygroundMain({
   // whether its project is still open. A layout effect, so the ref is current
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
+  const playgroundSession = usePlaygroundClientSession();
+  const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
-  }, [multiHostProjectId]);
+    playgroundSession.update({
+      sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
+      profile: previewedHost?.config, messages, status, pendingElicitations,
+      respondToElicitation, addToolApprovalResponse,
+    });
+  }, [addToolApprovalResponse, chatSessionId, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -5164,7 +5176,8 @@ export function PlaygroundMain({
   pluginMessageDispatchRef.current = pluginMessage.send;
 
   const handleSendFollowUp = useCallback(
-    (text: string, isCurrent: () => boolean = () => true) => {
+    // `eventAtTurn`: an MCP event turn's record of the event that started it.
+    (text: string, isCurrent: () => boolean = () => true, eventAtTurn?: EventAtTurn) => {
       return (async () => {
         // Same gate as the composer, and for the same reason: a widget-driven
         // follow-up on a reopened conversation would otherwise be the FIRST
@@ -5210,6 +5223,7 @@ export function PlaygroundMain({
           text,
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
+          ...(eventAtTurn ? { eventAtTurn } : {}),
           // The gates above can finish and this call can still await server
           // preparation. The study block has to be read again at dispatch.
           isCurrent: () => isCurrent() && !conversationSendBlockedRef.current,
@@ -6912,7 +6926,7 @@ export function PlaygroundMain({
       <WidgetFullscreenPlacementContext.Provider value={railFullscreenPlacement}>
       <ChatDeepLinkProvider value={chatDeepLinks}>
       <WorkspaceFileActionsProvider value={threadApps.fileActions}>
-        <HostWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
+        <ClientWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
           {/* Each chat keeps its pending forms (and their answers) while
               another chat is shown. */}
           <ChatPluginFormHosts
@@ -7140,7 +7154,9 @@ export function PlaygroundMain({
                     }
                     onToolApprovalResponse={(response) => {
                       if (!conversationSendBlockedRef.current)
-                        return addToolApprovalResponse(response);
+                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                          ...response, kind: "decide", request,
+                        }));
                     }}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
@@ -7325,7 +7341,7 @@ export function PlaygroundMain({
               }}
             />
           )}
-        </HostWorkspace>
+        </ClientWorkspace>
       </WorkspaceFileActionsProvider>
       </ChatDeepLinkProvider>
       </WidgetFullscreenPlacementContext.Provider>
@@ -8191,7 +8207,9 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={respondToElicitation}
+        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+          kind: "answer", request, action: answer.action, content: answer.content,
+        }))}
         loading={elicitationResponding}
       />
       <UrlElicitationRequiredDialog

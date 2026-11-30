@@ -112,7 +112,6 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
-  "modern-no-session-id": "read-only",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",
@@ -123,7 +122,6 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
-  "modern-subscription-graceful-close": "side-effecting",
   "wire-schema-valid": "passive",
 } as const satisfies Record<MCPCheckId, DirectoryIntrusiveness>;
 
@@ -136,6 +134,7 @@ export const APPS_CHECK_INTRUSIVENESS = {
   // The read checks grade the `ui://` reads a background run sends itself and
   // abandons when the server asks for input (see the header).
   "ui-resources-readable": "read-only",
+  "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;

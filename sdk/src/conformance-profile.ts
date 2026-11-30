@@ -76,7 +76,7 @@ export interface ConformanceProfile {
 }
 
 /**
- * `mcp-protocol` v2026-11-25.1 — 35 of the 36 checks shipping before the
+ * `mcp-protocol` v2026-11-29.1 — 33 of the 36 checks shipping before the
  * conformance-gap program's new checks landed, plus eight of those checks.
  *
  * FROZEN AT EXACTLY TODAY'S POOL, deliberately. Every check the gap program
@@ -114,10 +114,13 @@ export interface ConformanceProfile {
  * 2025 revision states. A run under this version has one question fewer on a
  * 2025 revision, and a server that refused a concurrent POST no longer loses
  * that point.
+ *
+ * v2026-11-28.1 retires the session ID check into SHOULD advice.
+ * v2026-11-29.1 moves subscription graceful close to SHOULD advice.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-11-25.1",
+  version: "2026-11-29.1",
   scored: [
     "server-initialize",
     "ping",
@@ -147,13 +150,11 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-name-header-mismatch",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
-    "modern-no-session-id",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
     "modern-subscription-ack-precedes-notifications",
     "modern-subscription-filter-and-tagging",
-    "modern-subscription-graceful-close",
     "wire-schema-valid",
     "modern-cache-hint-coverage",
     "modern-cache-hint-values-valid",

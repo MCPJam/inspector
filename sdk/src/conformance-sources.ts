@@ -76,7 +76,8 @@ export const PROTOCOL_CHECK_SOURCES = {
   "resources-list": bothEras("/server/resources#listing-resources"),
   "protocol-invalid-method-error": {
     legacy: `${LEGACY_SPEC}/basic/index#error-responses`,
-    modern: `${MODERN_SPEC}/basic/index#error-codes`,
+    // Where 2026-07-28 states both halves of the rule: 404 and -32601.
+    modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
@@ -88,7 +89,7 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
   "server-sse-streams-functional": {
-    legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
+    legacy: `${LEGACY_TRANSPORTS}#multiple-connections`,
   },
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
@@ -143,9 +144,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
-  "modern-no-session-id": {
-    modern: `${MODERN_SPEC}/basic/index#statelessness`,
-  },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
   },
@@ -155,9 +153,8 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-resource-read-no-empty-contents": {
     modern: `${MODERN_SPEC}/server/resources#error-handling`,
   },
-  "modern-tool-output-schema-conformant": {
-    modern: `${MODERN_SPEC}/server/tools#output-schema`,
-  },
+  // The same sentence in 2025-06-18, 2025-11-25 and 2026-07-28.
+  "modern-tool-output-schema-conformant": bothEras("/server/tools#output-schema"),
   "modern-logs-require-log-level": {
     modern: `${MODERN_SPEC}/server/utilities/logging#per-request-log-level`,
   },
@@ -166,9 +163,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
-  },
-  "modern-subscription-graceful-close": {
-    modern: `${MODERN_SPEC}/basic/patterns/subscriptions#graceful-closure`,
   },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
@@ -180,6 +174,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-tool-input-schema-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
