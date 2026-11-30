@@ -432,6 +432,8 @@ export interface BrowserSessionContext {
   replayInteractStep(
     toolName: string,
     action: InteractAction,
+    /** A type action's text as its record shows it, when the action types a secret's value. */
+    shownText?: string,
   ): Promise<WidgetStepOutcome>;
   /**
    * Evaluate one unified-model widget `assert` (DOM-level `WidgetAssertion`)
@@ -1345,6 +1347,7 @@ export async function createBrowserSessionContext(
     async replayInteractStep(
       toolName: string,
       action: InteractAction,
+      shownText?: string,
     ): Promise<WidgetStepOutcome> {
       const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
       if (!toolCallId) {
@@ -1359,7 +1362,7 @@ export async function createBrowserSessionContext(
         toolCallId,
         interactActionToScriptedStep(action),
         undefined,
-        undefined,
+        shownText,
         targetWaitMs(waitedMs),
       );
     },

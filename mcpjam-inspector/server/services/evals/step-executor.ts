@@ -71,6 +71,9 @@ import { logger } from "../../utils/logger.js";
 import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
 import type { AgentStepModel } from "./agent-step/model";
 import type { AgentStepSecrets } from "./agent-step/secrets";
+import type { InputAnswer } from "@mcpjam/sdk/contract";
+import { resolveCaseSecrets, withTypedSecrets } from "./case-secrets";
+import { withReplySecrets } from "./input-answers.js";
 import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
@@ -407,8 +410,13 @@ async function runInteractStep(
   turn: number,
   browser: Pick<BrowserSessionContext, "replayInteractStep">,
   state: StepExecutionState,
+  secretValues: ReadonlyMap<string, string>,
 ): Promise<WidgetStepOutcome> {
-  const outcome = await browser.replayInteractStep(step.toolName, step.action);
+  // A typed secret goes into the field; its record shows the placeholder.
+  const typed = withTypedSecrets(step.action, secretValues);
+  const outcome = typed
+    ? await browser.replayInteractStep(step.toolName, typed.action, typed.shownText)
+    : await browser.replayInteractStep(step.toolName, step.action);
   // Fold any widget→host tool calls this action triggered into the transcript
   // timeline, in order, so a later `toolCalledWith` assert sees widget-initiated
   // calls exactly like model-initiated ones (point-in-time eval against
@@ -568,7 +576,29 @@ function recordSkippedSteps(
  * `assert`/`interact` (fail-fast) — remaining steps are recorded as Skipped. The
  * verdict stays correct: a halted run can't have passed the steps it never ran.
  */
-export async function executeSteps(args: {
+export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutorResult> {
+  const secrets = await resolveCaseSecrets({
+    steps: args.steps,
+    ...(args.inputAnswers && { inputAnswers: args.inputAnswers }),
+    ...(args.projectSecrets && { secrets: args.projectSecrets }),
+    ...(args.repliesAnsweredElsewhere && { repliesAnsweredElsewhere: true }),
+  });
+  if ("failure" in secrets) return notRun(args, secrets.failure);
+  if (!secrets.values.size) return runSteps(args, secrets.values);
+  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })));
+  return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
+}
+
+/** A case that can't start: no step runs, and the iteration is a setup failure. */
+function notRun(args: ExecuteStepsArgs, reason: string): StepExecutorResult {
+  recordSkippedSteps(args.state, args.steps, 0, reason);
+  const turns = stepTurnIndices(args.steps);
+  args.steps.forEach((step, stepIndex) =>
+    args.onStepStatus?.({ stepId: step.id, stepIndex, kind: step.kind, turnOrdinal: turns[stepIndex]!, status: "skipped" }));
+  return { state: args.state, iterationError: reason, errorSource: "setup", setupFailure: true };
+}
+
+export type ExecuteStepsArgs = {
   steps: TestStep[];
   state: StepExecutionState;
   browser: Pick<
@@ -583,8 +613,12 @@ export async function executeSteps(args: {
     | keyof AgentStepBrowser
   >;
   handlers: StepExecutorHandlers;
-  /** Project secrets an agent step types. Absent ⇒ this run can't read them. */
-  agentSecrets?: AgentStepSecrets;
+  /** The project secrets the case's steps and replies name. Absent ⇒ this run can't read them. */
+  projectSecrets?: AgentStepSecrets;
+  /** The case's saved replies, checked for secrets before any step runs. */
+  inputAnswers?: readonly InputAnswer[];
+  /** A harness answers the case's questions through its own connection, which can't read project secrets. */
+  repliesAnsweredElsewhere?: boolean;
   /** Records a span the executor made rather than a turn handler: a client
    *  decision, an agent step's action, or a note on an action's app tool calls. */
   onClientDecision?: (span: EvalTraceSpan) => void;
@@ -605,7 +639,12 @@ export async function executeSteps(args: {
     turnOrdinal: number;
     status: EvalStepStatus;
   }) => void;
-}): Promise<StepExecutorResult> {
+};
+
+async function runSteps(
+  args: ExecuteStepsArgs,
+  secretValues: ReadonlyMap<string, string>,
+): Promise<StepExecutorResult> {
   const { steps, state, browser, handlers, isAborted, onStepStatus } = args;
   const startedAt = Date.now();
 
@@ -854,7 +893,7 @@ export async function executeSteps(args: {
     if (isInteractStep(step)) {
       emitStatus(stepIndex, "running");
       const failuresBefore = state.interactionFailures.length;
-      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state);
+      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state, secretValues);
       if (traceNote) {
         const at = Date.now() - startedAt;
         const note: EvalTraceSpan = {
@@ -900,7 +939,7 @@ export async function executeSteps(args: {
         turnOrdinal,
         browser,
         model: handlers.onAgentModel,
-        secrets: args.agentSecrets,
+        secrets: args.projectSecrets,
         now: () => Date.now() - startedAt,
         onSpan: (span) => {
           state.spans.push(span);
