@@ -10,7 +10,11 @@ import {
   type StepAssertionPayload,
   type TestStep,
 } from "./steps.js";
-import type { ToolApproval } from "./tool-approvals.js";
+import {
+  MAX_TOOL_APPROVAL_TIMES,
+  MAX_TOOL_APPROVALS,
+  type ToolApproval,
+} from "./tool-approvals.js";
 
 /**
  * Compiles a recorded session into an eval case (KES-1125): what the person
@@ -171,7 +175,13 @@ export function compileSessionCase(
     .filter((receipt) => receiptInScope(receipt, callTool, input.promptIndex));
   const inputAnswers = compileReplies(decisions, notes);
   for (const reply of inputAnswers.proposals) propose(reply);
-  const toolApprovals = compileApprovals(decisions, callTool, serverOf);
+  const toolApprovals = compileApprovals(
+    decisions,
+    turns.flatMap((turn) => turn.calls),
+    ranCallIds(input.messages),
+    serverOf,
+    notes
+  );
   for (const rule of toolApprovals) {
     propose({
       type: "approvalDecided",
@@ -384,23 +394,98 @@ export function stablePart(message: string): string | undefined {
   return text.length >= 3 ? text : undefined;
 }
 
-/** One rule per tool and decision, capped at the decisions the person made. */
+/** The calls whose result is in the transcript: the calls that ran. A denied call's result says so. */
+function ranCallIds(messages: readonly SessionCaseMessage[]): Set<string> {
+  const ran = new Set<string>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const row = (part ?? {}) as {
+        type?: unknown;
+        toolCallId?: unknown;
+        output?: unknown;
+      };
+      const output = row.output as { type?: unknown } | null | undefined;
+      if (row.type !== "tool-result" || typeof row.toolCallId !== "string")
+        continue;
+      if (output?.type !== "execution-denied") ran.add(row.toolCallId);
+    }
+  }
+  return ran;
+}
+
+/**
+ * One rule per tool and decision. A deny rule is capped at the denials the
+ * person made. An approve rule is capped at every call to its tool the
+ * recording let run: on replay a tool with a rule asks on every call, so the
+ * calls that ran before Tool Approval was on use up the cap too.
+ */
 function compileApprovals(
   decisions: readonly ClientActionReceipt[],
-  callTool: ReadonlyMap<string, string>,
-  serverOf: (toolCallId: string | undefined) => string | undefined
+  calls: readonly ToolCall[],
+  ran: ReadonlySet<string>,
+  serverOf: (toolCallId: string | undefined) => string | undefined,
+  notes: string[]
 ): ToolApproval[] {
+  const callTool = new Map(
+    calls.map((call) => [call.toolCallId, call.toolName])
+  );
   const rules = new Map<string, ToolApproval>();
+  // For each approve rule, the calls its receipts name and how many name none.
+  const approved = new Map<
+    ToolApproval,
+    { ids: Set<string>; unnamed: number }
+  >();
+  const denied = new Set<string>();
   for (const receipt of decisions) {
-    if (receipt.kind !== "approval" || (receipt.outcome !== "approved" && receipt.outcome !== "denied")) continue;
-    const tool = receipt.toolName ?? (receipt.invocationId ? callTool.get(receipt.invocationId) : undefined);
+    if (receipt.kind !== "approval") continue;
+    if (receipt.outcome !== "approved" && receipt.outcome !== "denied")
+      continue;
+    const id = receipt.invocationId;
+    if (receipt.outcome === "denied" && id) denied.add(id);
+    const tool = receipt.toolName ?? (id ? callTool.get(id) : undefined);
     if (!tool) continue;
-    const server = receipt.serverName ?? serverOf(receipt.invocationId);
+    const server = receipt.serverName ?? serverOf(id);
     const action = receipt.outcome === "approved" ? "approve" : "deny";
     const key = JSON.stringify([server, tool, action]);
-    const rule = rules.get(key);
-    if (rule) rule.times = (rule.times ?? 1) + 1;
-    else rules.set(key, { ...(server && { server }), tool, action, times: 1 });
+    const rule = rules.get(key) ?? {
+      ...(server && { server }),
+      tool,
+      action,
+      times: 0,
+    };
+    rule.times = (rule.times ?? 0) + 1;
+    rules.set(key, rule);
+    if (action !== "approve") continue;
+    const named = approved.get(rule) ?? { ids: new Set<string>(), unnamed: 0 };
+    if (id) named.ids.add(id);
+    else named.unnamed += 1;
+    approved.set(rule, named);
   }
-  return [...rules.values()].slice(0, 20);
+  for (const [rule, named] of approved) {
+    const unasked = calls.filter(
+      (call) =>
+        call.toolName === rule.tool &&
+        ran.has(call.toolCallId) &&
+        !denied.has(call.toolCallId) &&
+        !named.ids.has(call.toolCallId) &&
+        sameServer(rule.server, serverOf(call.toolCallId))
+    ).length;
+    // A receipt that names no call may be for one of these calls.
+    const before = Math.max(0, unasked - named.unnamed);
+    if (!before) continue;
+    rule.times = Math.min((rule.times ?? 0) + before, MAX_TOOL_APPROVAL_TIMES);
+    notes.push(
+      `${before} ${rule.tool} ${before === 1 ? "call" : "calls"} ran before Tool Approval was on, so its approval rule allows ${rule.times} calls.`
+    );
+  }
+  return [...rules.values()].slice(0, MAX_TOOL_APPROVALS).map((rule) => ({
+    ...rule,
+    times: Math.min(rule.times ?? 1, MAX_TOOL_APPROVAL_TIMES),
+  }));
+}
+
+/** An unrecorded server on either side doesn't tell two calls apart. */
+function sameServer(a: string | undefined, b: string | undefined): boolean {
+  return a === undefined || b === undefined || a === b;
 }

@@ -24,8 +24,10 @@ export const toolApprovalSchema = z
     arguments: z.record(z.string(), z.unknown()).optional(),
     action: z.enum(["approve", "deny"]),
     /**
-     * How many calls this rule decides in one iteration. A recording sets it
-     * to the approvals the person made; a call past it is denied and marked.
+     * How many calls this rule decides in one iteration. A recording sets an
+     * approve rule to the calls it let run, approved or run before Tool
+     * Approval was on, and a deny rule to the denials made; a call past it is
+     * denied and marked.
      * Left out, the rule decides every call that fits.
      */
     times: z.number().int().min(1).max(MAX_TOOL_APPROVAL_TIMES).optional(),

@@ -41,7 +41,7 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
   name: "propose_eval_case",
   title: "Propose an eval case from a session",
   description:
-    "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, the replies and approvals the person gave (approvals capped at how many were made), app clicks and typing, the tool calls each prompt made, and proposed checks the recording satisfies. Returns { case, proposals, notes }. Read-only: save with create_eval_case.",
+    "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, the replies and approvals the person gave (each approval rule capped at the calls to its tool the recording let run), app clicks and typing, the tool calls each prompt made, and proposed checks the recording satisfies. Returns { case, proposals, notes }. Read-only: save with create_eval_case.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.projectId ? [{ type: "chat_session", id: result.sessionId, projectId: result.projectId }] : []
