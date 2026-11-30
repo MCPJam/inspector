@@ -2007,6 +2007,7 @@ contract:EVAL_RUN_DECISION_VERDICT_SOURCES	not-applicable undocumented
 contract:EVAL_RUN_DECISION_VERDICT_SOURCE_LABELS	app-internal
 contract:EVAL_RUN_MEASUREMENT_UNITS	not-applicable undocumented
 contract:EVAL_RUN_MEASUREMENT_UNIT_LABELS	not-applicable undocumented
+contract:EVAL_RUN_MODES	app-internal
 contract:EVAL_RUN_REPORTING_PRODUCERS	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCER_LABELS	not-applicable undocumented
 contract:EVAL_RUN_ROUTE_FACTS_SCHEMA_ID	not-applicable undocumented
@@ -2361,6 +2362,7 @@ contract:evalRunDecisionUndecidedSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSourceSchema	not-applicable undocumented
 contract:evalRunMeasurementUnitSchema	not-applicable undocumented
+contract:evalRunModeSchema	app-internal
 contract:evalRunRouteFactsSchema	app-internal
 contract:evalRunRouteFactsStructuralSchema	not-applicable undocumented
 contract:evalRunServerFactsSchema	app-internal
@@ -3641,6 +3643,7 @@ plugin-bundle:selectPluginMcpServerMap	app-internal
 predicates:CHECK_POLICY_KEYS	not-applicable legacy predicates; Python exposes evaluators
 predicates:CLIENT_DECISION_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:DECLARED_OUTPUT_SCHEMA	not-applicable legacy predicates; Python exposes evaluators
+predicates:FINAL_MESSAGE_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATH_PATTERN	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATTERN_FLAGS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MAX_MATCH_PATH_CHARS	not-applicable legacy predicates; Python exposes evaluators
