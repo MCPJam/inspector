@@ -7,15 +7,21 @@ on:
   pull_request:
     paths:
       - "python/**"
-      - "sdk/src/driver/**"
+      # The driver bundles the SDK and the evaluators.
+      - "sdk/src/**"
+      - "sdk/tsup.driver.config.ts"
       - "sdk/package.json"
+      - "evaluators/**"
       - ".github/workflows/python-wheels.yml"
   push:
     branches: [main]
     paths:
       - "python/**"
-      - "sdk/src/driver/**"
+      # The driver bundles the SDK and the evaluators.
+      - "sdk/src/**"
+      - "sdk/tsup.driver.config.ts"
       - "sdk/package.json"
+      - "evaluators/**"
       - ".github/workflows/python-wheels.yml"
 
 permissions:
@@ -48,16 +54,12 @@ jobs:
           npm run build -w @mcpjam/evaluators
           npm run build:driver -w @mcpjam/sdk
 
-      - name: Fetch the Node release team's keyring
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node-release-keys.kbx" \
-            https://github.com/nodejs/release-keys/raw/HEAD/gpg-only-active-keys/pubring.kbx
-
+      # build_wheels.py checks Node against the release team's keyring at a
+      # pinned commit, so the build never trusts a moving branch.
       - name: Build the wheels
         run: |
           python -m pip install --quiet uv
-          python -m uv run --project python --frozen python python/scripts/build_wheels.py \
-            --keyring "$RUNNER_TEMP/node-release-keys.kbx" --out python/dist
+          python -m uv run --project python --frozen python python/scripts/build_wheels.py --out python/dist
 
       - uses: actions/upload-artifact@v7
         with:
