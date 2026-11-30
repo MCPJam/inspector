@@ -100,7 +100,12 @@ export function useCaseRecording({
         onRecorderStep: (event) => {
           const step = event.step as ScriptedStep;
           if (!live.current.picking || step.kind !== "click") return;
-          setPendingPick({ promptIndex: event.promptIndex, toolName: event.toolName, locator: step.target });
+          setPendingPick({
+            promptIndex: event.promptIndex,
+            toolName: event.toolName,
+            locator: step.target,
+            elementText: event.elementText,
+          });
         },
       } satisfies RecorderProps,
     }),

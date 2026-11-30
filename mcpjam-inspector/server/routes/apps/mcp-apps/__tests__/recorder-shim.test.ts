@@ -2,8 +2,10 @@
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from "vitest";
 import { SECRET_SHAPE_RULES } from "@/shared/log-scrubber";
+import { MAX_SCRIPTED_STEP_TEXT_CHARS } from "@/shared/scripted-steps";
 import {
   RECORDER_SHIM_JS,
+  clickedText,
   eventToStep,
   generateLocator,
   resolveLocator,
@@ -177,6 +179,21 @@ describe("eventToStep", () => {
     expect(
       eventToStep({ type: "mouseover", target: el } as unknown as Event)
     ).toBeNull();
+  });
+});
+
+describe("clickedText", () => {
+  it("reads the element's text with whitespace collapsed", () => {
+    mount(`<div id="fare">\n  <b>LA2045</b>\n  ·  <span>$412</span>\n</div>`);
+    expect(clickedText(document.getElementById("fare")!, 100)).toBe(
+      "LA2045 · $412"
+    );
+  });
+
+  it("caps long text and is empty for an element with none", () => {
+    mount(`<p>${"word ".repeat(10)}</p><input />`);
+    expect(clickedText(document.querySelector("p")!, 9)).toBe("word word");
+    expect(clickedText(document.querySelector("input")!, 100)).toBe("");
   });
 });
 
@@ -391,6 +408,48 @@ describe("RECORDER_SHIM_JS", () => {
         step: { kind: "type", target: { testId: "pw" }, text: "{{secret:?}}" },
       });
       expect(JSON.stringify(posted)).not.toContain("hunter2");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts a clicked element's text beside the click step, capped at the check's limit", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(
+        `<div data-testid="fare"><b>LA2045</b> · <span>$412</span></div>` +
+          `<p data-testid="long">${"a".repeat(MAX_SCRIPTED_STEP_TEXT_CHARS + 10)}</p>` +
+          `<button data-testid="icon"></button>`
+      );
+      new Function(RECORDER_SHIM_JS)();
+      const click = (testId: string) =>
+        document
+          .querySelector(`[data-testid="${testId}"]`)!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      click("fare");
+      click("long");
+      click("icon");
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "fare" } },
+        elementText: "LA2045 · $412",
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "long" } },
+        elementText: "a".repeat(MAX_SCRIPTED_STEP_TEXT_CHARS),
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "icon" } },
+      });
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();

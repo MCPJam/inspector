@@ -24,6 +24,13 @@ export interface RecorderStepEvent {
   toolCallId: string;
   /** A ScriptedStep (typed `unknown` here to keep chat-v2 decoupled). */
   step: unknown;
+  /**
+   * For a click, the clicked element's text, whitespace collapsed. Runtime
+   * only: it seeds a "Text visible" check picked by that click, and is never
+   * saved with the step. Sent from inside the app's iframe, so a reader caps
+   * it before use.
+   */
+  elementText?: string;
 }
 
 /** Emitted when the recorder shim installs in a record-capable widget guest. */
