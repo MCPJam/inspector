@@ -220,7 +220,12 @@ test("environment commands dispatch for the selected enabled organization", asyn
       fixture.baseUrl,
     ]);
     assert.equal(run.exitCode, 0, run.stderr);
-    assert.deepEqual(JSON.parse(run.stdout), { items: [] });
+    const response = JSON.parse(run.stdout) as {
+      items: unknown[];
+      project: { id: string };
+    };
+    assert.deepEqual(response.items, []);
+    assert.equal(response.project.id, "proj-enabled");
     assert.equal(fixture.environmentRequests.length, 1);
     assert.match(
       fixture.environmentRequests[0] ?? "",
