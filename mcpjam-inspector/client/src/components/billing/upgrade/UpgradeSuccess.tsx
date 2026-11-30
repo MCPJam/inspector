@@ -25,7 +25,7 @@ export function UpgradeSuccess(props: {
           aria-hidden
           className="absolute inset-0 rounded-full bg-success/20 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-150 motion-safe:duration-1000 motion-safe:fill-mode-both motion-safe:delay-700"
         />
-        <span className="relative grid size-11 place-items-center rounded-full bg-success text-success-foreground motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-700 motion-safe:fill-mode-both motion-safe:delay-700">
+        <span className="relative grid size-11 place-items-center rounded-full bg-success text-success-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-50 motion-safe:duration-700 motion-safe:fill-mode-both motion-safe:delay-700">
           <Check className="size-6" strokeWidth={3} aria-hidden />
         </span>
       </div>
