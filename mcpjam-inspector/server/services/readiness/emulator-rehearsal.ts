@@ -1,4 +1,4 @@
-import { ReadResourceResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ReadResourceResultSchema } from "@modelcontextprotocol/core";
 import {
   callDirectoryJsonRpc,
   dialToolCall,
