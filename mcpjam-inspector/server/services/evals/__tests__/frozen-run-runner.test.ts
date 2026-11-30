@@ -178,6 +178,67 @@ describe("a frozen run in the runner", () => {
     );
   });
 
+  it("grades a check on a tool the prompt called twice over both recorded results", async () => {
+    mcpClientManager.executeTool
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "LA2045 to Lima" }] })
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "LA2046 to Lima" }] });
+    const twoSearches = {
+      id: "p1",
+      kind: "prompt",
+      prompt: "Find flights to Lima, then try again for tomorrow",
+      recordedToolCalls: [
+        { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+        { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM", day: "tomorrow" } },
+      ],
+    };
+    await run(
+      [
+        twoSearches,
+        { id: "both", kind: "assert", assertion: { type: "toolResultMatches", toolName: "list_flights", patterns: ["LA\\d+"], min: 2 } },
+        { id: "first", kind: "assert", assertion: { type: "toolResultContains", toolName: "list_flights", needle: "LA2045" } },
+      ],
+      { toolApprovals: [{ tool: "list_flights", action: "approve" }] },
+    );
+
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(2);
+    const finish = finalized();
+    expect(finish.metadata.stepResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ stepId: "both", status: "ok" }),
+        expect.objectContaining({ stepId: "first", status: "ok" }),
+      ]),
+    );
+    expect(finish.result).toBe("passed");
+  });
+
+  it("reports missing evidence, never a pass, when one of the prompt's calls returned nothing to grade", async () => {
+    mcpClientManager.executeTool
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "no flights" }] })
+      .mockRejectedValueOnce(new Error("connection reset"));
+    await run(
+      [
+        {
+          id: "p1",
+          kind: "prompt",
+          prompt: "Find flights to Lima, then try again",
+          recordedToolCalls: [
+            { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+            { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+          ],
+        },
+        { id: "none", kind: "assert", assertion: { type: "toolResultMatches", toolName: "list_flights", patterns: ["LA\\d+"], min: 0, max: 0 } },
+      ],
+      { toolApprovals: [{ tool: "list_flights", action: "approve" }] },
+    );
+
+    // Grading only the call that answered would pass: "no flights" matches nothing.
+    expect(finalized().metadata.stepResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ stepId: "none", status: "fail", reason: expect.stringContaining("no tool results captured") }),
+      ]),
+    );
+  });
+
   it("refuses a case with an agent step before anything runs", async () => {
     await run([
       {
