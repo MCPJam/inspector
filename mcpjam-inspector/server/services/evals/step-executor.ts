@@ -586,7 +586,7 @@ export async function executeSteps(args: {
   /** Project secrets an agent step types. Absent ⇒ this run can't read them. */
   agentSecrets?: AgentStepSecrets;
   /** Records a span the executor made rather than a turn handler: a client
-   *  decision, an agent step's action, or a click the app made no tool call for. */
+   *  decision, an agent step's action, or a note on an action's app tool calls. */
   onClientDecision?: (span: EvalTraceSpan) => void;
   onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;

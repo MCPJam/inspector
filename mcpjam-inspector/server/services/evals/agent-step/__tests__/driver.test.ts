@@ -68,8 +68,8 @@ describe("agent step driver", () => {
 
     expect(result.failure).toBeUndefined();
     expect(result.usage).toEqual({ inputTokens: 30, outputTokens: 6, totalTokens: 36 });
-    expect(browser.clickPersonaAppControl).toHaveBeenCalledWith(SELECT);
-    expect(browser.typeInAppControl).toHaveBeenCalledWith(PASSWORD, "window seat", "window seat");
+    expect(browser.clickPersonaAppControl).toHaveBeenCalledWith(SELECT, expect.any(AbortSignal));
+    expect(browser.typeInAppControl).toHaveBeenCalledWith(PASSWORD, "window seat", "window seat", expect.any(AbortSignal));
     expect(afterAction).toHaveBeenCalledTimes(2);
     expect(spans.map((span) => [span.name, span.status, span.authoredStepId])).toEqual([
       ['Agent step clicked button "Select LA2045 $120"', "ok", "agent-1"],
@@ -110,6 +110,27 @@ describe("agent step driver", () => {
 
     expect(result.failure).toBe("The agent step ran out of time after 0.02 s without finishing its instruction.");
     expect(model.mock.calls[0]![0].signal.aborted).toBe(true);
+  });
+
+  it("keeps the app tool calls of an action the deadline passed during, then fails out of time", async () => {
+    const { model } = scriptedModel(['{"action":"click","target":1}']);
+    const afterAction = vi.fn().mockResolvedValue(false);
+    const held = { name: "hold_seat", args: {}, ok: true, elapsedMs: 90 };
+    const note = 'The click on "Select LA2045 $120" made app tool call "search_flights", still running after 95 ms';
+    const click = vi.fn<AgentStepBrowser["clickPersonaAppControl"]>(
+      () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, widgetToolCalls: [held], traceNote: note }), 100)),
+    );
+    const browser = browserWith({ clickPersonaAppControl: click });
+    const { args, spans } = run({ model, afterAction, browser, step: step({ timeoutMs: 50 }) });
+
+    const result = await runAgentStep(args);
+
+    expect(result.failure).toBe("The agent step ran out of time after 0.05 s without finishing its instruction.");
+    expect(result.appToolCalls).toEqual([held]);
+    // The action was told the step's deadline, so it stopped waiting for the app's calls there.
+    expect(click.mock.calls[0]![1]?.aborted).toBe(true);
+    expect(spans.map((span) => span.name)).toEqual(['Agent step clicked button "Select LA2045 $120"', note]);
+    expect(afterAction).not.toHaveBeenCalled();
   });
 
   it("fails with the agent's reason when it gives up", async () => {
@@ -193,7 +214,7 @@ describe("agent step driver", () => {
       expect((await runAgentStep(args)).failure).toBeUndefined();
 
       expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "APP_PASSWORD", value: VALUE }]);
-      expect(browser.typeInAppControl).toHaveBeenCalledExactlyOnceWith(PASSWORD, VALUE, "{{secret:APP_PASSWORD}}");
+      expect(browser.typeInAppControl).toHaveBeenCalledExactlyOnceWith(PASSWORD, VALUE, "{{secret:APP_PASSWORD}}", expect.any(AbortSignal));
       const seen = JSON.stringify(requests.map(({ system, prompt }) => ({ system, prompt })));
       expect(seen).not.toContain(VALUE);
       expect(seen).toContain("Signed in with {{secret:APP_PASSWORD}}");
