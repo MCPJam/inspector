@@ -296,6 +296,26 @@ describe("executeInputRequiredLeg with two forms", () => {
     expect(calls).toBe(1);
   });
 
+  it("sends the responses it validated when the caller's map changes during a selector", async () => {
+    const responses: Record<string, unknown> = { a: accept, b: accept };
+    let sent: Record<string, unknown> | undefined;
+    await executeInputRequiredLeg({
+      sender: async (request) => {
+        sent = request.params as Record<string, unknown>;
+        return { content: [{ type: "text", text: "done" }] } as never;
+      },
+      state: twoForms(params, { ...params }),
+      currentRoundResponses: responses as never,
+      validateContent: () => ({ valid: true }),
+      selectFormSchema: async () => {
+        responses.a = { action: "decline" };
+        return extended;
+      },
+    });
+    const inputResponses = sent?.inputResponses as Record<string, unknown>;
+    expect(inputResponses.a).toEqual(accept);
+  });
+
   it("rejects invalid content before calling the next form's selector", async () => {
     let calls = 0;
     await expect(
