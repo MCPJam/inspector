@@ -150,7 +150,7 @@ export function UpgradePage() {
     );
   } else if (!organizationId || !billingStatus || !planCatalog) {
     payment = <LoadingColumn />;
-  } else if (!canCheckoutPlanEntry(entry, tier, interval)) {
+  } else if (!entry || !canCheckoutPlanEntry(entry, tier, interval)) {
     payment = (
       <Notice
         title="This plan isn't available to buy here"

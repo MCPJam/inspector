@@ -486,6 +486,7 @@ export const APP_ROUTE_WORDS: ReadonlySet<string> = new Set([
   "tools",
   "tracing",
   "triggers",
+  "upgrade",
   "usage",
   "user-testing",
   "web-accounts",
