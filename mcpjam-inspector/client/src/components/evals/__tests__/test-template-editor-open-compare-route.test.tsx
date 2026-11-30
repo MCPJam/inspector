@@ -1228,25 +1228,26 @@ describe("TestTemplateEditor run view from route", () => {
     ],
   };
 
+  const goldenCaseEditor = (props: Record<string, unknown> = {}) => (
+    <TestTemplateEditor
+      simpleCaseEditor
+      suiteIterations={[]}
+      suiteId="suite-1"
+      selectedTestCaseId="case-1"
+      connectedServerNames={new Set(["srv"])}
+      projectId={null}
+      availableModels={[
+        {
+          provider: "openai",
+          model: "gpt-4",
+          label: "GPT-4",
+        } as any,
+      ]}
+      {...props}
+    />
+  );
   const renderGoldenCase = (props: Record<string, unknown> = {}) =>
-    renderWithProviders(
-      <TestTemplateEditor
-        simpleCaseEditor
-        suiteIterations={[]}
-        suiteId="suite-1"
-        selectedTestCaseId="case-1"
-        connectedServerNames={new Set(["srv"])}
-        projectId={null}
-        availableModels={[
-          {
-            provider: "openai",
-            model: "gpt-4",
-            label: "GPT-4",
-          } as any,
-        ]}
-        {...props}
-      />,
-    );
+    renderWithProviders(goldenCaseEditor(props));
 
   it.each([false, true])(
     "keeps the quick-run header estimate outside the workspace: workspace=%s",
@@ -1544,6 +1545,44 @@ describe("TestTemplateEditor run view from route", () => {
     await user.click(await screen.findByRole("tab", { name: /Runs/ }));
     expect(await screen.findByText("ChatGPT")).toBeVisible();
     expect(screen.getByText("Claude")).toBeVisible();
+  });
+
+  it("refreshes an open case-history replay when its iteration gains a transcript", async () => {
+    const user = userEvent.setup();
+    activeCaseDoc = { ...goldenCaseDoc, lastMessageRun: undefined } as any;
+    const runningIteration: EvalIteration = {
+      ...baseIteration,
+      _id: "iter-case-history",
+      iterationNumber: 2,
+      status: "running",
+      result: "pending",
+    };
+    const completedIteration: EvalIteration = {
+      ...runningIteration,
+      status: "completed",
+      result: "passed",
+      chatSessionId: "chat-session-1",
+    };
+    reviewBlobAction.mockResolvedValue({ messages: [{ role: "assistant", content: "Echoed e8470c961dab" }] });
+    const view = renderWithProviders(
+      goldenCaseEditor({ simpleCaseEditor: false, suiteIterations: [runningIteration] }),
+    );
+
+    await user.click(await screen.findByRole("tab", { name: /Runs/ }));
+    await user.click(screen.getByText("#2", { exact: true }));
+    view.rerender(
+      <PreferencesStoreProvider themeMode="light" themePreset="default" hostStyle="claude">
+        {goldenCaseEditor({ simpleCaseEditor: false, suiteIterations: [completedIteration] })}
+      </PreferencesStoreProvider>,
+    );
+    await waitFor(() => {
+      expect(reviewBlobAction).toHaveBeenCalledWith({ iterationId: runningIteration._id });
+      expect(getLatestTraceViewerProps().trace?.messages?.[0]?.content).toBe("Echoed e8470c961dab");
+    });
+    await user.click(await screen.findByRole("button", { name: "Raw", exact: true }));
+    const traceViewer = screen.getByTestId("mock-trace-viewer");
+    expect(traceViewer).toHaveAttribute("data-view-mode", "raw");
+    expect(traceViewer).toHaveAttribute("data-first-message", "Echoed e8470c961dab");
   });
 
   it("shows code-owned cases in the workspace without authoring controls", async () => {
