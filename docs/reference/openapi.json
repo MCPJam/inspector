@@ -14825,6 +14825,14 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -15022,6 +15030,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
           },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
@@ -15239,6 +15255,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
           },
           "import": {
             "oneOf": [
@@ -15886,6 +15910,14 @@
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
           },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
+          },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
@@ -16011,6 +16043,47 @@
           }
         },
         "description": "One reply to a question a server asks mid-run (a mock's step, or a real server that elicits). A field left out matches anything; a reply that lists none answers anything."
+      },
+      "EvalToolApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "action"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The server's name, as the suite names it. Exact. Left out, any server."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The tool the model called. Exact."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Arguments the call must include, compared as a partial deep match. At most 4000 characters as JSON."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ]
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many calls this rule decides in one iteration. A call past it is denied. Left out, the rule decides every call that fits."
+          }
+        },
+        "description": "One rule for a tool call that needs approval. A field left out matches anything."
       },
       "EvalCaseImportClaim": {
         "type": "object",
@@ -16280,6 +16353,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "What the run answers when a server asks a question mid-run. The first reply whose listed fields all fit the question answers; a reply that lists none answers anything. A question no reply fits is declined."
+          },
+          "toolApprovals": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "What the run decides when the model calls a tool that needs approval. The first rule that fits the call and has calls left decides it; a call no rule fits is denied, and the run is marked as having left its recording."
           },
           "import": {
             "$ref": "#/components/schemas/EvalCaseImportClaim"
@@ -16915,6 +16996,14 @@
               "$ref": "#/components/schemas/EvalInputAnswer"
             },
             "description": "Replaces the case's replies. Omitted leaves them unchanged; `null` clears them."
+          },
+          "toolApprovals": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/EvalToolApproval"
+            },
+            "description": "Replaces the case's approval rules. Omitted leaves them unchanged; `null` clears them."
           },
           "import": {
             "oneOf": [
@@ -17830,6 +17919,11 @@
                   "type": "array",
                   "maxItems": 20,
                   "items": { "$ref": "#/components/schemas/EvalInputAnswer" }
+                },
+                "toolApprovals": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "$ref": "#/components/schemas/EvalToolApproval" }
                 },
                 "runs": {
                   "type": "integer",
