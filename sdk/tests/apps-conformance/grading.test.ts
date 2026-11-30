@@ -128,7 +128,6 @@ describe("gradeMCPApps", () => {
     ).toEqual({
       "ui-tools-present": "passed",
       "ui-tool-metadata-valid": "passed",
-      "ui-tool-input-schema-valid": "passed",
       // ui://orphan is listed as text/plain: a SHOULD, so advice, not a fail.
       "ui-listed-resources-valid": "passed",
       "ui-resources-readable": "failed",
@@ -157,10 +156,10 @@ describe("gradeMCPApps", () => {
       tools,
       resources,
       readOutcomes: [],
-      checkIds: ["ui-tool-input-schema-valid"],
+      checkIds: ["ui-tool-metadata-valid"],
     });
     expect(grading.checks.map((check) => check.id)).toEqual([
-      "ui-tool-input-schema-valid",
+      "ui-tool-metadata-valid",
     ]);
   });
 

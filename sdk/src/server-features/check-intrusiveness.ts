@@ -129,7 +129,6 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
 export const APPS_CHECK_INTRUSIVENESS = {
   "ui-tools-present": "read-only",
   "ui-tool-metadata-valid": "passive",
-  "ui-tool-input-schema-valid": "passive",
   "ui-listed-resources-valid": "read-only",
   // The read checks grade the `ui://` reads a background run sends itself and
   // abandons when the server asks for input (see the header).

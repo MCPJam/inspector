@@ -243,11 +243,6 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
   },
-  "ui-tool-input-schema-valid": {
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
-  },
   "ui-listed-resources-valid": {
     title: "Listed UI Resources Valid",
     description:

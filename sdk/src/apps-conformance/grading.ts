@@ -139,6 +139,8 @@ export interface MCPAppsGradingInput {
   tools: MCPListedTool[];
   /** Why `tools/list` failed, when it did. */
   toolsError?: unknown;
+  /** The last recovered tool page advertised another page. */
+  partialToolList?: boolean;
   /** The `resources/list` result; empty when it failed. */
   resources: MCPResource[];
   /** Why `resources/list` failed, when it did. */
@@ -356,52 +358,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           stepStartedAt,
           violations,
           "tool metadata",
-          { uiToolNames: uiTools.map((tool) => tool.name) },
-          {
-            uiToolCount: uiTools.length,
-            uiToolNames: uiTools.map((tool) => tool.name),
-          },
-        ),
-      );
-    }
-  }
-
-  if (selectedCheckIds.has("ui-tool-input-schema-valid")) {
-    const stepStartedAt = Date.now();
-    if (toolsError) {
-      checks.push(toolsListSkip("ui-tool-input-schema-valid"));
-    } else if (uiTools.length === 0) {
-      checks.push(
-        skippedResult(
-          "ui-tool-input-schema-valid",
-          "not-applicable",
-          "Skipping check because no MCP Apps tools were discovered",
-        ),
-      );
-    } else {
-      const violations: string[] = [];
-
-      for (const tool of uiTools) {
-        const sourceTool = tools.find((entry) => entry.name === tool.name);
-        const schema = sourceTool?.inputSchema;
-
-        if (schema === undefined || schema === null) {
-          violations.push(
-            `Tool ${tool.name} is missing inputSchema (MUST be a JSON Schema object)`,
-          );
-        } else if (!isPlainObject(schema)) {
-          violations.push(
-            `Tool ${tool.name} inputSchema MUST be a JSON Schema object, got ${Array.isArray(schema) ? "array" : typeof schema}`,
-          );
-        }
-      }
-
-      checks.push(
-        violationsResult(
-          "ui-tool-input-schema-valid",
-          stepStartedAt,
-          violations,
-          "inputSchema",
           { uiToolNames: uiTools.map((tool) => tool.name) },
           {
             uiToolCount: uiTools.length,
@@ -774,7 +730,17 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   }
 
   return {
-    checks,
+    checks: checks.map((check) => {
+      if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
+      // Presence needs only one witness. Other checks can prove a violation
+      // from received pages, but cannot establish a pass across unseen tools.
+      const conclusive = check.id === "ui-tools-present"
+        ? uiTools.length > 0
+        : check.status === "failed";
+      return conclusive ? check : skippedResult(
+        check.id, "could-not-run", "tools/list stopped before the final page"
+      );
+    }),
     readiness,
     passedAdvice,
     discovery: {
