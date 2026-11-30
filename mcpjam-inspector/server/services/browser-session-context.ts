@@ -649,7 +649,9 @@ export async function createBrowserSessionContext(
     if (!widgetHarnessRef.current) {
       widgetHarnessRef.current = new McpAppBrowserHarness({
         enableViewTools: params.enableViewTools,
-        onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, call: secrets.scrub(call) }),
+        // The harness fills the record in when the call ends, so it is
+        // scrubbed each time it is read rather than copied as it starts.
+        onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, get call() { return secrets.scrub(call); } }),
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
         canOpenWorkspaceApps: true,
@@ -729,7 +731,8 @@ export async function createBrowserSessionContext(
           (await widgetHarnessRef.current?.captureLiveThumbnail(
             LIVE_FRAME_MAX_BYTES,
           )) ?? null;
-        if (thumbnail) {
+        // A secret can be typed while the capture runs, and its frame show it.
+        if (thumbnail && !secrets.typed) {
           thumbnailBase64 = thumbnail;
           thumbnailMediaType = "image/jpeg";
         }
@@ -987,6 +990,9 @@ export async function createBrowserSessionContext(
     }
     const priorWidgetToolCalls =
       priorWidgetCallsByToolCallId.get(toolCallId) ?? [];
+    // Before the action: a live frame captured while the field fills could
+    // show the value.
+    if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secrets.noteTyped();
     const res = await harness.runScriptedStep({
       toolCallId,
       step,
@@ -1002,7 +1008,6 @@ export async function createBrowserSessionContext(
     }
     const followUps = secrets.scrub(res.followUps);
     if (followUps.length) capturedFollowUps.push(...followUps);
-    if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secrets.noteTyped();
     const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
     const reason = secrets.scrub(res.reason);
     const traceNote = secrets.scrub(appCallNote(step, res));

@@ -86,7 +86,7 @@ import {
   boundFollowUpsForArtifact,
 } from "../browser-session-context";
 import { MCPClientManager } from "@mcpjam/sdk";
-import { McpAppBrowserHarness } from "../../utils/mcp-app-browser-harness";
+import { McpAppBrowserHarness, type WidgetToolCall } from "../../utils/mcp-app-browser-harness";
 import type { LiveBrowserFrame } from "@/shared/browser-live-frame";
 
 const CLAUDE_MODEL = "claude-haiku-4-5";
@@ -1150,6 +1150,39 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(harness.collectVideo).toHaveBeenCalledOnce();
   });
 
+  it("publishes no live frame captured while an agent step types a secret", async () => {
+    rendered();
+    const frames: LiveBrowserFrame[] = [];
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: managerWithWidget(),
+      onBrowserAction: (frame) => frames.push(frame),
+    });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    const secret = "pin-7d2f9c41";
+    ctx.protectSecrets([{ name: "PIN", value: secret }]);
+    // The click's screenshot is over the live cap, so its frame is shot from
+    // the live page, and that capture is still running when the typing starts.
+    let shoot!: (thumbnail: string) => void;
+    harness.captureLiveThumbnail = vi.fn(() => new Promise<string>((resolve) => { shoot = resolve; }));
+    runScriptedStepImpl.mockResolvedValueOnce({ ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 1, screenshotBase64: "A".repeat(200_000) });
+    await ctx.clickPersonaAppControl({ toolCallId: "tc-1", role: "button", name: "Sign in" });
+    expect(harness.captureLiveThumbnail).toHaveBeenCalledOnce();
+
+    runScriptedStepImpl.mockImplementationOnce(async () => {
+      // The page is shot while the field fills.
+      shoot("frame-with-the-pin");
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
+      return { ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 1 };
+    });
+    await ctx.typeInAppControl({ toolCallId: "tc-1", role: "textbox", name: "PIN" }, secret, "{{secret:PIN}}");
+
+    expect(frames[0]).toMatchObject({ action: "left_click", sequence: 1 });
+    expect(frames[0]).not.toHaveProperty("thumbnailBase64");
+  });
+
   it("notes a click the app made no tool call for, with how long it waited, for agent and scripted clicks alike", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
@@ -1476,6 +1509,32 @@ describe("view tool carry", () => {
     harness.viewTools.list.mockResolvedValue({ viewId: "A", tools: hasTools ? [{ name: "move" }] : [] });
     await ctx.dismissCarriedWidget();
     expect(harness.dismissWidget).toHaveBeenCalledTimes(hasTools ? 0 : 1);
+    await ctx.dispose();
+  });
+  it("records a view tool call as it ended, with a protected secret scrubbed", async () => {
+    const ctx = await createBrowserSessionContext({ model: CLAUDE_MODEL, enableComputerUse: true, enableViewTools: true, mcpClientManager: stubManager() });
+    const secret = "pin-7d2f9c41";
+    ctx.protectSecrets([{ name: "PIN", value: secret }]);
+    const { onViewToolCall } = vi.mocked(McpAppBrowserHarness).mock.calls[0]![0];
+    // The harness reports the call as it starts, then fills its record in.
+    const record = { viewId: "tc-1", serverId: "srv-1", rawName: "hold", arguments: { pin: secret }, ok: false, widgetToolCalls: [] as WidgetToolCall[], followUps: [] as string[] };
+    onViewToolCall!(record);
+    Object.assign(record, {
+      ok: true,
+      widgetToolCalls: [{ name: "hold_seat", args: { pin: secret }, ok: true, elapsedMs: 1 }],
+      followUps: [`Held with ${secret}`],
+    });
+
+    expect(ctx.viewToolCalls).toEqual([{
+      promptIndex: 0,
+      call: {
+        ...record,
+        arguments: { pin: "{{secret:PIN}}" },
+        widgetToolCalls: [{ name: "hold_seat", args: { pin: "{{secret:PIN}}" }, ok: true, elapsedMs: 1 }],
+        followUps: ["Held with {{secret:PIN}}"],
+      },
+    }]);
+    expect(JSON.stringify(ctx.viewToolCalls)).not.toContain(secret);
     await ctx.dispose();
   });
   it("uses the installed policy for every later widget server call", async () => {
