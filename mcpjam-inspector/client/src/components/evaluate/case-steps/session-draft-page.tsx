@@ -106,6 +106,12 @@ function SessionDraftEditor({
     navigation.toTestEdit(suiteId, result.testCaseId, { replace: true });
     setSessionCaseDraft(null);
   };
+  // Leaving for suite settings unmounts the editor, so the edits are stored
+  // first and the draft opens with them on the way back.
+  const toSuiteSettings = (tab?: "evaluators") => {
+    setSessionCaseDraft({ ...session, draft });
+    navigation.toSuiteEdit(suiteId, undefined, tab);
+  };
   // The draft, edits included, goes with the author to the other suite.
   const moveToSuite = (nextSuiteId: string) => {
     setSessionCaseDraft({ ...session, suiteId: nextSuiteId, draft });
@@ -167,7 +173,7 @@ function SessionDraftEditor({
                     variant="outline"
                     size="sm"
                     className="h-7 bg-background text-xs"
-                    onClick={() => navigation.toSuiteEdit(suiteId)}
+                    onClick={() => toSuiteSettings()}
                   >
                     Suite settings
                   </Button>
@@ -188,7 +194,7 @@ function SessionDraftEditor({
               readOnly={locked || data.saving}
               openKey={openKey}
               onOpenKeyChange={setOpenKey}
-              onOpenSuiteSettings={() => navigation.toSuiteEdit(suiteId, undefined, "evaluators")}
+              onOpenSuiteSettings={() => toSuiteSettings("evaluators")}
               onDraftValidityChange={data.setInvalidField}
               proposed={proposed}
             />
