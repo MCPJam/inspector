@@ -3,6 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
+import { publishingPackGaps } from "@mcpjam/sdk/browser";
 import type {
   PublishingPackCase,
   PublishingPackDraft,
@@ -170,14 +171,20 @@ export function PackCases({
         entry.id === id ? { ...entry, ...patch } : entry,
       ),
     );
+  const initialChatGpt =
+    draft.directory === "openai" && draft.submissionMode !== "update";
+  const coverage = initialChatGpt
+    ? publishingPackGaps(draft).filter(
+        (gap) => gap.id === "cases.positive" || gap.id === "cases.negative",
+      )
+    : [];
   return (
     <div className="space-y-3">
-      {draft.directory === "openai" && draft.submissionMode !== "update" && (
+      {initialChatGpt && (
         <p className="text-sm">
-          {draft.cases.filter((c) => c.kind === "positive").length} of 5
-          positive cases ·{" "}
-          {draft.cases.filter((c) => c.kind === "negative").length} of 3
-          negative cases
+          {coverage.length
+            ? coverage.map((gap) => gap.observation).join(" ")
+            : "All five positive and three negative cases are complete for initial review."}
         </p>
       )}
       {draft.cases.map((entry, index) => {
