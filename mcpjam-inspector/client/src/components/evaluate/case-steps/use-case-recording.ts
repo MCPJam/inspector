@@ -93,6 +93,8 @@ export function useCaseRecording({
       },
       recorder: {
         recordCapable: true,
+        // The case is proposed from the session, so its clicks must be saved there.
+        savePersonSteps: true,
         onRecorderStep: (event) => {
           const step = event.step as ScriptedStep;
           if (!live.current.picking || step.kind !== "click") return;

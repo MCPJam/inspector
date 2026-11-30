@@ -425,7 +425,7 @@ import { WebApiError } from "@/lib/apis/web/base";
 import { useDirectChatSessionSubscription } from "@/hooks/use-direct-chat-session-subscription";
 import { WidgetSurfaceProvider } from "@/contexts/widget-surface-context";
 import { ChatAppDisplayBehaviorProvider } from "@/contexts/chat-app-display-behavior-context";
-import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
+import { combineRecorders, type RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import {
   isToolPart,
   isDynamicTool,
@@ -2471,8 +2471,11 @@ export function PlaygroundMain({
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
   const decisionRecording = useDecisionRecording(isConvexAuthenticated);
-  // An eval preview brings its own recorder; a study's tester doesn't own the chat.
-  const appStepRecording = useAppStepRecording(isConvexAuthenticated && !recorder && !tester);
+  // An eval preview brings its own recorder, unless it asks for the person's
+  // steps to be saved too; a study's tester doesn't own the chat.
+  const appStepRecording = useAppStepRecording(
+    isConvexAuthenticated && (!recorder || recorder.savePersonSteps === true) && !tester,
+  );
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
@@ -7260,7 +7263,7 @@ export function PlaygroundMain({
                     }
                     showSenderAvatars={showSenderAvatars}
                     resolveSenderAvatar={resolveSenderAvatar}
-                    recorder={recorderWithResolver ?? (appStepRecording && playgroundSession.appRecorder)}
+                    recorder={combineRecorders(recorderWithResolver, appStepRecording && playgroundSession.appRecorder)}
                   />
                   {/* Invoking indicator while tool execution is in progress */}
                   {isExecuting && executingToolName && (
