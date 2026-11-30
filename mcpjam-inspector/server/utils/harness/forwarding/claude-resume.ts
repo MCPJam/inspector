@@ -58,10 +58,21 @@ ${control}`,
       if (prior.headers?.["X-MCPJam-Proxy-Token"]?.startsWith("mcpjps3.")) {
         const header = "X-MCPJam-Scope-Step-Up-Correlation";
         const query = "mcpjam-scope-step-up-correlation";
-        const withoutCorrelation = (url) => { const parsed = new URL(withoutCatalog(url)); parsed.searchParams.delete(query); return parsed.href; };
+        const proxyDestination = (url) => {
+          const parsed = new URL(withoutCatalog(url));
+          parsed.searchParams.delete(query);
+          // A new grant rotates the bearer on the existing scoped relay URL.
+          const grants = parsed.searchParams.getAll("k");
+          if (parsed.protocol === "https:" && parsed.pathname === "/api/web/harness-mcp/" + encodeURIComponent(key) &&
+              grants.length > 0) {
+            if (grants.length !== 1 || !/^[a-zA-Z0-9_-]{43}$/.test(grants[0])) throw new Error("Invalid proxy configuration");
+            parsed.searchParams.set("k", "relay-grant");
+          }
+          return parsed.href;
+        };
         const credential = entry?.headers?.["X-MCPJam-Proxy-Token"];
         if (entry?.type !== "http" || typeof credential !== "string" || !credential.startsWith("mcpjps3.") ||
-            credential.length > ${2 * MAX_SEALED_PLAINTEXT_BYTES} || withoutCorrelation(entry.url) !== withoutCorrelation(prior.url) ||
+            credential.length > ${2 * MAX_SEALED_PLAINTEXT_BYTES} || proxyDestination(entry.url) !== proxyDestination(prior.url) ||
             Object.keys(entry.headers).some(name => name !== header && name !== "X-MCPJam-Proxy-Token") ||
             (entry.headers[header] ?? null) !== new URL(entry.url).searchParams.get(query)) throw new Error("Invalid proxy configuration");
         refreshed[key] = { ...prior, url: entry.url, headers: entry.headers };
