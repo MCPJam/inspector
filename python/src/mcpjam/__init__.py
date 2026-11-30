@@ -17,6 +17,7 @@ from ._api import (
     PromptResult,
     ToolList,
     has_tool_call,
+    step_count_is,
 )
 from ._generated.protocol import (
     STANDARD_CHECKS,
@@ -63,19 +64,25 @@ from ._runtime.driver import Driver
 from ._runtime.errors import (
     CallbackFailedError,
     CallbackPlacementError,
+    ConnectionClosedError,
     DriverError,
     DriverExitedError,
     DriverNotFoundError,
+    DriverProtocolError,
     DriverTimeoutError,
     EngineError,
     EvalReportingError,
     HandleNotFoundError,
     InvalidParamsError,
     MCPJamError,
+    MethodNotFoundError,
     NodeVersionError,
+    NotInitializedError,
     ProtocolMismatchError,
     SuiteFileRunError,
+    SyncCallInLoopError,
 )
+from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
 from .elicitation import select_elicitation_form_schema
@@ -113,11 +120,13 @@ except _metadata.PackageNotFoundError:
 __all__ = [
     "CallbackFailedError",
     "CallbackPlacementError",
+    "ConnectionClosedError",
     "CustomProvider",
     "Driver",
     "DriverError",
     "DriverExitedError",
     "DriverNotFoundError",
+    "DriverProtocolError",
     "DriverTimeoutError",
     "EngineError",
     "EvalExecutionContext",
@@ -148,7 +157,9 @@ __all__ = [
     "MCPClientManagerOptions",
     "MCPJamError",
     "MCPJamReportingConfig",
+    "MethodNotFoundError",
     "NodeVersionError",
+    "NotInitializedError",
     "OAuthClientProvider",
     "PromptOptions",
     "PromptResult",
@@ -164,6 +175,7 @@ __all__ = [
     "StopCondition",
     "StructuredRunReport",
     "SuiteFileRunError",
+    "SyncCallInLoopError",
     "TokenUsage",
     "ToolCall",
     "ToolList",
@@ -171,6 +183,7 @@ __all__ = [
     "all_gating_evaluators_passed",
     "assert_call_tool_result",
     "assertion",
+    "call_timeout",
     "close",
     "create_custom_provider",
     "create_eval_run_reporter",
@@ -204,6 +217,7 @@ __all__ = [
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
+    "step_count_is",
     "supported_reasoning_efforts",
     "trace_message_part_indicates_tool_failure",
     "upload_eval_artifact",
