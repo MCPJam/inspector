@@ -8,6 +8,11 @@ import { getRequestLocal, setRequestLocal } from "../../middleware/request-local
 import { resolveAgentRegistrationCaller } from "../agent-registration-caller.js";
 import { isOrgBoundCredential } from "../../utils/org-bound-credential.js";
 import { getBackgroundRunBearerForRequest } from "../../utils/v1-convex-token.js";
+import {
+  bindRelease,
+  releaseRunBearer,
+  type BackgroundRunKind,
+} from "../run-tokens.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 
 /** Revalidate the original identity before each delegated turn operation. */
@@ -21,14 +26,25 @@ export async function preparePersistenceAuthorization(
   },
 ): Promise<(() => Promise<string>) | undefined> {
   if (!scope.chatSessionId || scope.executionTarget.kind === "scenario") return;
-  return prepareBackgroundRequestAuthorization(c, scope.projectId, scope);
+  return prepareBackgroundRequestAuthorization(c, scope.projectId, {
+    ...scope,
+    run: "chat_turn",
+  });
 }
 
-/** Same original principal and project, checked again before each deferred use. */
+/**
+ * Same original principal and project, checked again before each deferred
+ * use. `run` names the work for a background grant, which `releaseRunBearer`
+ * on the returned function ends.
+ */
 export async function prepareBackgroundRequestAuthorization(
   c: Context,
   projectId: string,
-  options: { includeNativeApiKey?: boolean; lazy?: boolean } = {},
+  options: {
+    includeNativeApiKey?: boolean;
+    lazy?: boolean;
+    run: BackgroundRunKind;
+  },
 ): Promise<(() => Promise<string>) | undefined> {
   const method = c.get("authMethod");
   if (
@@ -41,6 +57,7 @@ export async function prepareBackgroundRequestAuthorization(
   const prepare = () => abortable(
     getBackgroundRunBearerForRequest(c, projectId, {
       requireFreshSessionOnUse: true, allowOriginalBearerOnMintFailure: true,
+      run: { kind: options.run },
     }),
     AbortSignal.timeout(20_000),
   );
@@ -75,10 +92,19 @@ export async function prepareBackgroundRequestAuthorization(
     const getBearer = await prepared;
     return `Bearer ${await abortable(getBearer(), signal)}`;
   };
-  return () => {
+  const getAuthorization = () => {
     inFlight ??= resolve().finally(() => { inFlight = undefined; });
     return inFlight;
   };
+  return bindRelease(getAuthorization, async () => {
+    let getBearer: (() => Promise<string>) | undefined;
+    try {
+      getBearer = await prepared;
+    } catch {
+      return; // Never authorized, so there is no grant to end.
+    }
+    await releaseRunBearer(getBearer);
+  });
 }
 
 /**

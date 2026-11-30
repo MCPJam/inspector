@@ -10,6 +10,7 @@ import {
   getConvexBearerForRequest,
 } from "../../utils/v1-convex-token.js";
 import { prepareBackgroundRequestAuthorization } from "../chat-turn/persistence-authorization.js";
+import { releaseRunBearer } from "../run-tokens.js";
 import { pluginBindingDigest } from "./bindings.js";
 import {
   PluginInvocationError,
@@ -161,9 +162,21 @@ export async function bindPluginOperation(
   signal: AbortSignal,
 ) {
   if (!native(c)) {
-    const getBearer = await prepareBackgroundRequestAuthorization(c, instance.owner.projectId, { includeNativeApiKey: true, lazy: true });
-    if (getBearer) setRequestLocal(c, "turnAuthorizationBearer", async () => (await getBearer()).replace(/^Bearer\s+/i, ""));
-    return { receiptOnly: false, dispose() {} };
+    const getBearer = await prepareBackgroundRequestAuthorization(
+      c,
+      instance.owner.projectId,
+      { includeNativeApiKey: true, lazy: true, run: "plugin_operation" },
+    );
+    if (getBearer)
+      setRequestLocal(c, "turnAuthorizationBearer", async () =>
+        (await getBearer()).replace(/^Bearer\s+/i, ""),
+      );
+    return {
+      receiptOnly: false,
+      dispose() {
+        void releaseRunBearer(getBearer);
+      },
+    };
   }
   if (!identity) return { receiptOnly: false, dispose() {} };
   const original = await principal(c);

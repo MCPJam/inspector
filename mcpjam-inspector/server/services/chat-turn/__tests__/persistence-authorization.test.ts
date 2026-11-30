@@ -97,6 +97,7 @@ it("captures verified background authority before execution and resolves it only
   const authorization = await prepare();
   expect(state.prepare).toHaveBeenCalledWith(expect.anything(), "project", {
     requireFreshSessionOnUse: true, allowOriginalBearerOnMintFailure: true,
+    run: { kind: "chat_turn" },
   });
   expect(state.getBearer).not.toHaveBeenCalled();
   expect(await authorization!()).toBe("Bearer current-delegation");
@@ -161,7 +162,10 @@ it("defers optional operation delegation until it is actually used", async () =>
     c.set("authMethod", "authkit_jwt");
     c.set("workosUserId", "actor");
     c.set("mcpjamOrganizationId", "original-org");
-    resolve = await prepareBackgroundRequestAuthorization(c, "project", { lazy: true });
+    resolve = await prepareBackgroundRequestAuthorization(c, "project", {
+      lazy: true,
+      run: "chat_turn",
+    });
     return c.json({ ok: true });
   });
   expect((await app.request("/")).status).toBe(200);
@@ -187,4 +191,36 @@ it.each([
   arrange();
   await expect(authorization!()).rejects.toMatchObject({ status: 403 });
   expect(state.getBearer).not.toHaveBeenCalled();
+});
+
+it("ends the turn's background grant when released, and only one it made", async () => {
+  const { bindRelease, releaseRunBearer } = await import(
+    "../../run-tokens.js"
+  );
+  const end = vi.fn(async () => {});
+  state.getBearer = bindRelease(vi.fn(async () => "grant-token"), end);
+  try {
+    const authorization = await prepare();
+    expect(await authorization!()).toBe("Bearer grant-token");
+    await releaseRunBearer(authorization);
+    expect(end).toHaveBeenCalledOnce();
+
+    state.prepare.mockImplementationOnce(() => {
+      throw new Error("refused");
+    });
+    let lazy: (() => Promise<string>) | undefined;
+    const app = new Hono().get("/", async (c) => {
+      c.set("authMethod", "authkit_jwt");
+      lazy = await prepareBackgroundRequestAuthorization(c, "project", {
+        lazy: true,
+        run: "plugin_operation",
+      });
+      return c.json({ ok: true });
+    });
+    await app.request("/");
+    await releaseRunBearer(lazy);
+    expect(end).toHaveBeenCalledOnce();
+  } finally {
+    state.getBearer = vi.fn(async () => "current-delegation");
+  }
 });

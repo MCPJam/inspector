@@ -51,6 +51,7 @@ import { resolveTargetPluginServerIds } from "../journeys/plugin-servers.js";
 import { createConvexClient } from "../evals/route-helpers.js";
 import { buildHostConnectionPins } from "../host-connection-pins.js";
 import { logger } from "../../utils/logger.js";
+import { releaseRunBearer } from "../run-tokens.js";
 import { isHostedBrowserAvailableFor } from "../../utils/computers/hosted-browser-availability.js";
 import { assertAdmitting } from "../lifecycle/admission.js";
 import { serverDrain } from "../lifecycle/drain.js";
@@ -321,8 +322,26 @@ function requireConvexHttpUrl(): string {
  * continues in the background. Throws a `WebRouteError` for anything the
  * caller can act on (a journey with no hosts, a backend 4xx); anything the
  * runner hits later is logged, because there is no longer a caller to tell.
+ *
+ * A run bearer that is a background grant ends on every path that starts no
+ * runner (a refusal, a failure, a deduped launch), and when a started runner
+ * settles.
  */
 export async function launchJourneyRun(
+  deps: LaunchJourneyRunDeps,
+  input: LaunchJourneyRunInput,
+): Promise<LaunchJourneyRunResult> {
+  try {
+    const result = await launchAndDetach(deps, input);
+    if (result.deduped) void releaseRunBearer(deps.getRunBearer);
+    return result;
+  } catch (error) {
+    void releaseRunBearer(deps.getRunBearer);
+    throw error;
+  }
+}
+
+async function launchAndDetach(
   deps: LaunchJourneyRunDeps,
   input: LaunchJourneyRunInput,
 ): Promise<LaunchJourneyRunResult> {
@@ -752,7 +771,10 @@ async function createAndStartJourneyRun(
     }).catch((err) => {
       logger.error("[swarm-runs] startJourneyRun failed", err, { runId });
     });
-    void runner.finally(runnerSettled);
+    void runner.finally(() => {
+      runnerSettled();
+      void releaseRunBearer(deps.getRunBearer);
+    });
   });
 
   return { runId, ...(created.funding ? { funding: created.funding } : {}) };
