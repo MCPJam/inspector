@@ -2286,6 +2286,7 @@ contract:codeEvaluatorsSchema	app-internal
 contract:collapseImmediateRepeats	not-applicable undocumented
 contract:collectInlineJudgeArtifacts	not-applicable undocumented
 contract:compileRecordedAppCase	app-internal
+contract:compileSessionCase	app-internal
 contract:composeSuiteGateWithBaseReport	app-internal
 contract:countableOf	not-applicable undocumented
 contract:createToolApprovalLedger	app-internal
@@ -2588,6 +2589,7 @@ contract:serverFactsSetupPhaseSchema	not-applicable undocumented
 contract:sha256Hex	app-internal
 contract:skippedEvaluatorResult	not-applicable undocumented
 contract:skippedScoreResult	app-internal
+contract:stablePart	app-internal
 contract:stageAnalyticsParityBlockers	not-applicable undocumented
 contract:stageDerivationSchema	not-applicable undocumented
 contract:stageDerivationToMetadata	app-internal
@@ -3513,6 +3515,7 @@ platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
 platform:projectResolutionError	app-internal
 platform:promoteImageOperation	app-internal
+platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
