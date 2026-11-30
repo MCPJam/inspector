@@ -163,19 +163,22 @@ describe("SwarmsTab — journey grading editor", () => {
       screen.getByText("Ask your organization owner to upgrade to Team."),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Review Team upgrade" }),
+      screen.queryByRole("link", { name: "Upgrade to Team" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
     expect(updateJourneyMutation).not.toHaveBeenCalled();
   });
 
-  it("keeps the plans link for a billing owner editing another creator's settings", () => {
+  it("keeps the upgrade link for a billing owner editing another creator's settings", () => {
     viewerId = "billing-owner";
     canManageBilling = true;
     openGradingEditor();
     expect(
-      screen.getByRole("link", { name: "Review Team upgrade" }),
-    ).toHaveAttribute("href", "/organizations/org-1/plans");
+      screen.getByRole("link", { name: "Upgrade to Team" }),
+    ).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/upgrade\?plan=team&.*&org=org-1&/),
+    );
     expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
     expect(updateJourneyMutation).not.toHaveBeenCalled();
   });
