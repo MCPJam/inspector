@@ -4889,9 +4889,13 @@ export function useChatSession(
   // routed through the shared defer/fulfill handler; a raw AI SDK approval
   // response would leave a no-execute page tool without a result.
   const addToolApprovalResponse = useMemo(() => {
+    // The SDK call the handler makes, so the wrapper can wait on it.
+    let applied: Promise<void> | undefined;
     const respond = createUiAwareApprovalResponseHandler({
       getMessages: () => messagesRef.current,
-      addToolApprovalResponse: sdkAddToolApprovalResponse,
+      addToolApprovalResponse: (approval) => {
+        applied = Promise.resolve(sdkAddToolApprovalResponse(approval));
+      },
       addToolOutput,
     });
     return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
@@ -4946,7 +4950,19 @@ export function useChatSession(
         } as Parameters<typeof addToolOutput>[0]);
         return true;
       }
+      // Only a call still waiting on this approval takes it; the SDK settles
+      // quietly for an id it no longer has, which would record a decision
+      // nothing applied.
+      if (located?.state !== "approval-requested") return false;
+      applied = undefined;
       respond(response);
+      const sent = applied as Promise<void> | undefined;
+      try {
+        await sent;
+      } catch {
+        toast.error("The approval couldn't be applied. Try again.");
+        return false;
+      }
       return true;
     };
   }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
