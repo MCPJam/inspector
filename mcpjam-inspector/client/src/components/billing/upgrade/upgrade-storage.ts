@@ -40,6 +40,8 @@ export type CheckoutSessionKey = {
   organizationId: string;
   tier: UpgradeTier;
   interval: BillingInterval;
+  /** Stripe sends the buyer here after paying, so it is part of the match. */
+  returnUrl: string;
 };
 export type StoredCheckoutSession = {
   clientSecret: string;
@@ -51,14 +53,18 @@ const sessionKey = (key: CheckoutSessionKey) =>
 
 /** An open Checkout Session for this org, plan and interval, if one is fresh. */
 export function readCheckoutSession(key: CheckoutSessionKey) {
-  return read<StoredCheckoutSession>(sessionKey(key), SESSION_MAX_AGE_MS);
+  const stored = read<StoredCheckoutSession & { returnUrl?: string }>(
+    sessionKey(key),
+    SESSION_MAX_AGE_MS,
+  );
+  return stored?.returnUrl === key.returnUrl ? stored : null;
 }
 
 export function saveCheckoutSession(
   key: CheckoutSessionKey,
   session: StoredCheckoutSession,
 ) {
-  write(sessionKey(key), session);
+  write(sessionKey(key), { ...session, returnUrl: key.returnUrl });
 }
 
 export function clearCheckoutSession(key: CheckoutSessionKey) {

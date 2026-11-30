@@ -107,6 +107,16 @@ describe("NewSubscriptionCheckout", () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a new session when the return path differs", async () => {
+    const first = renderCheckout();
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    first.unmount();
+    window.history.replaceState(null, "", "/upgrade?return=%2Fevals");
+    renderCheckout();
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+    window.history.replaceState(null, "", "/");
+  });
+
   it("records a return ticket and confirms with Stripe", async () => {
     mockConfirm.mockResolvedValue({ type: "success" });
     const { props } = renderCheckout();

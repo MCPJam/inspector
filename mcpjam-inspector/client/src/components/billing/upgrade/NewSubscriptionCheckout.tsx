@@ -85,7 +85,7 @@ export function NewSubscriptionCheckout(props: {
       );
       back.set("org", organizationId);
       const returnUrl = `${window.location.origin}/upgrade?${back.toString()}`;
-      const key = { organizationId, tier, interval };
+      const key = { organizationId, tier, interval, returnUrl };
       // Reuse the open session: the checkout limiter allows 5 a minute, and
       // each interval switch remounts this component.
       const start = async (fresh: boolean) => {
