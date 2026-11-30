@@ -1,6 +1,10 @@
 import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 import { DeclaredSchemaFields } from "./declared-schema-fields";
-import { DecisionCheckFields } from "./decision-check-fields";
+import {
+  DECISION_CHECK_KINDS,
+  DecisionCheckFields,
+} from "./decision-check-fields";
+import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 /**
  * Authoring UI for the deterministic predicate gate ("Checks" in user-facing
@@ -453,11 +457,12 @@ export function AddCheckMenu({
 
   const [open, setOpen] = useState(false);
   const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
+  const recordedCases = useEvalRecordedCasesEnabled();
   const kinds = filterKindsForMenu(
     KIND_ORDER,
     !!syntheticMonitorsEnabled,
     allowedKinds,
-  );
+  ).filter((kind) => recordedCases || !DECISION_CHECK_KINDS.has(kind));
   return (
     <div className="flex items-center gap-2">
       <Select

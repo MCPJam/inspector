@@ -557,6 +557,37 @@ describe("web routes — evals", () => {
     ).toBeDefined();
   });
 
+  it("carries a frozen run's mode to the run start, and refuses an unknown one", async () => {
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+    const { app, token } = createEvalsTestApp();
+    const frozen = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "frozen" },
+      token,
+    );
+    expect(frozen.status).toBe(202);
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).toMatchObject({
+      mode: "frozen",
+    });
+    await flushPromises();
+
+    const unknown = await postJson(
+      app,
+      "/api/web/evals/run",
+      { ...runSuiteBody, mode: "replay" },
+      token,
+    );
+    expect(unknown.status).toBe(400);
+    expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
+  });
+
   it("launches an environment with zero servers using the same preflight", async () => {
     const resolved = {
       environmentRef: { environmentId: "env-1", revision: 1 },

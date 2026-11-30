@@ -14,6 +14,11 @@ import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 /** Recording what the person does in a Playground chat, so it can become a test case (KES-1125). */
 export const EVAL_RECORDED_CASES_FLAG = "eval-recorded-cases";
 
+/** Whether this viewer authors recorded cases: Agent steps, the decision checks and frozen runs. */
+export function useEvalRecordedCasesEnabled(): boolean {
+  return useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true;
+}
+
 const recordBrowserArtifacts = makeFunctionReference<
   "mutation",
   {
