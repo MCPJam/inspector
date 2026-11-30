@@ -269,7 +269,9 @@ export function eventToStep(
       readsAsSecretKey(target.getAttribute(attr) || "")
     ) ||
     labels.some(readsAsSecretKey) ||
-    shaped(value);
+    shaped(value) ||
+    // The same secret typed again into an ordinary field stays kept back.
+    holdsWithheld(value, keptBack);
   if (secret && value) keptBack.push(value);
   return {
     kind: "type",
