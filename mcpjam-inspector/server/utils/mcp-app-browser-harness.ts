@@ -595,8 +595,10 @@ export class McpAppBrowserHarness {
 
   async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
     if (this.clientDecisionPending) throw new Error("A client decision is already pending.");
-    const done = Promise.withResolvers<void>();
-    this.clientDecisionPending = done.promise;
+    let finishDecision!: () => void;
+    this.clientDecisionPending = new Promise<void>((resolve) => {
+      finishDecision = resolve;
+    });
     try {
       await this.ensureLaunched(signal);
       const sharedWorkspace = this.retainsWidgets;
@@ -613,7 +615,7 @@ export class McpAppBrowserHarness {
       await driveClientControl(this.page, action, signal);
     } finally {
       this.clientDecisionPending = undefined;
-      done.resolve();
+      finishDecision();
     }
   }
 
