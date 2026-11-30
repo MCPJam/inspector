@@ -196,6 +196,17 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     expect(moved?.draft.steps.map((step) => step.id)).toEqual(["p1", "check-2"]);
   });
 
+  it("keeps the edits when the author leaves for suite settings", async () => {
+    act(() => setSessionCaseDraft({ ...session, serverNames: ["flights", "trips"] }));
+    const navigation = renderDraft();
+    const user = userEvent.setup();
+    await screen.findByTestId("case-steps-editor");
+    await user.click(screen.getAllByRole("button", { name: /Remove proposed check/ })[0]);
+    await user.click(screen.getByRole("button", { name: "Suite settings" }));
+    expect(navigation.toSuiteEdit).toHaveBeenCalledWith("suite-1", undefined, undefined);
+    expect(storedDraft()?.draft.steps.map((step) => step.id)).toEqual(["p1", "check-2"]);
+  });
+
   it("says when the draft is gone", async () => {
     act(() => setSessionCaseDraft(null));
     renderDraft();
