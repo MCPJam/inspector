@@ -93,9 +93,6 @@ try {
 ${controlsCss}`,
     { from: resolve(clientSrc, "index.css") },
   );
-  const controlBundle = `(function(){const style=document.createElement("style");style.textContent=${JSON.stringify(controlStyles.css)};document.head.appendChild(style);})();
-${controlsScript}`;
-
   const script = result.outputFiles.find((file) =>
     file.path.endsWith(".js"),
   )?.text;
@@ -118,7 +115,8 @@ ${controlsScript}`;
 /* eslint-disable */
 
 export const HARNESS_PAGE_BUNDLE = ${JSON.stringify(js)};
-export const HARNESS_CLIENT_CONTROL_BUNDLE = ${JSON.stringify(controlBundle)};
+export const HARNESS_CLIENT_CONTROL_BUNDLE = ${JSON.stringify(controlsScript)};
+export const HARNESS_CLIENT_CONTROL_CSS = ${JSON.stringify(controlStyles.css)};
 `;
   writeFileSync(outputTsPath, outputContent);
   process.stdout.write(
