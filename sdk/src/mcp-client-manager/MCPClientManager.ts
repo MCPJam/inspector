@@ -1336,6 +1336,7 @@ export class MCPClientManager {
     } catch (error) {
       this.toolDeclarationCapture.clear(serverId);
       if (isMethodUnavailableError(error, "tools/list")) {
+        options?.onMethodUnavailable?.(error);
         this.toolsMetadataCache.set(serverId, new Map());
         this.toolsAnnotationsCache.set(serverId, new Map());
         // A server without `tools/list` cannot declare `x-mcp-header` on
@@ -1873,6 +1874,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "resources/list")) {
+          options?.onMethodUnavailable?.(error);
           return { resources: [] } as Awaited<
             ReturnType<Client["listResources"]>
           >;
@@ -1981,6 +1983,7 @@ export class MCPClientManager {
         );
       } catch (error) {
         if (isMethodUnavailableError(error, "prompts/list")) {
+          options?.onMethodUnavailable?.(error);
           return { prompts: [] } as Awaited<ReturnType<Client["listPrompts"]>>;
         }
         throw error;

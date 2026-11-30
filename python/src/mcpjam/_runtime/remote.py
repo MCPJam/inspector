@@ -15,7 +15,7 @@ import atexit
 import contextlib
 import threading
 import weakref
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextvars import ContextVar
 from typing import Any, ClassVar, cast
 
@@ -229,6 +229,3 @@ class Remote:
         if timeout is ... and member in self._untimed:
             timeout = None
         return await driver.call(f"{self._kind}.{member}", {"self": {"$handle": handle}, **encoded}, timeout=timeout)
-
-
-AnyCallable = Callable[..., Any]

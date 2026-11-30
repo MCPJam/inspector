@@ -1,12 +1,13 @@
 /**
- * How the New swarm flow talks about, previews and verifies the sponsored
- * split of a launch.
+ * How the New swarm flow talks about and previews the sponsored split of a
+ * launch.
  *
  * Sponsored conversations are paid from MCPJam's per-user allowance; the rest
  * use the organization's credits. The backend decides the split when a run is
  * created. Everything here exists so the person launching sees the split BEFORE
- * anything runs, and so a launch can never quietly use more org credits than
- * they were shown.
+ * anything runs. The server launch holds the launch to what they were shown
+ * (`server/services/swarm-launch/funding.ts`), and the notices below say why
+ * it refused or stopped one.
  */
 import type {
   SwarmFundingPreview,
@@ -266,18 +267,13 @@ export function creditFundingExplanation(
 }
 
 /**
- * Shown when a launch stops before creating any run because fewer
- * conversations are sponsored than the split that was on screen, so more
- * would use org credits. Pressing Continue again launches with the new split.
+ * Shown when the server refuses a launch before creating any run because
+ * fewer conversations are sponsored than the split that was on screen, so
+ * `credits` of them would now use org credits. Pressing Continue again
+ * launches with the new split.
  */
-export function fundingReviewNotice(args: {
-  shown: number;
-  now: FundingSplit;
-  partial?: boolean;
-}): string {
-  return `${plural(args.now.credits, "conversation", "conversations")}${
-    args.partial ? " from existing goals" : ""
-  } will now use org credits. Press Continue to launch.`;
+export function fundingReviewNotice(credits: number): string {
+  return `${plural(credits, "conversation", "conversations")} will now use org credits. Press Continue to launch.`;
 }
 
 /**
@@ -329,34 +325,41 @@ export function launchOutcomeNotice({
 }
 
 /**
- * The 409 case: the backend refused a run whose split had moved.
+ * The 409 case before anything launched: the backend refused the launch's
+ * first run because its split had moved.
  *
  * The counts are that RUN's (`totalConversations` is its size, not the launch's),
  * so they are said to belong to it: "now 0 of 1" beside a 15-conversation split
- * reads as a contradiction. The remaining runs are pointed back to New swarm,
- * the only place the split is shown and checked: Goals launches a run with no
- * preview, which would start them on a split nobody looked at.
+ * reads as a contradiction.
  */
 export function fundingChangedNotice(args: {
-  launched: number;
-  total: number;
   actualSponsored: number;
   totalConversations: number;
-  /**
-   * The goals that were not started, by label. New swarm launches every goal of a
-   * persona it reuses, so without them "launch them again" sends someone to
-   * relaunch the goals that already ran.
-   */
-  remaining?: readonly string[];
 }): string {
   const refused = `${args.actualSponsored.toLocaleString()} of its ${plural(
     args.totalConversations,
     "conversation",
     "conversations",
   )} sponsored`;
-  if (args.launched === 0) {
-    return `Sponsored conversations changed before this launch started: a run now has ${refused}. Nothing was launched and nothing was moved to org credits. Review the split, then launch again.`;
-  }
+  return `Sponsored conversations changed before this launch started: a run now has ${refused}. Nothing was launched and nothing was moved to org credits. Review the split, then launch again.`;
+}
+
+/**
+ * A launch the server stopped partway because the split moved under its next
+ * run. The launch record keeps no counts for that run, so none are quoted.
+ * The remaining runs are pointed back to New swarm, the only place the split
+ * is shown and checked: Goals launches a run with no preview, which would
+ * start them on a split nobody looked at.
+ */
+export function fundingStoppedNotice(args: {
+  launched: number;
+  total: number;
+  /**
+   * The goals that were not started, by label, so the notice says which goals
+   * are left rather than only how many.
+   */
+  remaining?: readonly string[];
+}): string {
   const remaining = args.remaining ?? [];
   const notStarted =
     remaining.length > 0
@@ -366,11 +369,7 @@ export function fundingChangedNotice(args: {
             : ""
         }.`
       : "";
-  return `Launched ${args.launched} of ${args.total} runs. Sponsored conversations changed for the next run (it now has ${refused}), so the remaining runs were not started and none were moved to org credits.${notStarted} Review the split in New swarm before launching them.${
-    remaining.length > 0
-      ? " New swarm launches every goal of a persona it reuses."
-      : ""
-  }`;
+  return `Launched ${args.launched} of ${args.total} runs.${notStarted} Review the split in New swarm before launching the rest.`;
 }
 
 /** How many unstarted goals a notice names before it counts the rest. */
