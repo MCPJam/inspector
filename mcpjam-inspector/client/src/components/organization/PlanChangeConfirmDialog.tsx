@@ -37,6 +37,8 @@ interface PlanChangeConfirmDialogProps {
   /** No paid subscription yet, so confirming opens Stripe checkout rather than
    * changing an existing subscription. */
   isNewSubscription: boolean;
+  /** Set when paying ends a staff plan, whose credits go with it. */
+  replacementNotice?: string | null;
   isStarting: boolean;
   onConfirm: () => void;
 }
@@ -93,6 +95,7 @@ export function PlanChangeConfirmDialog({
   currentPlanName,
   seatQuantity,
   isNewSubscription,
+  replacementNotice,
   isStarting,
   onConfirm,
 }: PlanChangeConfirmDialogProps) {
@@ -119,6 +122,15 @@ export function PlanChangeConfirmDialog({
               {entry.displayName}
             </span>
           </div>
+
+          {replacementNotice ? (
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="plan-confirm-replacement-notice"
+            >
+              {replacementNotice}
+            </p>
+          ) : null}
 
           <div
             role="radiogroup"
