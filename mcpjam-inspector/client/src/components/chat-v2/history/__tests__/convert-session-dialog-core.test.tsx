@@ -28,6 +28,11 @@ const mocks = vi.hoisted(() => ({
   useQuery: vi.fn((_ref: unknown, args: unknown) =>
     args === "skip" ? undefined : ([] as unknown[]),
   ),
+  sessionDraft: { enabled: false, opening: false, open: vi.fn() },
+}));
+
+vi.mock("@/components/chat-v2/shared/use-open-session-draft", () => ({
+  useOpenSessionDraft: () => mocks.sessionDraft,
 }));
 
 vi.mock("convex/react", () => ({
@@ -191,6 +196,7 @@ beforeEach(() => {
   mocks.servers = [{ name: "Excalidraw" }];
   mocks.serverAttachments = [{ _id: "attachment-1" }];
   mocks.serverAttachmentsLoading = false;
+  mocks.sessionDraft.enabled = false;
   mocks.useQuery.mockImplementation((_ref: unknown, args: unknown) =>
     args === "skip" ? undefined : [],
   );
@@ -772,6 +778,31 @@ describe("ConvertSessionDialogCore — Add to", () => {
           .hasAttribute("disabled"),
       ).toBe(false),
     );
+  });
+
+  it("opens the proposed case as a draft in the chosen suite with recorded cases on", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
+    renderWithSuites();
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: "proj-1",
+          session: { sessionId: "chat-session-id-1" },
+          suiteId: "suite-billing",
+        }),
+      ),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the backend import for a new suite with recorded cases on", async () => {
+    mocks.sessionDraft.enabled = true;
+    renderWithSuites();
+    fireEvent.click(screen.getByRole("radio", { name: "New suite" }));
+    expect(screen.getByRole("button", { name: "Save as test case" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review and save" })).toBeNull();
   });
 
   it("reports the selected suite's client and server read-only", () => {

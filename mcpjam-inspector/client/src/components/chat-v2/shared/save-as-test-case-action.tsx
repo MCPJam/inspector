@@ -41,6 +41,7 @@ import { CreateHostDialog } from "@/components/hosts/CreateHostDialog";
 import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-to-eval-navigation";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { buildServerBasedSuiteName } from "@/components/evals/suite-environment-utils";
+import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
 
 type SaveAsTestCaseActionProps = {
   /**
@@ -79,7 +80,9 @@ type DestinationMode = "existing" | "new";
 /**
  * Per-user-message overflow action that promotes a single chat turn into a
  * test case. The backend rejects turns with no observed tool calls; create
- * a negative test directly from the Evals suite when one is needed.
+ * a negative test directly from the Evals suite when one is needed. Behind
+ * `eval-recorded-cases`, it opens the proposed case in the steps editor
+ * instead, keeping this dialog for a project with no suite to open it in.
  */
 export function SaveAsTestCaseAction({
   chatSessionId,
@@ -107,6 +110,17 @@ export function SaveAsTestCaseAction({
     onOpenChange?.(next);
   };
   const [submitting, setSubmitting] = useState(false);
+  const sessionDraft = useOpenSessionDraft(projectId);
+  const saveFromSession = async () => {
+    if (!projectId) return;
+    const outcome = await sessionDraft.open({
+      projectId,
+      session: { chatSessionId },
+      promptIndex,
+      serverNames,
+    });
+    if (outcome === "no-suite") setOpen(true);
+  };
   const [caseTitle, setCaseTitle] = useState(() =>
     seedTitleFromPrompt(promptPreview),
   );
@@ -316,10 +330,18 @@ export function SaveAsTestCaseAction({
               <button
                 type="button"
                 aria-label="Save this prompt as a test case"
+                aria-busy={sessionDraft.opening}
+                disabled={sessionDraft.opening}
                 className="flex size-6 shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
-                onClick={() => setOpen(true)}
+                onClick={() =>
+                  sessionDraft.enabled ? void saveFromSession() : setOpen(true)
+                }
               >
-                <Save className="h-3.5 w-3.5" aria-hidden />
+                {sessionDraft.opening ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="h-3.5 w-3.5" aria-hidden />
+                )}
               </button>
             </span>
           </TooltipTrigger>

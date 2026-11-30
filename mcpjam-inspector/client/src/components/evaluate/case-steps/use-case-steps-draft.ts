@@ -64,10 +64,13 @@ function newCaseBlockReason(draft: CaseStepsDraft): string | null {
 export function useCaseStepsDraft({
   suiteId,
   testCaseId,
+  seed,
 }: {
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
+  /** A New case's starting draft, in place of a blank one. */
+  seed?: CaseStepsDraft;
 }) {
   const canQuery = useActorCanQuery();
   const suite = useQuery(
@@ -108,6 +111,7 @@ export function useCaseStepsDraft({
     if (seededFor.current !== seedKey) {
       seededFor.current = seedKey;
       if (testCase) setDraftState(seedCaseStepsDraft(testCase));
+      else if (seed) setDraftState(seed);
       else {
         const blank = buildDraftTestCase("draft:prompt", testCases);
         setDraftState(blankCaseStepsDraft(blank.title, blank.runs));
@@ -119,7 +123,7 @@ export function useCaseStepsDraft({
           : current,
       );
     }
-  }, [seedKey, testCaseId, testCase, testCases]);
+  }, [seedKey, testCaseId, testCase, testCases, seed]);
 
   const setDraft = useCallback((update: DraftEdit) => {
     setDraftState((current) => (current ? update(current) : current));
