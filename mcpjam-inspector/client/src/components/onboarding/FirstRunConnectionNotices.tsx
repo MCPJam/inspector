@@ -78,11 +78,15 @@ const HOSTED_INPUT_COPY = {
     title: "The web app cannot run local commands",
     detail:
       "Copy your command and paste it into the MCPJam desktop app.",
+    copyLabel: "Copy command",
+    copyFailed: "Couldn't copy the command. Try again.",
   },
   localhost: {
     title: "The web app cannot reach localhost",
     detail:
       "To connect a local server, use the desktop app or run MCPJam on your computer with npx.",
+    copyLabel: "Copy npx command",
+    copyFailed: "Couldn't copy the npx command. Try again.",
   },
 } as const;
 
@@ -144,13 +148,23 @@ export function HostedInputNotice({ check }: { check: HostedInputCheck }) {
         <CopyCommandButton
           key={check.copyCommand}
           command={check.copyCommand}
+          label={copy.copyLabel}
+          failedLabel={copy.copyFailed}
         />
       </div>
     </div>
   );
 }
 
-function CopyCommandButton({ command }: { command: string }) {
+function CopyCommandButton({
+  command,
+  label,
+  failedLabel,
+}: {
+  command: string;
+  label: string;
+  failedLabel: string;
+}) {
   // The result label stays until the next click, so there is no reset timer
   // to clean up. Clicking "Copied" copies again; "failed" invites a retry.
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
@@ -169,8 +183,8 @@ function CopyCommandButton({ command }: { command: string }) {
       {state === "copied"
         ? "Copied"
         : state === "failed"
-          ? "Couldn't copy the npx command. Try again."
-          : "Copy npx command"}
+          ? failedLabel
+          : label}
     </Button>
   );
 }

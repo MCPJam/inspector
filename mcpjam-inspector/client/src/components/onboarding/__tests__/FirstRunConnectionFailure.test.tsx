@@ -154,13 +154,19 @@ describe("first-run connection failure card", () => {
 
 describe("hosted input check", () => {
   it.each([
-    ["npx -y @acme/mcp", "The web app cannot run local commands", "npx -y @acme/mcp"],
+    [
+      "node server.js",
+      "The web app cannot run local commands",
+      "Copy command",
+      "node server.js",
+    ],
     [
       "http://localhost:3000/mcp",
       "The web app cannot reach localhost",
+      "Copy npx command",
       "npx @mcpjam/inspector@latest",
     ],
-  ])("blocks %s and offers the desktop app and a command", async (input, title, command) => {
+  ])("blocks %s and offers the desktop app and a command", async (input, title, copyLabel, command) => {
     hostedState.hosted = true;
     clipboard.copy.mockResolvedValue(true);
     const { submit, onConnectOwnServer } = renderOverlay();
@@ -171,7 +177,7 @@ describe("hosted input check", () => {
     expect(
       screen.getByRole("link", { name: "Download desktop app" }),
     ).toHaveAttribute("href", "https://github.com/MCPJam/inspector/releases/latest");
-    fireEvent.click(screen.getByRole("button", { name: "Copy npx command" }));
+    fireEvent.click(screen.getByRole("button", { name: copyLabel }));
     expect(clipboard.copy).toHaveBeenCalledWith(command);
     expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
 
