@@ -75,7 +75,7 @@ describe("PaidPlanChange", () => {
     const { onPaid } = renderChange();
     expect(await screen.findByText("•••• 4242")).toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "Confirm and pay $132" }),
+      screen.getByRole("button", { name: "Confirm and pay $132.00" }),
     );
     await waitFor(() => expect(onPaid).toHaveBeenCalled());
     expect(actions.confirm).toHaveBeenCalledWith(
@@ -186,7 +186,7 @@ describe("PaidPlanChange", () => {
       </StrictMode>,
     );
     expect(
-      await screen.findByRole("button", { name: "Confirm and pay $132" }),
+      await screen.findByRole("button", { name: "Confirm and pay $132.00" }),
     ).toBeInTheDocument();
   });
 });

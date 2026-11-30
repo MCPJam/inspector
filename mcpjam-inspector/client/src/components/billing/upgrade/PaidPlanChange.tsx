@@ -5,7 +5,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { convexErrMessage } from "@/lib/convex-error";
 import type { BillingInterval } from "@/hooks/useOrganizationBilling";
-import { formatCents } from "./UpgradeSummary";
+import { formatMinorAmount } from "@/lib/currency";
 import type { StripeTotals } from "./NewSubscriptionCheckout";
 import {
   abandonPlanChange,
@@ -30,8 +30,8 @@ const PAY_ERROR =
 
 function totalsOf(preview: PlanChangePreview): StripeTotals {
   return {
-    total: formatCents(preview.amountDueCents, preview.currency),
-    tax: formatCents(preview.taxCents, preview.currency),
+    total: formatMinorAmount(preview.amountDueCents, preview.currency),
+    tax: formatMinorAmount(preview.taxCents, preview.currency),
   };
 }
 
@@ -181,7 +181,7 @@ export function PaidPlanChange(props: {
     }
   };
 
-  const amount = state ? formatCents(state.amountDueCents, state.currency) : "";
+  const amount = state ? formatMinorAmount(state.amountDueCents, state.currency) : "";
   return (
     <section
       ref={startPreview}

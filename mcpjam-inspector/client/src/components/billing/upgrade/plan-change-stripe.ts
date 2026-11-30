@@ -1,7 +1,5 @@
-import {
-  loadCheckoutScript,
-  type CheckoutAppearance,
-} from "./checkout-elements";
+import { loadStripeJs } from "@/lib/seat-payment-stripe";
+import type { CheckoutAppearance } from "./checkout-elements";
 
 type StripeError = { message?: string };
 type PaymentElement = {
@@ -38,7 +36,7 @@ function isFactory(value: unknown): value is PlanChangeStripeFactory {
 }
 
 async function loadStripe(publishableKey: string): Promise<PlanChangeStripe> {
-  await loadCheckoutScript();
+  await loadStripeJs();
   const factory: unknown = window.Stripe;
   const stripe = isFactory(factory) ? factory(publishableKey) : null;
   if (!stripe)

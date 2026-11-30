@@ -1,0 +1,87 @@
+import type { BillingInterval } from "@/hooks/useOrganizationBilling";
+import type { UpgradeTier } from "./upgrade-params";
+
+// Stripe keeps a Checkout Session open for 24 hours; reuse it well before then.
+const SESSION_MAX_AGE_MS = 30 * 60 * 1000;
+const TICKET_MAX_AGE_MS = 60 * 60 * 1000;
+const TICKET_KEY = "mcpjam:upgrade-return";
+
+type Stored<T> = T & { savedAt: number };
+
+function read<T>(key: string, maxAgeMs: number): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Stored<T>;
+    if (Date.now() - value.savedAt > maxAgeMs) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/** False when storage is full or blocked; checkout then runs without reuse. */
+function write(key: string, value: object): boolean {
+  try {
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ ...value, savedAt: Date.now() }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export type CheckoutSessionKey = {
+  organizationId: string;
+  tier: UpgradeTier;
+  interval: BillingInterval;
+};
+export type StoredCheckoutSession = {
+  clientSecret: string;
+  publishableKey: string;
+};
+
+const sessionKey = (key: CheckoutSessionKey) =>
+  `mcpjam:upgrade-checkout:${key.organizationId}:${key.tier}:${key.interval}`;
+
+/** An open Checkout Session for this org, plan and interval, if one is fresh. */
+export function readCheckoutSession(key: CheckoutSessionKey) {
+  return read<StoredCheckoutSession>(sessionKey(key), SESSION_MAX_AGE_MS);
+}
+
+export function saveCheckoutSession(
+  key: CheckoutSessionKey,
+  session: StoredCheckoutSession,
+) {
+  write(sessionKey(key), session);
+}
+
+export function clearCheckoutSession(key: CheckoutSessionKey) {
+  window.sessionStorage.removeItem(sessionKey(key));
+}
+
+export type UpgradeReturnTicket = {
+  organizationId: string;
+  tier: UpgradeTier;
+  /** The plan the org had when the owner pressed pay. */
+  fromPlan: string;
+  fromInterval: BillingInterval | null;
+};
+
+/** Written just before payment so `done=1` alone can't claim a purchase. */
+export function saveUpgradeReturnTicket(ticket: UpgradeReturnTicket) {
+  write(TICKET_KEY, ticket);
+}
+
+export function readUpgradeReturnTicket() {
+  return read<UpgradeReturnTicket>(TICKET_KEY, TICKET_MAX_AGE_MS);
+}
+
+export function clearUpgradeReturnTicket() {
+  window.sessionStorage.removeItem(TICKET_KEY);
+}
