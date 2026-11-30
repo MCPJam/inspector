@@ -61,6 +61,26 @@ describe("commands hidden by the features report", () => {
     assert.equal(hidden.has("cloud mocks create"), false);
   });
 
+  test("the Environments group follows its organization feature", () => {
+    const program = buildProgram();
+    const hidden = unavailableCommandPaths(program, {});
+    assert.ok(hidden.has("cloud environments"));
+    assert.ok(hidden.has("cloud environments list"));
+
+    const enabled = unavailableCommandPaths(buildProgram(), {
+      environments: true,
+    });
+    assert.equal(enabled.has("cloud environments"), false);
+    assert.equal(enabled.has("cloud environments list"), false);
+
+    const enabledProgram = buildProgram();
+    hideUnavailableCommands(enabledProgram, { environments: true });
+    assert.match(
+      child(child(enabledProgram, "cloud"), "environments").helpInformation(),
+      /Usage: mcpjam cloud environments/
+    );
+  });
+
   test("help leaves hidden commands out, and they still parse", () => {
     const program = buildProgram();
     hideUnavailableCommands(program, {});

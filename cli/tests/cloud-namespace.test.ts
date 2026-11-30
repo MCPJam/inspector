@@ -3,6 +3,7 @@
  * `cloud`, and the frozen local surface stays at the root.
  */
 import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
 import test from "node:test";
 import { FROZEN_LOCAL_COMMANDS } from "./local-contract.test.js";
 import { runCli } from "./support/cli-run.js";
@@ -85,21 +86,149 @@ test("cloud --help lists the moved account-bound groups", async () => {
   assert.ok(!names.includes("environments"));
 });
 
-test("the old environments create path fails locally as an unknown command", async () => {
-  const run = await runCli([
-    "--format",
-    "json",
-    "cloud",
-    "environments",
-    "create",
-  ]);
-  assert.equal(run.exitCode, 2);
-  assert.equal(run.stdout, "");
-  const payload = JSON.parse(run.stderr) as {
-    error?: { code?: string; message?: string };
+const ENVIRONMENT_PROJECTS = [
+  {
+    id: "proj-disabled",
+    name: "Disabled",
+    description: null,
+    icon: null,
+    organizationId: "org-disabled",
+    visibility: null,
+    createdAt: 1,
+    updatedAt: 2,
+  },
+  {
+    id: "proj-enabled",
+    name: "Enabled",
+    description: null,
+    icon: null,
+    organizationId: "org-enabled",
+    visibility: null,
+    createdAt: 2,
+    updatedAt: 1,
+  },
+];
+
+async function startEnvironmentFixture(): Promise<{
+  baseUrl: string;
+  requestUrls: string[];
+  environmentRequests: string[];
+  close: () => Promise<void>;
+}> {
+  const requestUrls: string[] = [];
+  const environmentRequests: string[] = [];
+  const server: Server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://fixture");
+    const request = `${req.method ?? "GET"} ${url.pathname}${url.search}`;
+    requestUrls.push(request);
+    res.setHeader("content-type", "application/json");
+
+    if (url.pathname === "/api/v1/projects") {
+      res.end(JSON.stringify({ items: ENVIRONMENT_PROJECTS }));
+      return;
+    }
+    if (url.pathname === "/api/v1/me/features") {
+      res.end(
+        JSON.stringify({
+          enabled: ["environments"],
+          organizations: [
+            { organizationId: "org-disabled", enabled: [] },
+            { organizationId: "org-enabled", enabled: ["environments"] },
+          ],
+        })
+      );
+      return;
+    }
+    if (url.pathname.includes("/environments")) {
+      environmentRequests.push(request);
+      res.end(JSON.stringify({ items: [] }));
+      return;
+    }
+
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: "NOT_FOUND", message: url.pathname }));
+  });
+
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve())
+  );
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("fixture server has no address");
+  }
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/api/v1`,
+    requestUrls,
+    environmentRequests,
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      ),
   };
-  assert.equal(payload.error?.code, "USAGE_ERROR");
-  assert.match(payload.error?.message ?? "", /unknown command 'environments'/);
+}
+
+test("environment commands check the selected organization before dispatch", async () => {
+  const fixture = await startEnvironmentFixture();
+  try {
+    const run = await runCli([
+      "--format",
+      "json",
+      "--quiet",
+      "--api-key",
+      "sk_test",
+      "--api-url",
+      fixture.baseUrl,
+      "cloud",
+      "environments",
+      "list",
+      "--project",
+      "proj-disabled",
+    ]);
+    assert.equal(run.exitCode, 1, run.stderr);
+    assert.equal(run.stdout, "");
+    const payload = JSON.parse(run.stderr) as {
+      error?: { code?: string; message?: string };
+    };
+    assert.equal(payload.error?.code, "FORBIDDEN");
+    assert.match(
+      payload.error?.message ?? "",
+      /Environments are not available/
+    );
+    assert.ok(fixture.requestUrls.some((url) => url.includes("/me/features")));
+    assert.deepEqual(fixture.environmentRequests, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("environment commands dispatch for the selected enabled organization", async () => {
+  const fixture = await startEnvironmentFixture();
+  try {
+    const run = await runCli([
+      "--format",
+      "json",
+      "--quiet",
+      "--api-key",
+      "sk_test",
+      "--api-url",
+      fixture.baseUrl,
+      "cloud",
+      "environments",
+      "list",
+      "--project",
+      "proj-enabled",
+    ]);
+    assert.equal(run.exitCode, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), { items: [] });
+    assert.equal(fixture.environmentRequests.length, 1);
+    assert.match(
+      fixture.environmentRequests[0] ?? "",
+      /proj-enabled\/environments/
+    );
+  } finally {
+    await fixture.close();
+  }
 });
 
 test("root help groups local testing, Cloud, and CLI commands", async () => {

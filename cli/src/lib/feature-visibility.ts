@@ -1,23 +1,29 @@
 /**
- * Help hides a command when every platform operation bound to it belongs to
- * a beta the caller's organization doesn't have (`CLI_BINDINGS` names each
- * operation's command; `OPERATION_FEATURES` in the SDK names its beta). A
- * command with no bound operation, local or released, is always listed, and
- * a group is hidden only when everything under it is.
+ * Help hides a command when every operation bound to it is unavailable to the
+ * caller's organization. `CLI_BINDINGS` names each command and any feature
+ * override. A command with no bound operation, local or released, is always
+ * listed, and a group is hidden only when everything under it is.
  *
- * Hidden is not removed: the command still runs, and the backend refuses a
- * beta's call on its own.
+ * Hidden commands remain parseable. The CLI and backend enforce access when
+ * a command runs.
  */
 import { Help, type Command } from "commander";
 import {
   isOperationAvailable,
   type FeatureAvailability,
+  type PlatformFeatureKey,
 } from "@mcpjam/sdk/platform";
 import { CLI_BINDINGS } from "./op-bindings.js";
 
 /** Each bound command path (flags dropped) to the operations it runs. */
-function operationsByCommand(): Map<string, string[]> {
-  const byCommand = new Map<string, string[]>();
+function operationsByCommand(): Map<
+  string,
+  Array<{ operation: string; feature?: PlatformFeatureKey }>
+> {
+  const byCommand = new Map<
+    string,
+    Array<{ operation: string; feature?: PlatformFeatureKey }>
+  >();
   for (const [operation, binding] of Object.entries(CLI_BINDINGS)) {
     if (!("command" in binding)) continue;
     const commandPath = binding.command
@@ -26,10 +32,22 @@ function operationsByCommand(): Map<string, string[]> {
       .join(" ");
     byCommand.set(commandPath, [
       ...(byCommand.get(commandPath) ?? []),
-      operation,
+      {
+        operation,
+        ...(binding.feature ? { feature: binding.feature } : {}),
+      },
     ]);
   }
   return byCommand;
+}
+
+function bindingUnavailable(
+  binding: { operation: string; feature?: PlatformFeatureKey },
+  features: FeatureAvailability
+): boolean {
+  return binding.feature
+    ? features[binding.feature] !== true
+    : !isOperationAvailable(binding.operation, features);
 }
 
 function commandPathOf(command: Command): string {
@@ -56,7 +74,7 @@ export function unavailableCommandPaths(
     const own = byCommand.get(commandPathOf(command)) ?? [];
     const ownUnavailable =
       own.length > 0
-        ? own.every((operation) => !isOperationAvailable(operation, features))
+        ? own.every((binding) => bindingUnavailable(binding, features))
         : children.length > 0;
     const unavailable = ownUnavailable && children.every(Boolean);
     if (unavailable) hidden.add(commandPathOf(command));
