@@ -273,6 +273,33 @@ describe("subscription checks compare the acknowledged filter with the requested
 });
 
 describe("subscription checks when no stream can be observed", () => {
+  it("bounds a listen request that never returns headers", async () => {
+    const serverUrl = await serve(createSubscriptionFixtureHandler());
+    let listenSignal: AbortSignal | null | undefined;
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [...SUBSCRIPTION_CHECK_IDS],
+      readinessIds: [CLOSE_ADVICE],
+      checkTimeout: 500,
+      fetchFn: (url, init) => {
+        if (new Headers(init?.headers).get("Mcp-Method") === "subscriptions/listen") {
+          listenSignal = init?.signal;
+          return new Promise<Response>(() => {});
+        }
+        return fetch(url, init);
+      },
+    }).run();
+
+    expect(listenSignal?.aborted).toBe(true);
+    for (const check of result.checks) {
+      expect(check.skipReason).toBe("could-not-run");
+      expect(check.details?.timedOut).toBe(true);
+    }
+    expect(result.readiness).toEqual([]);
+    expect(result.passedAdvice ?? []).toEqual([]);
+  });
+
   it("skips (never fails) against a server that advertises nothing subscribable", async () => {
     const serverUrl = await serve(
       createSubscriptionFixtureHandler({

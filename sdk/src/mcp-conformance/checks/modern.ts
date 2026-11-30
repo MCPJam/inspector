@@ -34,6 +34,11 @@ import {
   discoveryFieldProblems,
   requireCompleteDiscovery,
 } from "../../discovery-result.js";
+import {
+  checkTimedOutDetails,
+  checkTimedOutMessage,
+  isRequestTimeoutError,
+} from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
 import type {
   MCPReadinessWarning,
@@ -2378,12 +2383,24 @@ async function probeSubscription(
     };
   }
 
-  const observation = await observeListenStream(ctx, {
-    id: 8000,
-    filter,
-    protocolVersion: protocolVersion(ctx),
-    maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
-  });
+  let observation: ListenObservation;
+  try {
+    observation = await observeListenStream(ctx, {
+      id: 8000,
+      filter,
+      protocolVersion: protocolVersion(ctx),
+      maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
+    });
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    if (!isRequestTimeoutError(error)) throw error;
+    return {
+      kind: "unavailable",
+      skipReason: "could-not-run",
+      reason: checkTimedOutMessage(ctx.config.checkTimeout),
+      details: checkTimedOutDetails(ctx.config.checkTimeout),
+    };
+  }
 
   if (observation.outcome === "not-a-stream") {
     const code = (
