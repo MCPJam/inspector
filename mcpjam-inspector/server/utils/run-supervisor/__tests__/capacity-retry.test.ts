@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   PLAYGROUND_CAPACITY_POLICY,
+  SWARM_SANDBOX_CAPACITY_POLICY,
   withCapacityRetry,
   type CapacityRetryPolicy,
 } from "../capacity-retry.js";
@@ -337,48 +338,55 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     expect(PLAYGROUND_CAPACITY_POLICY.attemptTimeoutMs).toBe(30_000);
   });
 
-  it("reproduces the swarm sandbox loop: five attempts, jittered 4s·2^(n-1) capped 45s", async () => {
-    // Attempts, not wall clock — and jittered, because many targets hit
-    // capacity together and must not retry in lockstep.
+  it("keeps retrying a full Swarm pool until the elapsed run deadline", async () => {
+    const runBudgetMs = 180_000;
+    const runDeadlineAt = 180_000;
+    const runDeadline = new AbortController();
     const b = bench({
-      maxAttempts: 5,
-      baseDelayMs: 4_000,
-      maxDelayMs: 45_000,
-      totalBudgetMs: undefined,
-      attemptTimeoutMs: 30_000,
-      jitter: (d) => d * (0.5 + Math.random() * 0.5),
-      shouldRetry: (r) => !r.ok && (r.status === 503 || r.status === 0),
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      totalBudgetMs: runBudgetMs,
+      jitter: (delay) => delay,
+      signal: runDeadline.signal,
     });
+    b.advance(30_000);
+    b.policy.sleep = async (delayMs) => {
+      b.waits.push(delayMs);
+      b.advance(Math.min(delayMs, runDeadlineAt - b.now()));
+      if (b.now() >= runDeadlineAt) runDeadline.abort();
+    };
     const op = vi.fn(async () => full);
     const outcome = await withCapacityRetry(op, b.policy);
 
-    expect(op).toHaveBeenCalledTimes(5);
+    expect(op).toHaveBeenCalledTimes(6);
+    expect(b.waits).toEqual([4_000, 8_000, 16_000, 32_000, 45_000, 45_000]);
     expect(outcome).toMatchObject({
       kind: "exhausted",
-      reason: "attempts_exhausted",
+      reason: "aborted",
+      lastResult: full,
+      attempts: 6,
     });
-    expect(b.waits).toHaveLength(4);
-    const unjittered = [4_000, 8_000, 16_000, 32_000];
-    b.waits.forEach((wait, index) => {
-      expect(wait).toBeGreaterThanOrEqual(unjittered[index]! * 0.5);
-      expect(wait).toBeLessThanOrEqual(Math.min(45_000, unjittered[index]!));
-    });
+    expect(b.now()).toBe(runDeadlineAt);
   });
 
-  it("retries a network error for the swarm but not for the Playground", async () => {
+  it("caps status-0 transport retries at five for the Swarm policy", async () => {
     // `status 0` is a dropped connection. The swarm treats it as transient and
     // retries; the Playground hands it straight back. Collapsing the two
     // `shouldRetry` predicates into one would silently change one of them.
     const dropped: Probe = { ok: false, status: 0 };
 
     const swarm = bench({
-      maxAttempts: 3,
-      totalBudgetMs: undefined,
-      shouldRetry: (r) => !r.ok && (r.status === 503 || r.status === 0),
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
     });
     const swarmOp = vi.fn(async () => dropped);
-    await withCapacityRetry(swarmOp, swarm.policy);
-    expect(swarmOp).toHaveBeenCalledTimes(3);
+    const swarmOutcome = await withCapacityRetry(swarmOp, swarm.policy);
+    expect(swarmOp).toHaveBeenCalledTimes(5);
+    expect(swarm.waits).toEqual([4_000, 8_000, 16_000, 32_000]);
+    expect(swarmOutcome).toMatchObject({
+      kind: "settled",
+      result: dropped,
+      attempts: 5,
+    });
 
     const playground = bench({
       ...PLAYGROUND_CAPACITY_POLICY,

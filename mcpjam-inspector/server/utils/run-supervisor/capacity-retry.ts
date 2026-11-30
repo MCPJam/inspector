@@ -6,9 +6,10 @@
  *   Playground   (`control-plane-client.ts`)  retry only `503 && at_capacity`;
  *                unbounded attempts inside a 10-minute deadline; no jitter;
  *                delay `max(30s, Retry-After)` doubling to 5 min; 30s an attempt.
- *   Swarm        (`swarm-sandbox.ts`)         retry `503 || status 0`; EXACTLY
- *                five attempts; no total budget; jittered `4s·2^(n-1)` capped
- *                45s; 30s an attempt.
+ *   Swarm        (`swarm-sandbox.ts`)         retry 503s within the caller's
+ *                run budget/signal; cap status-0 transport errors at five
+ *                attempts; jittered `4s·2^(n-1)` capped at 45s; honor
+ *                `Retry-After`; 30s an attempt.
  *   Eval sandbox (PR 2, new)                  retry `503 && at_capacity`;
  *                `totalBudgetMs = min(5 min, remaining unit budget)`; base 15s,
  *                max 2 min.
@@ -17,9 +18,8 @@
  * — what counts as retryable, whether attempts or wall-clock bounds the loop,
  * whether delays are jittered, where `Retry-After` comes from — is a field on
  * the policy, and each caller's own tests pin its own numbers. Collapsing them
- * into one "capacity policy" would quietly change two shipped behaviours: the
- * Playground would gain jitter, or the swarm would gain a wall-clock budget it
- * never had, and neither change would show up as a failing test.
+ * into one "capacity policy" would silently change shipped behaviour by
+ * erasing those caller-specific bounds, jitter, or retry predicates.
  *
  * RESULT-BASED, never exception-based. Both existing callers work in
  * never-throwing result shapes (`ControlPlaneResult`, `ProvisionAttemptResult`)
