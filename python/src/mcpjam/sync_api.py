@@ -1,6 +1,8 @@
 """The synchronous API: the same classes as ``mcpjam``, with blocking methods.
 
-Each call runs on the driver's private loop while the calling thread waits.
+Each call runs on the driver's private loop while the calling thread waits,
+so it can't come from a thread whose event loop is running (it raises
+``SyncCallInLoopError``; await the async API there instead).
 Callbacks you pass (``execute``, an MRTR collector) are plain functions; each
 runs on a thread of its own, so one may call back into this API while other
 calls wait, at any concurrency.
@@ -10,7 +12,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from ._api import EvalExecutionContext as _AsyncContext
 from ._api import EvalSuite as _AsyncSuite
@@ -46,7 +48,7 @@ class _Sync:
         driver: Driver = object.__getattribute__(self, "_mcpjam_driver")
 
         def blocking(*args: Any, **kwargs: Any) -> Any:
-            return _wrap(driver.run_coroutine(attribute(*args, **kwargs)).result(), driver)
+            return _wrap(driver.block_on(attribute(*args, **kwargs)), driver)
 
         return blocking
 
@@ -65,10 +67,10 @@ class ToolList(_Sync):
     """Tools from ``MCPClientManager.get_tools``."""
 
     def __iter__(self) -> Any:
-        return iter(self._mcpjam_async)  # type: ignore[call-overload]
+        return iter(cast(_AsyncToolList, self._mcpjam_async))
 
     def __len__(self) -> int:
-        return len(self._mcpjam_async)  # type: ignore[arg-type]
+        return len(cast(_AsyncToolList, self._mcpjam_async))
 
 
 class PromptResult(_Sync):
