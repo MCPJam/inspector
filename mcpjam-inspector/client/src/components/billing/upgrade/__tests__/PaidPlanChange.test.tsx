@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -170,5 +171,22 @@ describe("PaidPlanChange", () => {
     resolve(preview);
     await new Promise((done) => setTimeout(done, 0));
     expect(onTotals).not.toHaveBeenCalled();
+  });
+  it("shows the quote under StrictMode's ref re-attach", async () => {
+    render(
+      <StrictMode>
+        <PaidPlanChange
+          organizationId="org-1"
+          tier="team"
+          interval="monthly"
+          track={vi.fn()}
+          onTotals={() => {}}
+          onPaid={vi.fn()}
+        />
+      </StrictMode>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Confirm and pay $132" }),
+    ).toBeInTheDocument();
   });
 });

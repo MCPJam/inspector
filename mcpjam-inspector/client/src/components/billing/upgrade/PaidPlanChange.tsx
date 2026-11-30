@@ -88,9 +88,11 @@ export function PaidPlanChange(props: {
         mounted.current = false;
         return;
       }
+      // StrictMode detaches and reattaches the ref; the second attach must
+      // keep accepting the quote the first one started.
+      mounted.current = true;
       if (started.current) return;
       started.current = true;
-      mounted.current = true;
       void load();
     },
     [load],
