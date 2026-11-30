@@ -480,8 +480,11 @@ export type EvalTestCase = {
    */
   steps?: TestStep[];
   inputAnswers?: InputAnswer[];
-  /** What the run decides when a tool call needs approval. */
-  toolApprovals?: ToolApproval[];
+  /**
+   * The case's `toolApprovals`, as the run payload carries them. The approval
+   * driver validates them per iteration.
+   */
+  toolApprovals?: unknown;
   /** Set on a frozen run's cases; see `evals/frozen-run.ts`. */
   frozenRun?: FrozenRunPlan;
   advancedConfig?: {
@@ -5883,7 +5886,7 @@ const runLocalIteration = async ({
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
-      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
       host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
@@ -5953,6 +5956,7 @@ const runLocalIteration = async ({
       ...toolDeclarations,
       accountRouting,
       pinnedCalls: stepState.pinnedCalls,
+      clientDecisions: stepState.clientDecisions,
       promptTurns,
       toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
       isNegativeTest: test.isNegativeTest,
@@ -7802,7 +7806,7 @@ const runHostedIterationWithBrowser = async (
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
-      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
       host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
@@ -7912,6 +7916,7 @@ const runHostedIterationWithBrowser = async (
     ...toolDeclarations,
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
+    clientDecisions: stepState.clientDecisions,
     promptTurns,
     toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
     isNegativeTest: test.isNegativeTest,

@@ -22,7 +22,7 @@
  */
 import {
   createToolApprovalLedger,
-  type ToolApproval,
+  toolApprovalsSchema,
 } from "@mcpjam/sdk/contract";
 import {
   FINAL_MESSAGE_PREDICATE_KINDS,
@@ -31,6 +31,7 @@ import {
 import type { EvalStepResultRecord } from "@/shared/eval-step-replay";
 import { isWidgetAssertion, type TestStep } from "@/shared/steps";
 import { AGENT_PATH_PREDICATE_KINDS } from "./pinned-call-grading";
+import { InvalidModelToolApprovalsError } from "./model-tool-approvals";
 import type { SkippedStep } from "./step-executor";
 
 export const FROZEN_RUN_AGENT_STEP_REFUSAL =
@@ -63,7 +64,8 @@ export class FrozenRunRefusalError extends Error {
 }
 
 type FreezableCase = {
-  toolApprovals?: ToolApproval[];
+  /** As the run payload carries them; checked here as the approval driver checks them. */
+  toolApprovals?: unknown;
   successPredicates?: Predicate[];
   hostConfigOverride?: Record<string, unknown>;
 };
@@ -87,7 +89,8 @@ export function freezeEvalCase<T extends FreezableCase>(
   const requireToolApproval =
     (test.hostConfigOverride?.requireToolApproval ??
       hostConfig?.requireToolApproval) === true;
-  const ledger = createToolApprovalLedger(test.toolApprovals);
+  const rules = toolApprovalsSchema.safeParse(test.toolApprovals ?? []);
+  const ledger = createToolApprovalLedger(rules.success ? rules.data : []);
   const steps: TestStep[] = [];
   const skippedSteps: SkippedStep[] = [];
   let refusal: string | undefined;
@@ -129,6 +132,8 @@ export function freezeEvalCase<T extends FreezableCase>(
   if (!refusal && !steps.some((step) => step.kind === "toolCall")) {
     refusal = FROZEN_RUN_NOTHING_TO_REPLAY_REFUSAL;
   }
+  // A live run fails the case on rules that aren't valid; a frozen one refuses it.
+  if (!refusal && !rules.success) refusal = new InvalidModelToolApprovalsError().message;
 
   const skippedChecks: FrozenRunPlan["skippedChecks"] = [];
   const successPredicates = test.successPredicates?.filter((check) => {

@@ -1,7 +1,8 @@
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
 
 /**
- * Writes the Playground's decision receipts onto the turn they belong to.
+ * Writes what the person did in a Playground chat onto the turn it belongs
+ * to: their decision receipts, and their clicks and typing in apps.
  *
  * A decision is made while its turn is still running, and the turn's trace is
  * saved only when the turn ends, so a receipt can't ride the trace itself.
@@ -16,57 +17,77 @@ export type WriteDecisionReceipts = (args: {
   clientActions: ClientActionReceipt[];
 }) => Promise<unknown>;
 
-interface Batch {
+interface Batch<T> {
   chatSessionId: string;
   promptIndex: number;
-  receipts: ClientActionReceipt[];
+  items: T[];
   attempts: number;
 }
 
-export interface DecisionReceiptOutbox {
-  add(chatSessionId: string, promptIndex: number, receipt: ClientActionReceipt): void;
+export interface TurnOutbox<T> {
+  add(chatSessionId: string, promptIndex: number, item: T): void;
   /** Writes what is queued. Call when a turn ends; concurrent calls share one pass. */
   flush(): Promise<void>;
-  /** Receipts still waiting for the session's turns to be saved. */
+  /** Items still waiting for the session's turns to be saved. */
   pending(chatSessionId: string): number;
+}
+
+export type DecisionReceiptOutbox = TurnOutbox<ClientActionReceipt>;
+
+interface OutboxOptions {
+  maxAttempts?: number;
+  onDropped?: (reason: string, batch: { chatSessionId: string; promptIndex: number; count: number }) => void;
 }
 
 export function createDecisionReceiptOutbox({
   write,
+  ...options
+}: OutboxOptions & { write: WriteDecisionReceipts }): DecisionReceiptOutbox {
+  return createTurnOutbox<ClientActionReceipt>({
+    ...options,
+    write: (chatSessionId, promptIndex, clientActions) => write({ chatSessionId, promptIndex, clientActions }),
+  });
+}
+
+/** The outbox for any one kind of item; `maxPerWrite` splits a turn's items across writes. */
+export function createTurnOutbox<T>({
+  write,
   maxAttempts = 10,
+  maxPerWrite = Infinity,
   onDropped,
-}: {
-  write: WriteDecisionReceipts;
-  maxAttempts?: number;
-  onDropped?: (reason: string, batch: { chatSessionId: string; promptIndex: number; count: number }) => void;
-}): DecisionReceiptOutbox {
-  const batches = new Map<string, Batch>();
+}: OutboxOptions & {
+  write: (chatSessionId: string, promptIndex: number, items: T[]) => Promise<unknown>;
+  maxPerWrite?: number;
+}): TurnOutbox<T> {
+  const batches = new Map<string, Batch<T>>();
   let running: Promise<void> | undefined;
   let again = false;
 
-  function drop(key: string, batch: Batch, reason: string) {
+  function drop(key: string, batch: Batch<T>, reason: string) {
     batches.delete(key);
-    onDropped?.(reason, { chatSessionId: batch.chatSessionId, promptIndex: batch.promptIndex, count: batch.receipts.length });
+    onDropped?.(reason, { chatSessionId: batch.chatSessionId, promptIndex: batch.promptIndex, count: batch.items.length });
   }
 
   async function pass() {
     for (const [key, batch] of [...batches]) {
-      const receipts = [...batch.receipts];
-      let result: unknown;
-      try {
-        result = await write({ chatSessionId: batch.chatSessionId, promptIndex: batch.promptIndex, clientActions: receipts });
-      } catch (error) {
-        drop(key, batch, error instanceof Error ? error.message : String(error));
-        continue;
+      while (batch.items.length) {
+        const items = batch.items.slice(0, maxPerWrite);
+        let result: unknown;
+        try {
+          result = await write(batch.chatSessionId, batch.promptIndex, items);
+        } catch (error) {
+          drop(key, batch, error instanceof Error ? error.message : String(error));
+          break;
+        }
+        if (result === null) {
+          batch.attempts += 1;
+          if (batch.attempts >= maxAttempts) drop(key, batch, "the turn was not saved");
+          break;
+        }
+        // Items added while the write was in flight go in the next write.
+        batch.items = batch.items.filter((item) => !items.includes(item));
+        if (!batch.items.length) batches.delete(key);
       }
-      if (result === null) {
-        batch.attempts += 1;
-        if (batch.attempts >= maxAttempts) drop(key, batch, "the turn was not saved");
-        continue;
-      }
-      // Receipts added while the write was in flight stay for the next flush.
-      batch.receipts = batch.receipts.filter((receipt) => !receipts.includes(receipt));
-      if (!batch.receipts.length) batches.delete(key);
     }
   }
 
@@ -75,28 +96,32 @@ export function createDecisionReceiptOutbox({
       again = true;
       return running;
     }
+    // Cleared in the same step the loop exits, so a flush called after the
+    // last pass starts a new loop instead of setting `again` on a finished one.
     running = (async () => {
-      do {
-        again = false;
-        await pass();
-      } while (again && batches.size);
-    })().finally(() => {
-      running = undefined;
-    });
+      try {
+        do {
+          again = false;
+          await pass();
+        } while (again && batches.size);
+      } finally {
+        running = undefined;
+      }
+    })();
     return running;
   }
 
   return {
-    add(chatSessionId, promptIndex, receipt) {
+    add(chatSessionId, promptIndex, item) {
       const key = JSON.stringify([chatSessionId, promptIndex]);
       const batch = batches.get(key);
-      if (batch) batch.receipts.push(receipt);
-      else batches.set(key, { chatSessionId, promptIndex, receipts: [receipt], attempts: 0 });
+      if (batch) batch.items.push(item);
+      else batches.set(key, { chatSessionId, promptIndex, items: [item], attempts: 0 });
     },
     flush,
     pending(chatSessionId) {
       let count = 0;
-      for (const batch of batches.values()) if (batch.chatSessionId === chatSessionId) count += batch.receipts.length;
+      for (const batch of batches.values()) if (batch.chatSessionId === chatSessionId) count += batch.items.length;
       return count;
     },
   };

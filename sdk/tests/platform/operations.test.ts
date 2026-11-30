@@ -2828,6 +2828,7 @@ describe("operation catalog consistency", () => {
       assertions: [{ kind: "textVisible", toolName: "open_form", text: "Saved" }],
     },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
+    propose_eval_case: { session: "cs_1" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},

@@ -184,6 +184,15 @@ describe("freezeEvalCase", () => {
     expect(frozen.frozenRun.refusal).toBe(FROZEN_RUN_NOTHING_TO_REPLAY_REFUSAL);
   });
 
+  it("refuses a case whose approval rules aren't valid, as a live run fails it", () => {
+    const frozen = freezeEvalCase(
+      { title: "Case", toolApprovals: [{ serverId: "s1", tool: "book_flight", arguments: {}, action: "approve" }] },
+      [booking()],
+      APPROVING_HOST,
+    );
+    expect(frozen.frozenRun.refusal).toMatch(/tool approval rules aren't valid/);
+  });
+
   it("keeps a case's own toolCall steps, so a model-free case still runs", () => {
     const call: TestStep = { id: "c1", kind: "toolCall", serverName: "Flights", toolName: "list_flights", arguments: {} };
     const frozen = freeze([call]);

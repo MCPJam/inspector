@@ -23,7 +23,9 @@ import {
   evalRunModeSchema,
   evalSuiteFileToolPolicySchema,
   inputAnswersSchema,
+  toolApprovalsSchema,
   type InputAnswer,
+  type ToolApproval,
 } from "@mcpjam/sdk/contract";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
@@ -369,6 +371,7 @@ export const RunEvalsRequestSchema = z.object({
       .object({
         title: z.string(),
         inputAnswers: inputAnswersSchema.optional(),
+        toolApprovals: toolApprovalsSchema.optional(),
         query: z.string(),
         runs: z.number().int().positive().max(10),
         model: z.string(),
@@ -1644,6 +1647,7 @@ function toCaseBatchItem(
     intent?: string;
     steps?: TestStep[];
     inputAnswers?: InputAnswer[];
+    toolApprovals?: ToolApproval[];
     advancedConfig?: any;
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
@@ -1668,6 +1672,9 @@ function toCaseBatchItem(
     steps: sanitizeForConvexTransport(testCaseData.steps),
     ...(testCaseData.inputAnswers !== undefined
       ? { inputAnswers: testCaseData.inputAnswers }
+      : {}),
+    ...(testCaseData.toolApprovals !== undefined
+      ? { toolApprovals: testCaseData.toolApprovals }
       : {}),
     advancedConfig: sanitizeForConvexTransport(testCaseData.advancedConfig),
     matchOptions: testCaseData.matchOptions,
@@ -2008,6 +2015,7 @@ export async function authorEvalSuite(args: {
       intent?: string;
       steps?: TestStep[];
       inputAnswers?: InputAnswer[];
+      toolApprovals?: ToolApproval[];
       judgeRequirement?: string;
       advancedConfig?: any;
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
@@ -2032,6 +2040,7 @@ export async function authorEvalSuite(args: {
         intent: test.intent,
         steps: authoringSteps,
         inputAnswers: test.inputAnswers,
+        toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
@@ -2216,6 +2225,9 @@ export async function authorEvalSuite(args: {
               (testCaseData.inputAnswers !== undefined &&
                 JSON.stringify(normalizeForComparison(testCaseData.inputAnswers)) !==
                   JSON.stringify(normalizeForComparison(existingTestCase.inputAnswers))) ||
+              (testCaseData.toolApprovals !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.toolApprovals)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.toolApprovals))) ||
               (testCaseData.suppressedSuiteStandardCheckIds !== undefined &&
                 JSON.stringify(testCaseData.suppressedSuiteStandardCheckIds) !==
                   JSON.stringify(
@@ -2239,6 +2251,9 @@ export async function authorEvalSuite(args: {
                 steps: sanitizeForConvexTransport(testCaseData.steps),
                 ...(testCaseData.inputAnswers !== undefined
                   ? { inputAnswers: testCaseData.inputAnswers }
+                  : {}),
+                ...(testCaseData.toolApprovals !== undefined
+                  ? { toolApprovals: testCaseData.toolApprovals }
                   : {}),
                 advancedConfig: sanitizeForConvexTransport(
                   testCaseData.advancedConfig,
@@ -3496,6 +3511,10 @@ function buildSingleCaseRuntimeTest(args: {
       ),
     advancedConfig:
       testCaseOverrides?.advancedConfig ?? testCase.advancedConfig,
+    // The saved approval rules; the approval driver validates them.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals as unknown }
+      : {}),
     matchOptions: resolveMatchOptions(
       args.suiteDefaultMatchOptions,
       (testCaseOverrides?.matchOptions ?? testCase.matchOptions) as
