@@ -62,6 +62,7 @@ export interface PublishingPackEvidence {
   reviewer?: {
     evidenceSource?: "emulator-case";
     reviewerAttemptId?: string;
+    signIn?: "automatic" | "human-assisted";
     redactedResult?: { expectedValueMatched: boolean | null; toolReturnedError: boolean | null };
     runId: string;
     status: PublishingCheckStatus;
@@ -129,6 +130,7 @@ export interface PublishingPackGap {
 
 export interface PublishingPackComparison {
   tools: { added: string[]; removed: string[]; changed: string[] };
+  toolFields?: { name: string; paths: string[] }[];
   authenticationChanged: boolean;
   endpointChanged: boolean;
   listingFields: string[];
