@@ -78,6 +78,8 @@ export interface CompiledSessionCase {
 const CONTEXT_HEADER = /^\[[^\]\n]+: [^\]\n]+\]\n/;
 const EVENT_TURN_PREFIX = "Standing instruction:\n";
 const CLICKS = new Set(["left_click", "double_click", "right_click"]);
+/** What the recorder types in place of a value that looks like a secret. */
+export const UNNAMED_SECRET = "{{secret:?}}";
 const DECIDERS = new Set(["person", "persona"]);
 
 interface ToolCall {
@@ -281,6 +283,7 @@ function groupInteractions(
     .filter((row) => promptIndexes.has(row.promptIndex))
     .sort((a, b) => a.promptIndex - b.promptIndex || a.stepIndex - b.stepIndex);
   let skipped = 0;
+  let unnamedSecrets = 0;
   for (const row of sorted) {
     if (row.ok === false || (row.actor !== undefined && !DECIDERS.has(row.actor))) continue;
     const toolName = row.toolName ?? callTool.get(row.toolCallId);
@@ -297,9 +300,15 @@ function groupInteractions(
       skipped += 1;
       continue;
     }
+    if (action.kind === "type" && action.text.includes(UNNAMED_SECRET)) unnamedSecrets += 1;
     const steps = byPrompt.get(row.promptIndex) ?? [];
     steps.push({ id: `app-${row.promptIndex}-${row.stepIndex}`, kind: "interact", toolName, action });
     byPrompt.set(row.promptIndex, steps);
+  }
+  if (unnamedSecrets) {
+    notes.push(
+      `${unnamedSecrets === 1 ? "A value typed in an app was" : `${unnamedSecrets} values typed in apps were`} recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.`
+    );
   }
   if (skipped) {
     notes.push(
