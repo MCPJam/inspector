@@ -200,7 +200,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     note: "Chrome-less vanity surface (caniuse.dev): no sidebar, no NUX.",
     scope: "public",
   },
-  { path: "compare", kind: "special", scope: "public", note: "Public comparison matrix." }, { path: "upgrade", kind: "special", scope: "global", note: "Chrome-less checkout." },
+  { path: "compare", kind: "special", scope: "public", note: "Public comparison matrix." }, { path: "upgrade", kind: "special", scope: "global", note: "Checkout in a full-screen page." },
   {
     path: "embed/score",
     kind: "special",
