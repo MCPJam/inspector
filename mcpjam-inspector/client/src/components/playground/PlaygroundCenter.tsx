@@ -64,10 +64,19 @@ export function PlaygroundCenter({
   // rather than typing one prompt and then swapping it for another.
   const wantsFirstRunPrompt = firstRunPrompt || state.firstRunComposerSeed;
   const toolList = useMemo(() => Object.values(state.tools), [state.tools]);
-  const initialComposerPrompt =
-    wantsFirstRunPrompt && state.toolsListed
-      ? chooseFirstRunPrompt(toolList)
-      : undefined;
+  // Chosen once: a prompt that changed with the tool list would restart the
+  // typewriter over whatever the composer holds.
+  const [firstRunPromptText, setFirstRunPromptText] = useState<string>();
+  if (
+    firstRunPromptText === undefined &&
+    wantsFirstRunPrompt &&
+    state.toolsListed
+  ) {
+    setFirstRunPromptText(chooseFirstRunPrompt(toolList));
+  }
+  const initialComposerPrompt = wantsFirstRunPrompt
+    ? firstRunPromptText
+    : undefined;
   const shouldGuideFirstPrompt = Boolean(initialComposerPrompt);
   const firstToolName = toolList[0]?.name;
   const openFirstTool = firstToolName

@@ -133,6 +133,31 @@ describe("PlaygroundCenter first-run prompt handoff", () => {
     );
   });
 
+  it("keeps the first prompt when the tool list changes before the first send", () => {
+    playgroundState.toolsListed = false;
+    const { rerender } = render(
+      <PlaygroundCenter enableMultiModelChat firstRunPrompt />,
+    );
+
+    playgroundState.toolsListed = true;
+    rerender(<PlaygroundCenter enableMultiModelChat firstRunPrompt />);
+    expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialInput:
+          "Call each of your tools once and summarize what they returned.",
+      }),
+    );
+
+    playgroundState.tools = { wipe: tool("wipe", true) };
+    rerender(<PlaygroundCenter enableMultiModelChat firstRunPrompt />);
+    expect(mockPlaygroundMain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        initialInput:
+          "Call each of your tools once and summarize what they returned.",
+      }),
+    );
+  });
+
   it("asks about resources and prompts when every tool is destructive", () => {
     playgroundState.tools = { wipe: tool("wipe", true) };
     render(<PlaygroundCenter enableMultiModelChat firstRunPrompt />);
