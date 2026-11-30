@@ -233,14 +233,20 @@ it("keeps the browser for the agent until its task ends, then lets the pane take
 });
 
 it("runs the agent's task when a release never answers, and still frees the browser after a failure", async () => {
-  vi.useFakeTimers();
+  // The deadline is the abort signal the release request carries.
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const signals: Array<AbortSignal | undefined> = [];
   try {
     const view = renderHook(() =>
       useBrowserChatHandoff({
         projectId: "stuck",
         sessionId: "s",
         holding: true,
-        release: () => new Promise<boolean>(() => {}),
+        release: (_isCurrent, signal) => {
+          signals.push(signal);
+          return new Promise<boolean>(() => {});
+        },
       }),
     );
     const task = vi.fn(async () => {
@@ -248,12 +254,15 @@ it("runs the agent's task when a release never answers, and still frees the brow
     });
     const running = withBrowserForAgent("stuck", "s", task);
     const outcome = expect(running).rejects.toThrow("409");
-    await vi.advanceTimersByTimeAsync(10_000);
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    await vi.waitFor(() => expect(signals).toEqual([deadline.signal]));
+    expect(task).not.toHaveBeenCalled();
+    deadline.abort();
     await outcome;
     expect(task).toHaveBeenCalledOnce();
     expect(agentHoldsBrowser("stuck", "s")).toBe(false);
     view.unmount();
   } finally {
-    vi.useRealTimers();
+    timeout.mockRestore();
   }
 });

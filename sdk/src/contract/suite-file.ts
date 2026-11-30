@@ -2,6 +2,11 @@ import {
   suiteJudgeSettingsSchema,
   caseJudgeSettingsSchema,
 } from "./judge-settings.js";
+import {
+  codeEvaluatorsSchema,
+  suiteGradingSchema,
+  suiteScriptsSchema,
+} from "./code-evaluators.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "./standard-checks.js";
 /**
  * The versioned eval **suite file** — one declarative document describing a
@@ -77,11 +82,12 @@ import { suppressedSuiteStandardCheckIdsSchema } from "./standard-checks.js";
  */
 
 import { z } from "zod";
-import { predicateSchema } from "../predicates/types.js";
+import { storedPredicateSchema } from "../predicates/types.js";
+import { inputAnswersSchema } from "./input-answers.js";
 import { importMappingStatusSchema } from "./chain.js";
 import { opaqueIdSchema } from "./identity.js";
 import { caseIntentUpdateSchema } from "./stage-intent.js";
-import { stepsSchema } from "./steps.js";
+import { storedStepsSchema } from "./steps.js";
 
 /**
  * The original dialect's `schemaVersion`.
@@ -360,6 +366,12 @@ function defaultsShape(version: EvalSuiteSchemaVersion) {
     },
     tail: {
       judge: suiteJudgeSettingsSchema.optional(),
+      /** Scripts that grade each iteration in a box of their own. */
+      codeEvaluators: codeEvaluatorsSchema.optional(),
+      /** Bash scripts around the run and around each iteration. */
+      scripts: suiteScriptsSchema.optional(),
+      /** The grading box: files copied from the agent's box, and its network. */
+      grading: suiteGradingSchema.optional(),
       /** Fraction of iterations a case must pass to pass. Never a percent. */
       passThreshold: unitIntervalSchema,
       validity: evalSuiteFileValiditySchema,
@@ -541,7 +553,7 @@ const caseHeadShape = {
    * here too: they carry per-step history and make the round-trip exact.
    * Agents and exporters mint them.
    */
-  steps: stepsSchema.min(1),
+  steps: storedStepsSchema.min(1),
 };
 const caseMiddleShape = {
   judge: caseJudgeSettingsSchema.optional(),
@@ -549,6 +561,8 @@ const caseMiddleShape = {
   expectedOutput: z.string().optional(),
   /** The case passes only when NO tool was called. */
   isNegativeTest: z.boolean().optional(),
+  /** What the run answers when a server asks a question: the first entry that fits answers. */
+  inputAnswers: inputAnswersSchema.optional(),
   /** Per-case overrides of the suite defaults. */
   model: z.string().min(1).optional(),
 };
@@ -577,11 +591,11 @@ export const evalSuiteFileCaseSchema = z
      * renamed: its type is `WidgetAssertion | Predicate`, genuinely broader
      * than a check.
      */
-    checks: z.array(predicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
+    checks: z.array(storedPredicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
     suppressedSuiteStandardCheckIds:
       suppressedSuiteStandardCheckIdsSchema.optional(),
     /** @deprecated Use {@link EvalSuiteFileCase.checks}, which means exactly this. */
-    assertions: z.array(predicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
+    assertions: z.array(storedPredicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
     ...caseMiddleShape,
     repetitions: iterationsSchema.optional(),
     ...caseTailShape,
@@ -599,7 +613,7 @@ export const evalSuiteFileCaseV2Schema = z
      * it is an unknown key, and the loader's finding says which dialect spells
      * it that way.
      */
-    assertions: z.array(predicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
+    assertions: z.array(storedPredicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
     suppressedSuiteStandardCheckIds:
       suppressedSuiteStandardCheckIdsSchema.optional(),
     ...caseMiddleShape,

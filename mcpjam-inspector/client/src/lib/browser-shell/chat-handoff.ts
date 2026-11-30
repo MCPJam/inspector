@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 type Holder = {
   holding: boolean;
-  release: (isCurrent: () => boolean) => Promise<boolean>;
+  release: (isCurrent: () => boolean, signal?: AbortSignal) => Promise<boolean>;
   mounted: boolean;
   releaseInFlight?: Promise<void>;
 };
@@ -70,7 +70,7 @@ export function useBrowserChatHandoff({
   projectId: string | null;
   sessionId?: string;
   holding: boolean;
-  release: (isCurrent: () => boolean) => Promise<boolean>;
+  release: (isCurrent: () => boolean, signal?: AbortSignal) => Promise<boolean>;
 }) {
   const key = keyFor(projectId, sessionId);
   const ref = useRef<{ key: string; holder: Holder } | null>(null);
@@ -95,6 +95,7 @@ export function useBrowserChatHandoff({
 export async function releaseBrowserForChat(
   projectId: string | null | undefined,
   sessionId?: string | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!projectId) return;
   const key = keyFor(projectId, sessionId);
@@ -103,7 +104,7 @@ export async function releaseBrowserForChat(
   if (!holder) return;
   if (!holder.releaseInFlight && holder.holding) {
     holder.releaseInFlight = holder
-      .release(() => holder.mounted && holders.get(key) === holder)
+      .release(() => holder.mounted && holders.get(key) === holder, signal)
       .then((released) => {
         if (!released) {
           throw new Error(
@@ -142,14 +143,22 @@ export async function withBrowserForAgent<T>(
   agentHolds.set(key, (agentHolds.get(key) ?? 0) + 1);
   try {
     // A release that never answers mustn't hold the task: the server refuses
-    // a browser the person still holds, and says so.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      releaseBrowserForChat(projectId, sessionId),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, AGENT_RELEASE_WAIT_MS);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    // a browser the person still holds, and says so. The deadline aborts the
+    // pane's request, and stops the wait for a release another caller began.
+    const deadline = AbortSignal.timeout(AGENT_RELEASE_WAIT_MS);
+    const givenUp = new Promise<void>((resolve) =>
+      deadline.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    try {
+      await Promise.race([
+        releaseBrowserForChat(projectId, sessionId, deadline),
+        givenUp,
+      ]);
+    } catch (error) {
+      // An aborted release is the deadline doing its job; anything else is a
+      // real failure to hand the browser back.
+      if (!deadline.aborted) throw error;
+    }
     return await task();
   } finally {
     const left = (agentHolds.get(key) ?? 1) - 1;

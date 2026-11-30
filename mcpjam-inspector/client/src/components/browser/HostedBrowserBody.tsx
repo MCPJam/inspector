@@ -520,13 +520,15 @@ export function HostedBrowserBody({
     projectId,
     sessionId,
     holding: holding,
-    release: async (isCurrent) => {
+    release: async (isCurrent, signal) => {
       if (!tokens || !session) return true;
       const mine = generation.current;
       try {
-        const outcome = await actOnHostedBrowserLease(tokens, {
-          action: "resume",
-        });
+        const outcome = await actOnHostedBrowserLease(
+          tokens,
+          { action: "resume" },
+          { signal },
+        );
         if (isCurrent() && generation.current === mine) {
           setLease(outcome.lease);
           setHolding(outcome.yours);
