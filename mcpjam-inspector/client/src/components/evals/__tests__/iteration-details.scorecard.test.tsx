@@ -22,7 +22,19 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 vi.mock("@/lib/apis/mcp-tools-api", () => ({ listTools: vi.fn() }));
 vi.mock("../trace-viewer", () => ({
-  TraceViewer: () => <div data-testid="mock-trace-viewer" />,
+  TraceViewer: ({
+    trace,
+    actualToolCalls,
+  }: {
+    trace?: { messages?: unknown[] };
+    actualToolCalls?: unknown[];
+  }) => (
+    <div
+      data-testid="mock-trace-viewer"
+      data-trace-message-count={trace?.messages?.length ?? 0}
+      data-actual-tool-call-count={actualToolCalls?.length ?? 0}
+    />
+  ),
 }));
 
 const testCase: EvalCase = {
@@ -154,6 +166,104 @@ describe("IterationDetails — the scorecard layout", () => {
       />,
     );
     expect(await screen.findByTestId("mock-scorecard")).toBeInTheDocument();
+  });
+
+  it.each(["Tool Calls", "Trace", "Raw"] as const)(
+    "keeps the selected %s tab when the running iteration completes",
+    async (selectedTab) => {
+      const runningIteration: EvalIteration = {
+        ...iteration,
+        blob: undefined,
+        chatSessionId: "chat-session-1",
+        status: "running",
+        result: "pending",
+        updatedAt: 1,
+      };
+      const { rerender } = render(
+        <IterationDetails
+          iteration={runningIteration}
+          testCase={testCase}
+          layoutMode="full"
+          scorecard={scorecard}
+        />,
+      );
+      await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(1));
+
+      const selectedTabButton = () =>
+        screen.getByRole("button", { name: selectedTab, exact: true });
+      fireEvent.click(selectedTabButton());
+      expect(selectedTabButton()).toHaveClass("bg-background");
+
+      rerender(
+        <IterationDetails
+          iteration={{
+            ...runningIteration,
+            status: "completed",
+            result: "passed",
+            updatedAt: 2,
+          }}
+          testCase={testCase}
+          layoutMode="full"
+          scorecard={scorecard}
+        />,
+      );
+
+      await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(2));
+      expect(selectedTabButton()).toHaveClass("bg-background");
+      expect(screen.getByTestId("trace-viewer-scorecard-tab")).not.toHaveClass(
+        "bg-background",
+      );
+    },
+  );
+
+  it("refreshes trace evidence when a live iteration completes", async () => {
+    const runningIteration: EvalIteration = {
+      ...iteration,
+      blob: undefined,
+      chatSessionId: "chat-session-1",
+      status: "running",
+      result: "pending",
+      updatedAt: 1,
+    };
+    mockGetBlob
+      .mockResolvedValueOnce({ messages: [] })
+      .mockResolvedValueOnce({ messages: [{ role: "assistant", content: "done" }] });
+
+    const { rerender } = render(
+      <IterationDetails
+        iteration={runningIteration}
+        testCase={testCase}
+        layoutMode="full"
+        scorecard={scorecard}
+      />,
+    );
+    await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <IterationDetails
+        iteration={{
+          ...runningIteration,
+          status: "completed",
+          result: "passed",
+          updatedAt: 2,
+          actualToolCalls: [{ toolName: "echo", arguments: { text: "hello" } }],
+        }}
+        testCase={testCase}
+        layoutMode="full"
+        scorecard={scorecard}
+      />,
+    );
+
+    await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Trace", exact: true }));
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-trace-message-count",
+      "1",
+    );
+    expect(screen.getByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-actual-tool-call-count",
+      "1",
+    );
   });
 
   it("omits trial observations above the scorecard", async () => {
