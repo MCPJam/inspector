@@ -8,10 +8,12 @@
  *
  *   - A result-content assertion (`toolResultContains`, `toolResultMatches`,
  *     `toolResultMatchesSchema`) that names a tool the case pinned before it
- *     grades the result of the most recent pinned call of that tool, and only
- *     that result. An earlier pinned read cannot rescue it, nor can the
- *     agent's own call of the tool, and a pinned call with nothing to grade
- *     (an error, no result, a blocked call) is missing evidence, never a pass.
+ *     grades the result of the most recent pinned step's calls of that tool,
+ *     and only those: one call for an authored `toolCall` step, every call of
+ *     the tool for a prompt a frozen run replays. An earlier pinned read
+ *     cannot rescue it, nor can the agent's own call of the tool, and a
+ *     pinned call with nothing to grade (an error, no result, a blocked call)
+ *     is missing evidence, never a pass.
  *   - `toolCalledAtLeastOnce` and `firstToolWas` describe the agent's path, so
  *     they read every call except the pinned ones.
  *
@@ -94,15 +96,25 @@ export function assertionScope(
   ) {
     return {};
   }
-  const graded = latestPinnedCall(state.pinnedCalls, assertion.toolName);
-  if (!graded) return {};
-  const row = graded.isError
-    ? undefined
-    : callToolResultRow(graded.toolName, graded.result, graded.toolCallId);
-  // Nothing to grade reads as an uncaptured result: the check reports missing
-  // evidence instead of scoring an empty one, which `max: 0` would pass.
-  return row
-    ? { toolResults: [row], resultsCaptured: true }
+  const latest = latestPinnedCall(state.pinnedCalls, assertion.toolName);
+  if (!latest) return {};
+  // A frozen run replays a prompt as one pinned call per recorded call, all
+  // under the prompt's id, so the check reads every call of the tool that
+  // step made, as a live run reads every call the prompt made.
+  const graded = state.pinnedCalls.filter(
+    (call) => call.stepId === latest.stepId && call.toolName === latest.toolName,
+  );
+  const rows = graded.flatMap((call) => {
+    const row = call.isError
+      ? undefined
+      : callToolResultRow(call.toolName, call.result, call.toolCallId);
+    return row ? [row] : [];
+  });
+  // A call with nothing to grade reads as an uncaptured result: the check
+  // reports missing evidence instead of scoring without it, which `max: 0`
+  // would pass.
+  return rows.length === graded.length
+    ? { toolResults: rows, resultsCaptured: true }
     : { toolResults: undefined, resultsCaptured: false };
 }
 

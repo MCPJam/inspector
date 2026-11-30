@@ -735,6 +735,12 @@ export type EvalIterationOutcome = {
    * `total`/`passed`/`failed`, as the backend's legacy header does.
    */
   infraError?: EvalInfraError;
+  /**
+   * The iteration ended `left_recording`: it failed after the run left its
+   * recording, so the run summary leaves it out of every count, as the
+   * backend's verdict does.
+   */
+  leftRecording?: true;
 };
 
 /**
@@ -4411,6 +4417,8 @@ export const runEvalSuiteWithAiSdk = async ({
     );
     const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
     for (const test of tests) {
+      // A refused case runs nothing, so its servers must not fail the run.
+      if (test.frozenRun?.refusal) continue;
       const base = baseManager(test);
       if (!needsReplyConnection(test, base) && !managerSetups.has(base)) {
         managerSetups.set(base, await setupFor(base));
@@ -4567,6 +4575,12 @@ export const runEvalSuiteWithAiSdk = async ({
       });
     };
     const runOne = async (test: EvalTestCase) => {
+      // No attempt takes a refused case's committed quick-run rows, so they
+      // are settled here; a suite run's rows are settled from the refusal.
+      const refusal = test.frozenRun?.refusal;
+      if (refusal && committedQuickRunIterationIds) {
+        await failCommittedQuickRun(convexClient, committedQuickRunIterationIds, refusal);
+      }
       assertFrozenRunnable(test);
       const base = baseManager(test);
       const setup = managerSetups.get(base);
@@ -4811,10 +4825,11 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError } of outcomes) {
-          // An infra trial measured nothing about the server: in no count,
-          // matching the backend's legacy header.
-          if (infraError) continue;
+        for (const { evaluation, infraError, leftRecording } of outcomes) {
+          // An infra trial measured nothing about the server, and one that
+          // left its recording measured a different journey: in no count,
+          // matching the backend's header.
+          if (infraError || leftRecording) continue;
           summary.total += 1;
           if (evaluation.passed) {
             summary.passed += 1;
@@ -6253,6 +6268,7 @@ const runLocalIteration = async ({
         ? { policyBlockCount: toolPolicyGate.blocks.length }
         : {}),
       ...(localInfraError ? { infraError: localInfraError } : {}),
+      ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
     };
   } catch (error) {
     // Rethrown, not swallowed: this iteration ran out of its own budget, and
@@ -8229,6 +8245,7 @@ const runHostedIterationWithBrowser = async (
       ? { policyBlockCount: toolPolicyGate.blocks.length }
       : {}),
     ...(infraError ? { infraError } : {}),
+    ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
   };
 };
 

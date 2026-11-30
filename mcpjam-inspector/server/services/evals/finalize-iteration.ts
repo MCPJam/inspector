@@ -847,9 +847,10 @@ export function buildIterationFinishParams(args: {
     selectionTools,
   } = args;
   const gradingMode = args.gradingMode ?? "off";
-  // From the matcher-and-gates verdict, before the score rows: they read the
-  // status, and at `enforce` can only move a pass to a failure.
-  const status = statusAfterRecording(args.status, passed, args.recording);
+  // The stage chain reads the status before the score rows exist, so it gets
+  // the matcher-and-gates verdict's. The status written comes from the final
+  // verdict, below.
+  const stageStatus = statusAfterRecording(args.status, passed, args.recording);
   const persistedSpans = [...(setupSpans ?? []), ...(spans ?? [])];
   const stageMetadata = buildStageMetadata({
     ...(stageCase ? { stageCase } : {}),
@@ -872,7 +873,7 @@ export function buildIterationFinishParams(args: {
             reason: getIterationPolicyReason(policyBlocks),
           }
         : undefined,
-    status,
+    status: stageStatus,
     ...(error ? { error } : {}),
   });
   const { keys: scoreMetadata, derived } = buildScoreMetadata({
@@ -948,6 +949,10 @@ export function buildIterationFinishParams(args: {
   // `"reported"` either way — the inspector is still the thing reporting the
   // verdict, it has changed what it derives it from.
   const effectivePassed = derived ? passed && derived.passed : passed;
+  // At `enforce` a gating score row can fail an iteration the matchers
+  // passed; after the run left its recording, that failure is the journey's
+  // too, so the status follows the final verdict.
+  const status = statusAfterRecording(args.status, effectivePassed, args.recording);
 
   // FRICTION SIGNALS — observable patterns in this trial's tool calls.
   //

@@ -138,8 +138,11 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
-      // The agent step deciding is part of the case, so it doesn't leave the recording.
-      const offRecording = !byAgent && "reason" in decision ? decision.reason : undefined;
+      // Only a decision taken leaves the recording. A card that never showed
+      // is the client failing, which stays a failure the gates count, as an
+      // Interact target that never appeared does. The agent step deciding is
+      // part of the case, so it doesn't leave the recording either.
+      const offRecording = !byAgent && decided && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
         name: byAgent

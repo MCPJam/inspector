@@ -65,7 +65,10 @@ beforeEach(() => {
   );
 });
 
-async function launch(mode?: "live" | "frozen") {
+async function launch(
+  mode?: "live" | "frozen",
+  request: Record<string, unknown> = {},
+) {
   const prepared = await prepareEvalRun(manager as any, {
     suiteId: "suite-1",
     suiteRerun: true,
@@ -74,6 +77,7 @@ async function launch(mode?: "live" | "frozen") {
     convexAuthToken: "token",
     orgModelConfig: { providers: [] },
     ...(mode ? { mode } : {}),
+    ...request,
   } as any);
   await prepared.execute();
   const start = mocks.mutation.mock.calls.find(
@@ -97,4 +101,27 @@ describe("run mode", () => {
       expect("mode" in runner).toBe(false);
     },
   );
+
+  it("runs a replay in the mode its run row records, not the one it asked for", async () => {
+    // A replay that names no mode keeps its source run's. Run live, a replay
+    // of a frozen run would join the frozen baseline chain.
+    const started = mocks.mutation.getMockImplementation()!;
+    mocks.mutation.mockImplementation(async (name: string, args: unknown) => {
+      const response = await started(name, args);
+      return response ? { ...response, mode: "frozen" } : response;
+    });
+    const { start, runner } = await launch(undefined, {
+      replayedFromRunId: "source-run",
+    });
+    expect("mode" in start).toBe(false);
+    expect(runner).toMatchObject({ mode: "frozen" });
+  });
+
+  it("sends a named live mode on a replay, where absent means the source's mode", async () => {
+    const { start, runner } = await launch("live", {
+      replayedFromRunId: "source-run",
+    });
+    expect(start).toMatchObject({ mode: "live" });
+    expect("mode" in runner).toBe(false);
+  });
 });
