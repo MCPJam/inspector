@@ -148,6 +148,22 @@ describe("compileSessionCase", () => {
   });
 });
 
+describe("typing recorded as a secret", () => {
+  it("keeps the placeholder in the step and asks the author to name the secret", () => {
+    const result = compileSessionCase({
+      title: "t", messages, soleServer: "flights",
+      interactions: [{
+        promptIndex: 0, stepIndex: 0, toolCallId: "call-search", toolName: "search_flights", action: "type",
+        actor: "person", ok: true, locator: { role: { role: "textbox", name: "Loyalty PIN" } }, text: "{{secret:?}}",
+      }],
+    });
+    expect(result.case.steps[1]).toMatchObject({ kind: "interact", action: { kind: "type", text: "{{secret:?}}" } });
+    expect(result.notes).toContain(
+      "A value typed in an app was recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case."
+    );
+  });
+});
+
 describe("stablePart", () => {
   it("keeps the words before the first that carries a number", () => {
     expect(stablePart("Which city? (ref 81)")).toBe("Which city?");
