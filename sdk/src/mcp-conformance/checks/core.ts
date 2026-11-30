@@ -1,3 +1,4 @@
+import { ResourceNotFoundError } from "@modelcontextprotocol/client";
 import type {
   MCPClientCheckContext,
   MCPClientCheckDefinition,
@@ -260,7 +261,11 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         // use, "missing required arguments" among them. MCPJam sends one
         // argument and no `context`, so a prompt that needs its other
         // arguments refuses rightly: the requirement went untested.
-        if (rpcErrorCode(error) === INVALID_PARAMS) {
+        // The SDK also exposes resource-not-found replies as -32602.
+        if (
+          !(error instanceof ResourceNotFoundError) &&
+          rpcErrorCode(error) === INVALID_PARAMS
+        ) {
           const asked =
             completionReference.ref.type === "ref/prompt"
               ? `argument "${completionReference.argument.name}" of prompt "${completionReference.ref.name}"`

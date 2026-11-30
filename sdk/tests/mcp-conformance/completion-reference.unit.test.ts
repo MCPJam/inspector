@@ -5,6 +5,7 @@
  * server's.
  */
 
+import { ProtocolError } from "@modelcontextprotocol/client";
 import { MCPConformanceTest } from "../../src/mcp-conformance/index.js";
 import * as operations from "../../src/operations.js";
 
@@ -157,6 +158,19 @@ describe("completion-complete asks about a real argument", () => {
       skipReason: "could-not-run",
     });
     expect(check.error?.message).toMatch(/-32602/);
+  });
+
+  it("fails when the server cannot find a template it listed", async () => {
+    const uri = "users://{userId}";
+    serve({
+      templates: [uri],
+      complete: async () => {
+        throw ProtocolError.fromError(-32002, "Resource not found", { uri });
+      },
+    });
+    const check = await runCompletion();
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("Resource not found");
   });
 
   it("still fails a declared capability that answers -32601", async () => {
