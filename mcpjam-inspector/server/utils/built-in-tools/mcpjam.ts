@@ -531,6 +531,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads back a session this toolset cannot create; the Sessions tab renders the transcript with its context.",
   get_chat_session_trace:
     "Paired with the read above; the Sessions tab renders the same spans in the trace viewer.",
+  // Session exports follow the transcript reads out, for the same privacy
+  // reason, and a ready export's bearer links would sit in this chat.
+  request_session_export:
+    "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
   compile_recorded_app_case:
     "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
   summarize_recorded_app_actions:

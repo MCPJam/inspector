@@ -109,6 +109,8 @@ import {
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
@@ -499,6 +501,10 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  // Session exports: the full, uncut transcripts the two reads above shorten,
+  // as files to download. The links are plain JSON fields in the result.
+  requestSessionExportOperation,
+  getSessionExportOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
 

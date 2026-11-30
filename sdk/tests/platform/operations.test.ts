@@ -2761,6 +2761,8 @@ describe("operation catalog consistency", () => {
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
+    request_session_export: { swarmRunId: "w" },
+    get_session_export: { exportId: "x" },
     compile_recorded_app_case: {
       sessionId: "cs_1",
       toolCallId: "call_1",
@@ -3037,6 +3039,8 @@ describe("operation catalog consistency", () => {
       "send_chat_message",
       "drive_chat_session_browser",
       "observe_chat_session_browser",
+      // Starts building a file of transcripts; reading it back is the read.
+      "request_session_export",
       // Gate waivers. Both are writes because both persist an audited record
       // and both move a published GitHub Check Run. `get_eval_gate_waiver` is
       // deliberately NOT here — reading whether a gate is waived is available

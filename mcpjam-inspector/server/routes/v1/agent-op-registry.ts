@@ -3137,6 +3137,13 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // honest options here are all-or-nothing.
   search_sessions:
     "Other people's conversations are not the agent's to read. Available on REST/CLI/MCP.",
+  // Session exports: whole transcripts in bulk. The session listings above and
+  // the visitor transcripts are already out for privacy, and a ready export's
+  // answer carries bearer links, which would then sit in the chat transcript.
+  request_session_export:
+    "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
   uninstall_registry_server:
     "Agent proposes authoring, never destruction — same rule as delete_project_server.",
   // Platform feedback ships to MCP, the CLI and the app first. The Slack and

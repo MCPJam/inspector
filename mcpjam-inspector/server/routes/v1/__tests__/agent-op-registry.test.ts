@@ -2068,6 +2068,16 @@ describe("tier derives from operation.risk", () => {
         "and create_client covers the case where the agent genuinely needs " +
         "a new one. Available on REST, the CLI and MCP.",
     },
+    request_session_export: {
+      tier: "excluded",
+      reason:
+        "risk is none (a private file, deleted after a day, no credits) so " +
+        "this would derive direct, but an export is whole transcripts in " +
+        "bulk: session listings and visitor transcripts are already off " +
+        "this surface for privacy, and a ready export's bearer links would " +
+        "sit in the chat transcript. Available on REST, the SDK, the CLI " +
+        "and MCP.",
+    },
     start_conformance_run: {
       tier: "gated",
       reason:

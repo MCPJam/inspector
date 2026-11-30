@@ -62,6 +62,7 @@ import oauth from "./oauth.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
+import sessionExports from "./session-exports.js";
 import widgets from "./widgets.js";
 import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
@@ -332,6 +333,9 @@ v1.route("/", serverAccounts);
 // allowlist entry is the exact-match `/^\/chat-sessions$/`, so no subpath
 // here matches it, and a turn spends hosted-model credits.
 v1.route("/", chatSessions);
+// Session exports: full transcripts as files to download, private to the
+// requester. Guest-DENIED by default (no GUEST_ALLOWED_V1_RULES entry).
+v1.route("/", sessionExports);
 // Headless MCP App widget render. Guest-DENIED by default (no
 // GUEST_ALLOWED_V1_RULES entry) — it launches a browser and executes the
 // caller's tool. Its own per-replica Chromium cap lives in the module.

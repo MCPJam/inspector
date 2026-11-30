@@ -396,6 +396,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_chat_message: null,
   get_chat_session: null,
   get_chat_session_trace: null,
+  request_session_export: null,
+  get_session_export: null,
   compile_recorded_app_case: null,
   summarize_recorded_app_actions: null,
   list_clients: null,

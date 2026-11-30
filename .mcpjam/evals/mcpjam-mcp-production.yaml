@@ -697,7 +697,7 @@ cases:
             get_sandbox_image, get_scenario,
             get_secret, get_server_account, get_server_prompt,
             get_server_revision,
-            get_server_skill,
+            get_server_skill, get_session_export,
             get_share_settings, get_study, get_study_insights,
             get_study_metrics, get_study_session, get_study_signals,
             get_study_usage, get_swarm, get_swarm_run, get_swarm_run_insights,
