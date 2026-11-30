@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -46,7 +47,10 @@ async def test_safe_reporting_returns_none_and_strict_raises(api: Api, fixtures:
 
 async def test_a_reporter_buffers_flushes_and_finalizes(api: Api, fixtures: dict[str, str]) -> None:
     before = len(fixture_calls(fixtures)["reports"])
-    reporter = api.ns.create_eval_run_reporter({"suite_name": f"stream-{api.mode}", "strict": True})
+    # Off the loop: a sync reporter starts the driver, which the loop thread refuses.
+    reporter = await asyncio.to_thread(
+        api.ns.create_eval_run_reporter, {"suite_name": f"stream-{api.mode}", "strict": True}
+    )
     await api.call(reporter.add, RESULTS[0])
     assert await api.call(reporter.get_buffered_count) == 1
     await api.call(reporter.flush)
@@ -64,7 +68,10 @@ async def test_a_reporter_converts_prompts_and_runs(api: Api, fixtures: dict[str
     prompt = await api.call(runner.run, "please confirm")
     test = await api.new("EvalTest", {"id": "c", "name": "confirms", "execute": api.execute(lambda _r: None)})
     await api.call(test.run, runner, {"iterations": 2})
-    reporter = api.ns.create_eval_run_reporter({"suite_name": f"convert-{api.mode}", "strict": True})
+    # Off the loop: a sync reporter starts the driver, which the loop thread refuses.
+    reporter = await asyncio.to_thread(
+        api.ns.create_eval_run_reporter, {"suite_name": f"convert-{api.mode}", "strict": True}
+    )
     await api.call(reporter.add_from_prompt, prompt, {"case_title": "from prompt"})
     await api.call(reporter.add_from_run, test, {"case_prefix": "run"})
     assert await api.call(reporter.get_added_count) == 3

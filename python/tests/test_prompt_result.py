@@ -32,3 +32,8 @@ def test_an_error_result_mirrors_the_engines_factory() -> None:
     assert result.get_latency().model_dump(by_alias=True) == {"e2eMs": 12, "llmMs": 0, "mcpMs": 0}
     assert result.data.provider == "openai"
     assert result.total_tokens() == 0
+
+
+def test_an_error_result_refuses_metadata_the_engine_drops() -> None:
+    with pytest.raises(ValueError, match="takes provider and model, not trace_id"):
+        PromptResult.error("boom", metadata={"provider": "openai", "trace_id": "t1"})

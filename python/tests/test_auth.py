@@ -131,6 +131,27 @@ def test_on_unauthorized_replaces_a_revoked_token(protected: tuple[BearerProtect
     manager.disconnect_all_servers()
 
 
+def test_a_typed_config_refreshes_with_a_snake_case_answer(protected: tuple[BearerProtected, dict[str, Any]]) -> None:
+    app, config = protected
+    app.accepted.add("old-token")
+
+    def on_unauthorized(_args: dict[str, Any]) -> dict[str, str]:
+        return {"access_token": "good-token"}
+
+    typed = mcpjam.HttpServerConfig.model_validate(
+        {**config, "access_token": "old-token", "on_unauthorized": on_unauthorized}
+    )
+    manager = sync_api.MCPClientManager()
+    manager.connect_to_server("authed", typed)
+    app.accepted.discard("old-token")
+    try:
+        result = manager.execute_tool("authed", "forecast", {"city": "Quito"})
+        assert result["content"][0]["text"] == "sunny in Quito"
+        assert app.seen[-1] == "good-token"
+    finally:
+        manager.disconnect_all_servers()
+
+
 def test_an_auth_provider_missing_a_method_is_refused() -> None:
     class Partial:
         client_metadata = {"redirect_uris": []}

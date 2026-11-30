@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import secrets
 import socket
 import threading
@@ -34,6 +35,8 @@ _TOKEN_KEY = TOKEN_HEADER.lower().encode()
 _GRACEFUL_SHUTDOWN = 3
 #: Seconds the sync variant waits for its server thread to stop.
 _THREAD_STOP = 15
+#: How long a server may take to start, lifespan startup included.
+_START_TIMEOUT = 10.0
 
 ASGIApp = Any
 
@@ -91,27 +94,33 @@ class _Server(uvicorn.Server):
         yield
 
 
-def _asgi_app(app: Any, path: str) -> ASGIApp:
-    """An ASGI app for a FastMCP server, an official-SDK ``MCPServer``, or any ASGI app."""
+def _asgi_app(app: Any, path: str) -> tuple[ASGIApp, str]:
+    """An ASGI app for a FastMCP server, an official-SDK ``MCPServer``, or any
+    ASGI app, and the path it serves MCP on."""
     if hasattr(app, "http_app"):
-        return app.http_app(path=path)
+        return app.http_app(path=path), path
     if hasattr(app, "streamable_http_app"):
-        return app.streamable_http_app(streamable_http_path=path)
+        if "streamable_http_path" in inspect.signature(app.streamable_http_app).parameters:
+            return app.streamable_http_app(streamable_http_path=path), path
+        # The 1.x SDK's FastMCP takes no arguments and serves its own configured path.
+        return app.streamable_http_app(), str(app.settings.streamable_http_path)
     if callable(app):
-        return app
+        return app, path
     raise TypeError(f"{type(app).__name__} isn't an MCP server or an ASGI app.")
 
 
 def _prepare(app: Any, path: str) -> tuple[_Server, socket.socket, InProcessServer, _Guard]:
     token = secrets.token_urlsafe(24)
-    guard = _Guard(_asgi_app(app, path), token)
+    asgi, path = _asgi_app(app, path)
+    guard = _Guard(asgi, token)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     guard.host = f"127.0.0.1:{port}".encode()
     config = uvicorn.Config(
         guard,
-        lifespan="on",
+        # An app without lifespan support still serves.
+        lifespan="auto",
         log_level="warning",
         access_log=False,
         timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN,
@@ -135,14 +144,31 @@ async def _serve(server: _Server, sock: socket.socket) -> None:
 
 
 async def _wait_started(server: _Server, task: asyncio.Future[Any]) -> None:
-    for _ in range(1000):
+    deadline = asyncio.get_running_loop().time() + _START_TIMEOUT
+    while asyncio.get_running_loop().time() < deadline:
         if server.started:
             return
         if task.done():
             task.result()
             raise InProcessServerError(_STARTUP_FAILED)
         await asyncio.sleep(0.01)
-    raise InProcessServerError("The in-process server didn't start within 10 s.")
+    raise InProcessServerError(f"The in-process server didn't start within {_START_TIMEOUT:g} s.")
+
+
+async def _stop(server: _Server, task: asyncio.Future[Any], url: str) -> None:
+    """Stops the server, cancelling it when it doesn't stop in time: uvicorn
+    checks ``should_exit`` only between lifespan steps, so a stalled startup
+    or shutdown would otherwise never return."""
+    server.should_exit = True
+    if not server.started:
+        task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=_THREAD_STOP)
+    if not done:
+        task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, InProcessServerError):
+        await task
+    if not done:
+        raise InProcessServerError(f"The in-process server at {url} didn't stop within {_THREAD_STOP} s.")
 
 
 @contextlib.asynccontextmanager
@@ -173,10 +199,11 @@ async def serve_in_process(app: Any, *, path: str = "/mcp") -> AsyncGenerator[In
         yield info
     finally:
         _driver.preflight_checks.remove(check_loop)
-        server.should_exit = True
-        # A failed start was already raised by `_wait_started`.
-        with contextlib.suppress(asyncio.CancelledError, InProcessServerError):
-            await task
+        try:
+            # A failed start was already raised by `_wait_started`.
+            await _stop(server, task, info.url)
+        finally:
+            sock.close()
 
 
 @contextlib.contextmanager
@@ -187,6 +214,7 @@ def serve_in_process_sync(app: Any, *, path: str = "/mcp") -> Generator[InProces
     info.loop = loop
     started = threading.Event()
     failure: list[BaseException] = []
+    stopped: list[BaseException] = []
 
     async def run() -> None:
         task = asyncio.ensure_future(_serve(server, sock))
@@ -194,32 +222,43 @@ def serve_in_process_sync(app: Any, *, path: str = "/mcp") -> Generator[InProces
             await _wait_started(server, task)
         except BaseException as error:  # noqa: BLE001 - reported to the starting thread
             failure.append(error)
-            server.should_exit = True
-            # The starting thread raises it; awaiting here only lets the task finish.
-            with contextlib.suppress(Exception, asyncio.CancelledError):
-                await task
+            # The start's own error is what the starting thread raises.
+            with contextlib.suppress(InProcessServerError):
+                await _stop(server, task, info.url)
             return
         finally:
             started.set()
-        await task
+        await stopping.wait()
+        try:
+            await _stop(server, task, info.url)
+        except InProcessServerError as error:
+            stopped.append(error)
 
+    stopping = asyncio.Event()
     thread = threading.Thread(target=lambda: loop.run_until_complete(run()), name="mcpjam-in-process", daemon=True)
     thread.start()
-    if not started.wait(15):
-        server.should_exit = True
-        raise InProcessServerError("The in-process server didn't start within 15 s.")
-    if failure:
-        thread.join(15)
-        raise failure[0]
-    try:
-        yield info
-    finally:
-        server.should_exit = True
-        thread.join(_THREAD_STOP)
+
+    def finish() -> None:
+        loop.call_soon_threadsafe(stopping.set)
+        thread.join(_THREAD_STOP + 5)
         if thread.is_alive():
             # Closing a running loop raises; leave it to its daemon thread.
             raise InProcessServerError(f"The in-process server at {info.url} didn't stop within {_THREAD_STOP} s.")
         loop.close()
+        sock.close()
+
+    if not started.wait(_START_TIMEOUT + 5):
+        finish()
+        raise InProcessServerError(f"The in-process server didn't start within {_START_TIMEOUT:g} s.")
+    if failure:
+        finish()
+        raise failure[0]
+    try:
+        yield info
+    finally:
+        finish()
+        if stopped:
+            raise stopped[0]
 
 
 def _in_loop() -> bool:
