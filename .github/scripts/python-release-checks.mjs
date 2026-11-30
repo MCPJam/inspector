@@ -36,6 +36,10 @@ export function changesetBump(files) {
 
 const types = (schema) =>
   schema.type === undefined ? null : new Set([schema.type].flat());
+/** The values a schema allows, when it lists them: `enum`, or `const` as a one-value enum. */
+const values = (schema) =>
+  Array.isArray(schema.enum) ? schema.enum : "const" in schema ? [schema.const] : null;
+const isSchema = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
  * How the protocol changed between two schema files: `major` when a client
@@ -58,6 +62,21 @@ export function protocolChange(base, head) {
     if (before.result && method.result) {
       compare(before.result, method.result, `${name} result`, note, before.result, method.result, true);
     }
+  }
+  // The driver writes the callback envelope and the client reads it, so a
+  // change in either direction counts: it is compared as params and as a result.
+  const [baseCallbacks, headCallbacks] = [base.callbacks ?? {}, head.callbacks ?? {}];
+  for (const name of Object.keys(baseCallbacks)) {
+    if (!(name in headCallbacks)) note("major", `callback ${name} was removed`);
+  }
+  for (const [name, schema] of Object.entries(headCallbacks)) {
+    const before = baseCallbacks[name];
+    if (!before) {
+      note("minor", `callback ${name} was added`);
+      continue;
+    }
+    compare(before, schema, `${name} envelope`, note, before, schema);
+    compare(before, schema, `${name} envelope`, note, before, schema, true);
   }
   if (JSON.stringify(base.constants ?? {}) !== JSON.stringify(head.constants ?? {})) {
     note("minor", "the protocol's constants changed");
@@ -84,18 +103,32 @@ function compare(baseIn, headIn, path, note, baseRoot, headRoot, output = false,
   if (seen.has(path) || path.split(/[.[]/).length > 40) return;
   seen.add(path);
 
+  // Narrowing breaks a caller's params; widening breaks a reader's result.
+  const narrowed = output ? "minor" : "major";
+  const widened = output ? "major" : "minor";
   const [before, after] = [types(base), types(head)];
   if (before && after) {
-    const removed = [...before].filter((t) => !after.has(t) && !(t === "integer" && after.has("number")));
-    const added = [...after].filter((t) => !before.has(t) && !(t === "number" && before.has("integer")));
-    if (removed.length) note(output ? "minor" : "major", `${path}: type no longer allows ${removed.join(", ")}`);
-    if (added.length) note(output ? "major" : "minor", `${path}: type now also allows ${added.join(", ")}`);
+    // integer -> number accepts every value it did, so it widens params
+    // harmlessly; in a result it turns the generated field from int to float.
+    const removed = [...before].filter((t) => !after.has(t) && (output || !(t === "integer" && after.has("number"))));
+    const added = [...after].filter((t) => !before.has(t) && (output || !(t === "number" && before.has("integer"))));
+    if (removed.length) note(narrowed, `${path}: type no longer allows ${removed.join(", ")}`);
+    if (added.length) note(widened, `${path}: type now also allows ${added.join(", ")}`);
+  } else if (!before && after) {
+    note(narrowed, `${path}: type is now limited to ${[...after].join(", ")}`);
+  } else if (before && !after) {
+    note(widened, `${path}: type is no longer limited to ${[...before].join(", ")}`);
   }
-  if (Array.isArray(base.enum) && Array.isArray(head.enum)) {
-    const gone = base.enum.filter((v) => !head.enum.includes(v));
-    const fresh = head.enum.filter((v) => !base.enum.includes(v));
-    if (gone.length) note(output ? "minor" : "major", `${path}: enum lost ${gone.map(String).join(", ")}`);
-    if (fresh.length) note(output ? "major" : "minor", `${path}: enum gained ${fresh.map(String).join(", ")}`);
+  const [baseValues, headValues] = [values(base), values(head)];
+  if (baseValues && headValues) {
+    const gone = baseValues.filter((v) => !headValues.includes(v));
+    const fresh = headValues.filter((v) => !baseValues.includes(v));
+    if (gone.length) note(narrowed, `${path}: values lost ${gone.map(String).join(", ")}`);
+    if (fresh.length) note(widened, `${path}: values gained ${fresh.map(String).join(", ")}`);
+  } else if (!baseValues && headValues) {
+    note(narrowed, `${path}: values are now limited to ${headValues.map(String).join(", ")}`);
+  } else if (baseValues && !headValues) {
+    note(widened, `${path}: values are no longer limited to ${baseValues.map(String).join(", ")}`);
   }
 
   const baseProps = base.properties ?? {};
@@ -121,6 +154,10 @@ function compare(baseIn, headIn, path, note, baseRoot, headRoot, output = false,
   }
 
   if (base.items && head.items) compare(base.items, head.items, `${path}[]`, note, baseRoot, headRoot, output, seen);
+  // A record's value schema, as for items.
+  if (isSchema(base.additionalProperties) && isSchema(head.additionalProperties)) {
+    compare(base.additionalProperties, head.additionalProperties, `${path}{}`, note, baseRoot, headRoot, output, seen);
+  }
   for (const combinator of ["anyOf", "oneOf"]) {
     const [a, b] = [base[combinator], head[combinator]];
     if (!Array.isArray(a) || !Array.isArray(b)) continue;

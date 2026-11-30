@@ -100,3 +100,54 @@ test("a field added inside a union variant is an addition; a dropped variant bre
   assert.equal(protocolChange(union([stdio, http]), union([http])).level, "major");
   assert.equal(protocolChange(union([http]), union([stdio, http])).level, "minor");
 });
+
+test("a renamed discriminator const in a union variant is breaking", () => {
+  const descriptor = (kind) => ({
+    type: "object",
+    properties: { kind: { type: "string", const: kind }, options: { type: "object" } },
+    required: ["kind"],
+  });
+  const assertion = { type: "object", properties: { kind: { type: "string", const: "assertion" } }, required: ["kind"] };
+  const union = (kind) => schema({ "EvalTest.new": method({ evaluator: { anyOf: [assertion, descriptor(kind)] } }) });
+  const change = protocolChange(union("judge"), union("llm-judge"));
+  assert.equal(change.level, "major");
+  assert.ok(change.reasons.some((r) => /values lost judge/.test(r.text)), JSON.stringify(change.reasons));
+});
+
+test("a changed record value type is breaking", () => {
+  const record = (type) =>
+    schema({ "Suite.toEvalResults": method({ caseIdByTest: { type: "object", additionalProperties: { type } } }) });
+  assert.equal(protocolChange(record("string"), record("number")).level, "major");
+  assert.equal(protocolChange(record("string"), record("string")).level, "none");
+});
+
+test("an enum added to a free string param narrows it", () => {
+  const param = (mode) => schema({ "M.run": method({ mode }) });
+  assert.equal(protocolChange(param({ type: "string" }), param({ type: "string", enum: ["fast", "slow"] })).level, "major");
+  assert.equal(protocolChange(param({}), param({ type: "string" })).level, "major");
+  assert.equal(protocolChange(param({ type: "string", enum: ["fast"] }), param({ type: "string" })).level, "minor");
+});
+
+test("integer to number widens params harmlessly but breaks a result's readers", () => {
+  const withResult = (type) => ({
+    methods: { "EvalTest.run": { params: { type: "object", properties: { n: { type } } }, result: { type: "object", properties: { n: { type } }, required: ["n"] } } },
+    constants: {},
+  });
+  const paramsOnly = (type) => schema({ "M.run": method({ n: { type } }) });
+  assert.equal(protocolChange(paramsOnly("integer"), paramsOnly("number")).level, "none");
+  const change = protocolChange(withResult("integer"), withResult("number"));
+  assert.equal(change.level, "major");
+  assert.ok(change.reasons.some((r) => /result.*type now also allows number/.test(r.text)), JSON.stringify(change.reasons));
+});
+
+test("the callback envelope is compared too", () => {
+  const envelope = (properties, required) => ({
+    ...schema({}),
+    callbacks: { "callback.invoke": { type: "object", properties, required, additionalProperties: false } },
+  });
+  const base = envelope({ callbackId: { type: "string" }, args: { type: "array" } }, ["callbackId", "args"]);
+  assert.equal(protocolChange(base, structuredClone(base)).level, "none");
+  assert.equal(protocolChange(base, envelope({ callbackId: { type: "string" } }, ["callbackId"])).level, "major");
+  assert.equal(protocolChange(base, envelope({ callbackId: { type: "number" }, args: { type: "array" } }, ["callbackId", "args"])).level, "major");
+  assert.equal(protocolChange(base, { ...schema({}), callbacks: {} }).level, "major");
+});
