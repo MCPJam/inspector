@@ -511,6 +511,32 @@ function featureOn(features: FeatureAvailability, key: PlatformFeatureKey) {
 }
 
 /**
+ * What `GET /v1/me/features` returns: the gated features on for the caller in
+ * each organization they belong to, and `enabled`, the union of those lists.
+ * Only keys that are on appear. An organization-scoped API key sees only its
+ * own organization.
+ */
+export interface PlatformFeatureReport {
+  enabled: string[];
+  organizations: Array<{ organizationId: string; enabled: string[] }>;
+}
+
+/**
+ * The report as `FeatureAvailability`, for `isOperationAvailable`: a feature
+ * on in any of the caller's organizations is on. Keys this SDK doesn't know
+ * are dropped, so a newer backend can't turn on something this table never
+ * mapped.
+ */
+export function featureAvailabilityFromReport(
+  report: Pick<PlatformFeatureReport, "enabled">
+): FeatureAvailability {
+  const known: ReadonlySet<string> = new Set(PLATFORM_FEATURE_KEYS);
+  return Object.fromEntries(
+    report.enabled.filter((key) => known.has(key)).map((key) => [key, true])
+  );
+}
+
+/**
  * Whether the caller can use operation `name`, given `features`. An operation
  * this SDK does not know is not available.
  */
