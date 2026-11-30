@@ -1105,6 +1105,42 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(assertCallArg.priorWidgetToolCalls).toEqual([checkoutCall]);
   });
 
+  it("waits up to 15 s for a late app before an interact step, then fails", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: managerWithWidget(),
+    });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    const click = { kind: "click", target: { role: { role: "button", name: "Checkout" } } } as const;
+    vi.useFakeTimers();
+    try {
+      const late = ctx.replayInteractStep("create_view", click);
+      await vi.advanceTimersByTimeAsync(3_000);
+      harness.getMountedWidgetId.mockReturnValue("tc-1");
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(late).resolves.toMatchObject({ ok: true });
+      // The click's target keeps the rest of the 15 s.
+      expect(runScriptedStepImpl.mock.calls.at(-1)?.[0]).toMatchObject({
+        toolCallId: "tc-1",
+        timeoutMs: 15_000 - 3_200,
+      });
+
+      harness.getMountedWidgetId.mockReturnValue(null);
+      const never = ctx.replayInteractStep("create_view", click);
+      await vi.advanceTimersByTimeAsync(14_800);
+      expect(runScriptedStepImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(never).resolves.toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('no mounted widget for tool "create_view"'),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drains a widget's render-time ui/message follow-up as a model turn", async () => {
     // Auto-send-on-render: a widget that emits ui/message during its initial
     // render must continue the model turn, not be silently dropped.

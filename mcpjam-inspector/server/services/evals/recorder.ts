@@ -1102,9 +1102,14 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
-      const inputAnswers = tc.inputAnswers === undefined
-        ? {}
-        : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) };
+      const savedDecisions = {
+        ...(tc.inputAnswers !== undefined && {
+          inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
+        }),
+        // Validated by the approval driver, so a bad rule fails only its
+        // case's iterations rather than the whole run.
+        ...(tc.toolApprovals !== undefined && { toolApprovals: tc.toolApprovals }),
+      };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1120,7 +1125,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1152,7 +1157,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1174,7 +1179,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,

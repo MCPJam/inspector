@@ -26,7 +26,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
-import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
+import type { TranscriptClientDecision, TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
@@ -153,6 +153,8 @@ export interface StepExecutionState {
   declarationsCaptured?: "complete" | "partial" | "absent";
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
+  /** The decisions channel so far (live); absent where the runner can't see it. */
+  clientDecisions?: TranscriptClientDecision[];
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -362,7 +364,7 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  return buildIterationTranscript({
+  const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
@@ -386,6 +388,9 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
+  return state.clientDecisions
+    ? { ...transcript, clientDecisions: [...state.clientDecisions] }
+    : transcript;
 }
 
 async function runInteractStep(
