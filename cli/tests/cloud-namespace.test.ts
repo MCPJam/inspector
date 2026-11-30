@@ -175,15 +175,15 @@ test("environment commands check the selected organization before dispatch", asy
       "--format",
       "json",
       "--quiet",
-      "--api-key",
-      "sk_test",
-      "--api-url",
-      fixture.baseUrl,
       "cloud",
       "environments",
       "list",
       "--project",
       "proj-disabled",
+      "--api-key",
+      "sk_test",
+      "--api-url",
+      fixture.baseUrl,
     ]);
     assert.equal(run.exitCode, 1, run.stderr);
     assert.equal(run.stdout, "");
@@ -209,15 +209,15 @@ test("environment commands dispatch for the selected enabled organization", asyn
       "--format",
       "json",
       "--quiet",
-      "--api-key",
-      "sk_test",
-      "--api-url",
-      fixture.baseUrl,
       "cloud",
       "environments",
       "list",
       "--project",
       "proj-enabled",
+      "--api-key",
+      "sk_test",
+      "--api-url",
+      fixture.baseUrl,
     ]);
     assert.equal(run.exitCode, 0, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), { items: [] });
