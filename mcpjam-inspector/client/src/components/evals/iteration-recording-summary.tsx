@@ -99,7 +99,7 @@ export function IterationRecordingSummary({
       ) : null}
       {listed.length ? (
         <Rows
-          title={left ? "Also off the recording" : "Off the recording"}
+          title={left ? "Also left the recording" : "Left the recording"}
           icon="mark"
           rows={listed.map((mark) => ({
             label: markLine(mark),

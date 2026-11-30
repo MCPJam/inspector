@@ -132,7 +132,7 @@ describe("IterationRecordingSummary", () => {
     expect(notice).toHaveTextContent(
       "No saved reply fits this question, so the run declined it. This iteration failed and is left out of pass rates and gates.",
     );
-    const more = screen.getByText("Also off the recording").parentElement!;
+    const more = screen.getByText("Also left the recording").parentElement!;
     expect(within(more).getByText("Denied book_flight on flights-mcp at step 2")).toBeTruthy();
     expect(screen.getByTestId("iteration-effort")).toHaveTextContent(
       "Effort 2 questions, 1 approval, 1 click, 4s in total",
@@ -142,7 +142,7 @@ describe("IterationRecordingSummary", () => {
   it("lists the marks of an iteration that passed anyway, without the notice", () => {
     render(<IterationRecordingSummary iteration={row()} steps={steps} />);
     expect(screen.queryByTestId("preflight-notice")).toBeNull();
-    expect(screen.getByText("Off the recording")).toBeTruthy();
+    expect(screen.getByText("Left the recording")).toBeTruthy();
     expect(
       screen.getByText("Declined “Seat preference?” from flights-mcp at step 2"),
     ).toBeTruthy();
