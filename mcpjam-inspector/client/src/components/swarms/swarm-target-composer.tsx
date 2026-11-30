@@ -7,7 +7,6 @@
  */
 import { useCallback } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { Label } from "@mcpjam/design-system/label";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { CloudRunBadge } from "@/components/computer/CloudRunBadge";
 import type { CloudServerBlockCopy } from "@/lib/cloud-server-readiness";
@@ -107,24 +106,17 @@ export function SwarmTargetComposer({
 
   return (
     <div className="space-y-3" data-testid="new-swarm-target-composer">
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <Label>
-            Choose the clients and servers your users will interact with. This
-            will shape the swarm&rsquo;s behavior.
-            {required ? <RequiredMark /> : null}
-          </Label>
-          {computersEnabled ? (
-            <CloudRunBadge
-              tooltip="Swarm sessions run their computer commands in disposable MCPJam cloud sandboxes — never on the machine running this inspector."
-              data-testid="new-swarm-cloud-run-badge"
-            />
-          ) : null}
-        </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          You will be able to compare behavior across different clients
-          simultaneously.
-        </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-foreground">
+          Targets
+          {required ? <RequiredMark /> : null}
+        </h3>
+        {computersEnabled ? (
+          <CloudRunBadge
+            tooltip="Swarm sessions run their computer commands in disposable MCPJam cloud sandboxes — never on the machine running this inspector."
+            data-testid="new-swarm-cloud-run-badge"
+          />
+        ) : null}
       </div>
 
       {sandboxCloudUnreachable ? (
@@ -158,6 +150,8 @@ export function SwarmTargetComposer({
 
       <EnvironmentComposer
         slots={SWARM_COMPOSER_SLOTS}
+        layout="stacked"
+        showTargetCount={false}
         emptyServerLabel="Pick a server or group"
         serverOptional={false}
         projectId={projectId}
