@@ -53,17 +53,19 @@ const FIELD_LINE =
  * The mounted app's text as its accessibility snapshot reads it, for an agent
  * step that has to read the screen, such as a price. A field's value is left
  * out, since the snapshot shows even a password's; past the limit the text is
- * cut, and says so.
+ * cut, and says so. `scrub` runs before the cut, which could otherwise leave
+ * part of a secret the app shows where no scrubber finds it.
  */
 export async function readAppScreenText(
   harness: Pick<McpAppBrowserHarness, "captureSnapshot">,
   toolCallId: string,
+  scrub: (text: string) => string = (text) => text,
 ): Promise<string> {
   const { tree } = await harness.captureSnapshot(toolCallId);
-  const text = tree
+  const text = scrub(tree
     .split("\n")
     .map((line) => line.replace(FIELD_LINE, "$1"))
-    .join("\n")
+    .join("\n"))
     .trim();
   return text.length > MAX_APP_TEXT_CHARS ? `${text.slice(0, MAX_APP_TEXT_CHARS)}\n… [cut]` : text;
 }

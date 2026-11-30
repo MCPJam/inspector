@@ -274,6 +274,16 @@ describe("exclusions — nothing unreadable is ever a passing observation", () =
     expect(row.excludedTrialDetail[detail as "notTerminal"]).toBe(1);
   });
 
+  test("a trial that left its recording has its own bucket, not executionFailed", () => {
+    // The journey changed, so the case needs a new recording. Filed as an
+    // execution failure it would send a reader after the server instead.
+    const row = aggregate([trial({ status: "left_recording" })]);
+    expect(row.includedTrials).toBe(0);
+    expect(row.excludedTrials.lifecycle).toBe(1);
+    expect(row.excludedTrialDetail).toEqual({ leftRecording: 1 });
+    expect(evalStageAnalyticsSchema.safeParse(row).success).toBe(true);
+  });
+
   test("a missing chain is integrity/chainMissing", () => {
     const row = aggregate([trial({ stageResults: undefined })]);
     expect(row.excludedTrialDetail.chainMissing).toBe(1);

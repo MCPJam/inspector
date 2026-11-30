@@ -49,4 +49,17 @@ describe("readAppScreenText", () => {
     expect(text.length).toBeLessThan(MAX_APP_TEXT_CHARS + 20);
     expect(text.endsWith("… [cut]")).toBe(true);
   });
+
+  it("scrubs a secret the app shows before cutting, so no part of it is left at the cut", async () => {
+    const secret = "pin-7d2f9c41";
+    const prefix = "- text: ";
+    // The secret straddles the cut.
+    const tree = `${prefix}${"a".repeat(MAX_APP_TEXT_CHARS - prefix.length - 4)}${secret} and more`;
+    const scrub = (text: string) => text.replaceAll(secret, "{{secret:PIN}}");
+
+    const text = await readAppScreenText(harnessShowing(tree), "tc-1", scrub);
+
+    expect(text).not.toContain(secret.slice(0, 4));
+    expect(text.endsWith("{{se\n… [cut]")).toBe(true);
+  });
 });

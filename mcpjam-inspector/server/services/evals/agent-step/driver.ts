@@ -210,6 +210,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       const done = outcome.ok ? "done" : `failed (${outcome.reason ?? "the app didn't say why"})`;
       history.push(`${verb} ${describeControl(control)}: ${done}`);
       trace(`Agent step ${verb} ${describeControl(control)}`, outcome.ok, startMs, reply.usage);
+      if (outcome.traceNote) trace(outcome.traceNote, true, run.now());
       if (await run.afterAction?.()) return { stopped: true };
     }
   };

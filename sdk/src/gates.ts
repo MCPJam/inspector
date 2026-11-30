@@ -480,6 +480,16 @@ export function gateInputFromSuiteResult(result: EvalSuiteResult): GateInput {
   };
 }
 
+/** Trials the run's verdict left out of its pass rates for leaving the recording. */
+function leftRecordingInVerdict(
+  decision: PlatformEvalRun["verdictSummary"]
+): number {
+  return (decision?.cases ?? []).reduce(
+    (sum, entry) => sum + (entry.passRate.exclusions.leftRecording ?? 0),
+    0
+  );
+}
+
 /**
  * Build a gate input from a hosted run.
  *
@@ -508,7 +518,11 @@ export function gateInputFromPlatformRun(
   // The backend's gate leaves these out of every comparison; the score gates
   // here do the same. Tokens, cost and latency keep them: they were spent.
   const graded = usable.filter((iteration) => iteration.status !== "left_recording");
-  const leftRecording = usable.length - graded.length;
+  // A pass-rate-only gate fetches no iterations, and that is the common CI
+  // gate: without the verdict's own tally it would say nothing about them.
+  const leftRecording = iterations?.complete
+    ? usable.length - graded.length
+    : leftRecordingInVerdict(run.verdictSummary);
 
   // Merge every iteration's definitions: a suite run grades different cases
   // with different scorers, and a policy naming one of them must still resolve.
@@ -1186,11 +1200,19 @@ export function formatGateReport(report: GateReport): string {
     );
   }
   if (report.leftRecording) {
-    lines.push(
-      `  Left out ${report.leftRecording} iteration(s) that left the recording.`
-    );
+    lines.push(`  ${formatLeftRecordingLine(report.leftRecording)}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * The line a gate prints for iterations it left out because they left their
+ * recording. Said on every gate, pass or fail: the case needs updating either
+ * way, and a gate that dropped them without a word would hide that.
+ */
+function formatLeftRecordingLine(count: number): string {
+  const noun = count === 1 ? "iteration" : "iterations";
+  return `${count} ${noun} left the recording: the journey changed; update the recording.`;
 }
 
 /**

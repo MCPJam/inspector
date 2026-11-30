@@ -147,6 +147,28 @@ describe("agent step driver", () => {
     expect(requests[0]!.prompt).toContain('1. button "Select LA2045 $120"');
   });
 
+  it("traces a click the app made no tool call for, without failing the step", async () => {
+    const { model } = scriptedModel([
+      '{"action":"click","target":1}',
+      '{"action":"click","target":1}',
+      '{"action":"finish","summary":"Picked LA2045"}',
+    ]);
+    const { args, browser, spans } = run({ model });
+    const note = 'The click on "Select LA2045 $120" made no app tool call within 2050 ms';
+    browser.clickPersonaAppControl
+      .mockResolvedValueOnce({ ok: true, traceNote: note })
+      .mockResolvedValueOnce({ ok: true, widgetToolCalls: [{ name: "select_flight", args: {}, ok: true, elapsedMs: 1 }] });
+
+    expect((await runAgentStep(args)).failure).toBeUndefined();
+
+    expect(spans.map((span) => [span.name, span.status, span.authoredStepId])).toEqual([
+      ['Agent step clicked button "Select LA2045 $120"', "ok", "agent-1"],
+      [note, "ok", "agent-1"],
+      ['Agent step clicked button "Select LA2045 $120"', "ok", "agent-1"],
+      ["Agent step finished: Picked LA2045", "ok", "agent-1"],
+    ]);
+  });
+
   describe("secrets", () => {
     const VALUE = "hunter2-correct-horse";
     const instruction = "Sign in with password {{secret:APP_PASSWORD}}";
