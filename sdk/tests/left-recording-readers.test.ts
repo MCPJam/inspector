@@ -76,7 +76,26 @@ describe("gates read left_recording iterations", () => {
     const report = evaluateGates(input, { noGatingScoreErrors: true });
     expect(report.leftRecording).toBe(1);
     expect(formatGateReport(report)).toContain(
-      "Left out 1 iteration(s) that left the recording."
+      "1 iteration left the recording: the journey changed; update the recording."
+    );
+  });
+
+  it("are counted from the run's verdict when the gate reads no iterations", () => {
+    // A pass-rate-only gate never walks the iterations; the verdict's own
+    // exclusions still say how many left the recording.
+    const excluded = (leftRecording: number) => ({
+      passRate: { exclusions: { leftRecording } },
+    });
+    const input = gateInputFromPlatformRun({
+      ...run,
+      verdictSummary: { cases: [excluded(2), excluded(1)] },
+    } as never);
+    expect(input.leftRecording).toBe(3);
+
+    const report = evaluateGates(input, { minimumPassRate: 1 });
+    expect(report.outcome).toBe("passed");
+    expect(formatGateReport(report)).toContain(
+      "3 iterations left the recording: the journey changed; update the recording."
     );
   });
 

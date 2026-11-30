@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ClientActionReceipt } from "../src/contract/client-action-receipt";
 import { compileSessionCase, stablePart } from "../src/contract/session-case";
 import { evalSuiteFileCaseV2Schema } from "../src/contract/suite-file";
+import {
+  createToolApprovalLedger,
+  MAX_TOOL_APPROVAL_TIMES,
+} from "../src/contract/tool-approvals";
 
 const uuid = (n: number) => `12345678-1234-4234-a234-${String(n).padStart(12, "0")}`;
 
@@ -161,6 +165,156 @@ describe("a single-prompt save", () => {
     ]);
     const second = compileSessionCase({ title: "t", messages, receipts: [round], soleServer: "flights", promptIndex: 1 });
     expect(second.case.inputAnswers).toBeUndefined();
+  });
+});
+
+/** A prompt whose book_flight calls each have a result, or a denial, in the transcript. */
+function bookings(calls: readonly { id: string; result?: unknown }[]) {
+  return [
+    { role: "user", content: "Book these flights" },
+    ...calls.flatMap(
+      ({ id, result = { type: "json", value: { booked: true } } }) => [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: id,
+              toolName: "book_flight",
+              input: { flight: id },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: id,
+              toolName: "book_flight",
+              output: result,
+            },
+          ],
+        },
+      ]
+    ),
+  ];
+}
+
+const approval = (
+  n: number,
+  invocationId: string,
+  outcome: "approved" | "denied" = "approved"
+) =>
+  receipt(n, {
+    kind: "approval",
+    outcome,
+    serverName: "flights",
+    toolName: "book_flight",
+    invocationId,
+  });
+
+describe("an approve rule's cap", () => {
+  // call-1 ran with Tool Approval off; the person turned it on and approved call-2.
+  const recording = compileSessionCase({
+    title: "t",
+    messages: bookings([{ id: "call-1" }, { id: "call-2" }]),
+    receipts: [approval(1, "call-2")],
+    soleServer: "flights",
+  });
+
+  it("counts a call that ran before Tool Approval was on, and says so", () => {
+    expect(recording.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 2 },
+    ]);
+    expect(recording.notes).toEqual([
+      "1 book_flight call ran before Tool Approval was on, so its approval rule allows 2 calls.",
+    ]);
+  });
+
+  it("keeps a replay on the recording for both calls, and marks a third as off it", () => {
+    // On replay every call to a tool with a rule asks for approval.
+    const ledger = createToolApprovalLedger(recording.case.toolApprovals);
+    const call = { server: "flights", tool: "book_flight", arguments: {} };
+    expect(ledger.decide(call)).toEqual({ action: "approve", index: 0 });
+    expect(ledger.decide(call)).toEqual({ action: "approve", index: 0 });
+    expect(ledger.decide(call)).toEqual({
+      action: "deny",
+      reason: "over-cap",
+      index: 0,
+    });
+  });
+
+  it("leaves out denied calls and other servers' calls, and keeps deny rules at the denials made", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: bookings([
+        { id: "call-1" },
+        { id: "call-2" },
+        { id: "call-hotel" },
+        { id: "call-3" },
+        { id: "call-4", result: { type: "execution-denied", reason: "no" } },
+      ]),
+      receipts: [approval(1, "call-3"), approval(2, "call-4", "denied")],
+      toolCallServers: {
+        "call-1": "flights",
+        "call-2": "flights",
+        "call-hotel": "hotels",
+        "call-3": "flights",
+        "call-4": "flights",
+      },
+    });
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 3 },
+      { server: "flights", tool: "book_flight", action: "deny", times: 1 },
+    ]);
+    expect(result.notes).toEqual([
+      "2 book_flight calls ran before Tool Approval was on, so its approval rule allows 3 calls.",
+    ]);
+  });
+
+  it("gives a tool the person only denied an approve rule for the calls that ran first", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: bookings([
+        { id: "call-1" },
+        { id: "call-2", result: { type: "execution-denied", reason: "no" } },
+      ]),
+      receipts: [approval(1, "call-2", "denied")],
+      soleServer: "flights",
+    });
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+      { server: "flights", tool: "book_flight", action: "deny", times: 1 },
+    ]);
+    expect(result.notes).toEqual([
+      "1 book_flight call ran before Tool Approval was on, so its approval rule allows 1 call.",
+    ]);
+  });
+
+  it("stops at the most calls a rule may allow", () => {
+    const calls = Array.from(
+      { length: MAX_TOOL_APPROVAL_TIMES + 5 },
+      (_, n) => ({ id: `call-${n}` })
+    );
+    const result = compileSessionCase({
+      title: "t",
+      messages: bookings(calls),
+      receipts: [approval(1, "call-0")],
+      soleServer: "flights",
+    });
+    expect(result.case.toolApprovals).toEqual([
+      {
+        server: "flights",
+        tool: "book_flight",
+        action: "approve",
+        times: MAX_TOOL_APPROVAL_TIMES,
+      },
+    ]);
+    expect(
+      evalSuiteFileCaseV2Schema.safeParse({ id: "c_many", ...result.case })
+        .success
+    ).toBe(true);
   });
 });
 

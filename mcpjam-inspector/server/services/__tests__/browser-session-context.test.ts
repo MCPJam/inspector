@@ -1038,7 +1038,10 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
 
     const controls = await ctx.listPersonaAppControls();
     expect(controls).toEqual([{ toolCallId: "tc-1", role: "button", name: "Save" }]);
-    await expect(ctx.clickPersonaAppControl(controls[0]!)).resolves.toEqual({ ok: true });
+    await expect(ctx.clickPersonaAppControl(controls[0]!)).resolves.toEqual({
+      ok: true,
+      traceNote: 'The click on "Save" made no app tool call',
+    });
     expect(runScriptedStepImpl).toHaveBeenCalledWith({
       toolCallId: "tc-1",
       step: { kind: "click", target: { role: { role: "button", name: "Save", exact: true } } },
@@ -1145,6 +1148,36 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain(secret);
     expect(await ctx.collectVideo()).toBeNull();
     expect(harness.collectVideo).toHaveBeenCalledOnce();
+  });
+
+  it("notes a click the app made no tool call for, with how long it waited, for agent and scripted clicks alike", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    harnessInstances[0]!.getMountedWidgetId.mockReturnValue("tc-1");
+    const noCall = { ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 2_300, appCallWaitMs: 2_050 };
+    const holdSeat = { toolCallId: "tc-1", role: "button", name: "Hold seat" };
+
+    runScriptedStepImpl.mockResolvedValueOnce(noCall);
+    expect(await ctx.clickPersonaAppControl(holdSeat)).toEqual({
+      ok: true,
+      traceNote: 'The click on "Hold seat" made no app tool call within 2050 ms',
+    });
+    runScriptedStepImpl.mockResolvedValueOnce(noCall);
+    const scripted = await ctx.replayInteractStep("create_view", { kind: "click", target: { css: "#map" } });
+    expect(scripted.traceNote).toBe("The click on css=#map made no app tool call within 2050 ms");
+
+    // A click the app answered with a call, a failed click and typing are not noted.
+    runScriptedStepImpl.mockResolvedValueOnce({
+      ...noCall,
+      widgetToolCalls: [{ name: "hold_seat", args: {}, ok: true, elapsedMs: 1 }],
+    });
+    expect((await ctx.clickPersonaAppControl(holdSeat)).traceNote).toBeUndefined();
+    runScriptedStepImpl.mockResolvedValueOnce({ ...noCall, ok: false, reason: "not found" });
+    expect((await ctx.clickPersonaAppControl(holdSeat)).traceNote).toBeUndefined();
+    runScriptedStepImpl.mockResolvedValueOnce(noCall);
+    expect((await ctx.typeInAppControl({ ...holdSeat, role: "textbox" }, "x", "x")).traceNote).toBeUndefined();
   });
 
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {

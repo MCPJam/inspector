@@ -55,7 +55,7 @@ import {
   type TestStep,
   type ToolCallStep,
 } from "@/shared/steps";
-import type { BrowserSessionContext } from "../browser-session-context";
+import type { BrowserSessionContext, WidgetStepOutcome } from "../browser-session-context";
 import { MAX_WIDGET_FOLLOWUP_TURNS } from "./drive-hosted-eval-turn.js";
 import {
   assertionScope,
@@ -407,7 +407,7 @@ async function runInteractStep(
   turn: number,
   browser: Pick<BrowserSessionContext, "replayInteractStep">,
   state: StepExecutionState,
-): Promise<void> {
+): Promise<WidgetStepOutcome> {
   const outcome = await browser.replayInteractStep(step.toolName, step.action);
   // Fold any widget→host tool calls this action triggered into the transcript
   // timeline, in order, so a later `toolCalledWith` assert sees widget-initiated
@@ -433,6 +433,7 @@ async function runInteractStep(
       reason: outcome.reason ?? `interact "${step.action.kind}" failed`,
     });
   }
+  return outcome;
 }
 
 /**
@@ -585,7 +586,7 @@ export async function executeSteps(args: {
   /** Project secrets an agent step types. Absent ⇒ this run can't read them. */
   agentSecrets?: AgentStepSecrets;
   /** Records a span the executor made rather than a turn handler: a client
-   *  decision, or an agent step's action. */
+   *  decision, an agent step's action, or a click the app made no tool call for. */
   onClientDecision?: (span: EvalTraceSpan) => void;
   onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
@@ -853,7 +854,16 @@ export async function executeSteps(args: {
     if (isInteractStep(step)) {
       emitStatus(stepIndex, "running");
       const failuresBefore = state.interactionFailures.length;
-      await runInteractStep(step, stepIndex, turnOrdinal, browser, state);
+      const { traceNote } = await runInteractStep(step, stepIndex, turnOrdinal, browser, state);
+      if (traceNote) {
+        const at = Date.now() - startedAt;
+        const note: EvalTraceSpan = {
+          id: crypto.randomUUID(), name: traceNote, category: "step", authoredStepId: step.id,
+          toolName: step.toolName, promptIndex: turnOrdinal, startMs: at, endMs: at, status: "ok",
+        };
+        state.spans.push(note);
+        args.onClientDecision?.(note);
+      }
       if (state.interactionFailures.length > failuresBefore) {
         // Fail-fast: a failed interaction halts the run; later steps are Skipped.
         emitStatus(stepIndex, "fail");

@@ -401,7 +401,7 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("propose-case")
         .description(
-          "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at what was approved, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`."
+          "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at the calls the recording let run, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`."
         )
         .requiredOption("--session <sessionId>", "The session to turn into a case")
         .option(
