@@ -281,3 +281,120 @@ describe("ui-listed-resources-valid: the mimeType in resources/list (catalog A4.
     expect(grading.passedAdvice).toEqual([]);
   });
 });
+
+describe("ui-resource-contents-valid when no read came back usable (catalog A6.F2, A6.F4, A6.W1)", () => {
+  // Apps apps.mdx:266-269: the content MUST be given as text or blob. The MCP
+  // client refuses a resources/read answer that has neither, or a blob that
+  // is not base64 (SdkErrorCode.InvalidResult), so the read never returns a
+  // result to grade. That refusal is the evidence: the server answered with
+  // content no client accepts.
+  const UI = "ui://chart";
+  const clientRejection = (issues: unknown[]) =>
+    Object.assign(
+      new Error(`Invalid result for resources/read: ${JSON.stringify(issues, null, 2)}`),
+      { code: "INVALID_RESULT" }
+    );
+  const NO_PAYLOAD = clientRejection([
+    {
+      code: "invalid_union",
+      errors: [
+        [{ code: "invalid_type", path: ["text"], message: "Invalid input: expected string, received undefined" }],
+        [{ code: "invalid_type", path: ["blob"], message: "Invalid input: expected string, received undefined" }],
+      ],
+      path: ["contents", 0],
+      message: "Invalid input",
+    },
+  ]);
+  const BAD_BASE64 = clientRejection([
+    { code: "custom", path: ["contents", 0, "blob"], message: "Invalid Base64 string" },
+  ]);
+  const grade = (outcomes: Array<Partial<MCPAppsResourceReadOutcome>>) =>
+    gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: outcomes.map((outcome) => ({
+        uri: UI,
+        referencedByTools: [],
+        listed: true,
+        ...outcome,
+      })),
+      checkIds: ["ui-resource-contents-valid"],
+    }).checks.find((check) => check.id === "ui-resource-contents-valid");
+
+  it("fails content with neither text nor blob (A6.F2)", () => {
+    const check = grade([{ error: NO_PAYLOAD }]);
+
+    expect(check?.status).toBe("failed");
+    expect(JSON.stringify(check?.details)).toContain(
+      "ui://chart resources/read returned content the MCP client rejects: contents[0] has neither a text nor a blob"
+    );
+  });
+
+  it("fails a blob that is not base64 (A6.F4)", () => {
+    const check = grade([{ error: BAD_BASE64 }]);
+
+    expect(check?.status).toBe("failed");
+    expect(JSON.stringify(check?.details)).toContain(
+      "ui://chart resources/read returned content the MCP client rejects: contents[0].blob: Invalid Base64 string"
+    );
+  });
+
+  it("could not run when every read failed for another reason (A6.W1)", () => {
+    const check = grade([
+      { error: Object.assign(new Error("Internal error"), { code: -32603 }) },
+    ]);
+
+    expect([check?.status, check?.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect(check?.error?.message).toContain("could not be read");
+  });
+
+  it("could not run when the client refused something other than the content", () => {
+    // A 2026-07-28 answer without cacheScope: the content was never seen, and
+    // the caching checks own that rule.
+    const check = grade([
+      {
+        error: clientRejection([
+          { code: "invalid_value", path: ["cacheScope"], message: "Invalid option" },
+        ]),
+      },
+    ]);
+
+    expect([check?.status, check?.skipReason]).toEqual(["skipped", "could-not-run"]);
+  });
+
+  it("is still not applicable when there is nothing to read", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [],
+      readOutcomes: [],
+      checkIds: ["ui-resource-contents-valid"],
+    }).checks.find((entry) => entry.id === "ui-resource-contents-valid");
+
+    expect([check?.status, check?.skipReason]).toEqual(["skipped", "not-applicable"]);
+  });
+
+  it("grades the reads that worked and fails the rejected one beside them", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [
+        { uri: UI, name: "chart", mimeType: HTML },
+        { uri: "ui://other", name: "other", mimeType: HTML },
+      ],
+      readOutcomes: [
+        {
+          uri: "ui://other",
+          referencedByTools: [],
+          listed: true,
+          result: {
+            contents: [{ uri: "ui://other", mimeType: HTML, text: "<!doctype html><html></html>" }],
+          },
+        },
+        { uri: UI, referencedByTools: [], listed: true, error: BAD_BASE64 },
+      ],
+      checkIds: ["ui-resource-contents-valid"],
+    }).checks.find((entry) => entry.id === "ui-resource-contents-valid");
+
+    expect(check?.status).toBe("failed");
+    expect(JSON.stringify(check?.details)).not.toContain("ui://other");
+  });
+});

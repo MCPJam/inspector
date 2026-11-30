@@ -141,3 +141,70 @@ export function validateUiMeta(
 
   return violations;
 }
+
+/** `SdkErrorCode.InvalidResult`, matched by its string value. */
+const INVALID_RESULT_CODE = "INVALID_RESULT";
+
+type SchemaIssue = {
+  code?: string;
+  path?: Array<string | number>;
+  message?: string;
+  errors?: SchemaIssue[][];
+};
+
+function issuePath(path: Array<string | number> = []): string {
+  return path
+    .map((part, index) =>
+      typeof part === "number" ? `[${part}]` : index === 0 ? part : `.${part}`
+    )
+    .join("");
+}
+
+function describeIssue(issue: SchemaIssue, prefix: Array<string | number> = []): string {
+  const path = [...prefix, ...(issue.path ?? [])];
+  // The content union: neither the text branch nor the blob branch matched
+  // because the member each one needs is missing.
+  const branches = issue.errors?.map((branch) => branch.map((inner) => inner.path?.[0]));
+  if (
+    issue.code === "invalid_union" &&
+    branches?.length === 2 &&
+    branches.flat().every((member) => member === "text" || member === "blob")
+  ) {
+    return `${issuePath(path)} has neither a text nor a blob`;
+  }
+  const message = (issue.message ?? "invalid").replace(/^Invalid input: /, "");
+  return path.length > 0 ? `${issuePath(path)}: ${message}` : message;
+}
+
+/**
+ * What the MCP client found wrong with the CONTENT of a `resources/read`
+ * answer it refused (`SdkErrorCode.InvalidResult`): the server answered, with
+ * content no client accepts. `undefined` for any other read error, and for a
+ * refusal about something else in the answer (a 2026-07-28 `cacheScope`, say):
+ * those leave the content unseen, so they judge nothing here.
+ */
+export function clientRejectedContent(error: unknown): string | undefined {
+  if ((error as { code?: unknown } | null)?.code !== INVALID_RESULT_CODE) {
+    return undefined;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  const issues = parseIssues(message.slice(message.indexOf("[")));
+  // Without the schema's issue list nothing says the content is at fault.
+  if (
+    !issues ||
+    issues.length === 0 ||
+    !issues.every((issue) => issue.path?.[0] === "contents")
+  ) {
+    return undefined;
+  }
+  return issues.map((issue) => describeIssue(issue)).join("; ");
+}
+
+function parseIssues(json: string): SchemaIssue[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return Array.isArray(parsed) ? (parsed as SchemaIssue[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}

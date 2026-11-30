@@ -23,6 +23,7 @@ import {
   skippedResult,
 } from "./check-results.js";
 import {
+  clientRejectedContent,
   decodeHtmlPayload,
   isPlainObject,
   looksLikeHtmlDocument,
@@ -552,16 +553,43 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   if (selectedCheckIds.has("ui-resource-contents-valid")) {
     const stepStartedAt = Date.now();
 
-    if (successfulReads.length === 0) {
+    // A read the MCP client refused for its content (no text or blob, a blob
+    // that is not base64) is a server answer to grade, not a read that failed:
+    // apps.mdx:266-269 says the content MUST be text or blob (A6.F2, A6.F4).
+    const rejectedReads = readOutcomes.flatMap((outcome) => {
+      const reason = outcome.result ? undefined : clientRejectedContent(outcome.error);
+      return reason ? [{ uri: outcome.uri, reason }] : [];
+    });
+    const unreadUris = readOutcomes
+      .filter(
+        (outcome) =>
+          outcome.error !== undefined &&
+          !outcome.result &&
+          !rejectedReads.some((rejected) => rejected.uri === outcome.uri),
+      )
+      .map((outcome) => outcome.uri);
+
+    if (successfulReads.length === 0 && rejectedReads.length === 0) {
       checks.push(
-        skippedResult(
-          "ui-resource-contents-valid",
-          "not-applicable",
-          "Skipping check because no UI resources were read successfully",
-        ),
+        unreadUris.length > 0
+          ? // UI resources exist but none came back to grade (A6.W1).
+            skippedResult(
+              "ui-resource-contents-valid",
+              "could-not-run",
+              `UI resources exist but could not be read, so their content was not checked: ${unreadUris.join(", ")}`,
+              { unreadUris },
+            )
+          : skippedResult(
+              "ui-resource-contents-valid",
+              "not-applicable",
+              "Skipping check because no UI resources were read successfully",
+            ),
       );
     } else {
-      const violations: string[] = [];
+      const violations: string[] = rejectedReads.map(
+        ({ uri, reason }) =>
+          `${uri} resources/read returned content the MCP client rejects: ${reason}`,
+      );
 
       for (const outcome of successfulReads) {
         const contents = Array.isArray(outcome.result.contents)
