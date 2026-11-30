@@ -1,0 +1,29 @@
+{
+  "task": "EFTW-59",
+  "pullRequest": "https://github.com/MCPJam/inspector/pull/8258",
+  "beforeReporterCommit": "599e6b42ccbe38b5c896a574555dc7234a205760",
+  "afterReporterCommit": "1d4ac5f9a94e42d403f94ca5d2e395246efdabe2",
+  "fixture": "Synthetic two-suite same-model failed results plus inconclusive result. Actual reporters and comment publisher, mock transport only. Not production/GitHub replay.",
+  "artifacts": [
+    {
+      "file": "before-light.png",
+      "bytes": 177257,
+      "sha256": "69a93dc89239cc45fb237cef81f59ae0150577ffd7ae1e2787c9555fabef461c"
+    },
+    {
+      "file": "before-dark.png",
+      "bytes": 176927,
+      "sha256": "44c24f03a2365918f963bdecaf4e522ed5a5e41c95be14ba76e4a7727b6a3d37"
+    },
+    {
+      "file": "after-light.png",
+      "bytes": 185843,
+      "sha256": "d42ef3dabed0361e2e37a49aea177bad9c44864a5f68a9678df6bde0b749abc5"
+    },
+    {
+      "file": "after-dark.png",
+      "bytes": 185264,
+      "sha256": "e00de5d71d6373d8d4fa5666c2f97c4ae6e85bdb5dcd017784efb52842481818"
+    }
+  ]
+}
