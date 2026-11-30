@@ -126,13 +126,15 @@ describe("gradeMCPApps", () => {
       "ui-tools-present": "passed",
       "ui-tool-metadata-valid": "passed",
       "ui-tool-input-schema-valid": "passed",
-      "ui-listed-resources-valid": "failed",
+      // ui://orphan is listed as text/plain: a SHOULD, so advice, not a fail.
+      "ui-listed-resources-valid": "passed",
       "ui-resources-readable": "failed",
       "ui-resource-contents-valid": "failed",
       "ui-resource-meta-valid": "failed",
     });
     expect(grading.readiness.map((warning) => warning.id)).toEqual([
       "apps-readiness-deprecated-resource-uri",
+      "apps-readiness-listed-ui-mime-type",
     ]);
     // A tool still uses the flat field, so the advice is not also a pass.
     expect(grading.passedAdvice).toEqual([]);
@@ -207,5 +209,75 @@ describe("gradeMCPApps", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("ui-listed-resources-valid: the mimeType in resources/list (catalog A4.P2)", () => {
+  // Apps apps.mdx:92-96: the listed UIResource's mimeType "SHOULD be
+  // text/html;profile=mcp-app". The MUST (apps.mdx:268) is on the content
+  // resources/read returns, which ui-resource-contents-valid grades.
+  const grade = (listed: MCPResource[]) =>
+    gradeMCPApps({
+      tools: [],
+      resources: listed,
+      readOutcomes: [],
+      checkIds: ["ui-listed-resources-valid"],
+    });
+  const verdict = (grading: ReturnType<typeof grade>) =>
+    grading.checks.find((check) => check.id === "ui-listed-resources-valid");
+
+  it.each([
+    ["another mimeType", "text/html", '"text/html"'],
+    ["no mimeType", undefined, "no mimeType"],
+  ])("passes a ui:// resource listed with %s, and advises", (_label, mimeType, said) => {
+    const grading = grade([
+      { uri: "ui://chart", name: "chart", ...(mimeType ? { mimeType } : {}) },
+    ]);
+
+    expect(verdict(grading)?.status).toBe("passed");
+    expect(grading.readiness).toEqual([
+      expect.objectContaining({
+        id: "apps-readiness-listed-ui-mime-type",
+        checkId: "ui-listed-resources-valid",
+        title: "Listed UI Resource mimeType",
+        specStrength: "SHOULD",
+        informational: true,
+        details: { resources: [{ uri: "ui://chart", mimeType: mimeType ?? null }] },
+      }),
+    ]);
+    expect(grading.readiness[0].message).toContain(`ui://chart is listed with ${said}`);
+    expect(grading.passedAdvice).toEqual([]);
+  });
+
+  it("lists the advice as met when every listed UI resource uses the Apps mimeType", () => {
+    const grading = grade([{ uri: "ui://chart", name: "chart", mimeType: HTML }]);
+
+    expect(verdict(grading)?.status).toBe("passed");
+    expect(grading.readiness).toEqual([]);
+    expect(grading.passedAdvice).toEqual([
+      {
+        id: "apps-readiness-listed-ui-mime-type",
+        title: "Listed UI Resource mimeType",
+        specStrength: "SHOULD",
+      },
+    ]);
+  });
+
+  it("still fails a resource listed with the Apps mimeType but no ui:// URI (A4.F1)", () => {
+    const grading = grade([
+      { uri: "https://hello.example/app.html", name: "app", mimeType: HTML },
+    ]);
+
+    expect(verdict(grading)?.status).toBe("failed");
+    expect(JSON.stringify(verdict(grading)?.details)).toContain(
+      "must use the ui:// scheme",
+    );
+  });
+
+  it("claims no pass when no UI resource is listed", () => {
+    const grading = grade([{ uri: "test://plain", name: "plain", mimeType: "text/plain" }]);
+
+    expect(verdict(grading)?.status).toBe("skipped");
+    expect(grading.passedAdvice).toEqual([]);
   });
 });

@@ -433,6 +433,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       );
     } else {
       const violations: string[] = [];
+      const otherMimeTypes: Array<{ uri: string; mimeType: string | null }> =
+        [];
 
       for (const resource of listedUiResources) {
         if (!resource.uri.startsWith("ui://")) {
@@ -440,11 +442,43 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
             `Listed resource ${resource.name} uses "${resource.uri}" but UI resources must use the ui:// scheme`,
           );
         }
+        // apps.mdx:92-96: the listed mimeType "SHOULD be" the Apps one. The
+        // MUST (apps.mdx:268) is on what resources/read returns, graded by
+        // ui-resource-contents-valid, so here it is advice (catalog A4.P2).
         if (resource.mimeType !== MCP_UI_RESOURCE_MIME_TYPE) {
-          violations.push(
-            `Listed UI resource ${resource.uri} uses mimeType "${resource.mimeType ?? "<missing>"}" instead of "${MCP_UI_RESOURCE_MIME_TYPE}"`,
-          );
+          otherMimeTypes.push({
+            uri: resource.uri,
+            mimeType:
+              typeof resource.mimeType === "string" ? resource.mimeType : null,
+          });
         }
+      }
+
+      const mimeAdvice = APPS_READINESS_CATALOG["apps-readiness-listed-ui-mime-type"];
+      if (otherMimeTypes.length > 0) {
+        readiness.push({
+          id: "apps-readiness-listed-ui-mime-type",
+          checkId: "ui-listed-resources-valid",
+          title: mimeAdvice.title,
+          severity: "warning",
+          specStrength: "SHOULD",
+          message: `${otherMimeTypes
+            .map(
+              ({ uri, mimeType }) =>
+                `${uri} is listed with ${
+                  mimeType === null ? "no mimeType" : JSON.stringify(mimeType)
+                }`,
+            )
+            .join("; ")}. A listed UI resource should carry "${MCP_UI_RESOURCE_MIME_TYPE}".`,
+          details: { resources: otherMimeTypes },
+          informational: true,
+        });
+      } else {
+        passedAdvice.push({
+          id: "apps-readiness-listed-ui-mime-type",
+          title: mimeAdvice.title,
+          specStrength: "SHOULD",
+        });
       }
 
       const listedUiResourceUris = listedUiResources.map(

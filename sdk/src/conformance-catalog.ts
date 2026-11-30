@@ -407,6 +407,11 @@ export const APPS_READINESS_CATALOG = {
     description:
       'UI tools point at their resource with _meta.ui.resourceUri, not the deprecated flat _meta["ui/resourceUri"].',
   },
+  "apps-readiness-listed-ui-mime-type": {
+    title: "Listed UI Resource mimeType",
+    description:
+      "A UI resource in resources/list carries mimeType text/html;profile=mcp-app.",
+  },
 } as const satisfies Record<MCPAppsReadinessId, ConformanceCheckInfo>;
 
 /** OAuth suite advice. Keys follow `MCP_OAUTH_READINESS_IDS` order. */
