@@ -64,10 +64,28 @@ const pascal = (name: string) =>
   name.replace(/(^|[_\s-])(\w)/g, (_m, _p, c: string) => c.toUpperCase()).replace(/^\$/, "");
 
 const models = new Map<string, string>(); // name -> class source
+const modelSchemas = new Map<string, string>(); // name -> canonical JSON of its schema
 const modelOrder: string[] = [];
 let defs: Record<string, Schema> = {};
 
 const refName = (ref: string) => ref.replace("#/$defs/", "");
+
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item
+  );
+
+/** Whether `name` is new; throws when two different schemas would share it. */
+function claimModelName(name: string, schema: Schema): boolean {
+  const seen = modelSchemas.get(name);
+  if (seen !== undefined && seen !== canonical(schema)) {
+    throw new Error(`Two different schemas are both named ${name}; rename one in the driver protocol.`);
+  }
+  modelSchemas.set(name, canonical(schema));
+  return seen === undefined;
+}
 
 function pyLiteral(value: unknown): string {
   if (typeof value === "string") return JSON.stringify(value);
@@ -155,7 +173,7 @@ function modelsOf(schema: Schema, nameHint: string): string[] {
 }
 
 function emitModel(name: string, schema: Schema): void {
-  if (models.has(name)) return;
+  if (!claimModelName(name, schema)) return;
   models.set(name, ""); // reserve before recursing
   const required = new Set(schema.required ?? []);
   const extra = schema.additionalProperties === false ? "forbid" : "allow";
@@ -190,7 +208,14 @@ function emitMethods(protocol: Protocol): string[] {
     const [className, member] = method.split(".") as [string, string];
     // The runtime speaks `driver.*` itself; nothing user-facing to generate.
     if (className === "driver") continue;
-    defs = { ...defs, ...(params.$defs ?? {}), ...(result?.$defs ?? {}) };
+    for (const source of [params.$defs ?? {}, result?.$defs ?? {}]) {
+      for (const [name, schema] of Object.entries(source)) {
+        if (defs[name] && canonical(defs[name]) !== canonical(schema)) {
+          throw new Error(`Two methods define different schemas named ${name}; rename one.`);
+        }
+        defs[name] = schema;
+      }
+    }
     // Named result schemas (`.meta({ id })`) become models the hand-written
     // classes parse results into, such as PromptResultData.
     for (const name of Object.keys(result?.$defs ?? {})) typeOf({ $ref: `#/$defs/${name}` }, name);
@@ -269,6 +294,7 @@ function emitMethods(protocol: Protocol): string[] {
 
 export function generate(protocol: Protocol): string {
   models.clear();
+  modelSchemas.clear();
   modelOrder.length = 0;
   unionAliases.clear();
   defs = {};
