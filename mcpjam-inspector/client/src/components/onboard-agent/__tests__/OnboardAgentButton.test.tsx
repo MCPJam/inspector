@@ -75,7 +75,7 @@ describe("OnboardAgentButton", () => {
   });
 
   it(
-    "scrolls long client setup content within the available popover height",
+    "bounds the popover to the available height (classes)",
     async () => {
       const user = userEvent.setup();
       render(<OnboardAgentButton />);
