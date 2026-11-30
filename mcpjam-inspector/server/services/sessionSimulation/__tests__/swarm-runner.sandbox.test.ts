@@ -1118,24 +1118,61 @@ describe("swarm runner — per-attempt ephemeral sandbox", () => {
     );
   });
 
-  it("retries a 503 and fails with `sandbox_at_capacity` once the retries are spent", async () => {
+  it("waits for a sibling slot and recovers without exceeding the synthetic quota", async () => {
     vi.useFakeTimers();
-    provisionJourneySandboxMock.mockResolvedValue({
-      ok: false,
-      status: 503,
-      error: "Computers is at capacity, try again in a few minutes",
+    personaDrivesOneTurn();
+    let inFlight = 1;
+    let peakInFlight = inFlight;
+    setTimeout(() => {
+      inFlight -= 1;
+    }, 75_000);
+    releaseSandboxMock.mockImplementation(async () => {
+      inFlight -= 1;
+    });
+    provisionJourneySandboxMock.mockImplementation(async () => {
+      if (inFlight >= 1) {
+        return {
+          ok: false,
+          status: 503,
+          code: "at_capacity",
+          resource: "org",
+          retryAfterMs: 30_000,
+          error: "This organization already has its sandbox slots in flight.",
+        };
+      }
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      return {
+        ok: true,
+        value: {
+          sandboxId: "sbx_recovered",
+          sandboxRowId: "row_recovered",
+          runtimeKind: "terminal",
+        },
+      };
     });
     const run = startJourneyRun(baseOpts());
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(3);
+    expect(terminalReports()).toHaveLength(0);
+    expect(inFlight).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
     await run;
     vi.useRealTimers();
 
-    // Bounded, not infinite: the attempt fails honestly instead of hanging.
-    expect(provisionJourneySandboxMock.mock.calls.length).toBeGreaterThan(1);
-    expect(terminalReports()[0]).toMatchObject({
-      status: "failed",
-      errorCode: "sandbox_at_capacity",
-    });
+    expect(provisionJourneySandboxMock.mock.calls.length).toBeGreaterThan(3);
+    expect(peakInFlight).toBe(1);
+    expect(inFlight).toBe(0);
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({ status: "succeeded" }),
+    );
   });
 
   it("a 409 is NOT retried — the answer cannot change", async () => {
@@ -1822,6 +1859,38 @@ describe("swarm attempt box — the attempt's signal", () => {
     expect(releaseSandboxMock).toHaveBeenCalledWith(
       expect.objectContaining({ sandboxRowId: "row_1" }),
     );
+  });
+
+  it("cancels a capacity waiter without acquiring a sibling's slot", async () => {
+    vi.useFakeTimers();
+    const attempt = new AbortController();
+    provisionJourneySandboxMock.mockResolvedValue({
+      ok: false,
+      status: 503,
+      code: "at_capacity",
+      resource: "org",
+      retryAfterMs: 30_000,
+      error: "This organization already has its sandbox slots in flight.",
+    });
+    const pending = provisionAttemptSandbox({
+      bearer: "bearer",
+      runId: "run-1",
+      targetId: "environment:env-1",
+      sessionIdx: 0,
+      signal: attempt.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+    attempt.abort();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      retryable: false,
+      code: "aborted",
+    });
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
   });
 });
 

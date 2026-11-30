@@ -163,14 +163,16 @@ export const EVAL_SANDBOX_CAPACITY_POLICY = {
   jitter: defaultJitter,
 } as const satisfies CapacityRetryBudget;
 
-/** Swarm provisioning: preserve the five-attempt, status 503/0 policy. */
+/** Swarm capacity waits share the run's time budget; transport retries stay capped. */
 export const SWARM_SANDBOX_CAPACITY_POLICY = {
-  shouldRetry: (result: { status: number }) => result.status === 503 || result.status === 0,
-  maxAttempts: 5,
+  shouldRetry: (result: { status: number }, attempt: number) =>
+    result.status === 503 || (result.status === 0 && attempt < 5),
   baseDelayMs: 4_000,
   maxDelayMs: 45_000,
+  totalBudgetMs: 10 * 60_000,
   attemptTimeoutMs: 30_000,
   jitter: defaultJitter,
+  retryAfterMsOf: (result: { retryAfterMs?: number }) => result.retryAfterMs,
 } as const;
 
 /**
