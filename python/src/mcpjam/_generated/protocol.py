@@ -162,6 +162,14 @@ class HttpServerConfigRequestInit(_Model):
     headers: dict[str, str] | None = Field(default=None)
 
 
+class HttpServerConfigReconnectionOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_reconnection_delay: float = Field(alias="maxReconnectionDelay")
+    initial_reconnection_delay: float = Field(alias="initialReconnectionDelay")
+    reconnection_delay_grow_factor: float = Field(alias="reconnectionDelayGrowFactor")
+    max_retries: int = Field(alias="maxRetries")
+
+
 class HttpServerConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     timeout: int | None = Field(default=None)
@@ -188,13 +196,63 @@ class HttpServerConfig(_Model):
     disable_sse_fallback: bool | None = Field(default=None, alias="disableSseFallback")
     mcp_protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="mcpProtocolVersion")
     version_negotiation: Literal["legacy-first"] | None = Field(default=None, alias="versionNegotiation")
+    reconnection_options: HttpServerConfigReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
 
 
-class MCPClientManagerNewOptions(_Model):
+class RequestOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout: float | None = Field(default=None)
+    reset_timeout_on_progress: bool | None = Field(default=None, alias="resetTimeoutOnProgress")
+    max_total_timeout: float | None = Field(default=None, alias="maxTotalTimeout")
+    cache_mode: Literal["use", "refresh", "bypass"] | None = Field(default=None, alias="cacheMode")
+    headers: dict[str, str] | None = Field(default=None)
+    allow_input_required: bool | None = Field(default=None, alias="allowInputRequired")
+
+
+class MCPClientManagerGetPromptParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    name: str
+    arguments: dict[str, str] | None = Field(default=None)
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+
+
+class MCPClientManagerListPromptsParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    cursor: str | None = Field(default=None)
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+
+
+class MCPClientManagerListResourcesParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    cursor: str | None = Field(default=None)
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
+
+
+class RetryPolicy(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    retries: int
+    retry_delay_ms: float = Field(alias="retryDelayMs")
+
+
+class MCPClientManagerOptions(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     default_client_name: str | None = Field(default=None, alias="defaultClientName")
     default_client_version: str | None = Field(default=None, alias="defaultClientVersion")
+    default_client_info_extras: dict[str, Any] | None = Field(default=None, alias="defaultClientInfoExtras")
+    default_supported_protocol_versions: list[str] | None = Field(default=None, alias="defaultSupportedProtocolVersions")
     default_timeout: int | None = Field(default=None, alias="defaultTimeout")
+    default_log_json_rpc: bool | None = Field(default=None, alias="defaultLogJsonRpc")
+    retry_policy: RetryPolicy | None = Field(default=None, alias="retryPolicy")
+    lazy_connect: bool | None = Field(default=None, alias="lazyConnect")
+    negotiation_outcome_logger: Any | None = Field(default=None, alias="negotiationOutcomeLogger")
+    cache_event_logger: Any | None = Field(default=None, alias="cacheEventLogger")
+    rpc_logger: Any | None = Field(default=None, alias="rpcLogger")
+
+
+class MCPClientManagerReadResourceParams(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    uri: str
+    meta: dict[str, Any] | None = Field(default=None, alias="_meta")
 
 
 class EvalExecutionContextMethods(Remote):
@@ -265,6 +323,15 @@ class HostExecutorMethods(Remote):
 class MCPClientManagerMethods(Remote):
     _kind = "MCPClientManager"
 
+    async def clear_mrtr_input_collector(self, server_id: str) -> Any:
+        """Calls ``MCPClientManager.clearMrtrInputCollector`` on the driver."""
+        return await self._invoke(
+            "clearMrtrInputCollector",
+            {
+            "serverId": server_id,
+            },
+        )
+
     async def connect_to_server(self, server_id: str, config: StdioServerConfig | HttpServerConfig | Mapping[str, Any]) -> Any:
         """Calls ``MCPClientManager.connectToServer`` on the driver."""
         return await self._invoke(
@@ -292,7 +359,7 @@ class MCPClientManagerMethods(Remote):
             },
         )
 
-    async def execute_tool(self, server_id: str, tool_name: str, args: dict[str, Any] | None = None) -> Any:
+    async def execute_tool(self, server_id: str, tool_name: str, args: dict[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``MCPClientManager.executeTool`` on the driver."""
         return await self._invoke(
             "executeTool",
@@ -300,6 +367,18 @@ class MCPClientManagerMethods(Remote):
             "serverId": server_id,
             "toolName": tool_name,
             "args": args,
+            "options": coerce(options, (RequestOptions,)),
+            },
+        )
+
+    async def get_prompt(self, server_id: str, params: MCPClientManagerGetPromptParams | Mapping[str, Any], options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.getPrompt`` on the driver."""
+        return await self._invoke(
+            "getPrompt",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (MCPClientManagerGetPromptParams,)),
+            "options": coerce(options, (RequestOptions,)),
             },
         )
 
@@ -309,6 +388,28 @@ class MCPClientManagerMethods(Remote):
             "getTools",
             {
             "serverIds": server_ids,
+            },
+        )
+
+    async def list_prompts(self, server_id: str, params: MCPClientManagerListPromptsParams | Mapping[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.listPrompts`` on the driver."""
+        return await self._invoke(
+            "listPrompts",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (MCPClientManagerListPromptsParams,)),
+            "options": coerce(options, (RequestOptions,)),
+            },
+        )
+
+    async def list_resources(self, server_id: str, params: MCPClientManagerListResourcesParams | Mapping[str, Any] | None = None, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.listResources`` on the driver."""
+        return await self._invoke(
+            "listResources",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (MCPClientManagerListResourcesParams,)),
+            "options": coerce(options, (RequestOptions,)),
             },
         )
 
@@ -326,6 +427,27 @@ class MCPClientManagerMethods(Remote):
             "listTools",
             {
             "serverId": server_id,
+            },
+        )
+
+    async def ping_server(self, server_id: str, options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.pingServer`` on the driver."""
+        return await self._invoke(
+            "pingServer",
+            {
+            "serverId": server_id,
+            "options": coerce(options, (RequestOptions,)),
+            },
+        )
+
+    async def read_resource(self, server_id: str, params: MCPClientManagerReadResourceParams | Mapping[str, Any], options: RequestOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``MCPClientManager.readResource`` on the driver."""
+        return await self._invoke(
+            "readResource",
+            {
+            "serverId": server_id,
+            "params": coerce(params, (MCPClientManagerReadResourceParams,)),
+            "options": coerce(options, (RequestOptions,)),
             },
         )
 

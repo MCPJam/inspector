@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import sys
+import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -47,6 +50,18 @@ class Api:
             body(executor.run("please confirm"))
 
         return run_sync
+
+
+#: The FastMCP test server as a stdio subprocess the driver starts.
+STDIO = {"command": sys.executable, "args": [str(Path(__file__).with_name("server_under_test.py"))]}
+
+
+async def eventually(check: Callable[[], bool], seconds: float = 5) -> None:
+    """Loggers are fire-and-forget, so their events can trail the call."""
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "the event never arrived"
+        await asyncio.sleep(0.02)
 
 
 @pytest.fixture(params=["async", "sync"])
@@ -100,6 +115,45 @@ async def test_eval_test_and_suite_run(api: Api, fixtures: dict[str, str]) -> No
     result = await api.call(suite.run, runner, {"iterations": 2, "concurrency": 2})
     assert result["aggregate"]["successes"] == 2
     assert texts == ["confirmed"] * 3
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_stdio_resources_prompts_ping_and_loggers(api: Api) -> None:
+    outcomes: list[dict[str, Any]] = []
+    rpc_events: list[Any] = []
+    options = {
+        "negotiation_outcome_logger": outcomes.append,
+        "rpc_logger": rpc_events.append,
+        "retry_policy": {"retries": 0, "retry_delay_ms": 0},
+    }
+    manager = await api.new("MCPClientManager", None, options)
+    await api.call(manager.connect_to_server, "local", STDIO)
+    await api.call(manager.ping_server, "local")
+    resources = await api.call(manager.list_resources, "local")
+    assert [resource["uri"] for resource in resources["resources"]] == ["memo://greeting"]
+    read = await api.call(manager.read_resource, "local", {"uri": "memo://greeting"})
+    assert read["contents"][0]["text"] == "hello from the server"
+    prompts = await api.call(manager.list_prompts, "local")
+    assert [prompt["name"] for prompt in prompts["prompts"]] == ["review"]
+    prompt = await api.call(manager.get_prompt, "local", {"name": "review", "arguments": {"topic": "tea"}})
+    assert prompt["messages"][0]["content"]["text"] == "Review tea."
+    result = await api.call(manager.execute_tool, "local", "forecast", {"city": "Lima"}, {"timeout": 10_000})
+    assert mcpjam.assert_call_tool_result(result)["content"][0]["text"] == "sunny in Lima"
+    await api.call(manager.clear_mrtr_input_collector, "local")
+    await eventually(lambda: bool(outcomes) and bool(rpc_events))
+    assert (outcomes[0]["serverId"], outcomes[0]["transport"], outcomes[0]["outcome"]) == (
+        "local",
+        "stdio",
+        "connected",
+    )
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_a_lazy_manager_connects_on_first_use(api: Api) -> None:
+    manager = await api.new("MCPClientManager", None, {"lazy_connect": True})
+    await api.call(manager.connect_to_server, "local", STDIO)
+    tools = await api.call(manager.list_tools, "local")
+    assert "forecast" in {tool["name"] for tool in tools["tools"]}
     await api.call(manager.disconnect_all_servers)
 
 

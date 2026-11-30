@@ -746,6 +746,43 @@
         "additionalProperties": false
       }
     },
+    "MCPClientManager.clearMrtrInputCollector": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "null"
+      }
+    },
     "MCPClientManager.connectToServer": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1007,6 +1044,32 @@
                 "enum": [
                   "legacy-first"
                 ]
+              },
+              "reconnectionOptions": {
+                "type": "object",
+                "properties": {
+                  "maxReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "initialReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "reconnectionDelayGrowFactor": {
+                    "type": "number"
+                  },
+                  "maxRetries": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "maxReconnectionDelay",
+                  "initialReconnectionDelay",
+                  "reconnectionDelayGrowFactor",
+                  "maxRetries"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -1111,6 +1174,9 @@
               "type": "string"
             },
             "additionalProperties": {}
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
           }
         },
         "required": [
@@ -1130,6 +1196,148 @@
             "required": [
               "$handle"
             ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "MCPClientManager.getPrompt": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": {}
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
+          }
+        },
+        "required": [
+          "self",
+          "serverId",
+          "params"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
             "additionalProperties": false
           }
         }
@@ -1188,6 +1396,190 @@
           "handle",
           "tools"
         ]
+      }
+    },
+    "MCPClientManager.listPrompts": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "additionalProperties": {}
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "MCPClientManager.listResources": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "additionalProperties": {}
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "MCPClientManager.listServers": {
@@ -1284,21 +1676,7 @@
             }
           },
           "options": {
-            "type": "object",
-            "properties": {
-              "defaultClientName": {
-                "type": "string"
-              },
-              "defaultClientVersion": {
-                "type": "string"
-              },
-              "defaultTimeout": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              }
-            },
-            "additionalProperties": false
+            "$ref": "#/$defs/MCPClientManagerOptions"
           }
         },
         "additionalProperties": false,
@@ -1523,10 +1901,115 @@
                 "enum": [
                   "legacy-first"
                 ]
+              },
+              "reconnectionOptions": {
+                "type": "object",
+                "properties": {
+                  "maxReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "initialReconnectionDelay": {
+                    "type": "number"
+                  },
+                  "reconnectionDelayGrowFactor": {
+                    "type": "number"
+                  },
+                  "maxRetries": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "maxReconnectionDelay",
+                  "initialReconnectionDelay",
+                  "reconnectionDelayGrowFactor",
+                  "maxRetries"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
               "url"
+            ],
+            "additionalProperties": false
+          },
+          "MCPClientManagerOptions": {
+            "type": "object",
+            "properties": {
+              "defaultClientName": {
+                "type": "string"
+              },
+              "defaultClientVersion": {
+                "type": "string"
+              },
+              "defaultClientInfoExtras": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "defaultSupportedProtocolVersions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "defaultTimeout": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "defaultLogJsonRpc": {
+                "type": "boolean"
+              },
+              "retryPolicy": {
+                "$ref": "#/$defs/RetryPolicy"
+              },
+              "lazyConnect": {
+                "type": "boolean"
+              },
+              "negotiationOutcomeLogger": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "cacheEventLogger": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "rpcLogger": {
+                "$ref": "#/$defs/CallbackRef"
+              }
+            },
+            "additionalProperties": false
+          },
+          "RetryPolicy": {
+            "type": "object",
+            "properties": {
+              "retries": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "retryDelayMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "retries",
+              "retryDelayMs"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
             ],
             "additionalProperties": false
           }
@@ -1544,6 +2027,178 @@
           "handle"
         ],
         "additionalProperties": false
+      }
+    },
+    "MCPClientManager.pingServer": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
+          }
+        },
+        "required": [
+          "self",
+          "serverId"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "MCPClientManager.readResource": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string"
+              },
+              "_meta": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "uri"
+            ],
+            "additionalProperties": {}
+          },
+          "options": {
+            "$ref": "#/$defs/RequestOptions"
+          }
+        },
+        "required": [
+          "self",
+          "serverId",
+          "params"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RequestOptions": {
+            "type": "object",
+            "properties": {
+              "timeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "resetTimeoutOnProgress": {
+                "type": "boolean"
+              },
+              "maxTotalTimeout": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cacheMode": {
+                "type": "string",
+                "enum": [
+                  "use",
+                  "refresh",
+                  "bypass"
+                ]
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "allowInputRequired": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "MCPClientManager.setMrtrInputCollector": {

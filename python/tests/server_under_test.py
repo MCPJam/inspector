@@ -1,4 +1,4 @@
-"""A FastMCP server that tests run in process."""
+"""A FastMCP server that tests run in process, or over stdio as a script."""
 
 from __future__ import annotations
 
@@ -32,3 +32,17 @@ async def guarded_count() -> str:
         value = await shared["future"]
         response = await shared["client"].get(shared["url"])
     return f"{value}:{response.status_code}"
+
+
+@mcp.resource("memo://greeting")
+def greeting() -> str:
+    return "hello from the server"
+
+
+@mcp.prompt
+def review(topic: str) -> str:
+    return f"Review {topic}."
+
+
+if __name__ == "__main__":
+    mcp.run("stdio", show_banner=False)

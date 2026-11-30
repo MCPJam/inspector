@@ -19,7 +19,7 @@ from ._generated.protocol import (
     HostRunnerConfig,
     HttpServerConfig,
     MCPClientManagerMethods,
-    MCPClientManagerNewOptions,
+    MCPClientManagerOptions,
     PromptOptions,
     PromptResultMethods,
     StdioServerConfig,
@@ -57,7 +57,7 @@ class MCPClientManager(MCPClientManagerMethods):
     def __init__(
         self,
         servers: Mapping[str, ServerConfig] | None = None,
-        options: MCPClientManagerNewOptions | Mapping[str, Any] | None = None,
+        options: MCPClientManagerOptions | Mapping[str, Any] | None = None,
         *,
         driver: Driver | None = None,
     ) -> None:
@@ -71,7 +71,7 @@ class MCPClientManager(MCPClientManagerMethods):
                 server_id: coerce(config, (StdioServerConfig, HttpServerConfig))
                 for server_id, config in self._servers.items()
             },
-            "options": coerce(self._options, (MCPClientManagerNewOptions,)) if self._options else None,
+            "options": coerce(self._options, (MCPClientManagerOptions,)) if self._options else None,
         }
 
     async def get_tools(self, server_ids: list[str] | None = None) -> ToolList:

@@ -45,9 +45,11 @@ const PYTHON_RESERVED = new Set([
   "self", "copy", "dict", "json", "schema", "validate",
 ]);
 
+// Pydantic rejects field names with a leading underscore, so MCP's `_meta`
+// becomes `meta` (its alias keeps the wire name).
 export const snake = (name: string) =>
   name
-    .replace(/^\$/, "")
+    .replace(/^[$_]+/, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .toLowerCase();
