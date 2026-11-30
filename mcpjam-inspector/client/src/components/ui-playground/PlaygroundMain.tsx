@@ -7139,6 +7139,11 @@ export function PlaygroundMain({
                     sendFollowUpMessage={handleSendFollowUp}
                     model={selectedModel}
                     isLoading={isStreaming}
+                    toolApprovalResponseMode={
+                      localHarnessInScope && previewedHarnessId === "codex"
+                        ? "while-streaming"
+                        : undefined
+                    }
                     toolsMetadata={toolsMetadata}
                     toolServerMap={toolServerMap}
                     onWidgetStateChange={handleWidgetStateChange}

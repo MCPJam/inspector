@@ -415,6 +415,7 @@ vi.mock("@/components/chat-v2/thread", () => ({
   Thread: ({
     messages,
     isLoading,
+    toolApprovalResponseMode,
     loadingIndicatorVariant,
     onEditUserMessage,
     editDisabled,
@@ -423,6 +424,7 @@ vi.mock("@/components/chat-v2/thread", () => ({
   }: {
     messages: any[];
     isLoading: boolean;
+    toolApprovalResponseMode?: "after-stream" | "while-streaming";
     loadingIndicatorVariant?: string;
     onEditUserMessage?: (message: any, text: string) => void;
     editDisabled?: boolean;
@@ -437,6 +439,7 @@ vi.mock("@/components/chat-v2/thread", () => ({
       mockThread({
         messages,
         isLoading,
+        toolApprovalResponseMode,
         loadingIndicatorVariant,
         onEditUserMessage,
         editDisabled,
@@ -923,6 +926,48 @@ describe("PlaygroundMain — local Claude Code", () => {
       } finally {
         delete (mockLocalHarness.state as Record<string, unknown>).harnessName;
       }
+    });
+
+    it("uses streaming approval responses for a local Codex thread", () => {
+      mockHarnessState.harnessId = "codex";
+      Object.assign(mockUseChatSession, {
+        messages: [
+          {
+            id: "assistant-codex",
+            role: "assistant",
+            parts: [{ type: "text", text: "Waiting" }],
+          },
+        ],
+        status: "streaming",
+        isStreaming: true,
+      });
+
+      render(<PlaygroundMain {...defaultProps} />);
+
+      expect(mockThread).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          toolApprovalResponseMode: "while-streaming",
+        }),
+      );
+    });
+
+    it("keeps ordinary model threads on settled approval responses", () => {
+      mockHarnessState.harnessId = null;
+      Object.assign(mockUseChatSession, {
+        messages: [
+          {
+            id: "assistant-model",
+            role: "assistant",
+            parts: [{ type: "text", text: "Waiting" }],
+          },
+        ],
+      });
+
+      render(<PlaygroundMain {...defaultProps} />);
+
+      expect(mockThread).toHaveBeenLastCalledWith(
+        expect.objectContaining({ toolApprovalResponseMode: undefined }),
+      );
     });
 
     it("is not offered on a harness this machine cannot run locally", () => {
