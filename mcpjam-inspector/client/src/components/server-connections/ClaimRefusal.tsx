@@ -2,6 +2,7 @@ import type { ClaimRefusalDetails } from "@/shared/server-connection-claim-refus
 import { Button } from "@mcpjam/design-system/button";
 import { ShieldCheck } from "lucide-react";
 import { Shell } from "./HandoffShell";
+import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
 
 /**
  * The claim was refused because of WHO is asking — the one failure on this page
@@ -51,15 +52,9 @@ export function ClaimRefusal({
             </p>
           </div>
         </div>
-        <Button
-          type="button"
-          variant="default"
-          disabled={busy}
-          className="h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
-          onClick={onSignIn}
-        >
+        <HandoffPrimaryButton type="button" disabled={busy} onClick={onSignIn}>
           {busy ? "Opening sign-in…" : "Sign in to MCPJam"}
-        </Button>
+        </HandoffPrimaryButton>
       </Shell>
     );
   }

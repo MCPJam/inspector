@@ -58,6 +58,7 @@ import {
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { ClaimRefusal } from "./ClaimRefusal";
 import { ConnectionIdentity } from "./ConnectionIdentity";
+import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
 import {
   bestEffortAccessToken,
   call,
@@ -72,6 +73,15 @@ import { Shell, Spinner } from "./HandoffShell";
  * finishing feels immediate. Only ever runs while a step belongs to someone
  * else — the page stops on every status the user must act on. */
 const POLL_INTERVAL_MS = 2_000;
+
+async function openAuthorization(requestId: string) {
+  const { authorizationUrl } = await call<{ authorizationUrl: string }>(
+    "/authorize",
+    {},
+  );
+  rememberPendingAuthorization(requestId, authorizationUrl);
+  window.location.assign(authorizationUrl);
+}
 
 export function ServerConnectionHandoff() {
   const {
@@ -90,6 +100,12 @@ export function ServerConnectionHandoff() {
   const [selectedProjectName, setSelectedProjectName] = useState<string | null>(
     null,
   );
+  // Only an explicit Continue arms the handoff across asynchronous discovery.
+  // Memory-only: reopening a link must ask again before leaving MCPJam.
+  const continuation = useRef<{
+    requestId: string;
+    phase: "discovering" | "redirecting";
+  } | null>(null);
   // A completion that failed, kept for an in-page retry. The authorization
   // answer lives in memory only (`oauth-callback-inbox.ts`), so a reload
   // cannot retry it; this button can.
@@ -113,8 +129,24 @@ export function ServerConnectionHandoff() {
 
   const refresh = useCallback(async () => {
     try {
-      setState(await call<HandoffState>("/state"));
+      const next = await call<HandoffState>("/state");
+      setState(next);
+      if (
+        continuation.current?.requestId === next.requestId &&
+        continuation.current.phase === "discovering" &&
+        next.status === "awaiting_authorization"
+      ) {
+        // Claim the intent before awaiting to prevent overlapping polls from
+        // starting authorization twice. The provider still owns consent.
+        continuation.current.phase = "redirecting";
+        setBusy(true);
+        await openAuthorization(next.requestId);
+      } else if (isTerminalHandoffStatus(next.status)) {
+        continuation.current = null;
+      }
     } catch (cause) {
+      continuation.current = null;
+      setBusy(false);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, []);
@@ -342,9 +374,10 @@ export function ServerConnectionHandoff() {
         await work();
         await refresh();
       } catch (cause) {
+        continuation.current = null;
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
-        setBusy(false);
+        if (continuation.current?.phase !== "redirecting") setBusy(false);
       }
     },
     [refresh],
@@ -360,6 +393,7 @@ export function ServerConnectionHandoff() {
    * carries the new status; using it is both correct and one fewer round trip.
    */
   const cancel = useCallback(async () => {
+    continuation.current = null;
     setBusy(true);
     setError(null);
     try {
@@ -378,16 +412,7 @@ export function ServerConnectionHandoff() {
     setBusy(true);
     setError(null);
     try {
-      const { authorizationUrl } = await call<{ authorizationUrl: string }>(
-        "/authorize",
-        {},
-      );
-      // Written before navigating, because after `assign` nothing here runs
-      // again. The request id is all it holds; the authority to finish is the
-      // cookie, which the browser sends on its own.
-      if (state)
-        rememberPendingAuthorization(state.requestId, authorizationUrl);
-      window.location.assign(authorizationUrl);
+      if (state) await openAuthorization(state.requestId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);
@@ -530,10 +555,19 @@ export function ServerConnectionHandoff() {
   const selectedProject = state.projects.find(
     (project) => project.id === selectedProjectId,
   );
+  const continuing = continuation.current?.phase === "redirecting";
+  const serverName = state.requestedName ?? state.serverName ?? "the server";
+  const CreateProjectButton = state.projects.length
+    ? Button
+    : HandoffPrimaryButton;
 
   return (
     <Shell>
-      <ConnectionIdentity state={state} email={user?.email ?? null} />
+      <ConnectionIdentity
+        state={state}
+        email={user?.email ?? null}
+        continuing={continuing}
+      />
 
       {error && (
         <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
@@ -541,15 +575,17 @@ export function ServerConnectionHandoff() {
         </p>
       )}
 
-      {isWaitingHandoffStatus(state.status) && (
+      {(isWaitingHandoffStatus(state.status) || continuing) && (
         <div className="flex items-center gap-3">
           <Spinner />
           <span className="text-sm text-foreground/80">
-            {state.status === "discovering"
-              ? "Checking what this server requires…"
-              : state.status === "authorizing"
-                ? "Waiting for authorization to finish…"
-                : "Verifying the connection…"}
+            {continuing
+              ? `Opening ${serverName}…`
+              : state.status === "discovering"
+                ? "Checking what this server requires…"
+                : state.status === "authorizing"
+                  ? "Waiting for authorization to finish…"
+                  : "Verifying the connection…"}
           </span>
         </div>
       )}
@@ -580,12 +616,19 @@ export function ServerConnectionHandoff() {
                   </label>
                 ))}
               </RadioGroup>
-              <Button
+              <p className="text-sm text-foreground/80">
+                If authorization is needed, you’ll review what MCPJam is asking
+                to access on {serverName} and decide whether to allow it.
+              </p>
+              <HandoffPrimaryButton
                 type="button"
                 disabled={busy || !selectedProject}
-                className="h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
                 onClick={() => {
                   if (!selectedProject) return;
+                  continuation.current = {
+                    requestId: state.requestId,
+                    phase: "discovering",
+                  };
                   void act(async () => {
                     await call("/select-project", {
                       projectId: selectedProject.id,
@@ -594,34 +637,48 @@ export function ServerConnectionHandoff() {
                   });
                 }}
               >
-                {busy ? "Saving…" : "Continue"}
+                <span className="min-w-0 break-words">
+                  {busy ? "Saving…" : `Continue to ${serverName}`}
+                </span>
                 <ArrowRight aria-hidden="true" />
-              </Button>
+              </HandoffPrimaryButton>
             </>
           ) : (
-            <p className="text-sm text-foreground/80">
-              You don’t have a project yet. Create one for this connection.
-            </p>
+            <div className="space-y-3 text-sm text-foreground/80">
+              <p>
+                You don’t have a project yet. Create one for this connection.
+              </p>
+              <p>
+                If authorization is needed, you’ll review what MCPJam is asking
+                to access on {serverName} and decide whether to allow it.
+              </p>
+            </div>
           )}
-          <Button
+          <CreateProjectButton
             type="button"
             variant={state.projects.length ? "ghost" : "default"}
             disabled={busy}
             className={
               state.projects.length
                 ? "h-auto min-h-9 w-full whitespace-normal"
-                : "h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
+                : undefined
             }
-            onClick={() => void act(() => call("/create-project", {}))}
+            onClick={() => {
+              continuation.current = {
+                requestId: state.requestId,
+                phase: "discovering",
+              };
+              void act(() => call("/create-project", {}));
+            }}
           >
             {state.projects.length
-              ? "Create a new personal project instead"
+              ? "Create a personal project and continue instead"
               : "Create a personal project and continue"}
-          </Button>
+          </CreateProjectButton>
         </div>
       )}
 
-      {state.status === "awaiting_authorization" && (
+      {state.status === "awaiting_authorization" && !continuing && (
         <div className="space-y-4">
           {selectedProjectName && (
             <div className="flex items-start gap-2 text-sm">
@@ -635,10 +692,10 @@ export function ServerConnectionHandoff() {
             Review and approve access on the server’s authorization page.
             You’ll return to MCPJam when you finish.
           </p>
-          <Button
+          <HandoffPrimaryButton
             type="button"
             disabled={busy}
-            className="h-auto min-h-12 w-full whitespace-normal break-words text-xl font-bold hover:bg-primary"
+            className="break-words"
             onClick={() => void authorize()}
           >
             <span className="min-w-0 break-words">
@@ -649,7 +706,7 @@ export function ServerConnectionHandoff() {
                   : "Continue to authorization"}
             </span>
             <ArrowUpRight className="shrink-0" aria-hidden="true" />
-          </Button>
+          </HandoffPrimaryButton>
         </div>
       )}
 
@@ -681,9 +738,9 @@ export function ServerConnectionHandoff() {
       {!isTerminalHandoffStatus(state.status) && (
         <Button
           type="button"
-          variant="ghost"
+          variant="destructive"
           disabled={busy}
-          className="w-full text-foreground/80"
+          className="w-full bg-destructive/10 text-foreground shadow-none hover:bg-destructive/20"
           onClick={() => void cancel()}
         >
           Cancel this request

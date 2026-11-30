@@ -508,7 +508,7 @@ describe("what the page shows", () => {
   });
 });
 
-it("reviews the account and chosen project without authorizing on selection", async () => {
+it("reviews the account and project, then continues to the provider in one action", async () => {
   authkit.user = { email: "owner@mcpjam.com" };
   let selected = false;
   const calls = mockApi({
@@ -528,20 +528,29 @@ it("reviews the account and chosen project without authorizing on selection", as
   try {
     render(<ServerConnectionHandoff />);
     const project = await screen.findByRole("radio", { name: "Research" });
-    const confirm = screen.getByRole("button", { name: "Continue", exact: true });
+    const confirm = screen.getByRole("button", {
+      name: "Continue to Target",
+      exact: true,
+    });
     expect(
       screen.getByRole("heading", { name: "Choose a project" }),
     ).toBeInTheDocument();
     expect(confirm).toBeDisabled();
+    expect(screen.getByText("owner@mcpjam.com").closest("p")).toHaveTextContent(
+      "Save Target in MCPJam. Signed in as owner@mcpjam.com.",
+    );
+    expect(screen.getByText("target.example.com")).toBeVisible();
+    expect(screen.getByText(/If authorization is needed/)).toBeVisible();
+    expect(
+      screen.getByText("Connection details").closest("details"),
+    ).not.toHaveAttribute("open");
     fireEvent.click(project);
     expect(project).toBeChecked();
     expect(confirm).toBeEnabled();
     expect(calls.some((entry) => entry.path === "/select-project")).toBe(false);
     expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
     fireEvent.click(confirm);
-    const proceed = await screen.findByRole("button", {
-      name: "Continue to Target",
-    });
+    await screen.findByText("Try again.");
     expect(screen.getByText("owner@mcpjam.com")).toBeInTheDocument();
     expect(screen.getByText("Research")).toBeInTheDocument();
     expect(
@@ -550,9 +559,6 @@ it("reviews the account and chosen project without authorizing on selection", as
     expect(
       screen.getByText(/Review and approve access on the server/),
     ).toBeInTheDocument();
-    expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
-    fireEvent.click(proceed);
-    await screen.findByText("Try again.");
     expect(calls.filter((entry) => entry.path === "/authorize")).toHaveLength(1);
     expect(calls.find((entry) => entry.path === "/select-project")?.body).toEqual({
       projectId: "proj_1",
