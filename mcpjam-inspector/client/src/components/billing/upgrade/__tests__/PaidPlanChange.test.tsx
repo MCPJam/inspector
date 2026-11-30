@@ -79,6 +79,9 @@ describe("PaidPlanChange", () => {
       screen.getByRole("button", { name: "Confirm and pay $132.00" }),
     );
     await waitFor(() => expect(onPaid).toHaveBeenCalled());
+    expect(
+      screen.getByRole("button", { name: "Processing payment…" }),
+    ).toBeDisabled();
     expect(actions.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         prorationDate: preview.prorationDate,

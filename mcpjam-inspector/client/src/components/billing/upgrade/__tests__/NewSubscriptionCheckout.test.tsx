@@ -57,6 +57,7 @@ function renderCheckout(
     currentPlan: "free",
     track: vi.fn(),
     onTotals: vi.fn(),
+    onPaid: vi.fn(),
     ...overrides,
   };
   return { props, ...render(<NewSubscriptionCheckout {...props} />) };
@@ -124,7 +125,11 @@ describe("NewSubscriptionCheckout", () => {
       expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
     );
     await userEvent.click(screen.getByTestId("upgrade-submit"));
-    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(mockConfirm).toHaveBeenCalledWith({ redirect: "if_required" });
+    expect(props.onPaid).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("upgrade-submit")).toHaveTextContent(
+      "Processing payment…",
+    );
     expect(props.track).toHaveBeenCalledWith("upgrade_payment_submitted");
     expect(readUpgradeReturnTicket()).toMatchObject({
       organizationId: "org-1",

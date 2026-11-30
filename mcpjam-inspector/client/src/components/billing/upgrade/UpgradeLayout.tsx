@@ -48,7 +48,7 @@ export function UpgradeLayout(props: {
             {collapsed ? null : (
               <motion.aside
                 key="summary"
-                exit={{ opacity: 0, x: -32 }}
+                exit={{ x: "-100%" }}
                 transition={GLIDE}
                 className="bg-muted/60 px-8 py-10 dark:bg-muted md:w-1/2 md:shrink-0 md:border-r md:px-14"
               >
@@ -70,9 +70,7 @@ export function UpgradeLayout(props: {
               transition={GLIDE}
               className={cn("mx-auto max-w-md", !collapsed && "md:mr-auto")}
             >
-              {collapsed ? (
-                <Logo />
-              ) : (
+              {collapsed ? null : (
                 <div aria-hidden className="hidden h-8 md:block" />
               )}
               <div className="mt-6 space-y-6">{props.payment}</div>

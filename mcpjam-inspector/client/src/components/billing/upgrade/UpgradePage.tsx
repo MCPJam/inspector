@@ -38,7 +38,7 @@ import {
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
 import { buildUpgradeBenefits, upgradeBase } from "./upgrade-benefits";
-import { UpgradeSuccess } from "./UpgradeSuccess";
+import { ProcessingPayment, UpgradeSuccess } from "./UpgradeSuccess";
 
 function Notice(props: {
   title: string;
@@ -81,11 +81,14 @@ export function UpgradePage() {
     isLoadingOrganizations ||
     sortedOrganizations.some((org) => org._id === organizationId);
   // `done=1` only counts when this tab started the payment for this org/plan.
+  // A card paid in place keeps its form up, busy, until the plan switches.
+  const [paidHere, setPaidHere] = useState(false);
   // Kept after the success view clears storage, so later renders stay on it.
   const [spentTicket, setSpentTicket] = useState<UpgradeReturnTicket | null>(
     null,
   );
-  const stored = returned ? (readUpgradeReturnTicket() ?? spentTicket) : null;
+  const stored =
+    returned || paidHere ? (readUpgradeReturnTicket() ?? spentTicket) : null;
   const ticket =
     stored && stored.organizationId === organizationId && stored.tier === tier
       ? stored
@@ -152,6 +155,7 @@ export function UpgradePage() {
   );
 
   const markPaid = useCallback(() => {
+    setPaidHere(true);
     if (organizationId && billingStatus)
       saveUpgradeReturnTicket({
         organizationId,
@@ -294,14 +298,8 @@ export function UpgradePage() {
         />
       </UpgradeSuccess>
     );
-  } else if (ticket) {
-    payment = (
-      <Notice
-        title="Updating your plan"
-        body="We're confirming your payment, which usually takes a few seconds. Bank payments can take a few days; we'll email you when your plan changes."
-        action={backToApp}
-      />
-    );
+  } else if (ticket && !paidHere) {
+    payment = <ProcessingPayment />;
   } else if (billingStatus.staffPlan) {
     payment = (
       <Notice
@@ -371,6 +369,7 @@ export function UpgradePage() {
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
+        onPaid={() => setPaidHere(true)}
       />
     );
   }

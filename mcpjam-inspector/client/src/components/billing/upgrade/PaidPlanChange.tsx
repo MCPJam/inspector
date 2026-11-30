@@ -22,6 +22,7 @@ import {
 import { buildStripeAppearance } from "./stripe-appearance";
 import type { UpgradeTier } from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
+import { ProcessingLabel } from "./UpgradeSuccess";
 
 const PREVIEW_ERROR =
   "Couldn't load your new total. Reload the page and try again.";
@@ -144,6 +145,12 @@ export function PaidPlanChange(props: {
     setError(null);
     setNotice(null);
     track("upgrade_payment_submitted", { new_card: newCard });
+    // Once paid, the button stays busy until the page shows the new plan.
+    let paid = false;
+    const succeed = () => {
+      paid = true;
+      props.onPaid();
+    };
     try {
       const paymentMethodId =
         newCard && card.current
@@ -157,7 +164,7 @@ export function PaidPlanChange(props: {
         attemptId: crypto.randomUUID(),
         paymentMethodId,
       });
-      if (result.status === "paid") return props.onPaid();
+      if (result.status === "paid") return succeed();
       if (result.status === "amount_changed") {
         await load();
         setNotice(
@@ -173,13 +180,13 @@ export function PaidPlanChange(props: {
           result.publishableKey,
           result.clientSecret,
         );
-        return props.onPaid();
+        return succeed();
       } catch (caught) {
         const outcome = await abandon({
           organizationId,
           stripeInvoiceId: result.stripeInvoiceId,
         });
-        if (outcome.status === "paid") return props.onPaid();
+        if (outcome.status === "paid") return succeed();
         fail(
           caught instanceof Error ? caught.message : PAY_ERROR,
           "authentication_failed",
@@ -188,7 +195,7 @@ export function PaidPlanChange(props: {
     } catch (caught) {
       fail(convexErrMessage(caught, PAY_ERROR), "error");
     } finally {
-      setBusy(false);
+      if (!paid) setBusy(false);
     }
   };
 
@@ -237,7 +244,7 @@ export function PaidPlanChange(props: {
             disabled={busy}
             onClick={() => void pay()}
           >
-            {busy ? "Processing payment…" : `Confirm and pay ${amount}`}
+            {busy ? <ProcessingLabel /> : `Confirm and pay ${amount}`}
           </Button>
           <p className="text-xs text-foreground/80">
             You're charged {amount} today for the rest of this billing period.

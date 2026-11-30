@@ -24,9 +24,14 @@ vi.mock("@/hooks/useOrganizations", () => ({
 }));
 
 vi.mock("../NewSubscriptionCheckout", () => ({
-  NewSubscriptionCheckout: (props: { interval: string; dueToday: string }) => (
+  NewSubscriptionCheckout: (props: {
+    interval: string;
+    dueToday: string;
+    onPaid: () => void;
+  }) => (
     <div data-testid="new-subscription-checkout">
       {props.interval} {props.dueToday}
+      <button onClick={props.onPaid}>Paid in place</button>
     </div>
   ),
 }));
@@ -188,7 +193,9 @@ describe("UpgradePage", () => {
       paid: { total: "$288.00", tax: "$0.00" },
     });
     const view = renderPage("?plan=pro&interval=annual&done=1");
-    expect(screen.getByText("Updating your plan")).toBeInTheDocument();
+    expect(screen.getByTestId("upgrade-processing")).toHaveTextContent(
+      "Processing payment…",
+    );
     expect(mockTrack).not.toHaveBeenCalledWith(
       "upgrade_completed",
       expect.anything(),
@@ -220,6 +227,32 @@ describe("UpgradePage", () => {
       <MemoryRouter
         initialEntries={["/upgrade?plan=pro&interval=annual&done=1"]}
       >
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+  });
+
+  it("keeps the form busy after an in-place payment until the plan switches", async () => {
+    const view = renderPage("?plan=pro&interval=annual");
+    saveUpgradeReturnTicket({
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "free",
+      paid: { total: "$288.00", tax: null },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Paid in place" }),
+    );
+    expect(screen.getByTestId("new-subscription-checkout")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=pro&interval=annual"]}>
         <UpgradePage />
       </MemoryRouter>,
     );
@@ -304,7 +337,8 @@ describe("UpgradePage", () => {
     renderPage("?plan=pro&interval=annual");
     await userEvent.click(screen.getByTestId("paid-plan-change"));
     expect(screen.getByTestId("location")).toHaveTextContent("done=1");
-    expect(screen.getByText("Updating your plan")).toBeInTheDocument();
+    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-processing")).toBeNull();
   });
 
   it("tells a paid org it already has the plan and interval", () => {
