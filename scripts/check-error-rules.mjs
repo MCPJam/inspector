@@ -43,11 +43,15 @@ export function checkErrorRules(design, skill, rubric) {
 
 export function checkSurfaceGuide(storybook, reviewer, template) {
   const errors = [];
-  if (!/^## Pick the surface\r?$/m.test(storybook)) {
+  const visible = text => text.replace(/<!--[\s\S]*?-->/g, "");
+  if (!/^## Pick the surface\r?$/m.test(visible(storybook))) {
     errors.push(`${STORYBOOK} must define the Pick the surface section.`);
   }
-  for (const [path, contents] of [[REVIEW, reviewer], [PR_TEMPLATE, template]]) {
-    if (!contents.includes(`${SURFACE_GUIDE})`)) {
+  for (const [path, contents, target] of [
+    [REVIEW, reviewer, `../../../${SURFACE_GUIDE}`],
+    [PR_TEMPLATE, template, `https://github.com/MCPJam/inspector/blob/main/${SURFACE_GUIDE}`],
+  ]) {
+    if (!visible(contents).includes(`](${target})`)) {
       errors.push(`${path} must link to ${SURFACE_GUIDE}.`);
     }
   }
