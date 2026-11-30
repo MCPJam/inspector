@@ -68,6 +68,19 @@ def _package_version() -> str:
         return "0.0.0"
 
 
+def refuse_running_loop() -> None:
+    """Raises ``SyncCallInLoopError`` on a thread whose event loop is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    raise SyncCallInLoopError(
+        "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
+        "block that loop, and an in-process server or async callback on it could never answer. "
+        "In async code use mcpjam (the async API) and await the call."
+    )
+
+
 class Driver:
     """A running driver. Use ``await Driver.start()``, then ``call``."""
 
@@ -155,15 +168,11 @@ class Driver:
         that loop, so a server or callback living on it could never answer.
         """
         try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return self._run_in_caller_context(coroutine).result()
-        coroutine.close()
-        raise SyncCallInLoopError(
-            "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
-            "block that loop, and an in-process server or async callback on it could never answer. "
-            "In async code use mcpjam (the async API) and await the call."
-        )
+            refuse_running_loop()
+        except SyncCallInLoopError:
+            coroutine.close()
+            raise
+        return self._run_in_caller_context(coroutine).result()
 
     def _run_in_caller_context(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """``run_coroutine``, with the calling thread's context variables, so a
