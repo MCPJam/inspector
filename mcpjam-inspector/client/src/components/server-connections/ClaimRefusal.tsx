@@ -46,7 +46,9 @@ export function ClaimRefusal({
             aria-hidden="true"
           />
           <div className="space-y-1">
-            <p className="font-medium">Signing in does not grant server access.</p>
+            <p className="font-medium">
+              Signing in only verifies your MCPJam account.
+            </p>
             <p className="text-foreground/80">
               You’ll review the connection after signing in.
             </p>

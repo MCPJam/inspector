@@ -559,8 +559,12 @@ it("reviews the account and project, then continues to the provider in one actio
     expect(
       screen.getByText(/Review and approve access on the server/),
     ).toBeInTheDocument();
-    expect(calls.filter((entry) => entry.path === "/authorize")).toHaveLength(1);
-    expect(calls.find((entry) => entry.path === "/select-project")?.body).toEqual({
+    expect(calls.filter((entry) => entry.path === "/authorize")).toHaveLength(
+      1,
+    );
+    expect(
+      calls.find((entry) => entry.path === "/select-project")?.body,
+    ).toEqual({
       projectId: "proj_1",
     });
   } finally {
@@ -917,9 +921,13 @@ describe("a refused claim", () => {
     // they did not have.
     expect(screen.queryByText(/different account/i)).toBeNull();
     expect(screen.queryByText(/still valid/i)).toBeNull();
-    expect(screen.getByRole("button", { name: "Sign in to MCPJam" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Sign in to MCPJam" }),
+    ).toBeTruthy();
     expect(screen.getByRole("img", { name: "MCPJam" })).toBeInTheDocument();
-    expect(screen.getByText("Signing in does not grant server access.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Signing in only verifies your MCPJam account."),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Target")).not.toBeInTheDocument();
     // The link survives, but not in the address bar: the page holds it.
     expect(window.location.pathname).toBe("/connect/server");
@@ -962,11 +970,14 @@ describe("a refused claim", () => {
     goTo("/connect/server/handoff-token-abc");
 
     render(<ServerConnectionHandoff />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in to MCPJam" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Sign in to MCPJam" }),
+    );
 
     await waitFor(() => expect(authkit.signIn).toHaveBeenCalled());
     const state = authkit.signIn.mock.calls[0]?.[0]?.state as
-      Record<string, unknown> | undefined;
+      | Record<string, unknown>
+      | undefined;
     const nonce = state?.mcpjamHandoffReturn;
     expect(typeof nonce).toBe("string");
     // AuthKit round-trips `state` through WorkOS, into a redirect URL and this
@@ -991,6 +1002,8 @@ describe("a refused claim", () => {
     expect(
       screen.getByText("This link cannot be used right now."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sign in to MCPJam" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Sign in to MCPJam" }),
+    ).toBeNull();
   });
 });
