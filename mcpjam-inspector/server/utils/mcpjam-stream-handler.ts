@@ -108,6 +108,7 @@ import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import { isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
 import {
   approvalStartedResumedCall,
+  approvalWaitsForItsOwnResume,
   runToolCallsUntilPause,
 } from "./approved-call-resume.js";
 import {
@@ -3395,6 +3396,9 @@ async function handlePendingApprovals(
                 ? await claimToolApproval(part.approvalId)
                 : "claimed";
             if (claim !== "claimed") {
+              if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: claim })) {
+                continue;
+              }
               logger.warn(
                 claim === "already_claimed"
                   ? "[mcpjam-stream-handler] approval already used; not running the call again"
@@ -3417,6 +3421,9 @@ async function handlePendingApprovals(
           // back after its lifetime ended. Nothing runs, and the reason says
           // so rather than reading as a denial.
           if (verdict.reason === "expired") {
+            if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: "expired" })) {
+              continue;
+            }
             logger.info(
               "[mcpjam-stream-handler] approval expired before it came back; not running the call",
               { toolCallId, toolName: call?.toolName },
