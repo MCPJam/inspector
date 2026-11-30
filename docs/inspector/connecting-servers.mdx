@@ -35,7 +35,7 @@ No server yet? [Start testing](/#start-testing) connects the Excalidraw demo ser
       <img className="block" src="/images/connection/streamable.png" alt="The HTTP connection form with a URL field" width="300" />
     </Frame>
 
-    Leave **Authentication** on **Auto**: MCPJam connects without credentials first and opens the server's sign-in only if it asks for OAuth. If your client turns on **Default all project servers to enterprise managed auth**, **Auto** uses Cross-App Access instead, and a server without an XAA client registration fails to connect. If your server needs more, set [environment variables](#environment-variables), [authentication](#authentication), [headers](#headers) or a [timeout](#request-timeout) in the same dialog.
+    For an HTTP server, leave **Authentication** on **Auto**: MCPJam connects without credentials first and opens the server's sign-in only if it asks for OAuth. If your client turns on **Default all project servers to enterprise managed auth**, **Auto** uses Cross-App Access instead, and a server without an XAA client registration fails to connect. If your server needs more, set [environment variables](#environment-variables), [authentication](#authentication), [headers](#headers) or a [timeout](#request-timeout) in the same dialog.
   </Step>
   <Step title="Add the server" id="add-the-server">
     Select **Add Server**.
@@ -66,7 +66,7 @@ For a STDIO server, select **Add variable** under **Environment Variables** to p
 
 ### Authentication
 
-MCPJam follows the MCP authorization spec, with Dynamic Client Registration (DCR), client pre-registration and Client ID Metadata Documents (CIMD). Under **Authentication**, choose:
+Authentication applies to HTTP servers only. MCPJam follows the MCP authorization spec, with Dynamic Client Registration (DCR), client pre-registration and Client ID Metadata Documents (CIMD). Under **Authentication**, choose:
 
 - **Auto** (the default): connects without credentials first, then switches to OAuth if the server asks for it. Under enterprise managed auth, it uses Cross-App Access instead.
 - **No Authentication**.
