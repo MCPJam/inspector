@@ -12,7 +12,9 @@ export async function readPublishingPackFile(
 ): Promise<Blob> {
   const response = await fetch(file.url, { credentials: "omit" });
   if (!response.ok)
-    throw new Error("The download link expired. Request this revision again.");
+    throw new Error(
+      "The file could not be retrieved. Download it again to get a new link.",
+    );
   const bytes = await response.arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const hash = Array.from(new Uint8Array(digest), (b) =>
