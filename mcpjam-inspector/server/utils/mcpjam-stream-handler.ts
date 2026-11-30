@@ -1032,6 +1032,9 @@ export interface MCPJamHandlerOptions {
    * `resolveHostTools`/`ctx.sandboxBinding`; this is the harness's equivalent,
    * because `runHarnessTurn` does not go through the tool resolver at all.
    */
+  harnessApiApproval?: {
+    turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string; resuming: boolean;
+  };
   harnessSandboxBinding?: TrustedHarnessSandboxBinding;
   /**
    * Run this harness turn on the USER'S OWN MACHINE rather than in a cloud

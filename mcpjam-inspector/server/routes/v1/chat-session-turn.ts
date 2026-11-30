@@ -1,3 +1,5 @@
+import { approvalMessages, readApiApproval, registerApiApprovals, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
 import {
@@ -340,6 +342,7 @@ const turnSchema = z
     reasoningEffort: z.enum(MODEL_REASONING_EFFORTS).optional(),
     maxSteps: z.number().int().min(1).max(MAX_STEPS_CEILING).optional(),
     toolMode: z.enum(["read_only", "auto"]).optional(),
+    interactionMode: z.literal("durable").optional(),
     allowedServerIds: z.array(z.string().min(1)).max(20).optional(),
     allowedTools: z.array(z.string().min(1)).max(100).optional(),
     maxToolCalls: z.number().int().min(0).max(MAX_STEPS_CEILING).optional(),
@@ -467,6 +470,7 @@ type LeaseResult =
       leasedUntil: number;
       sessionId?: string;
     }
+  | { status: "paused"; turnId: string; sessionId?: string }
   | { status: "in_progress"; retryAfterMs: number }
   | {
       status: "completed" | "unknown" | "failed";
@@ -482,12 +486,14 @@ async function claimTurnLease(
     sessionId?: string;
     projectId?: string;
     requestFingerprint?: string;
+    interactiveApproval?: boolean;
   },
 ): Promise<LeaseResult> {
   return (await client.mutation(
     "chatSessions:claimTurnLease" as never,
     {
       idempotencyKey: args.idempotencyKey,
+      ...(args.interactiveApproval ? {interactiveApproval: true} : {}),
       ...(args.requestFingerprint
         ? { requestFingerprint: args.requestFingerprint }
         : {}),
@@ -810,9 +816,10 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 
 export function registerChatSessionTurnRoute(router: Hono): void {
   router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  registerApiApprovals(router, handleTurn);
 }
 
-async function handleTurn(c: Context): Promise<Response> {
+async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promise<Response> {
   // The recorder the browser routes start with: a harness turn's first text
   // and closing event, timed from the start of the request.
   const timing = new TurnTiming({
@@ -828,7 +835,10 @@ async function handleTurn(c: Context): Promise<Response> {
     );
   }
 
-  const body = parseWithSchema(turnSchema, await readJsonObjectBody(c));
+  const body = parseWithSchema(turnSchema, resumeApproval ? JSON.parse(resumeApproval.resumeRequestJson) : await readJsonObjectBody(c));
+  const interactive = body.interactionMode === "durable";
+  if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
+    return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
   if (!body.sessionId && body.modelId) assertUnambiguousModelId(body.modelId);
   if (
     !body.sessionId && !body.environmentId &&
@@ -866,15 +876,16 @@ async function handleTurn(c: Context): Promise<Response> {
   // the full `resumeConfig` persisted at the end does.
   let pinnedReasoningEffort: ModelReasoningEffort | undefined;
 
-  if (body.sessionId) {
+  const effectiveSessionId = resumeApproval?.sessionId ?? body.sessionId;
+  if (effectiveSessionId) {
     existing = await resolveScopedSession(
       client,
-      body.sessionId,
+      effectiveSessionId,
       body.projectId,
     );
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
-    if (sent.length > 0 && !configuring) {
+    if (sent.length > 0 && !configuring && !resumeApproval) {
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1110,12 +1121,15 @@ async function handleTurn(c: Context): Promise<Response> {
     // --- The lease. Before ANY model call. --------------------------------
     let lease: LeaseResult;
     try {
-      lease = await claimTurnLease(client, {
+      lease = resumeApproval ? { status: "claimed", turnId: resumeApproval.turnId, leasedUntil: 0,
+        sessionId: resumeApproval.sessionId, executionOwnerToken: resumeApproval.executionOwnerToken,
+      } : await claimTurnLease(client, {
         idempotencyKey: body.idempotencyKey,
-        ...(body.browser || existing?.apiConfigState === "unconfigured"
+        ...(interactive ? {interactiveApproval: true} : {}),
+        ...(interactive || body.browser || existing?.apiConfigState === "unconfigured"
           ? {
               requestFingerprint: createHash("sha256")
-                .update(JSON.stringify(body))
+                .update(interactive ? canonicalJson(body) : JSON.stringify(body))
                 .digest("hex"),
             }
           : {}),
@@ -1133,6 +1147,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     if (lease.status !== "claimed") await takeHistory();
+    if (lease.status === "paused") return v1Resource(c, await readApiApproval(c, lease.turnId), 202);
     if (lease.status === "in_progress") {
       return v1Error(
         c,
@@ -1182,7 +1197,7 @@ async function handleTurn(c: Context): Promise<Response> {
     // Taken once the lease is recorded, so the `finally` releases it when the
     // transcript cannot be read, as for any turn that stops before a model.
     await takeHistory();
-    if (body.browser) {
+    if (body.browser || (interactive && !resumeApproval)) {
       if (!executionOwnerToken)
         throw new SessionBrowserError(
           "BROWSER_NOT_AVAILABLE",
@@ -1387,7 +1402,11 @@ async function handleTurn(c: Context): Promise<Response> {
     }
     const engine: ChatSessionEngine = engineDecision.engine;
     // `toolMode`, not the host's switch, narrows what an API turn runs.
-    const requireToolApproval = appliedToolApproval(
+    const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
+    if (interactive && (engine.kind !== "harness" || engine.harness !== "claude-code" || !frozenHostConfigId ||
+        (resumeApproval && resumeApproval.hostConfigId !== frozenHostConfigId)))
+      return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
+    const requireToolApproval = interactive || appliedToolApproval(
       "api",
       target.host?.runtimeConfig.requireToolApproval,
     );
@@ -1819,7 +1838,7 @@ async function handleTurn(c: Context): Promise<Response> {
     });
 
     const userMessage: ModelMessage = { role: "user", content: body.message };
-    const inputMessages = [...priorMessages, userMessage];
+    const inputMessages = [...priorMessages, userMessage, ...(resumeApproval ? approvalMessages(resumeApproval) : [])];
 
     let lastEngineError:
       | {
@@ -1895,7 +1914,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     // Past this line the turn may have spent. See `modelCallStarted`.
-    if (executionOwnerToken)
+    if (executionOwnerToken && !resumeApproval)
       await new BrowserSessionService().agentRequest("begin_model", {
         bearer: authHeader,
         projectId,
@@ -1913,7 +1932,11 @@ async function handleTurn(c: Context): Promise<Response> {
       runtime: runtime.runtime as never,
       streamSink: "none",
       persistMode: "caller",
-      approvalMode: engineApprovalMode("api"),
+      approvalMode: interactive ? "prompt" : engineApprovalMode("api"),
+      ...(interactive && executionOwnerToken && frozenHostConfigId ? {harnessApiApproval: {
+        turnId: leaseTurnId, executionOwnerToken, hostConfigId: frozenHostConfigId,
+        resumeRequestJson: JSON.stringify(body), resuming: Boolean(resumeApproval),
+      }} : {}),
       turnTiming: timing,
       messages: inputMessages,
       modelDefinition,
@@ -1989,6 +2012,13 @@ async function handleTurn(c: Context): Promise<Response> {
     unsettledHarnessCommit = result.harnessSessionCommit;
 
     await runtime.finalizeUsage(result);
+    if (interactive) {
+      const pause = await readApiApproval(c, leaseTurnId);
+      if (pause?.status === "paused") {
+        leaseSettled = true;
+        return v1Resource(c, pause, 202);
+      }
+    }
     // The record of what the turn ran with is written from its plan, so it
     // names exactly the skills the engine was handed.
     if (result.turnTrace)
