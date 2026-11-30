@@ -24,10 +24,17 @@ describe("signInBrowserArgs", () => {
     ]);
   });
 
-  it("has no automation or remote-control switch on any platform", () => {
+  it("uses Playwright's basic password store on Linux", () => {
     const args = signInBrowserArgs("/home/p", "https://claude.ai/login", "linux");
+    expect(args).toContain("--password-store=basic");
     expect(args).not.toContain("--use-mock-keychain");
-    expect(args.join(" ")).not.toMatch(/automation|remote-debugging/);
+  });
+
+  it("has no automation or remote-control switch on any platform", () => {
+    for (const platform of ["darwin", "linux", "win32"] as const) {
+      const args = signInBrowserArgs("/home/p", "https://claude.ai/login", platform);
+      expect(args.join(" ")).not.toMatch(/automation|remote-debugging/);
+    }
   });
 });
 
@@ -50,9 +57,21 @@ describe("openSignInWindow", () => {
     );
     expect(launchPersistentContext).not.toHaveBeenCalled();
     expect(closed).toBe(false);
-    child.emit("exit", 0);
+    child.emit("exit", 0, null);
     await opened;
     expect(closed).toBe(true);
+  });
+
+  it("rejects when the browser exits with an error code or signal", async () => {
+    const failed = new EventEmitter();
+    const byCode = openSignInWindow({ profileDir: "/p", url: "https://x", executablePath: "/c", spawn: () => failed });
+    failed.emit("exit", 1, null);
+    await expect(byCode).rejects.toThrow("code 1");
+
+    const killed = new EventEmitter();
+    const bySignal = openSignInWindow({ profileDir: "/p", url: "https://x", executablePath: "/c", spawn: () => killed });
+    killed.emit("exit", null, "SIGKILL");
+    await expect(bySignal).rejects.toThrow("signal SIGKILL");
   });
 
   it("rejects when the browser can't start", async () => {

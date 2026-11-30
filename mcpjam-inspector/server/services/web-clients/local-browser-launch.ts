@@ -30,21 +30,28 @@ export async function launchTurnBrowser(
 }
 
 /**
- * Arguments for the sign-in window. On macOS Playwright encrypts cookies with
- * a mock keychain, so the sign-in window must too or turns can't read them.
+ * Arguments for the sign-in window. Playwright stores turn cookies with a mock
+ * keychain on macOS and the basic password store on Linux, so the sign-in
+ * window must match or turns can't read its cookies.
  */
 export function signInBrowserArgs(profileDir: string, url: string, platform: NodeJS.Platform): string[] {
   return [
     `--user-data-dir=${profileDir}`,
-    ...(platform === "darwin" ? ["--use-mock-keychain"] : []),
+    ...cookieStoreArgs(platform),
     "--no-first-run",
     "--no-default-browser-check",
     url,
   ];
 }
 
+function cookieStoreArgs(platform: NodeJS.Platform): string[] {
+  if (platform === "darwin") return ["--use-mock-keychain"];
+  if (platform === "linux") return ["--password-store=basic"];
+  return [];
+}
+
 type Spawn = (command: string, args: string[], options: { stdio: "ignore" }) => {
-  once(event: "exit", listener: (code: number | null) => void): unknown;
+  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   once(event: "error", listener: (error: Error) => void): unknown;
 };
 
@@ -60,13 +67,17 @@ export async function openSignInWindow(options: {
   spawn?: Spawn;
 }): Promise<void> {
   const executablePath = options.executablePath ?? (await import("playwright")).chromium.executablePath();
-  const child = (options.spawn ?? nodeSpawn)(
+  const spawn: Spawn = options.spawn ?? nodeSpawn;
+  const child = spawn(
     executablePath,
     signInBrowserArgs(options.profileDir, options.url, options.platform ?? process.platform),
     { stdio: "ignore" },
   );
   await new Promise<void>((done, reject) => {
-    child.once("exit", () => done());
+    child.once("exit", (code, signal) => {
+      if (code === 0) done();
+      else reject(new Error(`Sign-in browser exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
+    });
     child.once("error", reject);
   });
 }
