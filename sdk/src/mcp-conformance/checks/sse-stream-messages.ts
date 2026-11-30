@@ -118,9 +118,10 @@ export function inspectSseStreamMessages(
     }
     // Our deadline can leave a partial frame on a stream that was still open.
     cutOff ||=
-      !response.bodyTimedOut &&
-      (response.bodyError !== undefined ||
-        (response.sse?.some((event) => !event.terminated) ?? false));
+      response.resumed?.bodyError !== undefined ||
+      (!response.bodyTimedOut &&
+        (response.bodyError !== undefined ||
+          (response.sse?.some((event) => !event.terminated) ?? false)));
   }
 
   // Compare all streams first so a copied response is reported as a broadcast.
@@ -133,7 +134,7 @@ export function inspectSseStreamMessages(
       ({ response }) =>
         response.sse?.filter((event) => event.terminated).length ?? 0,
     ),
-    readErrors: streams.map(({ response }) => response.bodyError),
+    readErrors: streams.map(({ response }) => response.bodyError ?? response.resumed?.bodyError),
     incompleteMessage: cutOff
       ? "An SSE stream was cut off before it could be fully observed"
       : timedOutWithoutReply

@@ -60,7 +60,7 @@ function sse(chunks: Array<string | Error>, holdOpen = false, signal?: AbortSign
       start(controller) {
         for (const chunk of chunks) {
           if (chunk instanceof Error) {
-            controller.error(chunk);
+            setTimeout(() => controller.error(chunk), 0);
             return;
           }
           controller.enqueue(encoder.encode(chunk));
@@ -359,13 +359,16 @@ describe("Functional SSE Streams validates all messages", () => {
   );
 
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
-    "grades a resumed stream at the deadline using the replies already received on %s",
+    "distinguishes a resumed stream cutoff from the probe deadline on %s",
     async (version) => {
       const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
-      const [silent, answered, closed] = await Promise.all([
+      const partial = 'data: {"jsonrpc":';
+      const [silent, answered, closed, truncated, broken] = await Promise.all([
         run(["poll"], version, (signal) => sse([], true, signal)),
-        run(["poll"], version, (signal) => sse([reply], true, signal)),
+        run(["poll"], version, (signal) => sse([reply, partial], true, signal)),
         run(["poll"], version, () => sse([])),
+        run(["poll"], version, () => sse([reply, partial])),
+        run(["poll"], version, () => sse([reply, new Error("connection reset")])),
       ]);
       expect(silent).toMatchObject({
         status: "skipped",
@@ -375,6 +378,15 @@ describe("Functional SSE Streams validates all messages", () => {
       });
       expect(answered.status).toBe("passed");
       expect(closed.status).toBe("passed");
+      for (const result of [truncated, broken]) {
+        expect(result).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+          error: { message: expect.stringContaining("cut off") },
+          details: { unansweredStreams: [], eventCounts: [2, 1, 1] },
+        });
+      }
+      expect(broken.details?.readErrors).toEqual(["connection reset", undefined, undefined]);
     },
   );
 

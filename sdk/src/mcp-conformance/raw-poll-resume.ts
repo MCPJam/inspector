@@ -1,4 +1,4 @@
-import { drainFrames, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
+import { drainFrames, parseSseEvents, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
 
@@ -12,6 +12,8 @@ export interface PolledStreamResume {
   gotResponse: boolean;
   /** The probe deadline interrupted a call-back GET. */
   timedOut?: boolean;
+  /** A resumed body failed while the stream grader was reading it. */
+  bodyError?: string;
   /**
    * The `Mcp-Session-Id` of the call-back that carried the answer. A server
    * assigns the session on "the HTTP response containing the InitializeResult",
@@ -141,6 +143,7 @@ interface CallBack {
   text: string;
   sessionId?: string;
   timedOut?: boolean;
+  bodyError?: string;
 }
 
 /**
@@ -189,6 +192,7 @@ async function readCallBack(
       .pipeThrough(new TextDecoderStream(), { signal })
       .getReader();
     let buffer = "";
+    let bodyError: string | undefined;
     let status: number | string = response.status;
     try {
       for (;;) {
@@ -206,6 +210,7 @@ async function readCallBack(
     } catch (error) {
       // The stream broke or ran out of time; the frames read so far still count.
       ctx.config.signal?.throwIfAborted();
+      if (inspectAllMessages && !controller.signal.aborted) bodyError = errorText(error);
       if (!events.some(isAnswer)) {
         status = `stream error: ${errorText(error)}`;
       }
@@ -216,7 +221,9 @@ async function readCallBack(
         // The stream is already gone; the frames read are the evidence.
       }
     }
-    return { status, events, text, sessionId, timedOut: controller.signal.aborted };
+    const timedOut = controller.signal.aborted;
+    if (inspectAllMessages && !timedOut) events.push(...parseSseEvents(buffer));
+    return { status, events, text, sessionId, timedOut, bodyError };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
     return {
@@ -291,12 +298,13 @@ export async function resumePolledStream(
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
   const isAnswer = (event: RawSseEvent) =>
-    messagesIn(event).some((message) => answersRequest(message, requestId));
+    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
   let timedOut = false;
+  let bodyError: string | undefined;
   let failures = 0;
   let answer: CallBack | undefined;
   while (attempts.length < RESUME_MAX_ATTEMPTS) {
@@ -348,6 +356,7 @@ export async function resumePolledStream(
     );
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
+    bodyError ??= callBack.bodyError;
     timedOut = callBack.timedOut === true;
     if (callBack.events.some(isAnswer)) {
       answer = callBack;
@@ -378,6 +387,7 @@ export async function resumePolledStream(
   }
 
   const messages = resumedEvents
+    .filter((event) => event.terminated)
     .map((event) => event.json)
     .filter((json): json is unknown => json !== undefined);
   if (messages.length > 0) {
@@ -403,6 +413,7 @@ export async function resumePolledStream(
       lastEventId,
       gotResponse: answer !== undefined,
       ...(timedOut ? { timedOut } : {}),
+      ...(bodyError !== undefined ? { bodyError } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },
   };
