@@ -110,6 +110,22 @@ describe("publishing pack artifacts", () => {
     expect(() => generatePublishingDraft({ ...source, server:{...source.server, url:"https://owner:secret@example.org/mcp"} })).toThrow();
   });
 
+  it("recovers an initially empty catalog and a previously stale discovery after authorization", () => {
+    const check = { id: "server.discovery", title: "Tools", status: "unverified" as const, observation: "Unable to list", nextAction: "Reconnect" };
+    const first = generatePublishingDraft({ ...source, server: { ...source.server, tools: [] }, evidence: { checks: [check], media: [] } });
+    expect(first.cases).toEqual([]);
+    const legacy = { ...first, staleRuns: { "check:server.discovery": "" } };
+    const current = { ...source, evidence: { media: [], checks: [{ ...check, status: "passed" as const, observation: "Listed two tools" }] } };
+    const recovered = generatePublishingDraft(current, legacy);
+    expect(recovered.cases.map(c => c.id)).toEqual(["positive:search_notes", "positive:read_note", "negative:unrelated"]);
+    expect(recovered.listing.description).toContain("search_notes");
+    expect(recovered.evidence.checks).toEqual(current.evidence.checks);
+    expect(recovered.staleRuns).toBeUndefined();
+
+    const customized = editPublishingDraft(recovered, { cases: [], listing: { description: "" } });
+    expect(generatePublishingDraft(current, customized)).toMatchObject({ cases: [], listing: { description: "" } });
+  });
+
   it("reads a publisher's uploaded SVG at its declared path", async () => {
     const d = editPublishingDraft(draft(),{listing:{iconPath:"./assets/logo.svg"}});
     const a = await buildPublishingArtifacts(d, {icon:{path:"assets/logo.svg",bytes:textBytes(SAMPLE_ICON_SVG)}});
