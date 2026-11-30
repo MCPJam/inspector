@@ -5294,12 +5294,14 @@ export function useChatSession(
       // answer is recorded for a resume the transport would turn away. A
       // throw keeps the round and its answers for a retry once a model is
       // allowed.
-      const orgPolicy = orgPolicySendRef.current;
-      if (orgPolicy.blocked) {
+      const refuseIfPolicyBlocks = () => {
+        const orgPolicy = orgPolicySendRef.current;
+        if (!orgPolicy.blocked) return;
         const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
         toast.error(refusal);
         throw new Error(refusal);
-      }
+      };
+      refuseIfPolicyBlocks();
       const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
         messagesRef.current,
         round.operationLabel,
@@ -5326,6 +5328,8 @@ export function useChatSession(
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
         {
           const responsesBlobId = await answer.prepare(responses);
+          // The policy can change while the answer uploads.
+          refuseIfPolicyBlocks();
           void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
         }
         return true;
