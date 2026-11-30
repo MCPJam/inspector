@@ -78,4 +78,7 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
             if callable(parse) and not isinstance(parse, Remote):
                 prepared[key] = _wire_parser(cast(Callable[..., Any], parse))
         return await _upload_eval_artifact(prepared)
+    parse = input.custom_parser
+    if callable(parse) and not isinstance(parse, Remote):
+        input = input.model_copy(update={"custom_parser": _wire_parser(cast(Callable[..., Any], parse))})
     return await _upload_eval_artifact(input)

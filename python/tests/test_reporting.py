@@ -95,6 +95,17 @@ async def test_upload_eval_artifact_parses_junit_and_custom(api: Api) -> None:
     assert custom["summary"]["total"] == 3 and custom["summary"]["passed"] == 2
 
 
+async def test_upload_eval_artifact_wires_a_custom_parser_given_as_a_model(api: Api) -> None:
+    def parse(artifact: Any) -> list[dict[str, Any]]:
+        return [{"case_title": line, "passed": True} for line in str(artifact).split()]
+
+    from mcpjam._generated.protocol import UploadEvalArtifactInput
+
+    given = UploadEvalArtifactInput(suite_name="model", artifact="a b", format="custom", custom_parser=parse)
+    output = await api.call(api.ns.upload_eval_artifact, given)
+    assert output["summary"]["total"] == 2
+
+
 async def test_an_eval_run_reports_with_mcpjam_config(api: Api, fixtures: dict[str, str]) -> None:
     manager = await connected(api, fixtures)
     runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
