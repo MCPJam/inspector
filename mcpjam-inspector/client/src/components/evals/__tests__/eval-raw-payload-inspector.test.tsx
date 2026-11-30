@@ -7,6 +7,25 @@ const clipboard = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/clipboard", () => clipboard);
+vi.mock("@/components/ui/json-editor", () => ({
+  JsonEditor: ({
+    value,
+    showLineNumbers,
+    collapsible,
+  }: {
+    value: unknown;
+    showLineNumbers?: boolean;
+    collapsible?: boolean;
+  }) => (
+    <pre
+      data-testid="key-value-editor"
+      data-line-numbers={String(showLineNumbers)}
+      data-collapsible={String(collapsible)}
+    >
+      {JSON.stringify(value)}
+    </pre>
+  ),
+}));
 
 describe("EvalRawPayloadInspector", () => {
   const payload = {
@@ -24,6 +43,14 @@ describe("EvalRawPayloadInspector", () => {
     expect(screen.queryByRole("textbox", { name: "Search full payload" })).toBeNull();
     expect(screen.getByRole("heading", { name: "needle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy value for needle" })).toBeInTheDocument();
+    expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
+      "data-line-numbers",
+      "true",
+    );
+    expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
+      "data-collapsible",
+      "false",
+    );
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "nested" }));
     expect(screen.getByRole("heading", { name: "nested" })).toBeInTheDocument();

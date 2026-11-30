@@ -22,9 +22,8 @@ function PayloadEditor({ value }: { value: unknown }) {
       <JsonEditor
         value={value}
         viewOnly
-        collapsible
-        defaultExpandDepth={2}
         showLineNumbers
+        collapsible={false}
         height="100%"
         className="min-h-0"
       />

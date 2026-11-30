@@ -96,7 +96,7 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
                     <CopyValueButton value={jsonText(value)} subject={`value for ${key}`} />
                   </header>
                   <div className="min-h-0 min-w-0 flex-1">
-                    <JsonEditor value={value} viewOnly collapsible defaultExpandDepth={3} showLineNumbers height="100%" />
+                    <JsonEditor value={value} viewOnly showLineNumbers collapsible={false} height="100%" />
                   </div>
                 </section>
               </TabsContent>

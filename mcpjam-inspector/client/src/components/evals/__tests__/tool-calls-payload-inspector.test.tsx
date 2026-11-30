@@ -3,8 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 import { ToolCallsPayloadInspector } from "../tool-calls-payload-inspector";
 
 vi.mock("@/components/ui/json-editor", () => ({
-  JsonEditor: ({ value }: { value: unknown }) => (
-    <pre data-testid="json-editor">{JSON.stringify(value)}</pre>
+  JsonEditor: ({
+    value,
+    showLineNumbers,
+    collapsible,
+  }: {
+    value: unknown;
+    showLineNumbers?: boolean;
+    collapsible?: boolean;
+  }) => (
+    <pre
+      data-testid="json-editor"
+      data-line-numbers={String(showLineNumbers)}
+      data-collapsible={String(collapsible)}
+    >
+      {JSON.stringify(value)}
+    </pre>
   ),
 }));
 
@@ -61,10 +75,30 @@ describe("ToolCallsPayloadInspector", () => {
 
     const cards = screen.getAllByTestId("tool-call-payload-card");
     expect(cards).toHaveLength(2);
+    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
+      "data-line-numbers",
+      "true",
+    );
+    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
+      "data-collapsible",
+      "false",
+    );
 
     fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expectation" }));
     expect(within(cards[0]).getByText("Expectation · read")).toBeInTheDocument();
+    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
+      "data-line-numbers",
+      "true",
+    );
     fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Output" }));
+    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
+      "data-line-numbers",
+      "true",
+    );
+    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
+      "data-collapsible",
+      "false",
+    );
     expect(within(cards[0]).getByTestId("json-editor")).toHaveTextContent(
       "first output",
     );
