@@ -37,7 +37,7 @@ class CustomMetadataHook(MetadataHookInterface):
 
 
 #: Files a platform wheel's ``mcpjam/_driver`` must hold.
-BUNDLE = ("driver.mjs", "NODE_VERSION", "ENGINE_VERSION")
+BUNDLE = ("driver.mjs", "NODE_VERSION", "ENGINE_VERSION", "THIRD_PARTY_NOTICES")
 
 
 class CustomBuildHook(BuildHookInterface[Any]):

@@ -277,7 +277,7 @@ describe("executeInputRequiredLeg with two forms", () => {
     ).rejects.toThrow(/Missing response for embedded input "a"/);
   });
 
-  it("keeps each request's own selector result when two requests share params", async () => {
+  it("rejects at a failed selector without calling or waiting on the next form's", async () => {
     let calls = 0;
     await expect(
       executeInputRequiredLeg({
@@ -285,14 +285,31 @@ describe("executeInputRequiredLeg with two forms", () => {
         state: twoForms(params, params),
         currentRoundResponses: { a: accept, b: accept },
         validateContent: () => ({ valid: true }),
-        selectFormSchema: async () => {
-          const call = calls++;
-          if (call === 0) throw new Error("first refused");
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          return extended;
+        selectFormSchema: () => {
+          calls += 1;
+          return calls === 1
+            ? Promise.reject(new Error("first refused"))
+            : new Promise<never>(() => {});
         },
       })
     ).rejects.toThrow("first refused");
-    expect(calls).toBe(2);
+    expect(calls).toBe(1);
+  });
+
+  it("rejects invalid content before calling the next form's selector", async () => {
+    let calls = 0;
+    await expect(
+      executeInputRequiredLeg({
+        sender: done,
+        state: twoForms(params, { ...params }),
+        currentRoundResponses: { a: accept, b: accept },
+        validateContent: () => ({ valid: false, error: "bad refs" }),
+        selectFormSchema: async () => {
+          calls += 1;
+          return calls === 1 ? extended : new Promise<never>(() => {});
+        },
+      })
+    ).rejects.toThrow(/"a" failed schema validation: bad refs/);
+    expect(calls).toBe(1);
   });
 });
