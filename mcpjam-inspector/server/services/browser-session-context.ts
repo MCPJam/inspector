@@ -529,6 +529,17 @@ export async function createBrowserSessionContext(
   // mismatched widget. The harness keeps at most one widget mounted, so a
   // single { toolCallId, toolName } is sufficient (no ambiguity by construction).
   let mountedWidget: { toolCallId: string; toolName: string } | null = null;
+  const retainedWidgets = new Map<string, string>();
+
+  function widgetForTool(toolName: string): string | undefined {
+    const harness = widgetHarnessRef.current;
+    const activeId = harness?.getMountedWidgetId();
+    if (!workspaceId) return mountedWidget?.toolName === toolName && activeId === mountedWidget.toolCallId ? activeId : undefined;
+    if (!harness) return undefined;
+    if (activeId && retainedWidgets.get(activeId) === toolName) return activeId;
+    const matches = [...retainedWidgets].filter(([id, name]) => name === toolName && harness.isWidgetMounted(id));
+    return matches.length === 1 ? matches[0][0] : undefined;
+  }
   // The unified step executor sets this when the case contains `interact` /
   // widget-`assert` steps so a rendered widget is KEPT mounted (independent of
   // Computer Use / legacy widget-check groups) and a later step can drive it.
@@ -1003,7 +1014,7 @@ export async function createBrowserSessionContext(
         // widget-check group needs to run against it, OR when the unified step
         // executor has pending `interact`/`assert` steps for this case.
         keepMounted:
-          params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
+          !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
       });
       // Stamp promptIndex at push-time — the harness type stays pure; the
       // runner loop is the single source of truth for promptIndex. Split off
@@ -1026,7 +1037,12 @@ export async function createBrowserSessionContext(
       // Track the live widget for unified `interact`/`assert` targeting. Only a
       // successfully-rendered, kept-mounted widget is drivable; otherwise leave
       // `mountedWidget` so a later interact/assert fails closed.
-      if (
+      if (workspaceId && obs.status === "rendered") {
+        for (const id of retainedWidgets.keys()) {
+          if (!widgetHarnessRef.current?.isWidgetMounted(id)) retainedWidgets.delete(id);
+        }
+        if (widgetHarnessRef.current?.isWidgetMounted(args.toolCallId)) retainedWidgets.set(args.toolCallId, args.toolName);
+      } else if (
         obs.status === "rendered" &&
         (computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps)
       ) {
@@ -1182,8 +1198,9 @@ export async function createBrowserSessionContext(
     get mountedWidgetToolName(): string | null {
       // Only report the live widget when the harness still has it mounted —
       // guards against a stale `mountedWidget` after an external dismiss.
-      if (!mountedWidget) return null;
       const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
+      if (workspaceId) return liveId ? retainedWidgets.get(liveId) ?? null : null;
+      if (!mountedWidget) return null;
       return liveId === mountedWidget.toolCallId
         ? mountedWidget.toolName
         : null;
@@ -1222,20 +1239,17 @@ export async function createBrowserSessionContext(
       toolName: string,
       action: InteractAction,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      // Fail closed: nothing mounted, the live widget is a different tool, or
-      // our tracked id drifted from the harness's actual mount.
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const toolCallId = widgetForTool(toolName);
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
       return replayWidgetScriptedStep(
-        live.toolCallId,
+        toolCallId,
         interactActionToScriptedStep(action),
       );
     },
@@ -1243,17 +1257,16 @@ export async function createBrowserSessionContext(
       toolName: string,
       assertion: WidgetAssertion,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const toolCallId = widgetForTool(toolName);
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
-      return replayWidgetScriptedStep(live.toolCallId, {
+      return replayWidgetScriptedStep(toolCallId, {
         kind: "assert",
         assertion: widgetAssertionToStepAssertion(assertion),
       });
@@ -1268,6 +1281,7 @@ export async function createBrowserSessionContext(
       return { observations, steps };
     },
     async dismissCarriedWidget(): Promise<void> {
+      if (workspaceId) return;
       const carriedWidgetId =
         widgetHarnessRef.current?.getMountedWidgetId() ?? null;
       if (carriedWidgetId && params.enableViewTools && (await widgetHarnessRef.current!.viewTools.list())?.tools.length) return;

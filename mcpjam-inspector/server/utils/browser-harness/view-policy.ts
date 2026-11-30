@@ -122,3 +122,8 @@ export function injectCspMeta(html: string, cspContent: string, prefix = ""): st
   }
   return tag + html;
 }
+
+/** Only the trusted host document can frame the generated App views. */
+export function retainedAppHostPolicy(policy: string): string {
+  return policy.replace(/(?:^|;\s*)frame-src\s+[^;]*/i, "; frame-src https://*.mcpjam-app.invalid");
+}
