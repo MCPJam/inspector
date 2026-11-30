@@ -743,7 +743,7 @@ export function ServerConnectionHandoff() {
           type="button"
           variant="destructive"
           disabled={busy}
-          className="w-full bg-destructive/10 text-foreground shadow-none hover:bg-destructive/20"
+          className="w-full bg-destructive/10 text-foreground shadow-none hover:bg-destructive/20 focus-visible:ring-destructive dark:focus-visible:ring-destructive"
           onClick={() => void cancel()}
         >
           Cancel this request
