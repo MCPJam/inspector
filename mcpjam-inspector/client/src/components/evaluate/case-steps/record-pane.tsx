@@ -25,6 +25,11 @@ export function RecordPane({ recording, ...chat }: RecordPaneProps) {
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
           Record a run to turn your prompt, clicks and answers into steps. Checks are proposed from the run.
         </p>
+        {recording.notice ? (
+          <PreflightNotice className="mt-4 max-w-sm text-left">
+            <p className="text-foreground">{recording.notice}</p>
+          </PreflightNotice>
+        ) : null}
         <Button type="button" className="mt-5 gap-2" onClick={recording.start}>
           <Circle className="size-3 fill-current" aria-hidden />
           Record

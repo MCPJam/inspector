@@ -54,7 +54,7 @@ vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) => key === "eval-recorded-cases",
 }));
 vi.mock("@/lib/recording-writes", () => ({
-  recordingWritten: (id: string) => state.written(id),
+  recordingWriteState: (id: string) => state.written(id),
 }));
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryState: (args: unknown) => state.getState(args),
@@ -166,7 +166,7 @@ beforeEach(() => {
   delete storedCase.toolApprovals;
   state.update = vi.fn().mockResolvedValue(null);
   state.create = vi.fn().mockResolvedValue("case-new");
-  state.written = vi.fn().mockResolvedValue(true);
+  state.written = vi.fn().mockResolvedValue("written");
   state.getState = vi.fn().mockResolvedValue({ ok: true, session: { _id: "cs_doc" } });
   state.propose = vi.fn().mockResolvedValue(proposal);
   state.panel = null;
@@ -268,7 +268,7 @@ describe("Record in the steps editor", () => {
   });
 
   it("keeps recording when the last turn isn't written yet", async () => {
-    state.written = vi.fn().mockResolvedValue(false);
+    state.written = vi.fn().mockResolvedValue("waiting");
     const props = renderCase();
     const user = await recordATurn();
     await user.click(screen.getByRole("button", { name: "Stop" }));
@@ -278,6 +278,23 @@ describe("Record in the steps editor", () => {
     expect(screen.getByText("Recording")).toBeInTheDocument();
     expect(state.propose).not.toHaveBeenCalled();
     expect(props.navigation.toTestEdit).not.toHaveBeenCalled();
+  });
+
+  it("builds no case from a recording that lost some of its clicks or answers", async () => {
+    state.written = vi.fn().mockResolvedValue("lost");
+    const props = renderCase();
+    const user = await recordATurn();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(
+      await screen.findByText("Some clicks or answers from this run weren't saved. Record it again to build the case."),
+    ).toBeInTheDocument();
+    expect(state.propose).not.toHaveBeenCalled();
+    expect(props.navigation.toTestEdit).not.toHaveBeenCalled();
+    // Stopping again can't fix it, so the recording ends and Record starts a new one.
+    expect(screen.queryByTestId("live-chat")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Record" }));
+    expect(screen.getByTestId("live-chat")).toBeInTheDocument();
+    expect(screen.queryByText(/weren't saved/)).toBeNull();
   });
 
   it("waits for a running turn to end before it stops", async () => {

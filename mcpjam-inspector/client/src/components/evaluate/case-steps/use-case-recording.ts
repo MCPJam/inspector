@@ -11,12 +11,13 @@ import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { AssertPick } from "@/components/evals/assert-pick-chooser";
 import { proposeSessionCase } from "@/lib/apis/session-case-api";
 import { getChatHistoryState } from "@/lib/apis/web/chat-history-api";
-import { recordingWritten } from "@/lib/recording-writes";
+import { recordingWriteState } from "@/lib/recording-writes";
 import type { ScriptedStep, StepAssertion } from "@/shared/scripted-steps";
 import { newStepId, stepAssertionToWidgetAssertion, type AssertStep } from "@/shared/steps";
 import { getUserContextBlocks } from "@/shared/user-context-message";
 
 export const NOT_SAVED_YET = "The last turn hasn't been saved yet. Wait a moment, then stop again.";
+export const RECORDING_LOST = "Some clicks or answers from this run weren't saved. Record it again to build the case.";
 
 /** A check added by clicking in the app, and the typed turn it follows. */
 export type PickedCheck = { turn: number; step: AssertStep };
@@ -72,7 +73,13 @@ export function useCaseRecording({
     setPhase("stopping");
     setNotice(null);
     try {
-      if (!(await recordingWritten(chatSessionId))) {
+      const written = await recordingWriteState(chatSessionId);
+      // Stopping again can't bring dropped records back; a new recording can.
+      if (written === "lost") {
+        setNotice(RECORDING_LOST);
+        return setPhase("idle");
+      }
+      if (written === "waiting") {
         setNotice(NOT_SAVED_YET);
         return setPhase("recording");
       }

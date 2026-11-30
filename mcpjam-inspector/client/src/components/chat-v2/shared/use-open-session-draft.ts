@@ -20,7 +20,7 @@ import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
 import { proposeSessionCase } from "@/lib/apis/session-case-api";
 import { getChatHistoryState } from "@/lib/apis/web/chat-history-api";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
-import { recordingWritten } from "@/lib/recording-writes";
+import { recordingWriteState } from "@/lib/recording-writes";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { toast } from "@/lib/toast";
 
@@ -90,7 +90,7 @@ export function useOpenSessionDraft(projectId: string | null) {
     const serverNames = input.serverNames ?? [];
     setOpening(true);
     try {
-      if ("chatSessionId" in session && !(await recordingWritten(session.chatSessionId))) {
+      if ("chatSessionId" in session && (await recordingWriteState(session.chatSessionId)) === "waiting") {
         toast.error("The last turn hasn't been saved yet. Wait a moment, then save it again.");
         return "failed";
       }

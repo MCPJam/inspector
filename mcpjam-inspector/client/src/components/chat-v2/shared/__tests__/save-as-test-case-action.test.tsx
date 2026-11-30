@@ -40,7 +40,7 @@ vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: () => recorded.on,
 }));
 vi.mock("@/lib/recording-writes", () => ({
-  recordingWritten: recorded.receiptsWritten,
+  recordingWriteState: recorded.receiptsWritten,
 }));
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryState: recorded.getState,
@@ -382,7 +382,7 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
   beforeEach(() => {
     recorded.on = true;
     recorded.suites = [flightsSuite];
-    recorded.receiptsWritten.mockReset().mockResolvedValue(true);
+    recorded.receiptsWritten.mockReset().mockResolvedValue("written");
     recorded.getState
       .mockReset()
       .mockResolvedValue({ ok: true, session: { _id: "cs_doc" } });
@@ -443,7 +443,7 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
   });
 
   it("proposes nothing until the chat's decisions are written", async () => {
-    recorded.receiptsWritten.mockResolvedValue(false);
+    recorded.receiptsWritten.mockResolvedValue("waiting");
     await renderAction();
     await waitFor(() =>
       expect(mockToast.error).toHaveBeenCalledWith(
