@@ -52,18 +52,25 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
     const projectId = input.project
       ? (await resolveProjectOrThrow(context, input.project)).project.id
       : undefined;
-    const messages = await readMessages(context, input.session, projectId);
+    const transcript = await readMessages(context, input.session, projectId);
+    const { messages } = transcript;
     const trace = await readTrace(context, input.session, projectId);
     const sessionProjectId = trace.projectId ?? projectId ?? null;
     const serverNames = sessionProjectId ? await readServerNames(context, sessionProjectId) : new Map<string, string>();
-    const { toolCallServers, servers } = spanServers(trace, serverNames);
+    const { toolCallServers, unnamedCalls } = callServers(
+      trace,
+      messages,
+      serverNames
+    );
     const compiled = compileSessionCase({
       title: input.title ?? "Recorded session",
       messages,
       receipts: trace.clientActions ?? [],
       interactions: interactionsFrom(trace),
+      // No sole server: the reads don't say which servers the session could
+      // reach, and the servers its named calls used don't prove a call that
+      // names none went to one of them.
       toolCallServers,
-      ...(servers.size === 1 && { soleServer: [...servers][0] }),
       ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
     });
     if (!input.title) {
@@ -71,11 +78,18 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
       if (title) compiled.case.title = title;
     }
-    // Receipts and the app recording cover the whole session; spans, which
-    // name each call's server, come from the latest turns only.
-    if (trace.turnCount > trace.turns.length) {
+    // Receipts, the app recording and the transcript cover the whole session;
+    // spans come from the latest turns only, so a call none of the others
+    // names may be in a turn that wasn't read.
+    if (trace.turnCount > trace.turns.length && unnamedCalls > 0) {
       compiled.notes.push(
         `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`
+      );
+    }
+    if (transcript.unread) {
+      const of = transcript.total === null ? "" : ` of ${transcript.total}`;
+      compiled.notes.push(
+        `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`
       );
     }
     return { sessionId: trace.sessionId, projectId: sessionProjectId, ...compiled };
@@ -86,19 +100,29 @@ async function readMessages(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined
-): Promise<SessionCaseMessage[]> {
+): Promise<{
+  messages: SessionCaseMessage[];
+  /** True when the page limit stopped the read before the transcript's end. */
+  unread: boolean;
+  total: number | null;
+}> {
   const messages: SessionCaseMessage[] = [];
   let afterMessageIndex: number | undefined;
+  let total: number | null = null;
   for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
     const detail = await context.client.getChatSession(
       { sessionId, projectId, ...(afterMessageIndex !== undefined && { afterMessageIndex }) },
       { signal: context.signal }
     );
     messages.push(...detail.messages.map(({ role, content }) => ({ role, content })));
-    if (detail.nextMessageIndex === undefined) break;
-    afterMessageIndex = detail.nextMessageIndex - 1;
+    total = detail.messageCount;
+    if (detail.nextMessageIndex === undefined) {
+      return { messages, unread: false, total };
+    }
+    // The route's window starts AT this index: it is the first unread message.
+    afterMessageIndex = detail.nextMessageIndex;
   }
-  return messages;
+  return { messages, unread: true, total };
 }
 
 /** The latest turns' spans, with the session's receipts and app recording. */
@@ -118,20 +142,67 @@ async function readServerNames(context: PlatformOperationContext, projectId: str
   return new Map(page.items.map((server) => [server.id, server.name]));
 }
 
-/** The server each tool call went to, by name, and the set of servers the session used. */
-function spanServers(trace: PlatformChatSessionTrace, names: ReadonlyMap<string, string>) {
-  const toolCallServers: Record<string, string> = {};
-  const servers = new Set<string>();
+/**
+ * The server each tool call went to, by name, and how many of the
+ * transcript's calls nothing names. A span names a call's server, but a call
+ * that ran once the person approved it has none, so the transcript's own
+ * record of the call, the app it opened and the person's receipt for it name
+ * the server too. Earlier sources win.
+ */
+function callServers(
+  trace: PlatformChatSessionTrace,
+  messages: readonly SessionCaseMessage[],
+  names: ReadonlyMap<string, string>
+) {
+  const byCall = new Map<string, string>();
+  const name = (toolCallId: unknown, server: string | undefined) => {
+    if (typeof toolCallId === "string" && server && !byCall.has(toolCallId))
+      byCall.set(toolCallId, server);
+  };
+  // Spans, the transcript and the app recording name a server by its id.
+  const byId = (serverId: unknown) =>
+    typeof serverId === "string" && serverId
+      ? (names.get(serverId) ?? serverId)
+      : undefined;
   for (const turn of trace.turns) {
     for (const span of turn.spans ?? []) {
-      const { toolCallId, serverId } = (span ?? {}) as { toolCallId?: unknown; serverId?: unknown };
-      if (typeof toolCallId !== "string" || typeof serverId !== "string") continue;
-      const name = names.get(serverId) ?? serverId;
-      toolCallServers[toolCallId] = name;
-      servers.add(name);
+      const { toolCallId, serverId } = (span ?? {}) as {
+        toolCallId?: unknown;
+        serverId?: unknown;
+      };
+      name(toolCallId, byId(serverId));
     }
   }
-  return { toolCallServers, servers };
+  const calls = new Set<string>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const { type, toolCallId, serverId, providerOptions } = (part ?? {}) as {
+        type?: unknown;
+        toolCallId?: unknown;
+        serverId?: unknown;
+        providerOptions?: { mcpjam?: { serverId?: unknown } };
+      };
+      if (type !== "tool-call" && type !== "tool-result") continue;
+      if (type === "tool-call" && typeof toolCallId === "string")
+        calls.add(toolCallId);
+      // The engine writes the call's server on its provider options; older
+      // transcripts carry it on the part itself.
+      name(
+        toolCallId,
+        byId(serverId) ?? byId(providerOptions?.mcpjam?.serverId)
+      );
+    }
+  }
+  for (const app of trace.appRecording?.apps ?? [])
+    name(app.toolCallId, byId(app.serverId));
+  // A receipt already names its server as a suite does.
+  for (const receipt of trace.clientActions ?? [])
+    name(receipt.invocationId, receipt.serverName);
+  return {
+    toolCallServers: Object.fromEntries(byCall),
+    unnamedCalls: [...calls].filter((id) => !byCall.has(id)).length,
+  };
 }
 
 function interactionsFrom(trace: PlatformChatSessionTrace): SessionCaseInteraction[] {
