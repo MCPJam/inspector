@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { TaskRequestHeaders } from "./request-headers.js";
+import { TaskResponseStatuses } from "./response-statuses.js";
 import { readRequiredCapabilities } from "./metadata.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 
@@ -36,6 +37,7 @@ import {
 } from "./evidence.js";
 export class TaskOperations {
   readonly requestHeaders = new TaskRequestHeaders();
+  readonly responseStatuses = new TaskResponseStatuses();
   constructor(readonly config: NormalizedMCPTasksConformanceConfig) {}
   extractTaskId(wire: TasksWire, result: unknown): string | undefined {
     if (!isRecord(result)) return undefined;
@@ -88,6 +90,8 @@ export class TaskOperations {
         code: number;
         message: string;
         requiredCapabilities: unknown;
+        /** The refusal's HTTP status; absent off HTTP. */
+        httpStatus?: number;
       }
     | { outcome: "errored"; message: string }
   > {
@@ -96,12 +100,12 @@ export class TaskOperations {
     const receivedBefore = received.length;
     const finalResult = () =>
       findToolCallResult(sent.slice(sentBefore), received.slice(receivedBefore));
+    const observed = await this.responseStatuses.capture("tools/call", () =>
+      manager.executeTool(serverId, toolName, this.config.toolArguments ?? {})
+    );
     try {
-      const result = await manager.executeTool(
-        serverId,
-        toolName,
-        this.config.toolArguments ?? {}
-      );
+      if ("error" in observed) throw observed.error;
+      const result = observed.result;
       const rawResult = finalResult();
       const raw = readRawTaskResponse(rawResult);
       // The wire's resultType decides: a "complete" answer that carries a
@@ -136,6 +140,9 @@ export class TaskOperations {
             code,
             message,
             requiredCapabilities: readRequiredCapabilities(error),
+            ...(observed.httpStatus !== undefined
+              ? { httpStatus: observed.httpStatus }
+              : {}),
           };
     }
   }
@@ -190,30 +197,36 @@ export class TaskOperations {
       );
     };
 
+    // Each probe keeps the HTTP status of its answer: a -32021 must come on
+    // 400 (2026-07-28 basic/index.mdx:393), which the decoded error cannot say.
+    const probe = async (
+      method: string,
+      params: Record<string, unknown>,
+      options?: Parameters<typeof runUndeclaredProbe>[4]
+    ): Promise<UndeclaredProbe> => {
+      const observed = await this.responseStatuses.capture(method, () =>
+        runUndeclaredProbe(request, sent, method, params, options)
+      );
+      // runUndeclaredProbe turns every failure into an outcome; it never throws.
+      if ("error" in observed) throw observed.error;
+      const { result, httpStatus } = observed;
+      return result.outcome === "rejected" && httpStatus !== undefined
+        ? { ...result, httpStatus }
+        : result;
+    };
     const probes: UndeclaredProbe[] = [];
-    probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/get", { taskId })
-    );
+    probes.push(await probe("tasks/get", { taskId }));
     // An EMPTY `inputResponses` map submits nothing, so even a server that
     // wrongly accepts this update cannot advance the task with it.
+    probes.push(await probe("tasks/update", { taskId, inputResponses: {} }));
     probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/update", {
-        taskId,
-        inputResponses: {},
-      })
-    );
-    probes.push(
-      await runUndeclaredProbe(
-        request,
-        sent,
+      await probe(
         "subscriptions/listen",
         { notifications: { taskIds: [taskId] } },
         { timeout: LISTEN_PROBE_TIMEOUT_MS, listenProbe: true }
       )
     );
-    probes.push(
-      await runUndeclaredProbe(request, sent, "tasks/cancel", { taskId })
-    );
+    probes.push(await probe("tasks/cancel", { taskId }));
     return probes;
   }
 

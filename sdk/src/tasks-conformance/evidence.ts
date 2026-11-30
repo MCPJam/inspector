@@ -71,6 +71,19 @@ export interface UndeclaredProbe {
    * "the probe never got onto the wire".
    */
   reachedWire?: boolean;
+  /** The HTTP status a `-32021` rejection came on, when it came over HTTP. */
+  httpStatus?: number;
+}
+
+/**
+ * A `-32021` over HTTP that did not come on `400 Bad Request`. 2026-07-28
+ * basic/index.mdx:393: "On HTTP, the response status MUST be 400 Bad Request."
+ * Unknown status (stdio) is not judged.
+ */
+export function rejectedOnWrongStatus(probe: {
+  httpStatus?: number;
+}): boolean {
+  return probe.httpStatus !== undefined && probe.httpStatus !== 400;
 }
 
 export function describeUndeclaredProbe(probe: UndeclaredProbe): string {
@@ -92,7 +105,9 @@ export function describeUndeclaredProbe(probe: UndeclaredProbe): string {
     case "unsupported":
       return `${probe.method} is not implemented (-32601)`;
     case "rejected":
-      return `${probe.method} was rejected with -32021`;
+      return rejectedOnWrongStatus(probe)
+        ? `${probe.method} was rejected with -32021 on HTTP ${probe.httpStatus}; on HTTP it must come with 400 Bad Request`
+        : `${probe.method} was rejected with -32021`;
   }
 }
 
