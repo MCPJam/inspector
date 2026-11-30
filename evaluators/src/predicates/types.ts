@@ -423,8 +423,9 @@ export const RENDER_OBSERVATION_PREDICATE_KINDS = [
 
 /**
  * Predicates that read `clientDecisions`: the questions a server asked and the
- * tool calls a client decided during the iteration. Only eval runs record
- * them, so they fail closed on a transcript without the channel.
+ * tool calls a client decided during the iteration. Only a hosted eval run's
+ * client records them, so they fail closed on a transcript without the
+ * channel, and code-first and local runs refuse them up front.
  */
 export const CLIENT_DECISION_PREDICATE_KINDS = [
   "serverAsked",
