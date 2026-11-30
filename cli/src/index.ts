@@ -40,6 +40,7 @@ import {
 } from "./lib/command-outcome.js";
 import { installDeploymentPreflight } from "./lib/deployment-preflight.js";
 import { recordErrorHelp, writeErrorHelp } from "./lib/error-help.js";
+import { platformOptionsFromArgv } from "./lib/platform-command.js";
 import {
   readCachedFeatureContext,
   syncFeatureCacheAfter,
@@ -142,7 +143,10 @@ export async function main(
 
   // Betas the cached features report leaves off are hidden from help. The
   // Environments group is scoped to the selected project's organization.
-  const cachedFeatures = readCachedFeatureContext();
+  const cachedFeatures = readCachedFeatureContext(
+    process.env,
+    platformOptionsFromArgv(argv),
+  );
   const projectSelector = environmentProjectSelectorFromArgv(argv);
   hideUnavailableCommands(program, cachedFeatures.features, {
     organizations: cachedFeatures.organizations,
