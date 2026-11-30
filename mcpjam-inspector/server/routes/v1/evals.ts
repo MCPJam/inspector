@@ -151,6 +151,7 @@ import {
   evalExecutionBudgetsSchema,
   IMPORT_MAPPING_STATUSES,
   inputAnswersSchema,
+  toolApprovalsSchema,
   isEvalVerdictPolicyV2,
   opaqueIdSchema,
   parseSuiteGatePolicyForAuthoring,
@@ -808,6 +809,7 @@ const createEvalSuiteSchema = z.strictObject({
           // single model-free `toolCall` step is a render-check.
           steps: stepsSchema.min(1),
           inputAnswers: inputAnswersSchema.optional(),
+          toolApprovals: toolApprovalsSchema.optional(),
           runs: z.number().int().min(1).max(10).optional(),
           model: z.string().optional(),
           provider: z.string().optional(),
@@ -984,6 +986,7 @@ function normalizeCreateTestsToRunTests(
       model,
       provider,
       ...(test.inputAnswers !== undefined ? { inputAnswers: test.inputAnswers } : {}),
+      ...(test.toolApprovals !== undefined ? { toolApprovals: test.toolApprovals } : {}),
       expectedToolCalls: derived.expectedToolCalls ?? [],
       ...(test.expectedOutput !== undefined
         ? { expectedOutput: test.expectedOutput }
@@ -2426,6 +2429,9 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
     ...(Array.isArray(testCase.inputAnswers)
       ? { inputAnswers: testCase.inputAnswers }
       : {}),
+    ...(Array.isArray(testCase.toolApprovals)
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -3103,6 +3109,8 @@ const publicCaseBodyShape = {
    * clears them on PATCH; omitted leaves them; create ignores `null`.
    */
   inputAnswers: inputAnswersSchema.nullable().optional(),
+  /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
+  toolApprovals: toolApprovalsSchema.nullable().optional(),
 } as const;
 
 /**
@@ -3951,6 +3959,11 @@ function buildCaseMutationArgs(
     !(opts.forCreate && body.inputAnswers === null)
   )
     args.inputAnswers = body.inputAnswers;
+  if (
+    body.toolApprovals !== undefined &&
+    !(opts.forCreate && body.toolApprovals === null)
+  )
+    args.toolApprovals = body.toolApprovals;
   if (body.checks !== undefined && !(opts.forCreate && body.checks === null))
     args.predicates =
       body.checks === null

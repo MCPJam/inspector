@@ -50,6 +50,7 @@ import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
+import { toolApprovalsSchema } from "../contract/tool-approvals.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -5182,12 +5183,25 @@ const stepInputSchema = z
     z
       .object({
         id: z.string().min(1),
+        kind: z.literal("agent"),
+        instruction: z.string().min(1),
+        toolName: z.string().min(1).optional(),
+        maxActions: z.number().int().optional(),
+        timeoutMs: z.number().int().optional(),
+        canApprove: z.boolean().optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        id: z.string().min(1),
         kind: z.literal("assert"),
         assertion: z.record(z.string(), z.any()),
       })
       .passthrough(),
   ])
-  .describe("One authored test step (prompt | toolCall | interact | assert).");
+  .describe(
+    "One authored test step (prompt | toolCall | interact | agent | assert). An `agent` step is an instruction an agent carries out in an app at run time."
+  );
 
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
@@ -5550,6 +5564,12 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "What the run answers when a server asks a question mid-run: a list of replies, the first whose listed fields (server, tool, message) all fit answers. Each is {action: accept|decline|cancel, content?, server?, tool?, message?}. On an update, replaces the list; pass null to clear it."
+    ),
+  toolApprovals: toolApprovalsSchema
+    .nullable()
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
     ),
 } as const;
 

@@ -33706,6 +33706,7 @@
                     "noRepeatedIdenticalCall",
                     "toolInputMatches",
                     "noToolErrors",
+                    "serverAsked",
                     "toolLatencyUnder",
                     "toolResultContains",
                     "toolResultMatches",
@@ -33722,7 +33723,8 @@
                     "widgetRendered",
                     "widgetRenderLatencyUnder",
                     "widgetNoConsoleErrors",
-                    "noEndingQuestion"
+                    "noEndingQuestion",
+                    "approvalDecided"
                   ]
                 },
                 "role": {
@@ -33994,6 +33996,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -34070,6 +34077,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -34152,6 +34164,11 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "additionalProperties": false
@@ -34228,6 +34245,11 @@
                             "maximum": 9007199254740991
                           },
                           "evaluatorError": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "leftRecording": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -34389,6 +34411,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34465,6 +34492,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -34547,6 +34579,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34623,6 +34660,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
@@ -34705,6 +34747,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
                             }
                           },
                           "additionalProperties": false
@@ -34781,6 +34828,11 @@
                               "maximum": 9007199254740991
                             },
                             "evaluatorError": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "leftRecording": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991

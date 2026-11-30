@@ -84,6 +84,7 @@ import { suppressedSuiteStandardCheckIdsSchema } from "./standard-checks.js";
 import { z } from "zod";
 import { storedPredicateSchema } from "../predicates/types.js";
 import { inputAnswersSchema } from "./input-answers.js";
+import { toolApprovalsSchema } from "./tool-approvals.js";
 import { importMappingStatusSchema } from "./chain.js";
 import { opaqueIdSchema } from "./identity.js";
 import { caseIntentUpdateSchema } from "./stage-intent.js";
@@ -563,6 +564,8 @@ const caseMiddleShape = {
   isNegativeTest: z.boolean().optional(),
   /** What the run answers when a server asks a question: the first entry that fits answers. */
   inputAnswers: inputAnswersSchema.optional(),
+  /** What the run decides when the model calls a tool that needs approval: the first rule that fits decides. */
+  toolApprovals: toolApprovalsSchema.optional(),
   /** Per-case overrides of the suite defaults. */
   model: z.string().min(1).optional(),
 };

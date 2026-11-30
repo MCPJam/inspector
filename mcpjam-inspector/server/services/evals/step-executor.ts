@@ -865,6 +865,16 @@ export async function executeSteps(args: {
       continue;
     }
 
+    if (step.kind === "agent") {
+      // Fail closed rather than skip: an instruction nobody carried out must
+      // never read as a step that passed.
+      const iterationError = "This runner can't carry out agent steps yet.";
+      emitStatus(stepIndex, "fail");
+      recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+      emitSkipped(stepIndex + 1);
+      return { state, iterationError, setupFailure: false };
+    }
+
     if (isAssertStep(step)) {
       emitStatus(stepIndex, "running");
       await runAssertStep(step, stepIndex, browser, state);
