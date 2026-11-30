@@ -313,7 +313,7 @@ export function PortalFrame({
               <p className="text-xs text-muted-foreground">
                 {flow.title} · Step {active + 1} of {flow.steps.length}
               </p>
-              <h1 className="font-serif text-[1.75rem] leading-tight">
+              <h1 className="text-[1.75rem] font-semibold leading-tight">
                 {step.title}
               </h1>
               <p className="text-muted-foreground">{step.intro}</p>
