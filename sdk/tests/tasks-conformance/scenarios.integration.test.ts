@@ -151,6 +151,35 @@ describe("tasks-status-payload-shape", () => {
     expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
   });
 
+  // Tasks extension tasks.md:338: "The `resultType` field MUST be set to
+  // "complete"" on the tasks/get result (catalog T10.F4).
+  it.each(["task", "bogus"])(
+    'fails a tasks/get result whose resultType is "%s" (T10.F4)',
+    async (resultType) => {
+      const entry = check(
+        await run(
+          await serve(quickPhases(), { misbehave: { getResultType: resultType } }),
+          [ID],
+        ),
+        ID,
+      );
+      expect(entry.status).toBe("failed");
+      expect(entry.error?.message).toContain(
+        `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(resultType)}`,
+      );
+    },
+  );
+
+  it("leaves a tasks/get result with no resultType to the resultType check", async () => {
+    // A missing resultType on any 2026 result is modern-result-type-present's
+    // finding (catalog 23.F1); this check judges a present, wrong value.
+    const entry = check(
+      await run(await serve(quickPhases(), { emitTaskResultType: false }), [ID]),
+      ID,
+    );
+    expect(entry.error?.message ?? "").not.toContain("resultType");
+  });
+
   it("fails a completed task with no result field", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, omit: ["result"] };

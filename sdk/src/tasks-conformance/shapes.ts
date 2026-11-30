@@ -189,6 +189,15 @@ export function validateTaskStatusPayload(task: unknown): ShapeVerdict {
       `a task's \`status\` must be one of ${[...TASK_STATUSES].join(", ")}; got ${JSON.stringify(status)}`
     );
   }
+  // Tasks extension tasks.md:338: on the tasks/get result "The `resultType`
+  // field MUST be set to "complete"". A present, wrong value misdirects a
+  // client that discriminates on it ("task" claims a new task was created).
+  // A missing one is modern-result-type-present's finding, for every result.
+  if (task.resultType !== undefined && task.resultType !== "complete") {
+    violations.push(
+      `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(task.resultType)}`
+    );
+  }
 
   switch (status) {
     case "completed":
