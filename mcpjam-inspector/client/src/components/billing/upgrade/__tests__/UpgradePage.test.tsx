@@ -226,6 +226,24 @@ describe("UpgradePage", () => {
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
   });
 
+  it("notes tax on the renewal when the purchase was taxed", () => {
+    saveUpgradeReturnTicket({
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "free",
+      paid: { total: "$311.04", tax: "$23.04" },
+    });
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    renderPage("?plan=pro&interval=annual&done=1");
+
+    const receipt = screen.getByTestId("upgrade-receipt");
+    expect(receipt).toHaveTextContent("Tax$23.04");
+    expect(receipt).toHaveTextContent("Renews at $288.00 per year plus tax.");
+  });
+
   it("explains when the plan can't be bought self-serve", () => {
     billing.planCatalog = {
       currency: "usd",
