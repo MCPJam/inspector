@@ -4955,9 +4955,12 @@ export function useChatSession(
       // nothing applied.
       if (located?.state !== "approval-requested") return false;
       applied = undefined;
-      respond(response);
+      // An approved UI or page tool runs here and says whether it took the
+      // call; anything else goes to the SDK.
+      const fulfilled = respond(response);
       const sent = applied as Promise<void> | undefined;
       try {
+        if (fulfilled && !(await fulfilled)) return false;
         await sent;
       } catch {
         toast.error("The approval couldn't be applied. Try again.");
