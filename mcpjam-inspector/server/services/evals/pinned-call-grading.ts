@@ -27,6 +27,12 @@ import type { PinnedCallEvidence } from "./pinned-turn";
 import type { StepEngineOutcome, StepExecutionState } from "./step-executor";
 import { callToolResultRow, toolCallFailure } from "./transcript-evidence";
 
+/** Assertions about the agent's own path, which leave pinned calls out. */
+export const AGENT_PATH_PREDICATE_KINDS: ReadonlySet<string> = new Set([
+  "toolCalledAtLeastOnce",
+  "firstToolWas",
+]);
+
 /** One `toolCall` step that ran, with what its call returned. */
 export interface PinnedCallRecord extends PinnedCallEvidence {
   stepId: string;
@@ -77,10 +83,7 @@ export function assertionScope(
   state: GradingState,
   assertion: Predicate,
 ): AssertionScope {
-  if (
-    assertion.type === "toolCalledAtLeastOnce" ||
-    assertion.type === "firstToolWas"
-  ) {
+  if (AGENT_PATH_PREDICATE_KINDS.has(assertion.type)) {
     const pinned = new Set(state.pinnedCalls.flatMap((c) => c.callIndices));
     return { toolCalls: state.toolCalls.filter((_, i) => !pinned.has(i)) };
   }
