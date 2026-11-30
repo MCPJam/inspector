@@ -712,14 +712,16 @@ jobs:
   # `pypi` environment and PyPI's trusted publisher for this workflow must be
   # set up first (agent context, D16). It needs only the verified commit, not
   # the npm release or the backend: the wheels carry their own driver.
-  publish-python:
+  #
+  # Built in a job with no OIDC token, like build-packages for npm: `npm ci`,
+  # the driver build and the wheel build run no step that could mint a PyPI
+  # upload token. publish-python only downloads these files and uploads them.
+  build-python:
     needs: [preflight, verified]
     if: needs.preflight.outputs.publish_python == 'true' && needs.verified.result == 'success'
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    environment: pypi
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -732,6 +734,10 @@ jobs:
           node-version-file: python/.node-version
           cache: npm
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
@@ -741,17 +747,97 @@ jobs:
           npm run build:driver -w @mcpjam/sdk
 
       # build_wheels.py checks Node against the release team's keyring at a
-      # pinned commit; publishing never builds with --skip-signature.
-      - name: Build the wheels and the source package
+      # pinned commit (publishing never builds with --skip-signature), stops on
+      # a bundled npm package outside the license allowlist, puts
+      # THIRD_PARTY_NOTICES in every wheel and writes the SBOM.
+      - name: Build the wheels, the source package and the SBOM
         run: |
-          python -m pip install --quiet uv
-          python -m uv run --project python --frozen python python/scripts/build_wheels.py --out python/dist
+          python -m pip install --disable-pip-version-check uv==0.11.32
+          python -m uv run --project python --frozen python python/scripts/build_wheels.py \
+            --out python/dist --sbom python/sbom/mcpjam.cdx.json
           python -m uv build --sdist --out-dir python/dist python
 
+      # PyPI never takes a file back, so a wheel nobody has run never uploads:
+      # install this runner's Linux wheel into a fresh environment and run one
+      # case with its bundled Node.
+      - name: Smoke-test this runner's wheel
+        run: |
+          case "$(uname -m)" in
+            x86_64) tag=manylinux_2_28_x86_64 ;;
+            aarch64) tag=manylinux_2_28_aarch64 ;;
+            *) echo "::error::No wheel to smoke-test on $(uname -m)"; exit 1 ;;
+          esac
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/python" -m pip install --quiet python/dist/mcpjam-*-py3-none-$tag.whl "mcp>=2"
+          engine="$(node -p "require(process.argv[1]).version" "$GITHUB_WORKSPACE/sdk/package.json")"
+          cd "$RUNNER_TEMP"
+          env -u MCPJAM_NODE_PATH -u MCPJAM_DRIVER_PATH "$RUNNER_TEMP/smoke/bin/python" \
+            "$GITHUB_WORKSPACE/python/scripts/smoke_wheel.py" --engine-version "$engine"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-dists
+          path: python/dist/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-sbom
+          path: python/sbom/mcpjam.cdx.json
+          if-no-files-found: error
+
+  # Holds the PyPI upload rights and runs nothing it didn't download: the
+  # files build-python made and smoke-tested, and the pinned publish action,
+  # which attests each file (PEP 740) under trusted publishing.
+  # `skip-existing` lets a rerun finish an upload that stopped part way
+  # (unpublished-versions.mjs counts such a release as unpublished).
+  publish-python:
+    needs: [preflight, build-python]
+    if: needs.build-python.result == 'success'
+    runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the built files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: python-dists
+          path: python/dist
+
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: python/dist
+          skip-existing: true
+
+  # The project's total size on PyPI, for the run summary: every beta's files
+  # count against the project's limit until they're deleted.
+  python-storage:
+    needs: publish-python
+    if: needs.publish-python.result == 'success'
+    runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            python/.node-version
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+
+      - name: Report PyPI storage
+        continue-on-error: true
+        run: node .github/scripts/pypi-storage.mjs mcpjam
 
   # Building and smoke-testing the npm tarballs needs nothing from the desktop
   # builds or the backend deploy, so it runs alongside them instead of behind
@@ -1453,7 +1539,7 @@ jobs:
   # that publishes something posts, and a Slack problem never fails it.
   announce-start:
     needs: preflight
-    if: needs.preflight.outputs.publish_any == 'true'
+    if: needs.preflight.outputs.publish_any == 'true' || needs.preflight.outputs.publish_python == 'true'
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -1474,6 +1560,8 @@ jobs:
           BACKEND: ${{ inputs.deploy_backend_prod }}
           WEBAPP: ${{ inputs.deploy_webapp }}
           DESKTOP: ${{ needs.preflight.outputs.build_inspector_artifacts }}
+          NPM: ${{ needs.preflight.outputs.publish_any }}
+          PYPI: ${{ needs.preflight.outputs.publish_python }}
           REQUESTED_BY: ${{ inputs.requested_by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -1483,7 +1571,9 @@ jobs:
             echo "::warning::SLACK_DEPLOYS_BOT_TOKEN is not set, so this release was not announced."
             exit 0
           fi
-          parts="npm"
+          parts=""
+          [ "$NPM" = true ] && parts="npm"
+          [ "$PYPI" = true ] && parts="${parts:+$parts + }PyPI"
           [ "$DESKTOP" = true ] && parts="$parts + desktop"
           [ "$WEBAPP" = true ] && parts="webapp + $parts"
           [ "$BACKEND" = true ] && parts="backend + $parts"
@@ -1530,7 +1620,7 @@ jobs:
   # tags, the hosted template roll-out and the evals action can each still be
   # running, or fail, after `finalize` succeeds.
   announce-finish:
-    needs: [preflight, announce-start, finalize, docker-publish, roll-out-hosted-template, publish-evals-action, byoc-candidate, catalog-parity]
+    needs: [preflight, announce-start, finalize, docker-publish, roll-out-hosted-template, publish-evals-action, byoc-candidate, catalog-parity, publish-python]
     if: always() && needs.announce-start.result == 'success'
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     permissions:
