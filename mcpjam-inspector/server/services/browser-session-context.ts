@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
+import { readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
-import type { HarnessPresentation } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
@@ -281,6 +283,13 @@ export interface PersonaAppControl {
 }
 
 export interface BrowserSessionContext {
+  startWorkspace(options: {
+    host?: RunAppCatalogHost;
+    servers: readonly { id: string; name: string }[];
+    discoverApps: boolean;
+    hasClientDecisions?: boolean;
+    signal?: AbortSignal;
+  }): Promise<void>;
   /** Text-only presentation; never installs another execution owner. */
   setWorkspacePresentation?: (read: () => HarnessPresentation) => void;
   /** Whether the driver model gets the `computer` / `finish_widget` tools. */
@@ -461,6 +470,39 @@ export async function createBrowserSessionContext(
   // capture order. Drained by the runner, which replays each as a new model
   // turn (the run-side analogue of chat's `onSendFollowUp -> sendMessage`).
   let readWorkspacePresentation = params.getWorkspacePresentation;
+  let workspaceId: string | undefined;
+  let appCatalog: RunAppCatalog | undefined;
+  let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
+  const retryingServers = new Set<string>();
+  const presentation = (): HarnessPresentation => ({
+    ...readWorkspacePresentation?.(),
+    ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
+  });
+  const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
+    const options = workspaceOptions;
+    const server = options?.servers.find(({ id }) => id === intent.serverId);
+    if (!options?.discoverApps || !server || !appCatalog || disposed || retryingServers.has(server.id)) return;
+    retryingServers.add(server.id);
+    try {
+      const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
+      const row = fresh?.servers[0];
+      if (row && !disposed) {
+        appCatalog.servers = appCatalog.servers.map((item) => item.serverId === server.id ? row : item);
+      }
+    } finally {
+      retryingServers.delete(server.id);
+    }
+  };
+  const ensureControlHarness = () => controlHarness ??= new McpAppBrowserHarness({
+    getWorkspacePresentation: presentation,
+    onWorkspaceIntent,
+    callTool: async () => {
+      throw new Error("The client decision page has no widget tools.");
+    },
+    readResource: async () => {
+      throw new Error("The client decision page has no widget resources.");
+    },
+  });
   const capturedFollowUps: string[] = [];
   const stepIndexByToolCallId = new Map<string, number>();
   // Per-widget accumulator of widget→host tool calls, so a `widgetToolCalled`
@@ -509,7 +551,8 @@ export async function createBrowserSessionContext(
       widgetHarnessRef.current = new McpAppBrowserHarness({
         enableViewTools: params.enableViewTools,
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, call }),
-        getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
+        getWorkspacePresentation: presentation,
+        onWorkspaceIntent,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
         callTool: (sid, name, args) =>
@@ -1236,20 +1279,26 @@ export async function createBrowserSessionContext(
     async collectVideo(): Promise<Buffer | null> {
       return (await widgetHarnessRef.current?.collectVideo()) ?? null;
     },
+    async startWorkspace(options) {
+      options.signal?.throwIfAborted();
+      if (disposed) throw new Error("The browser session has ended.");
+      workspaceOptions = options;
+      workspaceId ??= randomUUID();
+      if (options.discoverApps && mcpClientManager) {
+        appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
+      }
+      if (appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed)) {
+        await ensureWidgetHarness().showWorkspace();
+      }
+      if (options.hasClientDecisions) {
+        await ensureControlHarness().showWorkspace(true);
+      }
+    },
     performClientAction(action, signal) {
       const pending = controlTail.then(async () => {
         signal?.throwIfAborted();
         if (disposed) throw new Error("The browser session has ended.");
-        controlHarness ??= new McpAppBrowserHarness({
-          getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
-          callTool: async () => {
-            throw new Error("The client decision page has no widget tools.");
-          },
-          readResource: async () => {
-            throw new Error("The client decision page has no widget resources.");
-          },
-        });
-        await controlHarness.performClientAction(action, signal);
+        await ensureControlHarness().performClientAction(action, signal);
       });
       // A failed decision must not prevent the next queued request from running.
       controlTail = pending.then(() => undefined, () => undefined);

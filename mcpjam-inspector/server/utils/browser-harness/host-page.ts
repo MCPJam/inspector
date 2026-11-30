@@ -1,6 +1,6 @@
 import "./strict-zod.js";
 import { createViewToolsPage } from "../webmcp-view/view-tools-page.js";
-import type { HarnessPresentation } from "../../../shared/unattended-workspace";
+import type { HarnessPresentation, RunWorkspaceIntent } from "../../../shared/unattended-workspace";
 import { mountHarnessWorkspace } from "./host-workspace";
 /**
  * host-page.ts — page-side MCP Apps host runtime for the eval browser harness.
@@ -89,6 +89,10 @@ const activeWidgets = new Map<string, ActiveWidget>();
 
 declare global {
   interface Window {
+    __mcpjamSessionIntent?: (payload: {
+      workspaceId: string;
+      intent: RunWorkspaceIntent;
+    }) => Promise<void>;
     /** exposeBinding installed by Node: dispatches app->host tools/call. */
     __mcpjamHostRpc?: (payload: {
       widgetId: string;
@@ -125,19 +129,19 @@ declare global {
   }
 }
 
-let workspacePanel: HTMLElement | undefined;
-let workspaceUpdate: ((presentation?: HarnessPresentation, controlsOnly?: boolean) => void) | undefined;
-let workspaceOpenApp: typeof workspaceUpdate;
-function ensureRoot(): HTMLElement {
-  if (workspacePanel?.isConnected) return workspacePanel;
+let workspace: ReturnType<typeof mountHarnessWorkspace> | undefined;
+let currentWorkspaceId: string | undefined;
+function ensureWorkspace() {
+  if (workspace) return workspace;
   const root = document.createElement("div");
   root.id = WIDGET_ROOT_ID;
   document.body.appendChild(root);
-  const mounted = mountHarnessWorkspace(root);
-  workspacePanel = mounted.panel;
-  workspaceUpdate = mounted.update;
-  workspaceOpenApp = mounted.openApp;
-  return workspacePanel;
+  workspace = mountHarnessWorkspace(root, async (intent) => {
+    if (currentWorkspaceId) {
+      await window.__mcpjamSessionIntent?.({ workspaceId: currentWorkspaceId, intent });
+    }
+  });
+  return workspace;
 }
 
 /** Structural blank check: no rendered text and no painted element box.
@@ -177,8 +181,10 @@ async function renderWidget(
   }
   dismissWidget(opts.widgetId);
 
-  const root = ensureRoot();
-  workspaceOpenApp?.(opts.presentation ?? {});
+  const workspace = ensureWorkspace();
+  currentWorkspaceId = opts.presentation?.sharedWorkspace?.id;
+  workspace.openApp(opts.presentation ?? {});
+  const root = workspace.panel;
   const iframe = document.createElement("iframe");
   iframe.setAttribute("sandbox", policy.sandbox);
   if (policy.allow) iframe.setAttribute("allow", policy.allow);
@@ -357,14 +363,16 @@ function isBlank(widgetId: string): boolean {
 }
 
 // Paint host chrome before Node records its blank-screen baseline.
-ensureRoot();
+ensureWorkspace();
 window.__mcpjamHarness = {
   renderWidget,
   dismissWidget,
   isBlank,
   updatePresentation: (value, controlsOnly) => {
-    if (controlsOnly) document.documentElement.classList.toggle("dark", value.theme === "dark");
-    workspaceUpdate?.(value, controlsOnly);
+    currentWorkspaceId = value.sharedWorkspace?.id;
+    if (controlsOnly || value.sharedWorkspace)
+      document.documentElement.classList.toggle("dark", value.theme === "dark");
+    workspace?.update(value, controlsOnly);
     for (const widget of activeWidgets.values())
       widget.updatePresentation(value);
   },

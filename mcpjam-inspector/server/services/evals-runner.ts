@@ -5903,6 +5903,8 @@ const runLocalIteration = async ({
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
@@ -7818,6 +7820,8 @@ const runHostedIterationWithBrowser = async (
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
   } finally {

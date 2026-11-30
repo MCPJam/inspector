@@ -14,7 +14,7 @@ import {
   type PluginContextSnapshot,
 } from "../../shared/plugin-model-context.js";
 import { createHash } from "node:crypto";
-import type { HarnessPresentation } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 /**
  * mcp-app-browser-harness.ts — headless-Chromium host harness for MCP App evals.
  *
@@ -427,6 +427,7 @@ export interface McpAppBrowserHarnessOptions {
   onViewToolCall?: (call: ViewToolCallRecord) => void;
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
+  onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
   /** Dispatch a widget-initiated tools/call (app->host). */
   callTool: (
     serverId: string,
@@ -782,6 +783,15 @@ export class McpAppBrowserHarness {
 
   private clientControlReady = false;
 
+  async showWorkspace(controlsOnly = false): Promise<void> {
+    await this.ensureLaunched();
+    const presentation = this.opts.getWorkspacePresentation?.() ?? {};
+    await this.page?.evaluate(({ value, controls }) => {
+      (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+        .__mcpjamHarness.updatePresentation(value, controls);
+    }, { value: presentation, controls: controlsOnly });
+  }
+
   async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
     await this.ensureLaunched();
     if (!this.page || this.mounted.size > 0) {
@@ -791,10 +801,7 @@ export class McpAppBrowserHarness {
       await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
       this.clientControlReady = true;
     }
-    await this.page.evaluate((value) => {
-      (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
-        .__mcpjamHarness.updatePresentation(value, true);
-    }, this.opts.getWorkspacePresentation?.() ?? {});
+    await this.showWorkspace(true);
     await driveClientControl(this.page, action, signal);
   }
 
@@ -928,6 +935,22 @@ export class McpAppBrowserHarness {
     this.context.on("page", (p) => {
       if (p !== mainPage) void p.close().catch(() => {});
     });
+
+    if (this.opts.onWorkspaceIntent) {
+      await this.page.exposeBinding(
+        "__mcpjamSessionIntent",
+        async (source, payload: { workspaceId?: unknown; intent?: RunWorkspaceIntent }) => {
+          if (!this.isHostBindingSource(source) || this.closing) return;
+          const presentation = this.opts.getWorkspacePresentation?.();
+          if (!presentation?.sharedWorkspace || payload?.workspaceId !== presentation.sharedWorkspace.id) return;
+          const intent = payload.intent;
+          if (intent?.kind !== "retry-discovery" ||
+              !presentation.appCatalog?.servers.some((server) => server.failed && server.serverId === intent.serverId)) return;
+          await this.opts.onWorkspaceIntent?.(intent);
+          await this.showWorkspace(this.clientControlReady);
+        },
+      );
+    }
 
     // app->host tools/call funneled from the in-page bridge.
     await this.page.exposeBinding(
