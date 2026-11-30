@@ -9,6 +9,7 @@ vi.mock("../../../utils/shared-client-rollout", () => ({
   sharedInterfaceAppsEnabled: vi.fn(async () => false),
 }));
 
+import { sharedInterfaceEnabled } from "../../../utils/shared-client-rollout";
 import { buildEvalIterationVerdict } from "../iteration-verdict";
 import {
   createInputAnswerResolver,
@@ -59,7 +60,7 @@ const browser = {
   drainFollowUps: vi.fn(() => []),
 };
 
-async function runIteration(options: { harness?: boolean; steps?: TestStep[] } = {}) {
+async function runIteration(options: { harness?: boolean; steps?: TestStep[]; toolApprovals?: unknown } = {}) {
   const steps: TestStep[] = options.steps ?? [{ id: "p1", kind: "prompt", prompt: "Book me a flight" }];
   const state = createStepExecutionState();
   const result = await withInputAnswerResolverScope(resolver, () => executeStepsWithClientControls({
@@ -81,7 +82,7 @@ async function runIteration(options: { harness?: boolean; steps?: TestStep[] } =
     hasSavedAnswers: true,
     host: undefined,
     servers: [{ id: "srv-1", name: "flights" }],
-    toolApprovals: [{ server: "flights", tool: "book_flight", action: "approve", times: 1 }],
+    toolApprovals: options.toolApprovals ?? [{ server: "flights", tool: "book_flight", action: "approve", times: 1 }],
     requireToolApproval: true,
   }));
   return { state, result };
@@ -141,6 +142,23 @@ describe("the decisions channel", () => {
       ],
     });
     expect(state.assertionResults).toMatchObject([{ stepId: "a1", passed: true }]);
+  });
+
+  it("still applies the case's rules where the workspace is outside the shared interface rollout", async () => {
+    vi.mocked(sharedInterfaceEnabled).mockResolvedValueOnce(false);
+    browser.startWorkspace.mockClear();
+    browser.performClientAction.mockClear();
+    const { state } = await runIteration({
+      toolApprovals: [{ server: "flights", tool: "book_flight", action: "deny" }],
+    });
+    // The deny rule kept both calls from running, so the server never asked.
+    expect(state.clientDecisionLog?.decisions).toEqual([
+      { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied" },
+      { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied" },
+    ]);
+    // There is no client workspace to show a card in.
+    expect(browser.startWorkspace).not.toHaveBeenCalled();
+    expect(browser.performClientAction).not.toHaveBeenCalled();
   });
 
   it("is absent on a harness host, which answers through its own proxy, so the checks fail closed", async () => {
