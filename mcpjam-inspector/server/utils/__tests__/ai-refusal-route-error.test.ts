@@ -9,6 +9,16 @@ import { ModelResolutionRefusalError } from "../model-resolution-local.js";
 import { WebRouteError } from "../../routes/web/errors.js";
 
 describe("asAiRefusalRouteError", () => {
+  it("tells the member how to configure a missing Cursor account at launch", () => {
+    const error = asAiRefusalRouteError(new ConvexError({ code: "cursor_key_missing" }));
+    expect(error).toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      message: "Ask an org admin to add a Cursor key in Organization → AI providers.",
+      details: { reason: "EXTERNAL_ACCOUNT_CREDENTIAL_UNAVAILABLE" },
+    });
+  });
+
   it("answers an eval launch refusal with its code, remediation and problems", () => {
     const launch = new ConvexError({
       code: "org_keys_required",
