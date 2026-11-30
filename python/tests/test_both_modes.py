@@ -173,6 +173,17 @@ async def test_runner_options_stop_conditions_and_context(api: Api, fixtures: di
     assert first.get_user_messages()[0]["role"] == "user" and first.get_assistant_messages()
     second = await api.call(runner.run, "please confirm", {"context": first})
     assert second.text == "confirmed"
+    # One step: the model calls the tool and the run stops before its answer.
+    one_step = await api.call(runner.run, "please confirm", {"stop_when": mcpjam.step_count_is(1)})
+    assert one_step.tools_called() == ["confirm"] and one_step.text != "confirmed"
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_a_stop_condition_without_its_field_is_refused(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    with pytest.raises(mcpjam.InvalidParamsError, match="stepCountIs needs stepCount"):
+        await api.call(runner.run, "please confirm", {"stop_when": {"kind": "stepCountIs"}})
     await api.call(manager.disconnect_all_servers)
 
 

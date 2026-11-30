@@ -216,6 +216,11 @@ def has_tool_call(tool_name: str) -> StopCondition:
     return StopCondition.model_validate({"kind": "hasToolCall", "toolName": tool_name})
 
 
+def step_count_is(step_count: int) -> StopCondition:
+    """A ``stop_when`` condition: stop after ``step_count`` steps."""
+    return StopCondition.model_validate({"kind": "stepCountIs", "stepCount": step_count})
+
+
 class _RunsPrompts(HostExecutorMethods):
     async def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> PromptResult:
         result = await super().run(message, options)

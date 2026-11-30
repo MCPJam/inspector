@@ -16,6 +16,7 @@ from ._api import (
     PromptResult,
     ToolList,
     has_tool_call,
+    step_count_is,
 )
 from ._generated.protocol import (
     CustomProvider,
@@ -123,5 +124,6 @@ __all__ = [
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
+    "step_count_is",
     "supported_reasoning_efforts",
 ]
