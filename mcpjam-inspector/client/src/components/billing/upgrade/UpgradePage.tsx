@@ -214,7 +214,7 @@ export function UpgradePage() {
   );
 
   let payment: React.ReactNode;
-  if (!organizationId && !isAuthLoading && !isAuthenticated) {
+  if (!isAuthLoading && !isAuthenticated) {
     payment = (
       <Notice
         title="Sign in to upgrade"

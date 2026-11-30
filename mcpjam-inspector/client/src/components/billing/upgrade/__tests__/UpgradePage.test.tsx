@@ -257,6 +257,12 @@ describe("UpgradePage", () => {
     renderPage("?plan=pro");
     expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
   });
+  it("asks a signed-out desktop handoff to sign in, not to join the org", () => {
+    routeContext = { activeOrganizationId: null, isAuthenticated: false };
+    billing = { billingStatus: undefined, planCatalog: undefined };
+    renderPage("?plan=pro&org=org-1");
+    expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
+  });
   it("confirms a paid org's change on the page, then waits for the plan", async () => {
     billing.billingStatus = freeStatus({
       plan: "pro",
