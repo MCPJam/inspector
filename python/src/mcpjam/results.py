@@ -52,7 +52,7 @@ def _is_content_block(value: object) -> bool:
     return False
 
 
-def is_call_tool_result(value: object) -> TypeGuard[dict[str, Any]]:
+def is_call_tool_result(value: object) -> TypeGuard[Mapping[str, Any]]:
     """True when ``value`` is a ``CallToolResult``: a ``content`` list of valid blocks."""
     if not isinstance(value, Mapping):
         return False
@@ -60,8 +60,9 @@ def is_call_tool_result(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(content, list) and all(_is_content_block(block) for block in cast(list[Any], content))
 
 
-def assert_call_tool_result(value: object, context: str = "MCP tool call result") -> dict[str, Any]:
-    """Returns ``value`` if it's a ``CallToolResult``; raises ``TypeError`` otherwise."""
+def assert_call_tool_result(value: object, context: str = "MCP tool call result") -> Mapping[str, Any]:
+    """Returns ``value``, unchanged and typed as a read-only mapping, if it's a
+    ``CallToolResult``; raises ``TypeError`` otherwise."""
     if not is_call_tool_result(value):
         raise TypeError(f"{context} was not a valid CallToolResult.")
     return value
