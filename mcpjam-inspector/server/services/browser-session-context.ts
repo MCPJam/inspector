@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import { readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
+import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
@@ -471,6 +472,7 @@ export async function createBrowserSessionContext(
   // turn (the run-side analogue of chat's `onSendFollowUp -> sendMessage`).
   let readWorkspacePresentation = params.getWorkspacePresentation;
   let workspaceId: string | undefined;
+  let runClient: ReturnType<typeof createRunClientSession> | undefined;
   let appCatalog: RunAppCatalog | undefined;
   let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
   const retryingServers = new Set<string>();
@@ -1298,6 +1300,14 @@ export async function createBrowserSessionContext(
       if (disposed) throw new Error("The browser session has ended.");
       workspaceOptions = options;
       workspaceId ??= randomUUID();
+      runClient ??= createRunClientSession({
+        sessionId: workspaceId,
+        host: options.host,
+        surface: scope === "sessionSimulation" ? "swarms" : "evals",
+        presentation,
+        perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
+        ended: () => disposed,
+      });
       if (options.discoverApps && mcpClientManager) {
         appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
       }
@@ -1312,7 +1322,8 @@ export async function createBrowserSessionContext(
       const pending = controlTail.then(async () => {
         signal?.throwIfAborted();
         if (disposed) throw new Error("The browser session has ended.");
-        await ensureControlHarness().performClientAction(action, signal);
+        if (runClient) await runClient.drive(action, signal);
+        else await ensureControlHarness().performClientAction(action, signal);
       });
       // A failed decision must not prevent the next queued request from running.
       controlTail = pending.then(() => undefined, () => undefined);
