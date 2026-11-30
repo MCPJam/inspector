@@ -78,7 +78,7 @@ function MediaPreview({
               ))}
             {(!url || url === failed) && (
               <p className="text-xs text-muted-foreground">
-                The private preview is unavailable.{" "}
+                Refresh the link to load this private preview again.{" "}
                 <Button variant="link" size="sm" onClick={refresh}>
                   Refresh preview links
                 </Button>

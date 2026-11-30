@@ -130,7 +130,7 @@ export function PackRehearsal({
             /requires project admin access/i.test(error.message)
           ) {
             throw new Error(
-              "Ask a project admin to bind this revision’s ZIP in the publishing pack. Reopen the same submission to continue your rehearsal.",
+              "Ask a project admin to attach this plugin ZIP to the publishing pack. Then reopen this submission to continue your rehearsal.",
             );
           }
           throw error;
