@@ -2648,6 +2648,35 @@ describe("eval run --file", () => {
     }
   });
 
+  test("--mode frozen launches the file's run frozen", async () => {
+    const fixture = await startFileRunFixture();
+    try {
+      await withTempDir(async (dir) => {
+        const file = path.join(dir, "suite.yaml");
+        await writeFile(file, VALID_SUITE_FILE, "utf8");
+        const run = await captureProcessOutput(() =>
+          main(
+            runFileArgv(
+              fixture.baseUrl,
+              "--file",
+              file,
+              "--project",
+              "Alpha",
+              "--mode",
+              "frozen"
+            ),
+            { telemetry: telemetryDisabled }
+          )
+        );
+        assert.equal(run.result.exitCode, 0, run.stderr);
+        const launched = fixture.runBodies[0] as Record<string, unknown>;
+        assert.equal(launched.mode, "frozen");
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("sends authored execution config and launches attached hosts", async () => {
     const fixture = await startFileRunFixture();
     try {

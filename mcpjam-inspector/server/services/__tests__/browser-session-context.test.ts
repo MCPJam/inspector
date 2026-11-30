@@ -1065,6 +1065,47 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     });
   });
 
+  it("lists an app's fields for an agent step and records the shown text instead of the typed one", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.captureSnapshot.mockResolvedValue({
+      elements: [
+        { role: { role: "button", name: "Sign in" } },
+        { role: { role: "textbox", name: "Password" } },
+      ],
+    });
+
+    expect(await ctx.listAppControls("another_tool")).toBeNull();
+    const controls = await ctx.listAppControls("create_view");
+    expect(controls).toEqual([
+      { toolCallId: "tc-1", role: "button", name: "Sign in" },
+      { toolCallId: "tc-1", role: "textbox", name: "Password" },
+    ]);
+    await ctx.typeInAppControl(controls![1]!, "hunter2-value", "{{secret:PW}}");
+    expect(runScriptedStepImpl).toHaveBeenLastCalledWith(expect.objectContaining({
+      step: { kind: "type", target: { role: { role: "textbox", name: "Password", exact: true } }, text: "hunter2-value" },
+    }));
+    expect(ctx.browserInteractionSteps.at(-1)).toMatchObject({
+      action: "type", actor: "persona", text: "{{secret:PW}}", target: { role: "textbox", name: "Password" },
+    });
+    expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain("hunter2-value");
+
+    // The app's own tool calls run inside the context an agent step sets.
+    const { callTool } = vi.mocked(McpAppBrowserHarness).mock.calls[0]![0] as {
+      callTool: (serverId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
+    };
+    const context = vi.fn(<R,>(call: () => R) => call());
+    ctx.runAppToolCallsIn(context);
+    await callTool("srv-1", "hold_seat", {});
+    ctx.runAppToolCallsIn(null);
+    await callTool("srv-1", "hold_seat", {});
+    expect(context).toHaveBeenCalledTimes(1);
+  });
+
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({
@@ -1103,6 +1144,42 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     // The assert's runScriptedStep call must receive the accumulated calls.
     const assertCallArg = runScriptedStepImpl.mock.calls.at(-1)?.[0];
     expect(assertCallArg.priorWidgetToolCalls).toEqual([checkoutCall]);
+  });
+
+  it("waits up to 15 s for a late app before an interact step, then fails", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({
+      mcpClientManager: managerWithWidget(),
+    });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    const click = { kind: "click", target: { role: { role: "button", name: "Checkout" } } } as const;
+    vi.useFakeTimers();
+    try {
+      const late = ctx.replayInteractStep("create_view", click);
+      await vi.advanceTimersByTimeAsync(3_000);
+      harness.getMountedWidgetId.mockReturnValue("tc-1");
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(late).resolves.toMatchObject({ ok: true });
+      // The click's target keeps the rest of the 15 s.
+      expect(runScriptedStepImpl.mock.calls.at(-1)?.[0]).toMatchObject({
+        toolCallId: "tc-1",
+        timeoutMs: 15_000 - 3_200,
+      });
+
+      harness.getMountedWidgetId.mockReturnValue(null);
+      const never = ctx.replayInteractStep("create_view", click);
+      await vi.advanceTimersByTimeAsync(14_800);
+      expect(runScriptedStepImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(never).resolves.toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('no mounted widget for tool "create_view"'),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drains a widget's render-time ui/message follow-up as a model turn", async () => {

@@ -1,7 +1,13 @@
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
-import { createDecisionReceiptOutbox, type DecisionReceiptOutbox } from "@/lib/decision-receipt-outbox";
+import { MAX_APP_STEPS_PER_WRITE, type PersonAppStep } from "@/lib/app-step-recording";
+import {
+  createDecisionReceiptOutbox,
+  createTurnOutbox,
+  type DecisionReceiptOutbox,
+  type TurnOutbox,
+} from "@/lib/decision-receipt-outbox";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { registerRecordingWrites } from "@/lib/recording-writes";
 
@@ -10,7 +16,12 @@ export const EVAL_RECORDED_CASES_FLAG = "eval-recorded-cases";
 
 const recordBrowserArtifacts = makeFunctionReference<
   "mutation",
-  { chatSessionId: string; promptIndex: number; clientActions: ClientActionReceipt[] },
+  {
+    chatSessionId: string;
+    promptIndex: number;
+    clientActions?: ClientActionReceipt[];
+    browserInteractionSteps?: PersonAppStep[];
+  },
   unknown
 >("chatSessions:recordBrowserArtifacts");
 
@@ -37,4 +48,27 @@ export function useDecisionRecording(signedIn: boolean): DecisionReceiptOutbox |
     registerRecordingWrites(pageOutbox);
   }
   return enabled ? pageOutbox : undefined;
+}
+
+/** The page's outbox for app steps, registered for the same reason. */
+let pageAppStepOutbox: TurnOutbox<PersonAppStep> | undefined;
+
+/**
+ * The outbox for the person's clicks and typing in the chat's apps, under the
+ * same conditions. Written apart from the decisions, so a refused step never
+ * costs a decision.
+ */
+export function useAppStepRecording(signedIn: boolean): TurnOutbox<PersonAppStep> | undefined {
+  const enabled = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true && signedIn;
+  const convex = useConvex();
+  if (!pageAppStepOutbox) {
+    pageAppStepOutbox = createTurnOutbox<PersonAppStep>({
+      maxPerWrite: MAX_APP_STEPS_PER_WRITE,
+      write: (chatSessionId, promptIndex, browserInteractionSteps) =>
+        convex.mutation(recordBrowserArtifacts, { chatSessionId, promptIndex, browserInteractionSteps }),
+      onDropped: (reason, batch) => console.warn("[recording] app steps not saved", reason, batch),
+    });
+    registerRecordingWrites(pageAppStepOutbox);
+  }
+  return enabled ? pageAppStepOutbox : undefined;
 }

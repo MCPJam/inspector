@@ -54,6 +54,7 @@ import {
   type StageSetupSignals,
   type FrictionResultEntry,
   type IterationStatus as ContractIterationStatus,
+  type IterationEffort,
   allGatingScorersPassed,
 } from "@mcpjam/sdk/contract";
 import {
@@ -85,6 +86,7 @@ import {
 } from "./selection-tool-catalog.js";
 import type { AgentActivityAssessment } from "./agent-activity.js";
 import type { PlatformGateEvidence } from "./platform-gate-rows.js";
+import { statusAfterRecording, type RecordingOutcome } from "./recording-outcome.js";
 
 /**
  * The canonical lifecycle vocabulary, imported rather than re-spelled: this
@@ -667,8 +669,12 @@ export function buildIterationFinishParams(args: {
    * REQUIRED and explicit. Callers classify their own path — a graded task
    * failure is `completed`, a setup abort `setup_failed`, a budget expiry
    * `timed_out` — because `passed` cannot distinguish them and never could.
+   * A graded failure after the run left its recording is then written
+   * `left_recording` (see `recording`).
    */
   status: IterationStatus;
+  /** The person's side of the iteration: off-recording marks and effort. */
+  recording?: RecordingOutcome;
   startedAt: number;
   error?: string;
   errorDetails?: string;
@@ -818,7 +824,6 @@ export function buildIterationFinishParams(args: {
     widgetSnapshots,
     widgetRenderObservations,
     browserInteractionSteps,
-    status,
     startedAt,
     error,
     errorDetails,
@@ -842,6 +847,9 @@ export function buildIterationFinishParams(args: {
     selectionTools,
   } = args;
   const gradingMode = args.gradingMode ?? "off";
+  // From the matcher-and-gates verdict, before the score rows: they read the
+  // status, and at `enforce` can only move a pass to a failure.
+  const status = statusAfterRecording(args.status, passed, args.recording);
   const persistedSpans = [...(setupSpans ?? []), ...(spans ?? [])];
   const stageMetadata = buildStageMetadata({
     ...(stageCase ? { stageCase } : {}),
@@ -997,6 +1005,7 @@ export function buildIterationFinishParams(args: {
     ...(widgetRenderObservations?.length ? { widgetRenderObservations } : {}),
     ...(browserInteractionSteps?.length ? { browserInteractionSteps } : {}),
     status,
+    ...(args.recording ? { effort: args.recording.effort } : {}),
     startedAt,
     ...(error ? { error } : {}),
     ...(errorDetails ? { errorDetails } : {}),
@@ -1142,6 +1151,8 @@ export type FinalizeEvalIterationParams = {
   videoMeta?: EvalTraceVideoMeta;
   /** Explicit harness lifecycle status; never infer it from the verdict. */
   status: IterationStatus;
+  /** The questions, approvals and clicks the iteration took, and their time. */
+  effort?: IterationEffort;
   startedAt?: number;
   error?: string;
   errorDetails?: string;
@@ -1163,9 +1174,10 @@ export type FinalizeEvalIterationParams = {
 
 /**
  * The terminal `updateTestIteration` write. A backend that predates
- * `infraError` rejects the unknown argument by name (deploy skew): the row is
- * then written once more without it — counted as it was before the field
- * existed — rather than left `running` for the stale sweep.
+ * `infraError`, `effort` or the `left_recording` status rejects it by name
+ * (deploy skew): the row is then written once more without what it named —
+ * `left_recording` as the `completed` it was before — rather than left
+ * `running` for the stale sweep.
  */
 async function writeIterationResult(
   convexClient: ConvexHttpClient,
@@ -1175,17 +1187,21 @@ async function writeIterationResult(
     await convexClient.action("testSuites:updateTestIteration" as any, args);
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
-    if (args.infraError === undefined || !message.includes("infraError")) {
-      throw caught;
-    }
-    logger.warn("[evals] backend rejected infraError; writing without it", {
-      iterationId: args.iterationId,
-    });
-    const { infraError: _infraError, ...withoutInfraError } = args;
-    await convexClient.action(
-      "testSuites:updateTestIteration" as any,
-      withoutInfraError,
+    const older = { ...args };
+    const dropped = ["infraError", "effort"].filter(
+      (field) => args[field] !== undefined && message.includes(field),
     );
+    for (const field of dropped) delete older[field];
+    if (args.status === "left_recording" && message.includes("left_recording")) {
+      older.status = "completed";
+      dropped.push("left_recording");
+    }
+    if (dropped.length === 0) throw caught;
+    logger.warn("[evals] backend rejected newer iteration fields; writing without them", {
+      iterationId: args.iterationId,
+      dropped,
+    });
+    await convexClient.action("testSuites:updateTestIteration" as any, older);
   }
 }
 
@@ -1239,6 +1255,7 @@ export async function finalizeEvalIteration(
     videoMime,
     videoMeta,
     status,
+    effort,
     startedAt,
     error,
     errorDetails,
@@ -1310,6 +1327,7 @@ export async function finalizeEvalIteration(
     iterationStatus === "failed" ||
     iterationStatus === "setup_failed" ||
     iterationStatus === "timed_out" ||
+    iterationStatus === "left_recording" ||
     (error !== undefined && error !== "");
   const terminalReason: "eval_completed" | "eval_failed" | "eval_cancelled" =
     iterationStatus === "cancelled"
@@ -1423,6 +1441,7 @@ export async function finalizeEvalIteration(
       // so the run-vs-run diff fell back to trace tokens and could not cost
       // the run at all. It is also what the backend prices from.
       ...(usagePayload ? { usage: usagePayload } : {}),
+      ...(effort ? { effort } : {}),
       ...(useW1Fallback
         ? {
             // No routing records: `updateTestIteration` has no field for
