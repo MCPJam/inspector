@@ -1211,7 +1211,7 @@ export class OAuthConformanceTest {
         );
         await recordOAuthCheck("oauth_stale_session_rejection", () =>
           runStaleSessionRejectionCheck({
-            config: this.config,
+            config: { ...this.config, protocolVersion: wireVersion },
             state,
             trackedRequest,
           }),
