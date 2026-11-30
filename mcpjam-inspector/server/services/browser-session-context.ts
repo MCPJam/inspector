@@ -1347,7 +1347,7 @@ export async function createBrowserSessionContext(
         host: options.host,
         surface: scope === "sessionSimulation" ? "swarms" : "evals",
         presentation,
-        perform: (action, signal) => ensureControlHarness().performClientAction(action, signal),
+        perform: (action, signal) => ensureWidgetHarness().performClientAction(action, signal),
         ended: () => disposed,
       });
       if (options.discoverApps && mcpClientManager) {
@@ -1362,9 +1362,7 @@ export async function createBrowserSessionContext(
           releaseWorkspaceSlot();
           throw new Error("The browser session has ended.");
         }
-        if (hasApps) await ensureWidgetHarness().showWorkspace();
-        options.signal?.throwIfAborted();
-        if (options.hasClientDecisions) await ensureControlHarness().showWorkspace(true);
+        await ensureWidgetHarness().showWorkspace();
       } catch (error) {
         options.signal?.throwIfAborted();
         if (!(error instanceof ChromiumNotInstalledError)) throw error;

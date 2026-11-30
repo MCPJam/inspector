@@ -389,7 +389,8 @@ interface MountedWidget {
 
 export class McpAppBrowserHarness {
   private isHostBindingSource(source: { page: Page; frame: Frame }) {
-    return source.page === this.page && source.frame === this.page?.mainFrame();
+    return source.page === this.page && source.frame === this.page?.mainFrame() &&
+      this.viewDocument.ownsHostUrl(source.frame.url());
   }
   private readonly viewDocument = new HarnessViewDocument();
   private readonly workspaceRecorder = new PluginWorkspaceRecorder();
@@ -577,6 +578,11 @@ export class McpAppBrowserHarness {
   }
 
   private clientControlReady = false;
+  private clientDecisionPending: Promise<void> | undefined;
+
+  private async waitForClientDecision(): Promise<void> {
+    while (this.clientDecisionPending) await this.clientDecisionPending;
+  }
 
   async showWorkspace(controlsOnly = false): Promise<void> {
     await this.ensureLaunched();
@@ -588,18 +594,29 @@ export class McpAppBrowserHarness {
   }
 
   async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
-    await this.ensureLaunched(signal);
-    if (!this.page || this.mounted.size > 0) {
-      throw new Error("Client decisions require an isolated page.");
+    if (this.clientDecisionPending) throw new Error("A client decision is already pending.");
+    let finishDecision!: () => void;
+    this.clientDecisionPending = new Promise<void>((resolve) => {
+      finishDecision = resolve;
+    });
+    try {
+      await this.ensureLaunched(signal);
+      const sharedWorkspace = this.retainsWidgets;
+      if (!this.page || (!sharedWorkspace && this.mounted.size > 0)) {
+        throw new Error("Client decisions require an isolated page.");
+      }
+      if (!this.clientControlReady) {
+        await this.page.addStyleTag({ content: HARNESS_CLIENT_CONTROL_CSS });
+        await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
+        this.clientControlReady = true;
+      }
+      signal?.throwIfAborted();
+      await this.showWorkspace(!sharedWorkspace);
+      await driveClientControl(this.page, action, signal);
+    } finally {
+      this.clientDecisionPending = undefined;
+      finishDecision();
     }
-    if (!this.clientControlReady) {
-      await this.page.addStyleTag({ content: HARNESS_CLIENT_CONTROL_CSS });
-      await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
-      this.clientControlReady = true;
-    }
-    signal?.throwIfAborted();
-    await this.showWorkspace(true);
-    await driveClientControl(this.page, action, signal);
   }
 
   private async launch(): Promise<void> {
@@ -739,13 +756,13 @@ export class McpAppBrowserHarness {
     if (this.retainsWidgets) await this.page.exposeBinding(
       "__mcpjamAppTab",
       async (source, payload: { workspaceId?: unknown; action?: unknown; id?: unknown }) => {
-        if (!this.isHostBindingSource(source) || this.closing) return;
+        if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending) return;
         const workspace = this.opts.getWorkspacePresentation?.().sharedWorkspace;
         const { action, id } = payload ?? {};
         if (!workspace || payload.workspaceId !== workspace.id || typeof id !== "string" ||
             (action !== "select" && action !== "close")) return;
         const transition = this.renderTail.then(async () => {
-          if (this.closing || !this.mounted.has(id)) return;
+          if (this.closing || this.clientDecisionPending || !this.mounted.has(id)) return;
           if (action === "close") await this.unmount(id);
           else await this.selectMountedWidget(id);
         });
@@ -760,7 +777,7 @@ export class McpAppBrowserHarness {
       await this.page.exposeBinding(
         "__mcpjamSessionIntent",
         async (source, payload: { workspaceId?: unknown; intent?: RunWorkspaceIntent }) => {
-          if (!this.isHostBindingSource(source) || this.closing) return;
+          if (!this.isHostBindingSource(source) || this.closing || this.clientDecisionPending) return;
           const presentation = this.opts.getWorkspacePresentation?.();
           if (!presentation?.sharedWorkspace || payload?.workspaceId !== presentation.sharedWorkspace.id) return;
           const intent = payload.intent;
@@ -775,7 +792,7 @@ export class McpAppBrowserHarness {
             return;
           }
           await this.opts.onWorkspaceIntent?.(intent);
-          await this.showWorkspace(this.clientControlReady);
+          await this.showWorkspace(!this.retainsWidgets && this.clientControlReady);
         },
       );
     }
@@ -818,6 +835,7 @@ export class McpAppBrowserHarness {
             });
             return { error: "Tool declaration could not be verified" };
           }
+          await this.waitForClientDecision();
           if (this.closing || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
             return { error: "widget not mounted" };
           }
@@ -954,7 +972,7 @@ export class McpAppBrowserHarness {
       async (source, payload: { widgetId: string; text: string }) => {
         if (!this.isHostBindingSource(source)) return;
         // Fail closed: ignore messages from a widget that isn't mounted.
-        if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing ||
+        if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing || this.clientDecisionPending ||
             !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
@@ -998,6 +1016,7 @@ export class McpAppBrowserHarness {
           consoleErrors: ["Original App render binding changed"],
         });
       const replay = this.renderTail.then(async () => {
+        await this.waitForClientDecision();
         const { followUps: _followUps, ...observed } = await existing.result;
         if (!this.page || !this.mounted.has(input.toolCallId)) return observed;
         await this.selectMountedWidget(input.toolCallId);
@@ -1043,6 +1062,7 @@ export class McpAppBrowserHarness {
   private async renderWidgetSerial(
     input: RenderWidgetInput,
   ): Promise<WidgetRenderObservation> {
+    await this.waitForClientDecision();
     const ts = Date.now();
     const started = ts;
     const base = {
