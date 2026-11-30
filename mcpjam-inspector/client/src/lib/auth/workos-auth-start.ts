@@ -3,8 +3,7 @@ import { detectInAppBrowser } from "@/shared/in-app-browser";
 import { useInAppBrowserSignInStore } from "@/stores/in-app-browser-sign-in-store";
 import { useWorkosAuthUnavailableStore } from "@/stores/workos-auth-unavailable-store";
 
-/** `deferred`: the in-app browser prompt holds sign-in and may still start it. */
-export type WorkosAuthStartResult = "started" | "blocked" | "deferred";
+export type WorkosAuthStartResult = "started" | "blocked";
 
 export function isUnsupportedWorkosAuthOrigin(origin: string): boolean {
   return (
@@ -26,9 +25,11 @@ export async function startWorkosAuth(
     return "blocked";
   }
   const inAppBrowser = detectInAppBrowser(userAgent);
-  if (inAppBrowser) {
-    useInAppBrowserSignInStore.getState().show(inAppBrowser, start);
-    return "deferred";
+  if (
+    inAppBrowser &&
+    !(await useInAppBrowserSignInStore.getState().ask(inAppBrowser))
+  ) {
+    return "blocked";
   }
   await start();
   return "started";

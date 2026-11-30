@@ -7,7 +7,7 @@ const X_IOS =
 const SAFARI_IOS =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
-beforeEach(() => useInAppBrowserSignInStore.getState().dismiss());
+beforeEach(() => useInAppBrowserSignInStore.getState().answer(false));
 
 it("starts sign-in in a normal browser", async () => {
   const start = vi.fn();
@@ -18,14 +18,25 @@ it("starts sign-in in a normal browser", async () => {
   expect(useInAppBrowserSignInStore.getState().appName).toBeNull();
 });
 
-it("holds sign-in and asks to switch browsers inside an in-app browser", async () => {
+it("holds sign-in inside an in-app browser and starts it on Continue here", async () => {
   const start = vi.fn();
-  await expect(
-    startWorkosAuth(start, "https://caniuse.dev", X_IOS),
-  ).resolves.toBe("deferred");
+  const result = startWorkosAuth(start, "https://caniuse.dev", X_IOS);
+  await vi.waitFor(() =>
+    expect(useInAppBrowserSignInStore.getState().appName).toBe("X"),
+  );
   expect(start).not.toHaveBeenCalled();
-  const state = useInAppBrowserSignInStore.getState();
-  expect(state.appName).toBe("X");
-  state.continueHere?.();
+  useInAppBrowserSignInStore.getState().answer(true);
+  await expect(result).resolves.toBe("started");
   expect(start).toHaveBeenCalledOnce();
+});
+
+it("reports blocked when the in-app prompt is closed", async () => {
+  const start = vi.fn();
+  const result = startWorkosAuth(start, "https://caniuse.dev", X_IOS);
+  await vi.waitFor(() =>
+    expect(useInAppBrowserSignInStore.getState().appName).toBe("X"),
+  );
+  useInAppBrowserSignInStore.getState().answer(false);
+  await expect(result).resolves.toBe("blocked");
+  expect(start).not.toHaveBeenCalled();
 });

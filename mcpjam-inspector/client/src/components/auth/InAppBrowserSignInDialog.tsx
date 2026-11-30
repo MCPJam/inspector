@@ -10,30 +10,21 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { androidBrowserIntentUrl } from "@/shared/in-app-browser";
 import { copyToClipboard } from "@/lib/clipboard";
-import { reportCaught } from "@/lib/error-reporting";
 import { useInAppBrowserSignInStore } from "@/stores/in-app-browser-sign-in-store";
 
 export function InAppBrowserSignInDialog() {
   const appName = useInAppBrowserSignInStore((state) => state.appName);
-  const dismiss = useInAppBrowserSignInStore((state) => state.dismiss);
+  const answer = useInAppBrowserSignInStore((state) => state.answer);
   const [copied, setCopied] = useState(false);
   const url = globalThis.location.href;
   const intentUrl = androidBrowserIntentUrl(url, navigator.userAgent);
-
-  const continueHere = () => {
-    const { continueHere: start } = useInAppBrowserSignInStore.getState();
-    dismiss();
-    void Promise.resolve(start?.()).catch((error) => {
-      reportCaught(error, { source: "in_app_browser_continue_sign_in" });
-    });
-  };
 
   return (
     <Dialog
       open={appName !== null}
       onOpenChange={(next) => {
         if (!next) {
-          dismiss();
+          answer(false);
           setCopied(false);
         }
       }}
@@ -48,7 +39,7 @@ export function InAppBrowserSignInDialog() {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={continueHere}>
+          <Button variant="outline" onClick={() => answer(true)}>
             Continue here
           </Button>
           {intentUrl ? (

@@ -6,13 +6,16 @@ import { useInAppBrowserSignInStore } from "@/stores/in-app-browser-sign-in-stor
 const copyToClipboard = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard }));
 
-beforeEach(() => useInAppBrowserSignInStore.getState().dismiss());
+beforeEach(() => useInAppBrowserSignInStore.getState().answer(false));
 afterEach(() => vi.unstubAllGlobals());
 
-function open(start = vi.fn()) {
+function open() {
   render(<InAppBrowserSignInDialog />);
-  act(() => useInAppBrowserSignInStore.getState().show("X", start));
-  return start;
+  let answer!: Promise<boolean>;
+  act(() => {
+    answer = useInAppBrowserSignInStore.getState().ask("X");
+  });
+  return answer;
 }
 
 it("names the app and copies the current page link", async () => {
@@ -27,11 +30,17 @@ it("names the app and copies the current page link", async () => {
   );
 });
 
-it("continues sign-in here when asked", () => {
-  const start = open();
+it("continues sign-in here when asked", async () => {
+  const answer = open();
   fireEvent.click(screen.getByRole("button", { name: "Continue here" }));
-  expect(start).toHaveBeenCalledOnce();
+  await expect(answer).resolves.toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("cancels sign-in when closed", async () => {
+  const answer = open();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await expect(answer).resolves.toBe(false);
 });
 
 it("offers an Android intent instead of copying", () => {
