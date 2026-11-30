@@ -536,9 +536,7 @@ it("reviews the account and project, then continues to the provider in one actio
       screen.getByRole("heading", { name: "Choose a project" }),
     ).toBeInTheDocument();
     expect(confirm).toBeDisabled();
-    expect(screen.getByText("owner@mcpjam.com").closest("p")).toHaveTextContent(
-      "Signed in as owner@mcpjam.com.",
-    );
+    expect(screen.queryByText("owner@mcpjam.com")).not.toBeInTheDocument();
     expect(screen.queryByText("target.example.com")).not.toBeInTheDocument();
     expect(screen.getByText(/If authorization is needed/)).toBeVisible();
     expect(

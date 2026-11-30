@@ -91,7 +91,7 @@ describe("continuing from a project to the server", () => {
     expect(screen.getByAltText("Notion")).toBeVisible();
   });
 
-  it("explains authorization before account context and puts optional details after actions", async () => {
+  it("keeps project identity and authorization context without account copy, with optional details last", async () => {
     fixture();
     render(<ServerConnectionHandoff />);
     await screen.findByRole("heading", { name: "Choose a project" });
@@ -106,12 +106,7 @@ describe("continuing from a project to the server", () => {
       cancel.compareDocumentPosition(screen.getByText("Connection details")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(
-      screen
-        .getByText(/If authorization is needed/)
-        .compareDocumentPosition(screen.getByText(/Signed in as/)) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Continue to Notion" }),
     ).toHaveClass("font-medium", "text-base");
@@ -145,6 +140,9 @@ describe("continuing from a project to the server", () => {
       await screen.findByRole("heading", { name: "Authorize Notion" }),
     ).toBeVisible();
     expect(api.calls).toEqual(["/state"]);
+    expect(screen.getByText(/Signed in as/)).toHaveTextContent(
+      "owner@mcpjam.test",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Continue to Notion" }));
     expect(await screen.findByText("Retry authorization.")).toBeVisible();
     expect(api.calls.filter((path) => path === "/authorize")).toHaveLength(1);
@@ -178,12 +176,9 @@ describe("continuing from a project to the server", () => {
     ).toBeVisible();
     expect(screen.getByLabelText("Connected")).toHaveClass("text-success");
     expect(screen.queryByText("Connection details")).not.toBeInTheDocument();
-    expect(
-      screen
-        .getByLabelText("Connected")
-        .compareDocumentPosition(screen.getByAltText("MCPJam")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(screen.queryByAltText("MCPJam")).not.toBeInTheDocument();
+    expect(screen.queryByAltText("Notion")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
     expect(api.calls).not.toContain("/authorize");
   });
 

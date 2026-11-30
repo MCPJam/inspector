@@ -560,6 +560,17 @@ export function ServerConnectionHandoff() {
   const CreateProjectButton = state.projects.length
     ? Button
     : HandoffPrimaryButton;
+  const cancelButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={busy}
+      className="min-h-11 w-full text-destructive brightness-75 hover:bg-transparent hover:text-destructive focus-visible:ring-destructive dark:brightness-125"
+      onClick={() => void cancel()}
+    >
+      Cancel this request
+    </Button>
+  );
 
   return (
     <Shell>
@@ -591,7 +602,7 @@ export function ServerConnectionHandoff() {
       )}
 
       {state.status === "awaiting_project" && (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           {state.projects.length ? (
             <>
               <RadioGroup
@@ -665,6 +676,7 @@ export function ServerConnectionHandoff() {
               ? "Create a personal project and continue instead"
               : "Create a personal project and continue"}
           </CreateProjectButton>
+          {cancelButton}
         </div>
       )}
 
@@ -730,17 +742,9 @@ export function ServerConnectionHandoff() {
         </div>
       )}
 
-      {!isTerminalHandoffStatus(state.status) && (
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy}
-          className="min-h-11 w-full text-destructive brightness-75 hover:bg-transparent hover:text-destructive focus-visible:ring-destructive dark:brightness-125"
-          onClick={() => void cancel()}
-        >
-          Cancel this request
-        </Button>
-      )}
+      {!isTerminalHandoffStatus(state.status) &&
+        state.status !== "awaiting_project" &&
+        cancelButton}
       {(state.status === "awaiting_project" ||
         (state.status === "awaiting_authorization" && !continuing)) && (
         <ConnectionDetails state={state} />

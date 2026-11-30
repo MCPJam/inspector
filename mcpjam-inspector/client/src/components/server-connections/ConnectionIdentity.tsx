@@ -13,6 +13,8 @@ export function ConnectionIdentity({
 }) {
   const name = state.requestedName ?? state.serverName;
   const host = new URL(state.displayUrl).host;
+  const showAccount =
+    state.status !== "awaiting_project" && state.status !== "ready";
 
   return (
     <>
@@ -24,25 +26,27 @@ export function ConnectionIdentity({
           />
         </div>
       )}
-      <div className="flex items-center gap-3">
-        <img src="/mcp_jam.svg" alt="MCPJam" className="size-10" />
-        <ArrowRight
-          className="size-4 text-muted-foreground"
-          aria-hidden="true"
-        />
-        {host === "mcp.notion.com" ? (
-          <img
-            src="/notion_logo.png"
-            alt="Notion"
-            className="size-10 rounded-md"
+      {state.status !== "ready" && (
+        <div className="flex items-center gap-3">
+          <img src="/mcp_jam.svg" alt="MCPJam" className="size-10" />
+          <ArrowRight
+            className="size-4 text-muted-foreground"
+            aria-hidden="true"
           />
-        ) : (
-          <Server
-            className="size-10 text-foreground/80"
-            aria-label="MCP server"
-          />
-        )}
-      </div>
+          {host === "mcp.notion.com" ? (
+            <img
+              src="/notion_logo.png"
+              alt="Notion"
+              className="size-10 rounded-md"
+            />
+          ) : (
+            <Server
+              className="size-10 text-foreground/80"
+              aria-label="MCP server"
+            />
+          )}
+        </div>
+      )}
       <div className="space-y-2">
         <h1 className="break-words text-2xl font-semibold tracking-tight">
           {state.status === "awaiting_project"
@@ -64,13 +68,13 @@ export function ConnectionIdentity({
             </p>
           </div>
         )}
-        {!state.isGuestOwner && email && (
+        {showAccount && !state.isGuestOwner && email && (
           <p className="break-words pt-2 text-sm text-foreground/80">
             Signed in as{" "}
             <span className="font-medium text-foreground">{email}</span>.
           </p>
         )}
-        {state.isGuestOwner && (
+        {showAccount && state.isGuestOwner && (
           <p className="text-sm text-foreground/80">Guest connection</p>
         )}
       </div>
