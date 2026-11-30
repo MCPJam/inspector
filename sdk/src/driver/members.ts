@@ -31,6 +31,7 @@ type Classified<T> = { readonly [K in keyof T]-?: Classification };
 type Statics<C> = Classified<Omit<C, "prototype">>;
 
 const PYTHON = "python";
+const DEFERRED = "deferred PS-1";
 const UNDOCUMENTED = "not-applicable undocumented";
 const AI_SDK = "not-applicable Vercel AI SDK tool objects";
 
