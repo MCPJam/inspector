@@ -582,13 +582,18 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
     supportedElicitationModes = SUPPORTED_ELICITATION_MODES,
   } = args;
 
-  // Validate this round's responses before they leave the process.
-  if (currentRoundResponses !== undefined) {
+  // Validated before they leave the process, on a copy taken before any
+  // selector is awaited, so what's checked is what's sent.
+  const safeResponses =
+    currentRoundResponses !== undefined
+      ? toSafeMap<InputResponse>(currentRoundResponses)
+      : undefined;
+  if (safeResponses !== undefined) {
     // Keys first, so a bad map is refused before any selector is awaited.
-    checkResponseKeys(state, currentRoundResponses);
+    checkResponseKeys(state, safeResponses);
     await awaitResponseContent(
       state,
-      currentRoundResponses,
+      safeResponses,
       validateContent,
       selectFormSchema
     );
@@ -598,10 +603,6 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
     );
   }
 
-  const safeResponses =
-    currentRoundResponses !== undefined
-      ? toSafeMap<InputResponse>(currentRoundResponses)
-      : undefined;
   const params = buildRetryParams(state, safeResponses);
 
   const raw = await sender({ method: state.method, params }, { opId: state.opId, round: state.round, signal });
