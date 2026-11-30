@@ -212,10 +212,24 @@ function emitMethods(protocol: Protocol): string[] {
       const hint = `${className}${pascal(member)}${pascal(key)}`;
       const annotation = typeOf(prop, hint);
       const coerceInto = modelsOf(prop, hint);
-      const accepts = coerceInto.length ? `${annotation} | Mapping[str, Any]` : annotation;
+      // A list of models takes mappings too, and each item is coerced.
+      const itemModels =
+        prop.type === "array" && prop.items ? modelsOf(prop.items, `${hint}Item`) : [];
+      const accepts = coerceInto.length
+        ? `${annotation} | Mapping[str, Any]`
+        : itemModels.length
+          ? `Sequence[${typeOf(prop.items as Schema, `${hint}Item`)} | Mapping[str, Any]]`
+          : annotation;
       const arg = pyName(key);
       args.push(required.has(key) ? `${arg}: ${accepts}` : `${arg}: ${accepts} | None = None`);
-      const value = coerceInto.length ? `coerce(${arg}, (${coerceInto.join(", ")},))` : arg;
+      const coerceItems = `[coerce(item, (${itemModels.join(", ")},)) for item in ${arg}]`;
+      const value = coerceInto.length
+        ? `coerce(${arg}, (${coerceInto.join(", ")},))`
+        : itemModels.length
+          ? required.has(key)
+            ? coerceItems
+            : `None if ${arg} is None else ${coerceItems}`
+          : arg;
       body.push(`            ${JSON.stringify(key)}: ${value},`);
     }
     if (className === "functions") {
@@ -265,7 +279,7 @@ export function generate(protocol: Protocol): string {
     "# ruff: noqa: E501",
     "from __future__ import annotations",
     "",
-    "from collections.abc import Callable, Mapping",
+    "from collections.abc import Callable, Mapping, Sequence",
     "from typing import Any, Literal",
     "",
     "from pydantic import BaseModel, ConfigDict, Field",

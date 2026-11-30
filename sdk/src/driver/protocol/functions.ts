@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MODEL_REASONING_EFFORTS } from "../../host-config/model-selection.js";
 import type { SupportedReasoningEffortsInput } from "../../host-config/reasoning-effort.js";
 import { HARNESS_IDS } from "../../host-config/types.js";
+import type { EvalMatchOptions } from "../../matchers.js";
 import type { createCustomProvider } from "../../model-factory.js";
 import { type Expect, type KeysCovered } from "./common.js";
 
@@ -53,7 +54,52 @@ type _SupportedEffortsKeys = Expect<
   >
 >;
 
+export const matchOptions = z
+  .object({
+    toolCallOrder: z.enum(["ignore", "strict", "superset"]).optional(),
+    maxExtraToolCalls: z.number().int().min(0).nullable().optional(),
+    allowExtraToolCalls: z.boolean().optional(),
+    argumentMatching: z.enum(["exact", "partial", "ignore"]).optional(),
+  })
+  .strict()
+  .meta({ id: "EvalMatchOptions" });
+
+type _MatchOptionKeys = Expect<
+  KeysCovered<z.infer<typeof matchOptions>, EvalMatchOptions, never>
+>;
+
+const evalToolCall = z
+  .looseObject({
+    toolName: z.string(),
+    arguments: z.record(z.string(), z.unknown()).optional(),
+    failed: z.boolean().optional(),
+  })
+  .meta({ id: "EvalToolCall" });
+
 export const functionMethods = {
+  "functions.evaluateToolCalls": {
+    params: z
+      .object({
+        expected: z.array(evalToolCall),
+        actual: z.array(evalToolCall),
+        options: matchOptions
+          .extend({ isNegativeTest: z.boolean().optional() })
+          .meta({ id: "EvaluateToolCallsOptions" })
+          .optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
+  "functions.resolveMatchOptions": {
+    params: z
+      .object({
+        suite: matchOptions.optional(),
+        testCase: matchOptions.optional(),
+        runOverride: matchOptions.optional(),
+      })
+      .strict(),
+    result: z.unknown(),
+  },
   "functions.parseLLMString": {
     params: z
       .object({
@@ -87,4 +133,8 @@ export const functionMethods = {
   },
 } as const;
 
-export type FunctionDriftChecks = [_CustomProviderKeys, _SupportedEffortsKeys];
+export type FunctionDriftChecks = [
+  _CustomProviderKeys,
+  _SupportedEffortsKeys,
+  _MatchOptionKeys,
+];

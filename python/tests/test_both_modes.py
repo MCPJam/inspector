@@ -215,6 +215,23 @@ async def test_engine_functions(api: Api) -> None:
     assert await api.call(api.ns.release_mcpjam_model_leases) is None
 
 
+async def test_evaluate_tool_calls_explains_a_mismatch(api: Api) -> None:
+    actual = [mcpjam.ToolCall.model_validate({"toolName": "createTask", "arguments": {"priority": "low"}})]
+    result = await api.call(
+        api.ns.evaluate_tool_calls,
+        [{"tool_name": "createTask", "arguments": {"priority": "high"}}, {"tool_name": "notify"}],
+        actual,
+        {"argument_matching": "exact"},
+    )
+    assert result["passed"] is False
+    assert [call["toolName"] for call in result["missing"]] == ["notify"]
+    assert result["argumentMismatches"][0]["toolName"] == "createTask"
+    resolved = await api.call(
+        api.ns.resolve_match_options, {"allow_extra_tool_calls": False}, {"argument_matching": "exact"}
+    )
+    assert resolved["argumentMatching"] == "exact" and resolved["toolCallOrder"] == "ignore"
+
+
 def public(cls: type) -> set[str]:
     """Public names, plus the iteration protocol when a class defines it."""
     dunders = {name for name in ("__iter__", "__len__") if getattr(cls, name, None) is not getattr(object, name, None)}

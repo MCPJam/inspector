@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal
 
 from .._api import EvalExecutionContext as AsyncEvalExecutionContext
@@ -16,10 +16,13 @@ from .._api import ToolList as AsyncToolList
 from .._api import ServerConfig
 from .._generated.protocol import (
     CustomProviderInput,
+    EvalMatchOptions,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
     EvalTestRunOptions,
+    EvalToolCall,
+    EvaluateToolCallsOptions,
     HostRunnerConfig,
     HostRunnerOptions,
     LatencyBreakdown,
@@ -36,9 +39,11 @@ from .._generated.protocol import (
     ToolCall,
 )
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
+from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
 from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
 from .._generated.protocol import release_mcpjam_model_leases as _async_release_mcpjam_model_leases
+from .._generated.protocol import resolve_match_options as _async_resolve_match_options
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
@@ -335,6 +340,15 @@ def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> A
     return default_driver_sync().block_on(_async_create_custom_provider(config))
 
 
+def evaluate_tool_calls(
+    expected: Sequence[EvalToolCall | Mapping[str, Any]],
+    actual: Sequence[EvalToolCall | Mapping[str, Any]],
+    options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None,
+) -> Any:
+    """Calls ``functions.evaluateToolCalls`` on the driver."""
+    return default_driver_sync().block_on(_async_evaluate_tool_calls(expected, actual, options))
+
+
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
     return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
@@ -352,6 +366,15 @@ def release_mcpjam_model_leases() -> Any:
     return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
 
 
+def resolve_match_options(
+    suite: EvalMatchOptions | Mapping[str, Any] | None = None,
+    test_case: EvalMatchOptions | Mapping[str, Any] | None = None,
+    run_override: EvalMatchOptions | Mapping[str, Any] | None = None,
+) -> Any:
+    """Calls ``functions.resolveMatchOptions`` on the driver."""
+    return default_driver_sync().block_on(_async_resolve_match_options(suite, test_case, run_override))
+
+
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
     return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
@@ -367,8 +390,10 @@ __all__ = [
     "PromptResult",
     "ToolList",
     "create_custom_provider",
+    "evaluate_tool_calls",
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "resolve_match_options",
     "supported_reasoning_efforts",
 ]
