@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
+import { PLATFORM_FEATURE_KEYS } from "@mcpjam/sdk/platform";
 
 /**
  * Tool approval on `POST /api/web/chat-v2`, end to end (MJ-008).
@@ -70,6 +71,7 @@ vi.mock("@mcpjam/sdk", async () => {
       return {
         disconnectAllServers: vi.fn(),
         hasServer: (id: string) => id === "server-1",
+        getInitializationInfo: vi.fn(() => undefined),
         setPerRequestLogLevel: vi.fn(),
         onLogMessage: vi.fn(),
         listTools: vi.fn().mockResolvedValue({ tools: [] }),
@@ -383,7 +385,16 @@ function savedProjectConfig(config: Record<string, unknown> | null) {
       }
       if (name === "hostConfigsV2:getProjectDefault") return config;
       if (name === "projects:getProjectCapabilities") {
-        return { projectRole: "admin" };
+        return { projectRole: "admin", organizationId: "org-1" };
+      }
+      // The project's organization has every beta, so the workspace tools a
+      // beta owns are offered and the approval rules can be read off them.
+      if (name === "featureAvailability:getMyFeatures") {
+        return {
+          organizations: [
+            { organizationId: "org-1", enabled: [...PLATFORM_FEATURE_KEYS] },
+          ],
+        };
       }
       throw new Error(`Unexpected Convex query: ${ref}`);
     },

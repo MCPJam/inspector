@@ -120,13 +120,13 @@ declare global {
       ) => Promise<HostPageRenderResult>;
       dismissWidget: (widgetId: string) => boolean;
       isBlank: (widgetId: string) => boolean;
-      updatePresentation: (value: HarnessPresentation) => void;
+      updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
     };
   }
 }
 
 let workspacePanel: HTMLElement | undefined;
-let workspaceUpdate: ((presentation?: HarnessPresentation) => void) | undefined;
+let workspaceUpdate: ((presentation?: HarnessPresentation, controlsOnly?: boolean) => void) | undefined;
 let workspaceOpenApp: typeof workspaceUpdate;
 function ensureRoot(): HTMLElement {
   if (workspacePanel?.isConnected) return workspacePanel;
@@ -362,8 +362,9 @@ window.__mcpjamHarness = {
   renderWidget,
   dismissWidget,
   isBlank,
-  updatePresentation: (value) => {
-    workspaceUpdate?.(value);
+  updatePresentation: (value, controlsOnly) => {
+    if (controlsOnly) document.documentElement.classList.toggle("dark", value.theme === "dark");
+    workspaceUpdate?.(value, controlsOnly);
     for (const widget of activeWidgets.values())
       widget.updatePresentation(value);
   },
