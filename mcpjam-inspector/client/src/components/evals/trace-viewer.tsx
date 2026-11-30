@@ -11,7 +11,7 @@ import {
   type ComponentProps,
 } from "react";
 import type { ContentBlock } from "@modelcontextprotocol/client";
-import { Loader2, Minus, Plus, Code2, Columns2 } from "lucide-react";
+import { Loader2, Minus, Plus } from "lucide-react";
 import { StickToBottom } from "use-stick-to-bottom";
 import { Button } from "@mcpjam/design-system/button";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -25,7 +25,6 @@ import type {
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
-import { JsonEditor } from "@/components/ui/json-editor";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
 import { HostStyledShell } from "@/components/chat-v2/host-styled-shell";
 import type { HostSnapshot } from "@/lib/host-snapshot";
@@ -60,8 +59,8 @@ import { buildFrozenScreenshotOverrides } from "./frozen-screenshot-overrides";
 import { buildAppToolInvocationsFromBrowserSteps } from "./widget-tool-calls-to-app-invocations";
 import type { TestStep } from "@/shared/steps";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
-import { ToolCallsDiffView } from "./tool-calls-diff-view";
 import { RefusedToolCalls } from "./refused-tool-calls";
+import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import {
@@ -464,9 +463,6 @@ export function TraceViewer({
   const [viewMode, setViewMode] = useState<
     "timeline" | "chat" | "raw" | "tools" | "browser" | "steps"
   >("chat");
-  const [toolsCompareLayout, setToolsCompareLayout] = useState<"diff" | "json">(
-    "diff"
-  );
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("all");
   const [expandedPromptIds, setExpandedPromptIds] = useState<Set<string>>(
     () => new Set()
@@ -799,41 +795,6 @@ export function TraceViewer({
     effectiveViewMode === "browser" ||
     (effectiveViewMode === "tools" && hasEvalToolCalls);
   const flatToolbar = compactChrome && flexFillChrome;
-
-  const toolsCompareLayoutToggle = (
-    <div className="flex items-center gap-1 rounded-md border border-border/40 bg-background p-0.5">
-      <button
-        type="button"
-        onClick={() => setToolsCompareLayout("diff")}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors",
-          toolsCompareLayout === "diff"
-            ? "bg-primary/10 font-medium text-foreground"
-            : "text-muted-foreground hover:text-foreground"
-        )}
-        title="Structured diff view"
-        data-testid="trace-viewer-tools-layout-diff"
-      >
-        <Columns2 className="size-3" aria-hidden />
-        Diff
-      </button>
-      <button
-        type="button"
-        onClick={() => setToolsCompareLayout("json")}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors",
-          toolsCompareLayout === "json"
-            ? "bg-primary/10 font-medium text-foreground"
-            : "text-muted-foreground hover:text-foreground"
-        )}
-        title="Raw JSON view"
-        data-testid="trace-viewer-tools-layout-json"
-      >
-        <Code2 className="size-3" aria-hidden />
-        JSON
-      </button>
-    </div>
-  );
 
   const content = (
     <div
@@ -1216,83 +1177,17 @@ export function TraceViewer({
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
             data-testid="trace-viewer-tools-compare"
           >
-            {toolsCompareLayout === "diff" ? (
-              <ToolCallsDiffView
-                expected={expectedToolCalls}
-                actual={gradedActualToolCalls}
-                isLoading={isLoading}
-                headerTrailing={toolsCompareLayoutToggle}
-                refused={refusedToolCalls}
-              />
-            ) : (
-              <>
-                <div className="flex shrink-0 items-center justify-end">
-                  {toolsCompareLayoutToggle}
-                </div>
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:flex-row">
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md border border-border/40 bg-muted/10 p-3">
-                    <div className="shrink-0 text-xs font-medium uppercase text-muted-foreground">
-                      Expected
-                    </div>
-                    {expectedToolCalls.length === 0 ? (
-                      <div className="text-xs italic text-muted-foreground">
-                        No expected tool calls
-                      </div>
-                    ) : (
-                      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-border/30 bg-background/50">
-                        <JsonEditor
-                          value={expectedToolCalls}
-                          viewOnly
-                          collapsible
-                          defaultExpandDepth={2}
-                          collapseStringsAfterLength={160}
-                          height="100%"
-                          className="min-h-0"
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md border border-border/40 bg-muted/10 p-3">
-                    <div className="flex shrink-0 items-center gap-1.5 text-xs font-medium uppercase text-muted-foreground">
-                      Actual
-                      {isLoading ? (
-                        <Loader2
-                          className="h-3 w-3 shrink-0 animate-spin"
-                          aria-hidden
-                          data-testid="trace-viewer-actual-loading"
-                        />
-                      ) : null}
-                    </div>
-                    {actualToolCalls.length === 0 ? (
-                      <div className="text-xs italic text-muted-foreground">
-                        No tool calls made
-                      </div>
-                    ) : (
-                      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-border/30 bg-background/50">
-                        <JsonEditor
-                          value={actualToolCalls.map(
-                            ({ toolName, arguments: args }) => ({
-                              toolName,
-                              arguments: args,
-                            })
-                          )}
-                          viewOnly
-                          collapsible
-                          defaultExpandDepth={2}
-                          collapseStringsAfterLength={160}
-                          height="100%"
-                          className="min-h-0"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <RefusedToolCalls
-                  calls={refusedToolCalls}
-                  className="max-h-[40%] shrink-0 overflow-auto"
-                />
-              </>
-            )}
+            <ToolCallsPayloadInspector
+              expected={expectedToolCalls}
+              actual={gradedActualToolCalls}
+              traceMessages={traceMessages}
+              excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
+              isLoading={isLoading}
+            />
+            <RefusedToolCalls
+              calls={refusedToolCalls}
+              className="max-h-[40%] shrink-0 overflow-auto"
+            />
           </div>
         ) : null}
       </div>

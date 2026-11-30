@@ -610,7 +610,7 @@ describe("TraceViewer", () => {
     expect(screen.queryByTestId("trace-viewer-chat")).not.toBeInTheDocument();
   });
 
-  it("shows Tools tab when eval tool calls are provided and renders compare view", async () => {
+  it("shows the payload inspector in the Tools tab", async () => {
     render(
       <TraceViewer
         trace={simpleTextTrace}
@@ -626,11 +626,12 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Expected")).toBeInTheDocument();
-    expect(screen.getByText("Actual")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Request" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Expectation" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Output" })).toBeInTheDocument();
   });
 
-  it("shows a loading spinner next to Actual in tools compare view when isLoading", () => {
+  it("keeps missing call/output evidence explicit while loading", () => {
     render(
       <TraceViewer
         trace={simpleTextTrace}
@@ -644,47 +645,58 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("trace-viewer-actual-loading"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Call not recorded")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
+    expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
-  it("toggles between diff and JSON layouts in tools compare view", async () => {
+  it("shows output from the stored trace result", () => {
     render(
       <TraceViewer
-        trace={simpleTextTrace}
+        trace={{
+          messages: [
+            {
+              role: "assistant",
+              content: [
+                {
+                  type: "tool-call",
+                  toolCallId: "call-1",
+                  toolName: "read_me",
+                  input: { path: "/stored" },
+                },
+              ],
+            },
+            {
+              role: "tool",
+              content: [
+                {
+                  type: "tool-result",
+                  toolCallId: "call-1",
+                  toolName: "read_me",
+                  output: { type: "json", value: { marker: "stored output" } },
+                },
+              ],
+            },
+          ],
+        }}
         estimatedDurationMs={100}
-        expectedToolCalls={[{ toolName: "read_me", arguments: {} }]}
-        actualToolCalls={[{ toolName: "read_me", arguments: {} }]}
+        expectedToolCalls={[{ toolName: "read_me", arguments: { expected: true } }]}
+        actualToolCalls={[{ toolName: "read_me", arguments: { shouldNotBeOutput: true } }]}
         forcedViewMode="tools"
       />,
     );
 
-    expect(
-      screen.getByTestId("trace-viewer-tools-layout-diff"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("All 1 expected tool call matched."),
-    ).toBeInTheDocument();
-    expect(screen.queryAllByTestId("json-editor")).toHaveLength(0);
-
-    fireEvent.click(screen.getByTestId("trace-viewer-tools-layout-json"));
-    expect(screen.getAllByTestId("json-editor")).toHaveLength(2);
-
-    fireEvent.click(screen.getByTestId("trace-viewer-tools-layout-diff"));
-    expect(
-      screen.getByText("All 1 expected tool call matched."),
-    ).toBeInTheDocument();
-    expect(screen.queryAllByTestId("json-editor")).toHaveLength(0);
+    const card = screen.getByTestId("tool-call-payload-card");
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Output" }));
+    expect(within(card).getByTestId("json-editor")).toHaveTextContent(
+      "stored output",
+    );
+    expect(within(card).getByTestId("json-editor")).not.toHaveTextContent(
+      "shouldNotBeOutput",
+    );
   });
 
-  it("renders paired diff rows regardless of source object key order", async () => {
-    // Tools mode now renders expected/actual via the structured
-    // ToolCallsDiffView (one row per pair) instead of raw JsonEditor
-    // panels — so the historical "arguments-before-toolName" hazard
-    // can't surface visually. This test pins that the row still
-    // renders correctly when the actual entry was produced with
-    // alphabetical key order (arguments, toolName).
+  it("uses actual-call arguments only for the Request tab", () => {
     const argsFirstEntry = JSON.parse(
       '{"arguments": {"path": "/x"}, "toolName": "read_me"}',
     ) as { toolName: string; arguments: Record<string, unknown> };
@@ -704,8 +716,11 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    // Tool name appears as a row label (paired-row contains both sides).
     expect(screen.getAllByText("read_me").length).toBeGreaterThan(0);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Request" }));
+    expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
+    expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
   describe("refused calls in the Tools tab", () => {
@@ -775,10 +790,7 @@ describe("TraceViewer", () => {
         />,
       );
 
-      expect(
-        screen.getByText("All 1 expected tool call matched."),
-      ).toBeInTheDocument();
-      expect(screen.getAllByText("match")).toHaveLength(1);
+      expect(screen.getByTestId("tool-call-payload-card")).toBeInTheDocument();
       const refused = screen.getByTestId("refused-tool-call");
       expect(
         within(refused).getByText("Refused by client"),
@@ -786,10 +798,9 @@ describe("TraceViewer", () => {
       fireEvent.click(within(refused).getByRole("button"));
       expect(within(refused).getByText(reason)).toBeInTheDocument();
 
-      // The JSON layout keeps the graded lists as they were and lists the
-      // refusal beneath them.
-      fireEvent.click(screen.getByTestId("trace-viewer-tools-layout-json"));
-      expect(screen.getAllByTestId("json-editor")).toHaveLength(2);
+      const retry = screen.getByTestId("tool-call-payload-card");
+      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Output" }));
+      expect(within(retry).getByTestId("json-editor")).toHaveTextContent("shipped");
       expect(screen.getByTestId("refused-tool-calls")).toBeInTheDocument();
     });
 
@@ -804,9 +815,7 @@ describe("TraceViewer", () => {
         />,
       );
 
-      expect(
-        screen.getByText("All 1 expected tool call matched."),
-      ).toBeInTheDocument();
+      expect(screen.getByTestId("tool-call-payload-card")).toBeInTheDocument();
       expect(
         screen.queryByTestId("refused-tool-calls"),
       ).not.toBeInTheDocument();
