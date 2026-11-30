@@ -55,7 +55,8 @@ function draft(overrides: Partial<NewSwarmFlowDraft> = {}): NewSwarmFlowDraft {
     launch: {
       flowId: "flow-1",
       swarmId: null,
-      runGroupId: null,
+      swarmRunId: null,
+      launchAttempt: 0,
       targets: null,
       environmentKey: "castles|env-1",
     },
@@ -183,7 +184,8 @@ describe("new swarm flow draft", () => {
         launch: {
           flowId: "flow-1",
           swarmId: "swarm-1",
-          runGroupId: "wave-1",
+          swarmRunId: "sr_1",
+          launchAttempt: 2,
           targets: [
             {
               journeyId: "journey-1",
@@ -202,10 +204,30 @@ describe("new swarm flow draft", () => {
     expect(restored?.launch).toMatchObject({
       flowId: "flow-1",
       swarmId: "swarm-1",
-      runGroupId: "wave-1",
+      swarmRunId: "sr_1",
+      launchAttempt: 2,
       environmentKey: "castles|env-1",
     });
     expect(restored?.launch.targets).toHaveLength(1);
+  });
+
+  it("restores a draft written before the server launch, with no swarm run to show", () => {
+    const { swarmRunId: _swarmRunId, launchAttempt: _attempt, ...older } =
+      draft().launch;
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        projectId: "proj-1",
+        draft: { ...draft(), launch: { ...older, runGroupId: "wave-1" } },
+      }),
+    );
+
+    const restored = readNewSwarmFlowDraft("proj-1");
+    expect(restored?.launch.flowId).toBe("flow-1");
+    expect(restored?.launch.swarmRunId).toBeNull();
+    expect(restored?.launch.launchAttempt).toBe(0);
   });
 
   it("does not resume another project's flow", () => {

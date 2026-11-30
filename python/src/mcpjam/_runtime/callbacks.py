@@ -83,10 +83,6 @@ class CallbackRegistry:
             for callback_id in self._owned.pop(owner, set()):
                 self._entries.pop(callback_id, None)
 
-    def release(self, ref: dict[str, str]) -> None:
-        with self._lock:
-            self._entries.pop(ref["$callback"], None)
-
     async def invoke(self, callback_id: str, args: list[Any], cause: Origin | None) -> Any:
         """Runs a callback for the driver. Called on the driver's loop."""
         entry = self._entries.get(callback_id)

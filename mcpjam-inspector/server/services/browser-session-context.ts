@@ -1,3 +1,4 @@
+import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
@@ -415,6 +416,7 @@ export interface BrowserSessionContext {
    * from the shared finalize step.
    */
   collectVideo(): Promise<Buffer | null>;
+  performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void>;
   /** Tear down the harness (and Chromium, if launched). Always call. */
   dispose(): Promise<void>;
 }
@@ -445,6 +447,11 @@ export async function createBrowserSessionContext(
     (computerUseVersion !== null ||
       (await modelSupportsComputerUse(params.model)));
 
+  // Keep the decision document separate from every app iframe. Saved form
+  // values and approval gestures belong to the iteration, not the widget.
+  let controlHarness: McpAppBrowserHarness | undefined;
+  let controlTail = Promise.resolve();
+  let disposed = false;
   const widgetHarnessRef: { current: McpAppBrowserHarness | null } = {
     current: null,
   };
@@ -1229,8 +1236,28 @@ export async function createBrowserSessionContext(
     async collectVideo(): Promise<Buffer | null> {
       return (await widgetHarnessRef.current?.collectVideo()) ?? null;
     },
+    performClientAction(action, signal) {
+      const pending = controlTail.then(async () => {
+        signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        controlHarness ??= new McpAppBrowserHarness({
+          getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
+          callTool: async () => {
+            throw new Error("The client decision page has no widget tools.");
+          },
+          readResource: async () => {
+            throw new Error("The client decision page has no widget resources.");
+          },
+        });
+        await controlHarness.performClientAction(action, signal);
+      });
+      // A failed decision must not prevent the next queued request from running.
+      controlTail = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
     async dispose(): Promise<void> {
-      await widgetHarnessRef.current?.dispose();
+      disposed = true;
+      await Promise.all([widgetHarnessRef.current?.dispose(), controlHarness?.dispose()]);
       if (widgetRenderObservations.length > 0) {
         logger.debug(`[${scope}] widget render observations`, {
           count: widgetRenderObservations.length,

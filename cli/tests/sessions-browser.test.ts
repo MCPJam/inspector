@@ -22,10 +22,13 @@ test("browser flags opt in per turn and preserve explicit grant/profile", () => 
   assert.throws(() => browserInput({ browserMode: "invalid" }));
 });
 test("cloud session browser exposes its commands", async () => {
-  const result = await runCli(["cloud", "sessions", "browser", "--help"]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  for (const verb of ["open", "navigate", "observe", "artifact", "close"])
-    assert.match(result.stdout, new RegExp(verb));
+  // The hosted browser is a beta, so help lists these only where the
+  // organization has it; each one still runs and answers --help.
+  for (const verb of ["open", "navigate", "observe", "artifact", "close"]) {
+    const result = await runCli(["cloud", "sessions", "browser", verb, "--help"]);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.match(result.stdout, new RegExp(`browser ${verb}`));
+  }
 });
 
 test("new browser sessions require a caller-owned retry key", async (t) => {
