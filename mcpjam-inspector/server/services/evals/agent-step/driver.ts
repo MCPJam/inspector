@@ -75,6 +75,13 @@ export interface AgentStepResult {
 
 type LoopEnd = Omit<AgentStepResult, "appToolCalls" | "usage">;
 
+/**
+ * How long past the step's deadline an action may take to return. At the
+ * deadline it stops waiting for the app's tool calls, and its click and settle
+ * waits are 4 s and 2 s, so one still out after this has hung.
+ */
+const ACTION_GRACE_MS = 10_000;
+
 /** Settles with `work`, or rejects when `deadline` fires first. */
 function beforeDeadline<T>(work: Promise<T>, deadline: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -110,6 +117,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
   const maxActions = step.maxActions ?? DEFAULT_AGENT_STEP_MAX_ACTIONS;
   const timeoutMs = step.timeoutMs ?? DEFAULT_AGENT_STEP_TIMEOUT_MS;
   const deadline = AbortSignal.timeout(timeoutMs);
+  const actionDeadline = AbortSignal.timeout(timeoutMs + ACTION_GRACE_MS);
   const outOfTime: LoopEnd = {
     failure: `The agent step ran out of time after ${timeoutMs / 1000} s without finishing its instruction.`,
   };
@@ -139,12 +147,12 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
     });
 
   const act = async (action: Extract<AgentAction, { target: number }>, control: Parameters<AgentStepBrowser["clickPersonaAppControl"]>[0]) => {
-    if (action.action === "click") return browser.clickPersonaAppControl(control);
+    if (action.action === "click") return browser.clickPersonaAppControl(control, deadline);
     const text = substituteSecrets(action.text, secrets.values);
     if (text === null) {
       return { ok: false, reason: "it names a secret your instruction does not" } satisfies WidgetStepOutcome;
     }
-    return browser.typeInAppControl(control, text, action.text);
+    return browser.typeInAppControl(control, text, action.text, deadline);
   };
 
   const loop = async (): Promise<LoopEnd> => {
@@ -198,9 +206,10 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       }
       let outcome: WidgetStepOutcome;
       try {
+        // Past the deadline the action still returns the app tool calls it made.
         outcome = await beforeDeadline(
           act(action, control).catch((error: unknown) => ({ ok: false, reason: errorText(error) })),
-          deadline,
+          actionDeadline,
         );
       } catch {
         // Only the deadline rejects here: an action's own error is its outcome.
@@ -211,6 +220,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       history.push(`${verb} ${describeControl(control)}: ${done}`);
       trace(`Agent step ${verb} ${describeControl(control)}`, outcome.ok, startMs, reply.usage);
       if (outcome.traceNote) trace(outcome.traceNote, true, run.now());
+      if (deadline.aborted) return outOfTime;
       if (await run.afterAction?.()) return { stopped: true };
     }
   };

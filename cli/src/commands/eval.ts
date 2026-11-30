@@ -184,6 +184,7 @@ import {
   policyNeedsIterations,
   importEvidenceBlocksGate,
   importIneligibleReport,
+  iterationsToCountLeftRecording,
   reportForRun,
   suiteGateLeftRecording,
   type EvalGateOptions,
@@ -1882,6 +1883,18 @@ async function runEvalGate(
           };
         }
 
+        // The report counts the iterations that left the recording from any
+        // walk it is given, whatever the policy. A legacy run has no verdict
+        // summary to count them, so it gets a walk here, and the decision
+        // summary below is assembled from that same walk.
+        if (!iterations && iterationError === undefined) {
+          iterations = await iterationsToCountLeftRecording(
+            client,
+            signal,
+            project.id,
+            run
+          );
+        }
         // Assembled from the walk this gate already paid for, through the
         // canonical assembler. The gate's own verdict is untouched: this
         // EXPLAINS the run, it does not re-decide it, and the summary's verdict
@@ -1925,11 +1938,7 @@ async function runEvalGate(
                 },
               ],
             }
-          : reportForRun(
-              run,
-              policyNeedsIterations(policy) ? iterations : undefined,
-              policy
-            );
+          : reportForRun(run, iterations, policy);
 
         // A failed fetch is never "complete", whether or not a report was
         // requested — `!needsReport` is a default for the "nobody asked"

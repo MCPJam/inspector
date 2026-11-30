@@ -2584,6 +2584,11 @@ function hasExplicitModelApiKeys(
   return Boolean(modelApiKeys && Object.keys(modelApiKeys).length > 0);
 }
 
+/** The replies the iteration's connection answers with, or the case's own. */
+function caseInputAnswers(test: EvalTestCase, manager: MCPClientManager): readonly InputAnswer[] | undefined {
+  return inputAnswerResolverOf(manager)?.answers ?? test.inputAnswers;
+}
+
 function resolveOrgTargetForEval(
   test: EvalTestCase,
   explicitTarget?: ResolveOrgModelConfigTarget,
@@ -5071,6 +5076,8 @@ const runLocalIteration = async ({
   suiteHostConfig,
   harnessRuntimeVenue,
   environment,
+  projectEnvironmentId,
+  orgModelConfigTarget,
   convexAuthToken,
   pinnedSkillSource,
   toolPolicy,
@@ -5873,11 +5880,18 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
       handlers: stepHandlers,
+      projectSecrets: projectSecretsFor({
+        bearer: () => bearerNow(convexAuthToken),
+        ...(projectTarget && "projectId" in projectTarget ? { projectId: projectTarget.projectId } : {}),
+        ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
+      }),
+      inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => acc.capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
@@ -5920,6 +5934,11 @@ const runLocalIteration = async ({
       throw abortSignal?.reason;
     }
     if (acc.timeout) iterationMetadataBase.timeout = acc.timeout;
+    // A case that couldn't start (a secret it can't fill) ran no step to say so.
+    if (stepOutcome.setupFailure && !acc.iterationError) {
+      acc.iterationError = stepOutcome.iterationError;
+      acc.pinnedSetupFailure = true;
+    }
     if (stepOutcome.cancelled || localIsAborted()) {
       return await returnLocalCancelled();
     }
@@ -7804,12 +7823,13 @@ const runHostedIterationWithBrowser = async (
       state: stepState,
       browser,
       handlers: hostedHandlers,
-      // Read the way the readiness sign-in reads them: by name, at the step.
-      agentSecrets: projectSecretsFor({
+      // Read the way the readiness sign-in reads them: by name, before the steps.
+      projectSecrets: projectSecretsFor({
         bearer: () => bearerNow(convexAuthToken),
         ...(builtInTarget && "projectId" in builtInTarget ? { projectId: builtInTarget.projectId } : {}),
         ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
       }),
+      inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),

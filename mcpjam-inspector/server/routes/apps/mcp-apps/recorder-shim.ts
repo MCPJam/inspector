@@ -45,7 +45,10 @@ export interface ReplayStepResult {
  * recorded locator resolves to the same element in the headless harness at run
  * time. Self-contained: all helpers are inlined for `.toString()` serialization.
  */
-export function generateLocator(el: Element): ElementLocator {
+export function generateLocator(
+  el: Element,
+  avoid?: (text: string) => boolean
+): ElementLocator {
   const text = (s: string | null | undefined): string =>
     (s ?? "").replace(/\s+/g, " ").trim();
   // CSS.escape is present in real browsers (the guest); fall back for older
@@ -113,8 +116,11 @@ export function generateLocator(el: Element): ElementLocator {
     return text(node.textContent);
   };
   const role = el.getAttribute("role") || implicitRole(el);
-  if (role) {
-    const name = accessibleName(el);
+  const roleName = role ? accessibleName(el) : "";
+  // A name or text that would carry a secret out of the app (`avoid`) is never
+  // used: the element is located by its CSS path instead.
+  if (role && !(roleName && avoid?.(roleName))) {
+    const name = roleName;
     const candidate: ElementLocator = {
       role: { role, ...(name ? { name } : {}) },
     };
@@ -127,7 +133,7 @@ export function generateLocator(el: Element): ElementLocator {
   // 3) Visible text — accepted only when it round-trips to this exact element
   // (ambiguous/duplicate text falls through to the unique CSS path).
   const visible = text(el.textContent);
-  if (visible && visible.length <= 80) {
+  if (visible && visible.length <= 80 && !avoid?.(visible)) {
     const candidate: ElementLocator = { text: visible };
     if (roundTripsTo(candidate)) return candidate;
   }
@@ -168,19 +174,36 @@ export function generateLocator(el: Element): ElementLocator {
 /**
  * Map a DOM event to a scripted step, or null if it's not a recordable action.
  *
- * Typing becomes `{{secret:?}}` when the field is a password, or its name, id,
- * autocomplete, label or placeholder reads as a secret, or the value is shaped
- * like one, by the log scrubber's rules (`secrets`). The check runs here, in
- * the app's iframe, so the value itself is never posted out.
+ * Typing becomes `{{secret:?}}` when the field is a password, or the value is
+ * shaped like a secret, or any of these reads as a secret by the log
+ * scrubber's key rules (`secrets`): the field's name, id, autocomplete,
+ * aria-label or placeholder, the text of a `<label for>` naming its id or of a
+ * `<label>` wrapping it, or the text of the elements its `aria-labelledby`
+ * names. The check runs here, in the app's iframe, so the value itself is
+ * never posted out.
+ *
+ * A locator never carries a secret either: a role name or visible text shaped
+ * like one, or holding a value this recording already kept back (`keptBack`,
+ * which the caller keeps for the whole recording and which never leaves the
+ * iframe), falls back to the element's CSS path. That covers a field
+ * pre-filled with a key and an app that shows a typed value on a button.
  */
 export function eventToStep(
   event: Event,
-  secrets?: SecretShapeRules
+  secrets?: SecretShapeRules,
+  keptBack: string[] = []
 ): ScriptedStep | null {
   const target = event.target as Element | null;
   if (!target || target.nodeType !== 1) return null;
+  const shaped = (s: string): boolean =>
+    (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+      new RegExp(source, flags).test(s)
+    );
+  // Short values are left out: a one-digit answer would match most text.
+  const avoid = (s: string): boolean =>
+    shaped(s) || keptBack.some((value) => value.length >= 4 && s.includes(value));
   if (event.type === "click") {
-    return { kind: "click", target: generateLocator(target) };
+    return { kind: "click", target: generateLocator(target, avoid) };
   }
   if (event.type !== "change") return null;
   const tag = target.tagName.toLowerCase();
@@ -192,10 +215,8 @@ export function eventToStep(
   ].includes(inputType);
   if (tag !== "textarea" && (tag !== "input" || untyped)) return null;
   const value = (target as HTMLInputElement | HTMLTextAreaElement).value;
-  const secretKey = (attr: string): boolean => {
-    const key = (target.getAttribute(attr) || "")
-      .toLowerCase()
-      .replace(/[-_\s]/g, "");
+  const readsAsSecretKey = (raw: string): boolean => {
+    const key = raw.slice(0, 200).toLowerCase().replace(/[-_\s]/g, "");
     return (
       !!key &&
       !!secrets &&
@@ -204,15 +225,31 @@ export function eventToStep(
         secrets.keySubstrings.some((word) => key.includes(word)))
     );
   };
+  const doc = target.ownerDocument;
+  const id = target.getAttribute("id");
+  const labels = [
+    ...(id
+      ? Array.from(doc.querySelectorAll("label")).filter(
+          (label) => label.getAttribute("for") === id
+        )
+      : []),
+    ...(target.closest("label") ? [target.closest("label")!] : []),
+    ...(target.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((ref) => doc.getElementById(ref)),
+  ].map((node) => node?.textContent || "");
   const secret =
     inputType === "password" ||
-    ["name", "id", "autocomplete", "aria-label", "placeholder"].some(secretKey) ||
-    (secrets?.valueShapes ?? []).some(({ source, flags }) =>
-      new RegExp(source, flags).test(value)
-    );
+    ["name", "id", "autocomplete", "aria-label", "placeholder"].some((attr) =>
+      readsAsSecretKey(target.getAttribute(attr) || "")
+    ) ||
+    labels.some(readsAsSecretKey) ||
+    shaped(value);
+  if (secret && value) keptBack.push(value);
   return {
     kind: "type",
-    target: generateLocator(target),
+    target: generateLocator(target, avoid),
     text: secret ? "{{secret:?}}" : value,
   };
 }
@@ -224,18 +261,24 @@ export function eventToStep(
  * matches against in replay and in the headless run; `innerText` adds line
  * breaks between blocks that the check would then fail to find. Capped at the
  * check's text limit, which also bounds a click on a large container. Text
- * with a secret's shape (`secrets`) stays in the app, as typed secrets do.
+ * with a secret's shape (`secrets`), or holding a value this recording kept
+ * back (`keptBack`), stays in the app, as typed secrets do.
  * Self-contained for `.toString()` serialization.
  */
 export function clickedText(
   el: Element,
   maxChars: number,
-  secrets?: SecretShapeRules
+  secrets?: SecretShapeRules,
+  keptBack: readonly string[] = []
 ): string {
   const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
-  const secret = (secrets?.valueShapes ?? []).some(({ source, flags }) =>
-    new RegExp(source, flags).test(text)
-  );
+  const secret =
+    (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+      new RegExp(source, flags).test(text)
+    ) ||
+    // An app that echoes a value typed into a secret field, as a locator
+    // would carry it out.
+    keptBack.some((value) => value.length >= 4 && text.includes(value));
   return secret ? "" : text.slice(0, maxChars).trim();
 }
 
@@ -516,6 +559,8 @@ function recorderBootstrap(
   // These names are resolved from the serialized IIFE scope (see RECORDER_SHIM_JS).
   const toStep = eventToStep;
   const textOf = clickedText;
+  // Values kept back as secrets in this recording; they never leave the iframe.
+  const keptBack: string[] = [];
   const replayStep = runReplayStep;
   const debug = (message: string, details?: unknown) => {
     try {
@@ -534,7 +579,7 @@ function recorderBootstrap(
     }
   };
   const handler = (event: Event) => {
-    const step = toStep(event, secrets);
+    const step = toStep(event, secrets, keptBack);
     if (step) {
       debug("step", {
         type: event.type,
@@ -544,7 +589,7 @@ function recorderBootstrap(
       // step is what gets saved, and the text only seeds a check's field.
       const elementText =
         step.kind === "click"
-          ? textOf(event.target as Element, maxTextChars, secrets)
+          ? textOf(event.target as Element, maxTextChars, secrets, keptBack)
           : "";
       post(
         elementText

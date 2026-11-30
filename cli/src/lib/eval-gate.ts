@@ -272,6 +272,26 @@ export function reportForRun(
   return evaluateGates(gateInputFromPlatformRun(run, iterations), policy);
 }
 
+/**
+ * The iterations a gate walks only to count those that left the recording,
+ * for a run with no verdict summary to count them (a legacy run). Undefined
+ * when the run has one, or when the walk fails: the count is a note, and a
+ * gate that needs no iterations must not turn incomplete for want of it.
+ */
+export async function iterationsToCountLeftRecording(
+  client: Pick<PlatformApiClient, "listEvalRunIterations">,
+  signal: AbortSignal,
+  projectId: string,
+  run: PlatformEvalRun
+): Promise<FetchedIterations | undefined> {
+  if (run.verdictSummary) return undefined;
+  try {
+    return await fetchAllIterations(client, signal, projectId, run.id);
+  } catch {
+    return undefined;
+  }
+}
+
 // ──────────────────────────────── --baseline / --baseline-sha selection ──
 //
 // PRD §18.4: `eval gate` keeps its four-code contract and GAINS `--baseline`.

@@ -32,6 +32,8 @@ export async function executeStepsWithClientControls(
   browser: BrowserSessionContext,
   options: ClientControlOptions,
 ): ReturnType<typeof executeSteps> {
+  // A harness host answers questions through its own proxy, not this runner.
+  if (!options.eligible) params = { ...params, repliesAnsweredElsewhere: true };
   const decisions = options.eligible ? createClientDecisionLog() : undefined;
   if (decisions) params.state.clientDecisionLog = decisions;
   return withClientDecisionLog(decisions, () =>
@@ -71,8 +73,13 @@ async function runWithClientControls(
 ): ReturnType<typeof executeSteps> {
   const hasApprovals = params.steps.some((step) => step.kind === "toolCall" && step.approval);
   const hasModelApprovals = options.toolApprovals !== undefined;
-  if ((!options.eligible && !hasModelApprovals) || !await sharedInterfaceEnabled(options.bearer)) {
-    return executeSteps(params);
+  if (!options.eligible && !hasModelApprovals) return executeSteps(params);
+  if (!await sharedInterfaceEnabled(options.bearer)) {
+    // No client interface to show a card on, but the case's rules still
+    // decide its calls: a deny rule must keep its tool from running.
+    return hasModelApprovals
+      ? withCaseToolApprovals(params, undefined, options, decisions, () => executeSteps(params))
+      : executeSteps(params);
   }
   const discoverApps = options.eligible && await sharedInterfaceAppsEnabled(options.bearer);
   try {
@@ -94,49 +101,58 @@ async function runWithClientControls(
     };
   }
   if (!options.hasSavedAnswers && !hasApprovals && !hasModelApprovals) return executeSteps(params);
-  const names = new Map(options.servers.map(({ id, name }) => [id, name]));
   return withQuestionPresenter(
     options.eligible && options.hasSavedAnswers
       ? (request, expected) => browser.performClientAction({
           control: { kind: "question", request }, expected,
         }, options.signal)
       : undefined,
-    () => {
-      try {
-        return withModelToolApprovals({
-          rules: options.toolApprovals,
-          selectedServerIds: options.servers.map(({ id }) => id),
-          serverName: (serverId) => names.get(serverId),
-          requireToolApproval: options.requireToolApproval,
-          browser,
-          onDecision: params.onClientDecision,
-          ...(decisions && { decisions }),
-        }, () => executeSteps({
-          ...params,
-          ...(options.eligible && {
-            onScriptedApproval: async (step, approved) => {
-              await browser.performClientAction({
-                control: {
-                  kind: "approval",
-                  requestId: step.id,
-                  toolName: step.toolName,
-                  input: step.arguments,
-                },
-                expected: approved,
-              }, options.signal);
-              // Recorded once the card took the decision.
-              await params.onScriptedApproval?.(step, approved);
+    () => withCaseToolApprovals(params, browser, options, decisions, () => executeSteps({
+      ...params,
+      ...(options.eligible && {
+        onScriptedApproval: async (step, approved) => {
+          await browser.performClientAction({
+            control: {
+              kind: "approval",
+              requestId: step.id,
+              toolName: step.toolName,
+              input: step.arguments,
             },
-          }),
-        }));
-      } catch (error) {
-        if (!(error instanceof InvalidModelToolApprovalsError)) throw error;
-        return Promise.resolve({
-          state: params.state,
-          iterationError: error.message,
-          setupFailure: false,
-        });
-      }
-    },
+            expected: approved,
+          }, options.signal);
+          // Recorded once the card took the decision.
+          await params.onScriptedApproval?.(step, approved);
+        },
+      }),
+    })),
   );
+}
+
+/** Runs the steps with the case's approval rules deciding the model's calls. */
+function withCaseToolApprovals(
+  params: Parameters<typeof executeSteps>[0],
+  browser: BrowserSessionContext | undefined,
+  options: ClientControlOptions,
+  decisions: ClientDecisionLog | undefined,
+  run: () => ReturnType<typeof executeSteps>,
+): ReturnType<typeof executeSteps> {
+  const names = new Map(options.servers.map(({ id, name }) => [id, name]));
+  try {
+    return withModelToolApprovals({
+      rules: options.toolApprovals,
+      selectedServerIds: options.servers.map(({ id }) => id),
+      serverName: (serverId) => names.get(serverId),
+      requireToolApproval: options.requireToolApproval,
+      browser,
+      onDecision: params.onClientDecision,
+      ...(decisions && { decisions }),
+    }, run);
+  } catch (error) {
+    if (!(error instanceof InvalidModelToolApprovalsError)) throw error;
+    return Promise.resolve({
+      state: params.state,
+      iterationError: error.message,
+      setupFailure: false,
+    });
+  }
 }

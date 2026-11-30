@@ -7,6 +7,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import {
   inputAnswerResult,
   matchInputAnswer,
+  UNNAMED_SECRET,
   type InputAnswer,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -21,6 +22,7 @@ import {
   type HarnessEvidenceTransport,
 } from "../../utils/harness/harness-evidence-client.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
+import { substituteSecrets } from "../../utils/secrets/secret-placeholders.js";
 import { activeAgentStepDecider } from "./agent-step/decisions.js";
 import { currentClientDecisionLog, type ClientDecisionLog } from "./client-decisions.js";
 
@@ -50,6 +52,14 @@ export function withQuestionPresenter<T>(present: PresentQuestion | undefined, r
 }
 
 const resolverScope = new AsyncLocalStorage<InputAnswerResolver | undefined>();
+
+type SecretValues = ReadonlyMap<string, string>;
+const replySecretsScope = new AsyncLocalStorage<SecretValues | undefined>();
+
+/** The project secrets a case's replies name, read before it ran, for the questions asked while `run` runs. */
+export function withReplySecrets<T>(values: SecretValues | undefined, run: () => T): T {
+  return replySecretsScope.run(values, run);
+}
 
 export function withInputAnswerResolverScope<T>(
   resolver: InputAnswerResolver | undefined,
@@ -87,6 +97,25 @@ export interface InputAnswerResolverOptions {
 
 type Reply = ReturnType<typeof inputAnswerResult>;
 
+/**
+ * A saved reply with its `{{secret:NAME}}` values filled in, or `undefined`
+ * when one can't be: unnamed, or not read for this run. A reply that names
+ * none is returned as it is.
+ */
+function withReplySecretValues(reply: Reply, values: SecretValues | undefined): Reply | undefined {
+  const content = reply.content;
+  if (!content || !JSON.stringify(content).includes("{{secret:")) return reply;
+  let unfilled = false;
+  const fill = (text: string) => {
+    const filled = text.includes(UNNAMED_SECRET) ? null : substituteSecrets(text, values ?? new Map());
+    if (filled === null) unfilled = true;
+    return filled ?? text;
+  };
+  const filled = Object.fromEntries(Object.entries(content).map(([field, value]) =>
+    [field, typeof value === "string" ? fill(value) : Array.isArray(value) ? value.map(fill) : value]));
+  return unfilled ? undefined : { ...reply, content: filled };
+}
+
 export function createInputAnswerResolver(
   options: InputAnswerResolverOptions,
 ): InputAnswerResolver {
@@ -94,7 +123,7 @@ export function createInputAnswerResolver(
   let names: Record<string, string> = {};
   const activeCalls = new Map<
     ToolCallScope,
-    { present?: PresentQuestion; decisions?: ClientDecisionLog }
+    { present?: PresentQuestion; decisions?: ClientDecisionLog; secrets?: SecretValues }
   >();
   const nextAnswerIndex = new WeakMap<ToolCallScope, number>();
 
@@ -131,14 +160,21 @@ export function createInputAnswerResolver(
     // A question no saved reply fits goes to the agent step running now, if any.
     const agent = matched || question.mode === "url" ? undefined : activeAgentStepDecider();
     const askedAt = Date.now();
-    const reply = agent
+    // What the run records and shows keeps a secret's placeholder; only the
+    // server is sent its value, and never a placeholder in its place.
+    const saved = inputAnswerResult(matched?.answer);
+    const secrets = (scope && activeCalls.get(scope)?.secrets) ?? replySecretsScope.getStore();
+    const filled = agent ? undefined : withReplySecretValues(saved, secrets);
+    const unfilled = !agent && !filled;
+    const shownReply = agent
       ? await agent.answer({
           ...(question.serverId !== undefined && { serverId: question.serverId }),
           ...(tool !== undefined && { toolName: tool }),
           message: question.message,
           schema: question.schema,
         })
-      : inputAnswerResult(matched?.answer);
+      : unfilled ? inputAnswerResult(undefined) : saved;
+    const reply = filled ?? shownReply;
     const call = scope ? activeCalls.get(scope) : undefined;
     const present = scope ? call?.present : questionPresenterScope.getStore();
     if (present && question.mode !== "url" && question.serverId) {
@@ -151,7 +187,7 @@ export function createInputAnswerResolver(
         message: question.message,
         requestedSchema: question.schema,
         expiresAt: Date.now() + 30_000,
-      }, reply);
+      }, shownReply);
     }
     const exchange: InputExchange = {
       kind: "question",
@@ -159,10 +195,11 @@ export function createInputAnswerResolver(
       ...(tool !== undefined && { tool }),
       message: question.message,
       mode: question.mode ?? "form",
-      action: reply.action,
-      ...(reply.content !== undefined && { content: reply.content }),
+      action: shownReply.action,
+      ...(shownReply.content !== undefined && { content: shownReply.content }),
       ...(matched && { replyIndex: matched.index }),
       ...(agent && { byAgent: true }),
+      ...(unfilled && { note: "declined, its saved reply has a secret this run can't fill in" }),
       ...(!matched && {
         note: question.mode === "url"
           ? "declined, URL questions are unsupported in evals"
@@ -197,6 +234,7 @@ export function createInputAnswerResolver(
       activeCalls.set(scope, {
         present: questionPresenterScope.getStore(),
         decisions: currentClientDecisionLog(),
+        secrets: replySecretsScope.getStore(),
       });
       try {
         return await run();

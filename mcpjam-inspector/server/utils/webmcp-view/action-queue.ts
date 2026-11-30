@@ -1,3 +1,6 @@
+/** How long a queued action may run before it is cut off and its app dismissed. */
+export const VIEW_ACTION_TIMEOUT_MS = 30_000;
+
 /** Serializes actions without letting cancelled work hold the next caller open. */
 export class ViewActionQueue {
   private tail: Promise<void> = Promise.resolve();
@@ -28,7 +31,7 @@ export class ViewActionQueue {
     if (options.signal?.aborted) abort();
     const timer = setTimeout(
       () => controller.abort(new Error("View action timed out")),
-      options.timeoutMs ?? 30000,
+      options.timeoutMs ?? VIEW_ACTION_TIMEOUT_MS,
     );
     let release!: () => void;
     const previous = this.tail;
