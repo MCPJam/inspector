@@ -57,7 +57,9 @@ function cloudCommand(name: string, apiKey?: string): Command {
   const program = new Command().name("mcpjam");
   const cloud = program.command("cloud").option("--api-key <key>");
   if (apiKey) cloud.setOptionValue("apiKey", apiKey);
-  return cloud.command(name);
+  return name
+    .split(" ")
+    .reduce((parent, command) => parent.command(command), cloud);
 }
 
 const realFetch = globalThis.fetch;
@@ -168,6 +170,40 @@ describe("the features cache", () => {
       "written",
     );
     assert.equal(requested.length, 2);
+  });
+
+  test("skips refresh after offline Cloud status and eval validation", async () => {
+    const env = await isolatedEnv();
+    env.MCPJAM_API_KEY = "sk_test_offline_cloud";
+    env.MCPJAM_API_URL = API_URL;
+    const { requested } = stubReport([]);
+
+    assert.equal(
+      await syncFeatureCacheAfter(
+        cloudCommand("status", env.MCPJAM_API_KEY),
+        { env },
+      ),
+      "skipped",
+    );
+    assert.equal(
+      await syncFeatureCacheAfter(
+        cloudCommand("eval validate", env.MCPJAM_API_KEY),
+        { env },
+      ),
+      "skipped",
+    );
+    assert.deepEqual(requested, []);
+
+    const liveValidation = cloudCommand(
+      "eval validate",
+      env.MCPJAM_API_KEY,
+    ).option("--project <id>");
+    liveValidation.setOptionValue("project", "project-1");
+    assert.equal(
+      await syncFeatureCacheAfter(liveValidation, { env }),
+      "written",
+    );
+    assert.deepEqual(requested, ["/api/v1/me/features"]);
   });
 
   test("refreshes a union-only cache with organization and project scope", async () => {

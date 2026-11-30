@@ -229,8 +229,9 @@ export type FeatureCacheSync =
 
 /**
  * Keeps the cache in step with the caller, after a command finishes: removed
- * on `cloud logout`, rewritten on `cloud login`, and refreshed after any
- * other cloud command when an hour old for the same deployment and credential.
+ * on `cloud logout`, rewritten on `cloud login`, and refreshed after
+ * API-backed cloud commands when an hour old for the same deployment and
+ * credential.
  * API keys are represented by a SHA-256 fingerprint. Never fails the command.
  */
 export async function syncFeatureCacheAfter(
@@ -240,6 +241,7 @@ export async function syncFeatureCacheAfter(
   const env = options.env ?? process.env;
   const commandPath = commandPathOf(command);
   if (!commandPath.startsWith("cloud ")) return "skipped";
+  if (commandPath === "cloud status") return "skipped";
   const filePath = featureCachePath(env);
   const now = (options.now ?? Date.now)();
   try {
@@ -249,7 +251,15 @@ export async function syncFeatureCacheAfter(
     }
     // The command's own credential and server flags, so the cache matches
     // the deployment it just talked to.
-    const platformOptions = platformOptionsOf<PlatformOptions>(command);
+    const platformOptions = platformOptionsOf<
+      PlatformOptions & { project?: string }
+    >(command);
+    if (
+      commandPath === "cloud eval validate" &&
+      !platformOptions.project?.trim()
+    ) {
+      return "skipped";
+    }
     const { client, baseUrl, credentialKind } = buildPlatformClient(
       platformOptions,
       { env },
