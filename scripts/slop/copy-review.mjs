@@ -66,6 +66,17 @@ function looksLikeCatalogCopy(text) {
   return /^\p{Lu}/u.test(trimmed) || (/\s/u.test(trimmed) && /\p{L}/u.test(trimmed));
 }
 
+function changedLines(base, path) {
+  const diff = git(["diff", "--no-ext-diff", "--no-textconv", "--unified=0", base, "--", path]);
+  const lines = new Set();
+  for (const [, start, count = "1"] of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    for (let line = Number(start); line < Number(start) + Number(count); line += 1) {
+      lines.add(line);
+    }
+  }
+  return lines;
+}
+
 /** Copy the change added, with the source line each string starts on. */
 export function collectAdded(base) {
   const items = [];
@@ -75,8 +86,11 @@ export function collectAdded(base) {
     if (!existsSync(path)) continue;
     const after = readFileSync(path, "utf8");
     const lines = after.split("\n");
-    const isCopy = isCatalog ? looksLikeCatalogCopy : undefined;
-    for (const { line, text } of addedCopy(readAtBase(base, path), after, isCopy)) {
+    const options = isCatalog ? {
+      isCopy: looksLikeCatalogCopy,
+      changedLines: changedLines(base, path),
+    } : undefined;
+    for (const { line, text } of addedCopy(readAtBase(base, path), after, options)) {
       items.push({ id: items.length + 1, path, line, text, source: lines[line - 1] ?? "" });
     }
   }

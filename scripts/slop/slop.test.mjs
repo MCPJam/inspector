@@ -396,6 +396,14 @@ describe("copy review", () => {
     ["Try again."],
     "save-interrupted",
   ),
+  "test/open": entry(
+    "test/open",
+    "Connection interrupted",
+    "The server stopped before opening.",
+    ["The connection closed."],
+    ["Try again."],
+    "open-interrupted",
+  ),
 };`;
   mkdirSync(join(repo, "mcpjam-inspector/client/src"), { recursive: true });
   mkdirSync(join(repo, "sdk/src/error-describer"), { recursive: true });
@@ -513,6 +521,18 @@ describe("copy review", () => {
     } finally {
       writeFileSync(join(repo, catalog), catalogBefore);
       rmSync(join(repo, policyCatalog));
+    }
+  });
+
+  it("points duplicated catalog copy to the newly edited occurrence", () => {
+    writeFileSync(join(repo, catalog), catalogBefore.replace('"Save interrupted"', '"Connection interrupted"'));
+    try {
+      const edits = inRepo(() => collectAdded("HEAD")).filter(item => item.path === catalog);
+      assert.deepEqual(edits.map(({ line, text }) => [line, text]), [
+        [4, "Connection interrupted"],
+      ]);
+    } finally {
+      writeFileSync(join(repo, catalog), catalogBefore);
     }
   });
 

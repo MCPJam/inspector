@@ -147,16 +147,22 @@ export function extractUiStrings(text, isCopy = looksLikeCopy) {
  * Copy present in `after` and not in `before`, by text. Moving a string
  * within a file or re-indenting its JSX does not count as new copy.
  */
-export function addedCopy(before, after, isCopy) {
+export function addedCopy(before, after, { isCopy, changedLines } = {}) {
   const seen = new Map();
   for (const { text } of extractUiStrings(before, isCopy)) {
     seen.set(text, (seen.get(text) ?? 0) + 1);
   }
+  const afterCopy = extractUiStrings(after, isCopy);
+  // Match existing copy on unchanged lines first so a new duplicate points
+  // to the edited line even when it precedes the original.
+  if (changedLines) {
+    afterCopy.sort((a, b) => Number(changedLines.has(a.line)) - Number(changedLines.has(b.line)));
+  }
   const added = [];
-  for (const item of extractUiStrings(after, isCopy)) {
+  for (const item of afterCopy) {
     const left = seen.get(item.text) ?? 0;
     if (left > 0) seen.set(item.text, left - 1);
     else added.push(item);
   }
-  return added;
+  return changedLines ? added.sort((a, b) => a.line - b.line) : added;
 }
