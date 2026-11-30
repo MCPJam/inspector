@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe, MoreHorizontal } from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
@@ -13,12 +12,21 @@ import { androidBrowserIntentUrl } from "@/shared/in-app-browser";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useInAppBrowserSignInStore } from "@/stores/in-app-browser-sign-in-store";
 
+function MenuChip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex h-7 items-center gap-1.5 rounded-md border bg-background px-2 text-xs font-medium text-foreground">
+      {children}
+    </span>
+  );
+}
+
 export function InAppBrowserSignInDialog() {
   const appName = useInAppBrowserSignInStore((state) => state.appName);
   const answer = useInAppBrowserSignInStore((state) => state.answer);
   const [copied, setCopied] = useState(false);
   const url = globalThis.location.href;
   const intentUrl = androidBrowserIntentUrl(url, navigator.userAgent);
+  const browserName = appName === "this app" ? "this app’s" : `${appName}’s`;
 
   return (
     <Dialog
@@ -30,41 +38,55 @@ export function InAppBrowserSignInDialog() {
         }
       }}
     >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="gap-5 sm:max-w-sm">
+        <DialogHeader className="items-start gap-3 text-left">
+          <span className="flex size-10 items-center justify-center rounded-lg border bg-muted text-foreground">
+            <Globe className="size-5" aria-hidden="true" />
+          </span>
           <DialogTitle>Open in your browser to sign in</DialogTitle>
           <DialogDescription>
-            Google sign-in doesn’t work in{" "}
-            {appName === "this app" ? "this app’s" : `${appName}’s`} browser.
-            Tap{" "}
-            <span
-              role="img"
-              aria-label="the more button"
-              className="inline-flex size-5 translate-y-1 items-center justify-center rounded-md border bg-muted text-foreground"
-            >
-              <MoreHorizontal className="size-3.5" aria-hidden="true" />
-            </span>{" "}
-            and choose Open in browser, or copy the link.
+            Google sign-in doesn’t work in {browserName} browser.
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => answer(true)}>
-            Continue here
-          </Button>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm text-muted-foreground">
+          Tap
+          <MenuChip>
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+            <span className="sr-only">the more button</span>
+          </MenuChip>
+          then
+          <MenuChip>
+            <ExternalLink className="size-3.5" aria-hidden="true" />
+            Open in browser
+          </MenuChip>
+        </p>
+        <div className="flex flex-col gap-2">
           {intentUrl ? (
-            <Button asChild>
-              <a href={intentUrl}>Open in browser</a>
+            <Button asChild size="lg">
+              <a href={intentUrl}>
+                <ExternalLink aria-hidden="true" />
+                Open in browser
+              </a>
             </Button>
           ) : (
             <Button
+              size="lg"
               onClick={async () => {
                 setCopied(await copyToClipboard(url));
               }}
             >
+              {copied ? (
+                <Check aria-hidden="true" />
+              ) : (
+                <Copy aria-hidden="true" />
+              )}
               {copied ? "Link copied" : "Copy link"}
             </Button>
           )}
-        </DialogFooter>
+          <Button variant="ghost" size="lg" onClick={() => answer(true)}>
+            Continue here
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
