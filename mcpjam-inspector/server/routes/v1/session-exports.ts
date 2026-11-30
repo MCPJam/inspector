@@ -8,6 +8,8 @@
  * export to finish, so a small swarm run is one call: 202 while it is still
  * running, 200 once it is ready or failed. Every read of a ready export mints
  * fresh signed part links that work without credentials for an hour or so.
+ * An export requested with `destinationId` is written into that organization
+ * bucket instead, and its reads list object keys and a manifest key, no links.
  *
  * An export is private to its requester: someone else's export answers the
  * same 404 as one that never existed. Guests are denied by default (no
@@ -40,6 +42,20 @@ const SESSION_IDS_MESSAGE =
 
 // ── Convex row shape (hand-mirrored from `sessionExports:get`) ──────────────
 
+type LinkPart = {
+  index: number;
+  url: string | null;
+  bytes: number;
+  sessionCount: number;
+  expiresAt: number;
+};
+type ObjectPart = {
+  index: number;
+  objectKey?: string;
+  bytes: number;
+  sessionCount: number;
+};
+
 type SessionExportRow = {
   exportId: string;
   status: "running" | "ready" | "failed";
@@ -52,13 +68,10 @@ type SessionExportRow = {
   skippedCount: number;
   skipped: Array<{ sessionId?: string; iterationId?: string; reason: string }>;
   totalBytes: number;
-  parts?: Array<{
-    index: number;
-    url: string | null;
-    bytes: number;
-    sessionCount: number;
-    expiresAt: number;
-  }>;
+  /** Links, or object keys for an export written to a destination. */
+  parts?: Array<LinkPart | ObjectPart>;
+  destinationId?: string;
+  manifestKey?: string | null;
   error: { code: string; message: string } | null;
   createdAt: number;
   readyAt: number | null;
@@ -77,21 +90,17 @@ function toSessionExportDto(row: SessionExportRow, reused?: boolean) {
     exportId: row.exportId,
     status: row.status,
     ...(reused === undefined ? {} : { reused }),
+    ...(row.destinationId === undefined
+      ? {}
+      : {
+          destinationId: row.destinationId,
+          manifestKey: row.manifestKey ?? null,
+        }),
     sessionCount: row.sessionCount,
     exportedCount: row.exportedCount,
     skippedCount: row.skippedCount,
     totalBytes: row.totalBytes,
-    ...(row.parts
-      ? {
-          parts: row.parts.map((part) => ({
-            index: part.index,
-            url: part.url,
-            bytes: part.bytes,
-            sessionCount: part.sessionCount,
-            expiresAt: part.expiresAt,
-          })),
-        }
-      : {}),
+    ...(row.parts ? { parts: row.parts.map(toPartDto) } : {}),
     error: row.error
       ? { code: row.error.code, message: row.error.message }
       : null,
@@ -111,6 +120,26 @@ function toSessionExportDto(row: SessionExportRow, reused?: boolean) {
         : {}),
       reason: skip.reason,
     })),
+  };
+}
+
+/** A link part, or an object part with no link: a destination's bucket holds it. */
+function toPartDto(part: LinkPart | ObjectPart) {
+  const { index, bytes, sessionCount } = part;
+  if ("url" in part) {
+    return {
+      index,
+      url: part.url,
+      bytes,
+      sessionCount,
+      expiresAt: part.expiresAt,
+    };
+  }
+  return {
+    index,
+    ...(part.objectKey !== undefined ? { objectKey: part.objectKey } : {}),
+    bytes,
+    sessionCount,
   };
 }
 
@@ -247,6 +276,7 @@ const requestSchema = z
       .min(1, SESSION_IDS_MESSAGE)
       .max(500, SESSION_IDS_MESSAGE)
       .optional(),
+    destinationId: z.string().trim().min(1).optional(),
     waitSeconds: waitSecondsSchema.optional(),
   })
   .refine(

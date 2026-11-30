@@ -214,6 +214,14 @@ import {
   requestSessionExportOperation,
 } from "./session-export-operations.js";
 import {
+  createExportDestinationOperation,
+  deleteExportDestinationOperation,
+  getExportDestinationOperation,
+  listExportDestinationsOperation,
+  testExportDestinationOperation,
+  updateExportDestinationOperation,
+} from "./export-destination-operations.js";
+import {
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
 } from "./swarm-run-read-operations.js";
@@ -2573,6 +2581,7 @@ export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
 export * from "./session-export-operations.js";
+export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
 export * from "./swarm-run-launch-operations.js";
 
@@ -19637,6 +19646,12 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   getChatSessionTraceOperation,
   requestSessionExportOperation,
   getSessionExportOperation,
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  createExportDestinationOperation,
+  updateExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   listGoalsOperation,

@@ -182,6 +182,16 @@ export type {
   PlatformSessionExportSkip,
 } from "./session-export-types.js";
 export type { SessionExportSelectionInput } from "./session-export-client.js";
+export * from "./export-destination-operations.js";
+export type {
+  PlatformExportDestination,
+  PlatformExportDestinationConfig,
+  PlatformExportDestinationCredentials,
+  PlatformExportDestinationDeleted,
+  PlatformExportDestinationProvider,
+  PlatformExportDestinationTest,
+} from "./export-destination-types.js";
+export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export type * from "./mock-types.js";

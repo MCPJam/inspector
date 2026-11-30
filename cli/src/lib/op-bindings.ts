@@ -344,6 +344,12 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_chat_session_trace: { command: "cloud sessions trace" },
   request_session_export: { command: "cloud sessions export" },
   get_session_export: { command: "cloud sessions export-status" },
+  list_export_destinations: { command: "cloud export-destinations list" },
+  get_export_destination: { command: "cloud export-destinations get" },
+  create_export_destination: { command: "cloud export-destinations create" },
+  update_export_destination: { command: "cloud export-destinations update" },
+  delete_export_destination: { command: "cloud export-destinations delete" },
+  test_export_destination: { command: "cloud export-destinations test" },
   compile_recorded_app_case: { command: "cloud sessions compile-app-case" },
   summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
 

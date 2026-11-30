@@ -356,3 +356,65 @@ test("export-status reads the export", async () => {
     [`GET ${EXPORTS}/exp-1`],
   );
 });
+
+test("export --destination writes to the bucket and prints its keys, downloading nothing", async () => {
+  const keys = ["mcp/mcpjam/project-1/exp-1/part-00000.jsonl"];
+  const inBucket = {
+    ...RUNNING,
+    status: "ready",
+    destinationId: "dest-1",
+    manifestKey: "mcp/mcpjam/project-1/exp-1/manifest.json",
+    exportedCount: 2,
+    totalBytes: 40,
+    parts: [{ index: 0, objectKey: keys[0], bytes: 40, sessionCount: 2 }],
+    skipped: [{ sessionId: "s3", reason: "private_session" }],
+  };
+  const requests = stubFetch([inBucket]);
+
+  const printed = await run([
+    "export",
+    "--swarm-run",
+    "sr-1",
+    "--destination",
+    "dest-1",
+  ]);
+
+  assert.deepEqual(printed, {
+    exportId: "exp-1",
+    destinationId: "dest-1",
+    manifestKey: "mcp/mcpjam/project-1/exp-1/manifest.json",
+    objectKeys: keys,
+    sessions: 2,
+    bytes: 40,
+    parts: 1,
+    skipped: [{ sessionId: "s3", reason: "private_session" }],
+  });
+  assert.deepEqual(requests[0]!.body, {
+    swarmRunId: "sr-1",
+    destinationId: "dest-1",
+    waitSeconds: 25,
+  });
+  // API calls are recorded as a pathname; only a download keeps its full URL.
+  assert.ok(requests.every((request) => request.path.startsWith("/")));
+});
+
+test("export --destination takes no --out, and a download needs one", async () => {
+  const requests = stubFetch([ready()]);
+  await assert.rejects(
+    run([
+      "export",
+      "--swarm-run",
+      "sr-1",
+      "--destination",
+      "dest-1",
+      "--out",
+      "x.jsonl",
+    ]),
+    cliErrorWith("USAGE_ERROR", /without --out or --export/),
+  );
+  await assert.rejects(
+    run(["export", "--swarm-run", "sr-1"]),
+    cliErrorWith("USAGE_ERROR", /Pass --out <file>/),
+  );
+  assert.equal(requests.length, 0);
+});

@@ -41,6 +41,7 @@ import goals from "./goals.js";
 import personas from "./personas.js";
 import secrets from "./secrets.js";
 import traceDestinations from "./trace-destinations.js";
+import exportDestinations from "./export-destinations.js";
 import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
@@ -262,6 +263,9 @@ v1.route("/", secrets);
 // same terms as secrets (`guest-allowed-paths.ts` is default-deny and there is
 // deliberately NO entry for `/trace-destinations`).
 v1.route("/", traceDestinations);
+// EXPORT DESTINATIONS: an organization's own bucket for session exports.
+// Credentials are write-only; guest-DENIED like trace destinations.
+v1.route("/", exportDestinations);
 // PLATFORM FEEDBACK (`send_feedback`) — a signed-in caller's report about
 // MCPJam itself, stored in MCPJam's own database and sent to the MCPJam team.
 // Guest-DENIED: `guest-allowed-paths.ts` is default-deny and there is

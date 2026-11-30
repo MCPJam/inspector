@@ -200,6 +200,27 @@ describe("isOperationAvailable", () => {
     }
   });
 
+  it("gates writing to an export destination, never switching one off", () => {
+    for (const name of [
+      "create_export_destination",
+      "test_export_destination",
+    ]) {
+      expect(isOperationAvailable(name, {}), name).toBe(false);
+      expect(
+        isOperationAvailable(name, { "export-destinations": true }),
+        name
+      ).toBe(true);
+    }
+    for (const name of [
+      "list_export_destinations",
+      "get_export_destination",
+      "update_export_destination",
+      "delete_export_destination",
+    ]) {
+      expect(isOperationAvailable(name, {}), name).toBe(true);
+    }
+  });
+
   it("treats an operation it does not know as unavailable", () => {
     expect(isOperationAvailable("not_an_operation", {})).toBe(false);
   });

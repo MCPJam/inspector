@@ -28,7 +28,7 @@ const LINES =
 const LINKS =
   "Part links work without credentials for about an hour; read the export again for fresh ones.";
 const PRIVACY =
-  "Exports are private to the person who requested them and are deleted after 24 hours.";
+  "Exports served as links are private to the person who requested them and are deleted after 24 hours; a destination export's access and retention follow that bucket's own policy.";
 
 const projectInput = z
   .string()
@@ -69,6 +69,14 @@ const requestSessionExportInput = z.object({
     .max(500)
     .optional()
     .describe("Export these sessions: 1 to 500 session ids."),
+  destinationId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      "Write the export into this export destination, the organization's own bucket, instead of serving it as links."
+    ),
   waitSeconds: waitSecondsInput,
 });
 
@@ -88,10 +96,10 @@ export const requestSessionExportOperation: PlatformOperation<
   title: "Request an MCPJam session export",
   description:
     "Export the full, uncut transcripts of a finished swarm run, a finished eval run, or up to 500 listed sessions: name exactly one. The export builds in the background; poll get_session_export (or pass waitSeconds, up to 25) until status is ready, then download each part's url in index order. " +
-    `${LINES} ${LINKS} Asking again for the same selection returns your earlier export while it is current (reused: true). ${PRIVACY} ` +
+    `${LINES} ${LINKS} With destinationId the parts are written into that bucket and the export lists their object keys and a manifest key instead of links. Asking again for the same selection returns your earlier export while it is current (reused: true). ${PRIVACY} ` +
     "Refused with CONFLICT (reason run_not_finished) while the run is still going, and with NOT_FOUND listing the session ids that were not found.",
   readOnly: false,
-  // A private file that is deleted after a day, and no credits.
+  // A file served as a link (deleted after a day) or written to the caller's own bucket, and no credits.
   risk: "none",
   permalink: noPermalink("mutation-only"),
   inputSchema: requestSessionExportInput,
@@ -114,6 +122,7 @@ export const requestSessionExportOperation: PlatformOperation<
         swarmRunId: input.swarmRunId,
         evalRunId: input.evalRunId,
         sessionIds: input.sessionIds,
+        destinationId: input.destinationId,
         waitSeconds: input.waitSeconds,
       },
       { signal }
@@ -150,7 +159,7 @@ export const getSessionExportOperation: PlatformOperation<
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",
-    "An export has no app page: it is a private file for 24 hours, and the result carries its download links."
+    "An export has no app page: the result carries its download links, or the object keys it wrote to a destination."
   ),
   inputSchema: getSessionExportInput,
   async execute(input, { client, signal, onScopeResolved }) {

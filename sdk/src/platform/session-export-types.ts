@@ -21,7 +21,12 @@ export interface PlatformSessionExportSkip {
   sessionId?: string;
   /** Set instead of `sessionId` for an eval iteration that has no session. */
   iterationId?: string;
-  reason: "transcript_unavailable" | "no_session" | "session_too_large";
+  reason:
+    | "transcript_unavailable"
+    | "no_session"
+    | "session_too_large"
+    /** A private Playground chat, kept out of a destination export. */
+    | "private_session";
 }
 
 /** One part of the file. */
@@ -37,6 +42,14 @@ export interface PlatformSessionExportPart {
   sessionCount: number;
   /** Epoch ms. Read the export again for fresh links. */
   expiresAt: number;
+}
+
+/** A part written to an export destination, at `objectKey` in its bucket. */
+export interface PlatformSessionExportObjectPart {
+  index: number;
+  objectKey?: string;
+  bytes: number;
+  sessionCount: number;
 }
 
 export interface PlatformSessionExportError {
@@ -61,7 +74,11 @@ export interface PlatformSessionExport {
   skipped: PlatformSessionExportSkip[];
   totalBytes: number;
   /** Present only when `status` is `ready`. */
-  parts?: PlatformSessionExportPart[];
+  parts?: Array<PlatformSessionExportPart | PlatformSessionExportObjectPart>;
+  /** Set when the export is written to an export destination. */
+  destinationId?: string;
+  /** The destination export's manifest object; null until it is ready. */
+  manifestKey?: string | null;
   error: PlatformSessionExportError | null;
   createdAt: number;
   readyAt: number | null;

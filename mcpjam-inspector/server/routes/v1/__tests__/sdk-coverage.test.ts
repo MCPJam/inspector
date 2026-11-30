@@ -603,6 +603,19 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   // Session exports
   "post /projects/{projectId}/session-exports": "requestSessionExport",
   "get /projects/{projectId}/session-exports/{exportId}": "getSessionExport",
+  // Export destinations: an organization's own bucket for session exports.
+  "get /organizations/{organizationId}/export-destinations":
+    "listExportDestinations",
+  "post /organizations/{organizationId}/export-destinations":
+    "createExportDestination",
+  "get /organizations/{organizationId}/export-destinations/{destinationId}":
+    "getExportDestination",
+  "patch /organizations/{organizationId}/export-destinations/{destinationId}":
+    "updateExportDestination",
+  "delete /organizations/{organizationId}/export-destinations/{destinationId}":
+    "deleteExportDestination",
+  "post /organizations/{organizationId}/export-destinations/{destinationId}/test":
+    "testExportDestination",
 
   // Tunnels
   "post /projects/{projectId}/tunnels": "createTunnel",

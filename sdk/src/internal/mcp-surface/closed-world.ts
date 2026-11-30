@@ -56,8 +56,13 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "list_chat_sessions",
   "get_chat_session",
   "get_chat_session_trace",
-  "request_session_export",
+  // Not `request_session_export`: with `destinationId` it writes into the
+  // organization's own bucket.
   "get_session_export",
+  // Not `test_export_destination`: it writes a marker into the bucket.
+  "list_export_destinations",
+  "get_export_destination",
+  "delete_export_destination",
   "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   "list_goals",

@@ -27,6 +27,8 @@ export abstract class SessionExportClient extends SwarmRunLaunchClient {
     params: SessionExportSelectionInput & {
       projectId: string;
       waitSeconds?: number;
+      /** Write the export into this export destination instead. */
+      destinationId?: string;
     },
     options?: RequestOptions
   ): Promise<PlatformSessionExportRequested> {
@@ -34,7 +36,14 @@ export abstract class SessionExportClient extends SwarmRunLaunchClient {
     // fields would be refused.
     const { projectId, swarmRunId, evalRunId, sessionIds, waitSeconds } =
       params;
-    const body = { swarmRunId, evalRunId, sessionIds, waitSeconds };
+    const { destinationId } = params;
+    const body = {
+      swarmRunId,
+      evalRunId,
+      sessionIds,
+      destinationId,
+      waitSeconds,
+    };
     return this.request(
       "POST",
       sessionExportsPath(projectId),

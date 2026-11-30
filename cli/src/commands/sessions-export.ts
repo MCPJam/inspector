@@ -8,7 +8,9 @@
  * each part, in order, into a temporary file beside `--out`, checks each
  * part's size, and renames the file into place only once every part is in.
  * A part can be 16 MiB and an export 2 GiB, so no part is held in memory.
- * The file holds conversations, so only its owner can read it.
+ * The file holds conversations, so only its owner can read it. With
+ * `--destination` the export is written into that bucket instead, and the
+ * command prints its manifest key and object keys.
  */
 import { existsSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -18,6 +20,7 @@ import {
   getSessionExportOperation,
   requestSessionExportOperation,
   type PlatformSessionExport,
+  type PlatformSessionExportObjectPart,
   type PlatformSessionExportPart,
 } from "@mcpjam/sdk/platform";
 import { writeFileAtomicWith } from "../lib/atomic-write.js";
@@ -51,9 +54,47 @@ type ExportOptions = PlatformOptions & {
   evalRun?: string;
   session?: string[];
   export?: string;
-  out: string;
+  destination?: string;
+  out?: string;
   force?: boolean;
 };
+
+/** Where the export goes: a local file, or the destination's bucket. */
+function outputOf(options: ExportOptions): string | undefined {
+  if (options.destination !== undefined) {
+    if (options.out !== undefined || options.export !== undefined) {
+      throw usageError(
+        "A --destination export is written to the bucket. Pass it without --out or --export.",
+      );
+    }
+    return undefined;
+  }
+  if (options.out === undefined && options.export === undefined) {
+    throw usageError(
+      "Pass --out <file> to download the export, or --destination <id> to write it to a bucket.",
+    );
+  }
+  const out = options.out === undefined ? undefined : path.resolve(options.out);
+  if (out !== undefined && !options.force && existsSync(out)) {
+    throw usageError(`${out} already exists. Pass --force to replace it.`);
+  }
+  return out;
+}
+
+/** The summary for an export written to a destination: keys, not links. */
+function inBucket(current: PlatformSessionExport, destinationId: string) {
+  const parts = (current.parts ?? []) as PlatformSessionExportObjectPart[];
+  return {
+    exportId: current.exportId,
+    destinationId,
+    manifestKey: current.manifestKey ?? null,
+    objectKeys: parts.flatMap((part) => part.objectKey ?? []),
+    sessions: current.exportedCount,
+    bytes: current.totalBytes,
+    parts: parts.length,
+    skipped: current.skipped,
+  };
+}
 
 /** The one thing to export, or the export to pick up (`exportId`). */
 function selectionOf(options: ExportOptions) {
@@ -132,7 +173,7 @@ export function registerSessionsExportCommands(sessions: Command): void {
     sessions
       .command("export")
       .description(
-        "Download the full, uncut transcripts of a finished swarm run, a finished eval run or listed sessions into one JSON Lines file, one session per line: OpenTelemetry GenAI messages plus a toolCalls index. Waits up to 30 minutes for the export to build. Exports are private to you and deleted after 24 hours.",
+        "Download the full, uncut transcripts of a finished swarm run, a finished eval run or listed sessions into one JSON Lines file, one session per line: OpenTelemetry GenAI messages plus a toolCalls index. Waits up to 30 minutes for the export to build. A downloaded export is private to you and deleted after 24 hours; one written to a destination follows that bucket's own policy.",
       )
       .option(
         "--swarm-run <swarmRunId>",
@@ -147,15 +188,16 @@ export function registerSessionsExportCommands(sessions: Command): void {
         "--export <exportId>",
         "Download an export you already requested, such as one that took longer than 30 minutes",
       )
-      .requiredOption("--out <file>", "Where to write the JSON Lines file")
-      .option("--force", "Replace --out if it already exists"),
+      .option("--out <file>", "Where to write the JSON Lines file")
+      .option("--force", "Replace --out if it already exists")
+      .option(
+        "--destination <destinationId>",
+        "Write the export into this export destination instead of downloading it, and print its object keys",
+      ),
   ).action(async (options: ExportOptions, command: Command) => {
     const globalOptions = getGlobalOptions(command, REQUEST_TIMEOUT_MS);
     const { exportId: pickUp, ...selection } = selectionOf(options);
-    const out = path.resolve(options.out);
-    if (!options.force && existsSync(out)) {
-      throw usageError(`${out} already exists. Pass --force to replace it.`);
-    }
+    const out = outputOf(options);
     const platformOptions = platformOptionsOf<ExportOptions>(command);
     const resolved = resolveCloudProjectArgs({
       project: platformOptions.project,
@@ -178,6 +220,7 @@ export function registerSessionsExportCommands(sessions: Command): void {
               {
                 ...selection,
                 project: resolved.project,
+                destinationId: options.destination,
                 waitSeconds: WAIT_SECONDS,
               },
               { client, signal },
@@ -224,7 +267,22 @@ export function registerSessionsExportCommands(sessions: Command): void {
       );
     }
 
-    const parts = [...(current.parts ?? [])].sort((a, b) => a.index - b.index);
+    if (current.destinationId !== undefined) {
+      writeResult(
+        inBucket(current, current.destinationId),
+        globalOptions.format,
+      );
+      return;
+    }
+    if (out === undefined) {
+      throw operationalError(
+        `Export ${exportId} is served as files. Run this command again with --out <file> to download it.`,
+        { exportId },
+      );
+    }
+    const parts = (current.parts ?? [])
+      .filter((part): part is PlatformSessionExportPart => "url" in part)
+      .sort((a, b) => a.index - b.index);
     const partTimeoutMs = Math.max(globalOptions.timeout, PART_TIMEOUT_MS);
     let bytes = 0;
     let written: string;

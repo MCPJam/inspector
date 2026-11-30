@@ -3,6 +3,7 @@ import {
   closeMockRunOperation,
   connectEvalCheckRepoOperation,
   connectEvalGithubRepoOperation,
+  deleteExportDestinationOperation,
   createDirectorySubmissionOperation,
   createMockServerOperation,
   createReviewerAttemptOperation,
@@ -20,6 +21,7 @@ import {
   getDirectorySubmissionTestPlanOperation,
   getDirectorySubmissionToolTestsOperation,
   getEvalDescriptionExperimentOperation,
+  getExportDestinationOperation,
   getImageOperation,
   getMockForwardingPolicyOperation,
   getMockServerOperation,
@@ -36,6 +38,7 @@ import {
   listDirectorySubmissionsOperation,
   listEvalCheckReposOperation,
   listEvalGithubReposOperation,
+  listExportDestinationsOperation,
   listImagesOperation,
   listProjectPluginsOperation,
   listProjectSkillsOperation,
@@ -58,6 +61,7 @@ import {
   setMockForwardingPolicyOperation,
   startDirectorySubmissionRunOperation,
   startEvalDescriptionExperimentOperation,
+  testExportDestinationOperation,
   updateDirectorySubmissionOperation,
   updateMockServerOperation,
 } from "../../platform/index.js";
@@ -129,6 +133,15 @@ export const HELD_WHILE_IN_BETA: ReadonlyArray<{
     ],
   },
   { feature: "scheduled runs", operations: [setEvalSuiteScheduleOperation] },
+  {
+    feature: "export destinations",
+    operations: [
+      listExportDestinationsOperation,
+      getExportDestinationOperation,
+      deleteExportDestinationOperation,
+      testExportDestinationOperation,
+    ],
+  },
   {
     feature: "mock servers",
     operations: [
