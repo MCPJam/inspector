@@ -62,7 +62,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     2. `MCPJAM_API_KEY`.
     3. The saved CLI login.
 
-    A credential that is set but invalid fails the run. The SDK never falls back to the next one, and it never opens a browser to sign in during CI.
+    The top-level `apiKey` and `mcpjamAuth` run options also start a run, but they don't upload results; pass only one of them. A credential that is set but invalid fails the run. The SDK never falls back to the next one, and it never opens a browser to sign in during CI.
 
     <Warning>
       When `MCPJAM_API_KEY` or `mcpjam.apiKey` is set, the SDK uploads results to MCPJam. If you ran with uploads off on SDK 9, keep them off with `mcpjam: { enabled: false }` in the run options. The run still uses the key to start.
@@ -133,6 +133,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 | Message | Cause | Fix |
 | --- | --- | --- |
 | "Eval runs require an MCPJam login or API key…" | No credential was found. | Run `mcpjam cloud login`, or set `MCPJAM_API_KEY`. |
+| "This MCPJam API key is invalid or retired…" | The key doesn't start with `sk_`, usually an older project key. | Create an `sk_` key in **Settings → API keys**. |
 | "Your MCPJam credential is invalid or revoked…" | The key or login was rejected. | Create a new `sk_` key, or run `mcpjam cloud login` again. |
 | "Your MCPJam API key has expired…" | The key is past its expiry. | Create a new key in **Settings → API keys**. |
 | "Your MCPJam account or key cannot access this project…" | The key belongs to another organization. | Use a key from the project's organization, or choose a project in your organization. |
@@ -158,8 +159,8 @@ Retries of a failed iteration reuse its payment. If a test sends fewer prompts t
 
 SDK 11 and 12 contain one breaking change each. Most projects need no changes.
 
-- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with nothing saved now resolves to no modes, and `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. This only affects code that reads those exports.
-- **SDK 12:** the table that maps operations to plan features changed, and `OperationFeature` is now a single key or `null`. This only affects code that reads that table.
+- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with nothing saved now resolves to no modes, and `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. This affects code that uses MCP Events with a client that has no saved Events setting, and code that imports those exports. `resolveHostEventDeliveryModes`, `subscribableModes` and `EventsSupportHost` changed too.
+- **SDK 12:** the table that maps operations to plan features changed, and `OperationFeature` is now a single key or `null`. This affects code that calls `isOperationAvailable` or uses `PLATFORM_FEATURE_KEYS` or `OperationFeature`.
 
 The full list is in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md).
 
