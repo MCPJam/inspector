@@ -25,11 +25,11 @@ export interface ServedRawAppsFixture {
   close(): Promise<void>;
 }
 
-/** Serves `toolsListResult` verbatim as the `tools/list` result. */
+export type RawToolList = Record<string, unknown> | ((cursor?: string) => Record<string, unknown>);
 export async function serveRawAppsFixture(
-  toolsListResult: Record<string, unknown>
+  toolsListResult: RawToolList
 ): Promise<ServedRawAppsFixture> {
-  const resultFor = (method: string): Record<string, unknown> | undefined => {
+  const resultFor = (method: string, cursor?: string): Record<string, unknown> | undefined => {
     switch (method) {
       case "initialize":
         return {
@@ -38,7 +38,7 @@ export async function serveRawAppsFixture(
           serverInfo: { name: "raw-apps-fixture", version: "1.0.0" },
         };
       case "tools/list":
-        return toolsListResult;
+        return typeof toolsListResult === "function" ? toolsListResult(cursor) : toolsListResult;
       case "resources/list":
         return {
           resources: [
@@ -73,12 +73,13 @@ export async function serveRawAppsFixture(
       const message = JSON.parse(body) as {
         id?: string | number;
         method?: string;
+        params?: { cursor?: string };
       };
       if (message.id === undefined) {
         res.writeHead(202).end();
         return;
       }
-      const result = resultFor(String(message.method));
+      const result = resultFor(String(message.method), message.params?.cursor);
       res.writeHead(200, {
         "content-type": "application/json",
         "mcp-protocol-version": "2025-11-25",

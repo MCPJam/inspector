@@ -6,6 +6,7 @@ import type {
 } from "../../src/apps-conformance/index.js";
 import type { RpcLogEvent } from "../../src/mcp-client-manager/index.js";
 import {
+  type RawToolList,
   rawUiTool,
   serveRawAppsFixture,
 } from "../support/raw-apps-fixture.js";
@@ -17,7 +18,7 @@ afterEach(async () => {
 });
 
 async function runApps(
-  toolsListResult: Record<string, unknown>,
+  toolsListResult: RawToolList,
   extra: Record<string, unknown> = {}
 ): Promise<MCPAppsConformanceResult> {
   const fixture = await serveRawAppsFixture(toolsListResult);
@@ -59,6 +60,16 @@ describe("Apps discovery after the client refuses a tool entry", () => {
     const result = await runApps({ tools: [{ name: "plain" }, rawUiTool()] });
 
     expect(verdict(result, "ui-tool-metadata-valid")).toBe("passed");
+    expect(verdict(result, "ui-tools-present")).toBe("passed");
+  });
+
+  it("keeps the first page's UI tool when the second page has a malformed tool", async () => {
+    const result = await runApps((cursor) => cursor === "second"
+      ? { tools: [{ name: "plain", inputSchema: null }] }
+      : { tools: [rawUiTool()], nextCursor: "second" });
+
+    expect(result.discovery.toolCount).toBe(2);
+    expect(result.discovery.uiToolCount).toBe(1);
     expect(verdict(result, "ui-tools-present")).toBe("passed");
   });
 

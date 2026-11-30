@@ -50,20 +50,21 @@ export function toolsFromRefusedList(
         : []
     )
   );
-  const answer = transcript.received
-    .filter(
-      (message): message is Record<string, unknown> =>
-        isPlainObject(message) &&
-        requestIds.has(String(message.id)) &&
-        isPlainObject(message.result)
-    )
-    .pop();
-  const tools = isPlainObject(answer?.result) ? answer.result.tools : undefined;
-  return Array.isArray(tools)
-    ? (tools.filter(
-        (tool) => isPlainObject(tool) && typeof tool.name === "string"
-      ) as MCPListedTool[])
-    : undefined;
+  const pages = transcript.received.flatMap((message) => {
+    if (
+      isPlainObject(message) &&
+      requestIds.has(String(message.id)) &&
+      isPlainObject(message.result) &&
+      Array.isArray(message.result.tools)
+    ) {
+      return [message.result.tools];
+    }
+    return [];
+  });
+  if (!pages.length) return undefined;
+  return pages.flat().filter(
+    (tool): tool is MCPListedTool => isPlainObject(tool) && typeof tool.name === "string"
+  );
 }
 
 function parseIssues(
