@@ -21614,6 +21614,11 @@
           "setupFailed": { "type": "integer", "minimum": 0 },
           "timedOut": { "type": "integer", "minimum": 0 },
           "executionFailed": { "type": "integer", "minimum": 0 },
+          "leftRecording": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Failed after the run met a server question or tool approval its recording had no reply or rule for: the journey changed, so update the recording. Absent on rows written before this key."
+          },
           "evaluatorError": { "type": "integer", "minimum": 0 },
           "chainMissing": { "type": "integer", "minimum": 0 },
           "chainUnverified": { "type": "integer", "minimum": 0 },
