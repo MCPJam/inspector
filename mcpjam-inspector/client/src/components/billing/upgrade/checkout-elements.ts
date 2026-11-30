@@ -53,7 +53,7 @@ type CheckoutStripeFactory = (publishableKey: string) => CheckoutStripe | null;
 const CHECKOUT_SCRIPT = "https://js.stripe.com/clover/stripe.js";
 let scriptPromise: Promise<void> | null = null;
 
-function loadCheckoutScript(): Promise<void> {
+export function loadCheckoutScript(): Promise<void> {
   if (scriptPromise) return scriptPromise;
   scriptPromise = new Promise((resolve, reject) => {
     const script = document.createElement("script");

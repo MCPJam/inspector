@@ -22,6 +22,14 @@ vi.mock("../NewSubscriptionCheckout", () => ({
   ),
 }));
 
+vi.mock("../PaidPlanChange", () => ({
+  PaidPlanChange: (props: { interval: string; onPaid: () => void }) => (
+    <button data-testid="paid-plan-change" onClick={props.onPaid}>
+      {props.interval}
+    </button>
+  ),
+}));
+
 const proEntry = {
   plan: "pro",
   displayName: "Pro",
@@ -134,16 +142,14 @@ describe("UpgradePage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("sends a paid organization to Plans", () => {
+  it("keeps a paid organization on the page to confirm its change", () => {
     billing.billingStatus = freeStatus({
       plan: "team",
       source: "subscription",
     });
     renderPage("?plan=pro");
 
-    expect(
-      screen.getByRole("button", { name: "Open Plans" }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
   });
 
   it("waits for the webhook after Stripe returns, then confirms the plan", () => {
@@ -214,5 +220,27 @@ describe("UpgradePage", () => {
     billing = { billingStatus: undefined, planCatalog: undefined };
     renderPage("?plan=pro");
     expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
+  });
+  it("confirms a paid org's change on the page, then waits for the plan", async () => {
+    billing.billingStatus = freeStatus({
+      plan: "pro",
+      source: "subscription",
+      billingInterval: "monthly",
+    });
+    renderPage("?plan=pro&interval=annual");
+    await userEvent.click(screen.getByTestId("paid-plan-change"));
+    expect(screen.getByTestId("location")).toHaveTextContent("done=1");
+    expect(screen.getByText("Updating your plan")).toBeInTheDocument();
+  });
+
+  it("tells a paid org it already has the plan and interval", () => {
+    billing.billingStatus = freeStatus({
+      plan: "pro",
+      source: "subscription",
+      billingInterval: "annual",
+    });
+    renderPage("?plan=pro&interval=annual");
+    expect(screen.getByText("You're already on Pro")).toBeInTheDocument();
+    expect(screen.queryByTestId("paid-plan-change")).toBeNull();
   });
 });

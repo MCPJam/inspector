@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
-import { buildOrganizationPath } from "@/lib/app-navigation";
 import {
   useOrganizationBilling,
   type BillingInterval,
@@ -19,6 +18,7 @@ import {
   NewSubscriptionCheckout,
   type StripeTotals,
 } from "./NewSubscriptionCheckout";
+import { PaidPlanChange } from "./PaidPlanChange";
 import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
 import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
@@ -77,7 +77,10 @@ export function UpgradePage() {
     orgState,
     source,
   });
-  const completed = returned && billingStatus?.plan === tier;
+  const onTarget =
+    billingStatus?.plan === tier &&
+    (billingStatus.billingInterval ?? interval) === interval;
+  const completed = returned && onTarget;
 
   const completedRef = useRef(false);
 
@@ -93,6 +96,14 @@ export function UpgradePage() {
     },
     [interval, search, setSearch, source, tier, track],
   );
+
+  const markPaid = useCallback(() => {
+    const nextSearch = new URLSearchParams(
+      buildUpgradeSearch({ tier, interval, source, returned: true }),
+    );
+    if (search.get("org")) nextSearch.set("org", search.get("org") ?? "");
+    setSearch(nextSearch, { replace: true });
+  }, [interval, search, setSearch, source, tier]);
 
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
@@ -191,20 +202,24 @@ export function UpgradePage() {
         action={backToApp}
       />
     );
-  } else if (isPaid) {
+  } else if (isPaid && onTarget) {
     payment = (
       <Notice
-        title="Change your plan from Plans"
-        body="Your organization already has a paid plan. Plan changes for paid plans happen on the Plans page."
-        action={
-          <Button
-            onClick={() =>
-              navigate(buildOrganizationPath(organizationId, "plans"))
-            }
-          >
-            Open Plans
-          </Button>
-        }
+        title={`You're already on ${entry.displayName}`}
+        body="Pick the other billing option to switch, or go back to MCPJam."
+        action={backToApp}
+      />
+    );
+  } else if (isPaid) {
+    payment = (
+      <PaidPlanChange
+        key={`${tier}:${interval}`}
+        organizationId={organizationId}
+        tier={tier}
+        interval={interval}
+        track={track}
+        onTotals={setTotals}
+        onPaid={markPaid}
       />
     );
   } else {
