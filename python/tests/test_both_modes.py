@@ -1,0 +1,128 @@
+"""The same cases against the async API and the generated sync API.
+
+``api.call`` awaits an async method, or runs a sync one on a worker thread
+(which has no event loop, as in a plain sync test).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+import mcpjam
+from conftest import accept_all, runner_config
+from mcpjam import sync_api
+from mcpjam._runtime.remote import Remote
+from mcpjam._sync import SyncObject
+
+
+class Api:
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+        self.ns: Any = mcpjam if mode == "async" else sync_api
+
+    async def call(self, method: Callable[..., Any], *args: Any) -> Any:
+        if self.mode == "async":
+            return await method(*args)
+        return await asyncio.to_thread(method, *args)
+
+    async def new(self, cls_name: str, *args: Any) -> Any:
+        """Sync constructors start the driver, so they run off the loop too."""
+        return await asyncio.to_thread(getattr(self.ns, cls_name), *args)
+
+    def execute(self, body: Callable[[Any], Any]) -> Callable[..., Any]:
+        """An ``execute`` in this mode's style that runs ``body(result)`` on one prompt."""
+        if self.mode == "async":
+
+            async def run_async(executor: Any, _context: Any) -> None:
+                body(await executor.run("please confirm"))
+
+            return run_async
+
+        def run_sync(executor: Any, _context: Any) -> None:
+            body(executor.run("please confirm"))
+
+        return run_sync
+
+
+@pytest.fixture(params=["async", "sync"])
+def api(request: pytest.FixtureRequest) -> Api:
+    return Api(request.param)
+
+
+async def connected(api: Api, fixtures: dict[str, str]) -> Any:
+    manager = await api.new("MCPClientManager")
+    await api.call(manager.set_mrtr_input_collector, "fixture", accept_all)
+    config = {"url": fixtures["mrtr"], "mcp_protocol_version": "2026-07-28", "timeout": 10_000}
+    await api.call(manager.connect_to_server, "fixture", config)
+    return manager
+
+
+async def test_manager_lists_and_calls_tools(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    assert "fixture" in str(await api.call(manager.list_servers))
+    listed = await api.call(manager.list_tools, "fixture")
+    tools = await api.call(manager.get_tools)
+    assert isinstance(tools, api.ns.ToolList)
+    assert "confirm" in tools.names() and len(tools) == len(list(tools)) == len(tools.tools)
+    assert {tool["name"] for tool in listed["tools"]} == set(tools.names())
+    result = await api.call(manager.execute_tool, "fixture", "confirm", {"topic": "tea"})
+    assert result["content"][0]["text"] == "answer:yes"
+    await api.call(manager.disconnect_server, "fixture")
+
+
+async def test_runner_returns_a_prompt_result(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    result = await api.call(runner.run, "please confirm")
+    assert isinstance(result, api.ns.PromptResult)
+    assert (result.text, result.prompt, result.get_error()) == ("confirmed", "please confirm", None)
+    assert result.tools_called() == ["confirm"] and result.has_tool_call("confirm")
+    assert result.get_tool_calls()[0]["toolName"] == "confirm"
+    assert result.data["text"] == "confirmed"
+    assert "passed" in await api.call(result.to_eval_result)
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_eval_test_and_suite_run(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    texts: list[str] = []
+    execute = api.execute(lambda result: texts.append(result.text))
+    single = await api.new("EvalTest", {"id": "once", "name": "once", "execute": execute})
+    assert (await api.call(single.run, runner, {"iterations": 1}))["successes"] == 1
+    suite = await api.new("EvalSuite", {"name": f"both-modes-{api.mode}"})
+    await api.call(suite.add, await api.new("EvalTest", {"id": "twice", "name": "twice", "execute": execute}))
+    result = await api.call(suite.run, runner, {"iterations": 2, "concurrency": 2})
+    assert result["aggregate"]["successes"] == 2
+    assert texts == ["confirmed"] * 3
+    await api.call(manager.disconnect_all_servers)
+
+
+def public(cls: type) -> set[str]:
+    """Public names, plus the iteration protocol when a class defines it."""
+    dunders = {name for name in ("__iter__", "__len__") if getattr(cls, name, None) is not getattr(object, name, None)}
+    annotated = {name for base in cls.__mro__ for name in vars(base).get("__annotations__", {})}
+    return {name for name in set(dir(cls)) | annotated if not name.startswith("_")} | dunders
+
+
+@pytest.mark.parametrize("name", sync_api.__all__)
+def test_every_async_member_has_a_sync_twin(name: str) -> None:
+    async_cls, sync_cls = getattr(mcpjam, name), getattr(sync_api, name)
+    expected = public(async_cls) - public(Remote)
+    assert public(sync_cls) - public(SyncObject) == expected
+    for member in expected:
+        assert not inspect.iscoroutinefunction(getattr(sync_cls, member)), f"sync_api.{name}.{member} is async"
+
+
+def test_a_sync_execute_must_be_a_plain_function() -> None:
+    async def execute(_executor: Any, _context: Any) -> None:
+        pass
+
+    test = sync_api.EvalTest({"id": "async", "name": "async", "execute": execute})
+    with pytest.raises(TypeError, match="plain function"):
+        test.run(sync_api.HostRunner({"model": "scripted/scripted"}), {"iterations": 1})

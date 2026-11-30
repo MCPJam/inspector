@@ -8,7 +8,9 @@
     "generate": "tsx scripts/generate.ts",
     "generate:check": "tsx scripts/generate.ts --check",
     "typecheck": "tsc -p scripts/tsconfig.json",
-    "test": "uv run --frozen pytest"
+    "test": "uv run --frozen pytest",
+    "generate:sync": "uv run python scripts/generate_sync.py",
+    "generate:sync:check": "uv run python scripts/generate_sync.py --check"
   },
   "devDependencies": {
     "@mcpjam/sdk": "*"

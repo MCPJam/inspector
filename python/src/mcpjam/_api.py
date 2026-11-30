@@ -35,6 +35,7 @@ class ToolList(Remote):
     """Tools from ``MCPClientManager.get_tools``; pass it to ``HostRunner``."""
 
     _kind = "ToolList"
+    tools: list[dict[str, Any]]
 
     def __init__(self, tools: Sequence[dict[str, Any]], *, driver: Driver | None, handle: str) -> None:
         super().__init__(driver=driver, handle=handle)
@@ -81,11 +82,15 @@ class MCPClientManager(MCPClientManagerMethods):
 class PromptResult(PromptResultMethods):
     """One prompt's result. ``data`` holds everything the engine returned."""
 
+    data: dict[str, Any]
+    text: str
+    prompt: str
+
     def __init__(self, data: dict[str, Any], *, driver: Driver | None, handle: str) -> None:
         super().__init__(driver=driver, handle=handle)
         self.data = data
-        self.text: str = data.get("text", "")
-        self.prompt: str = data.get("prompt", "")
+        self.text = data.get("text", "")
+        self.prompt = data.get("prompt", "")
 
     def get_tool_calls(self) -> list[dict[str, Any]]:
         return list(self.data.get("toolCalls", []))
