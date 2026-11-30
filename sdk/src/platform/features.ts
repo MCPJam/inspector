@@ -375,15 +375,16 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   get_chat_session_trace: null,
   request_session_export: null,
   get_session_export: null,
-  // Writing to a bucket needs the feature. Editing never does here: switching
-  // a destination off must stay possible, and the backend checks the feature
-  // on any other edit.
+  // The backend checks the feature when a destination is written to or tested.
+  // Everything a caller lists, reads or removes here goes with the feature, as
+  // the other betas do. `update` stays open: switching a destination off must
+  // keep working for an organization that loses the feature.
   create_export_destination: "export-destinations",
   test_export_destination: "export-destinations",
-  list_export_destinations: null,
-  get_export_destination: null,
+  list_export_destinations: "export-destinations",
+  get_export_destination: "export-destinations",
   update_export_destination: null,
-  delete_export_destination: null,
+  delete_export_destination: "export-destinations",
   compile_recorded_app_case: null,
   summarize_recorded_app_actions: null,
   list_clients: null,
