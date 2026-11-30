@@ -157,13 +157,14 @@ function CasePage({
     suiteId,
     testCaseId: isNew ? null : testCaseId,
   });
-  const recordedCases = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true;
+  // A recording is a saved Playground chat, so it needs the case's project.
+  const recordedCases = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true && Boolean(projectId);
   // Stop hands the proposal to the review page, over the case it was recorded in.
   const openRecording = (recorded: Recording) => {
-    if (!data.draft || !data.suite) return;
+    if (!data.draft || !data.suite || !projectId) return;
     setSessionCaseDraft({
       sessionId: recorded.sessionId,
-      projectId: projectId ?? "",
+      projectId,
       suiteId,
       serverNames: data.suite.environment.servers,
       origin: "recording",
