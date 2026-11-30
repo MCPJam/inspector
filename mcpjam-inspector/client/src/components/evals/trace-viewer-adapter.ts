@@ -98,11 +98,40 @@ export function adaptTraceToUiMessages(params: {
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  hideInternalScreenshotCalls?: boolean;
 }): AdaptedTraceResult {
+  const traceSpans =
+    params.trace &&
+    !Array.isArray(params.trace) &&
+    "spans" in params.trace &&
+    Array.isArray(params.trace.spans)
+      ? params.trace.spans
+      : [];
+  const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
+    ? new Set<string>(
+        traceSpans.flatMap((span) =>
+          span.category === "tool" &&
+          span.toolName === "computer" &&
+          span.toolOrigin === "builtin" &&
+          !span.serverId &&
+          span.status === "ok" &&
+          typeof span.toolCallId === "string"
+            ? [span.toolCallId]
+            : [],
+        ),
+      )
+    : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
-  const result = adaptTraceToUiMessagesImpl(params);
+  const result = adaptTraceToUiMessagesImpl({
+    trace: params.trace,
+    toolsMetadata: params.toolsMetadata,
+    toolServerMap: params.toolServerMap,
+    connectedServerIds: params.connectedServerIds,
+    toolResultDisplay: params.toolResultDisplay,
+    internalScreenshotToolCallIds,
+  });
   // Stabilize message React keys across the streaming-trace → persisted-blob
   // swap. The package adapter assigns index-based ids (`trace-<role>-<index>`),
   // but the streaming envelope and the persisted blob reconstruct the message

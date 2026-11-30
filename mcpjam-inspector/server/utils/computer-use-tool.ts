@@ -31,6 +31,7 @@ import type {
   WidgetToolCall,
 } from "./mcp-app-browser-harness";
 import { logger } from "./logger";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 export type ComputerUseToolVersion = "20250124" | "20251124";
 
@@ -115,6 +116,35 @@ export interface ComputerActionInput {
   scroll_amount?: number;
   scroll_direction?: "up" | "down" | "left" | "right";
   region?: [number, number, number, number];
+}
+
+export function isScreenshotOnlyComputerAction(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return false;
+  }
+  return (
+    Object.keys(input).length === 1 &&
+    "action" in input &&
+    input.action === "screenshot"
+  );
+}
+
+export function markInternalComputerScreenshotSpans(
+  spans: readonly EvalTraceSpan[],
+  toolCallIds: ReadonlySet<string>,
+): EvalTraceSpan[] {
+  return spans.map((span) =>
+    span.category === "tool" &&
+    span.toolName === "computer" &&
+    !span.serverId &&
+    (span.toolOrigin === undefined ||
+      span.toolOrigin === "unknown" ||
+      span.toolOrigin === "builtin") &&
+    typeof span.toolCallId === "string" &&
+    toolCallIds.has(span.toolCallId)
+      ? { ...span, toolOrigin: "builtin" }
+      : span,
+  );
 }
 
 /** Implementation output of the `computer` tool (not model-visible directly). */

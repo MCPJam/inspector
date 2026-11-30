@@ -391,6 +391,28 @@ function getToolInput(part: TraceContentPart): Record<string, unknown> {
   return isRecord(input) ? input : {};
 }
 
+function isInternalScreenshotPart(
+  part: TraceContentPart,
+  internalScreenshotToolCallIds: ReadonlySet<string>,
+): boolean {
+  if (
+    (part.type !== "tool-call" && part.type !== "tool-result") ||
+    getToolName(part) !== "computer" ||
+    typeof part.toolCallId !== "string" ||
+    !internalScreenshotToolCallIds.has(part.toolCallId)
+  ) {
+    return false;
+  }
+
+  if (part.type === "tool-result") return true;
+
+  const input = getToolInput(part);
+  return (
+    input.action === "screenshot" &&
+    Object.keys(input).length === 1
+  );
+}
+
 function getToolResultPayload(part: TraceContentPart): unknown {
   if (part.output !== undefined) {
     const unwrappedOutput = unwrapTraceToolOutput(part.output);
@@ -802,6 +824,7 @@ function buildAssistantMessage(params: {
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
   toolResultDisplay: ToolResultDisplay;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): { message: AdaptedUiMessage; extraMessages: AdaptedUiMessage[] } {
   const assistantParts = normalizeMessageContent(params.message);
   const toolResultEntries = params.toolMessages.flatMap(
@@ -832,6 +855,14 @@ function buildAssistantMessage(params: {
         toolCallId,
         !part.toolCallId,
       );
+      if (
+        params.internalScreenshotToolCallIds &&
+        isInternalScreenshotPart(part, params.internalScreenshotToolCallIds) &&
+        matchedResultEntry &&
+        !getToolErrorText(matchedResultEntry.part)
+      ) {
+        return;
+      }
       if (matchedResultEntry) {
         focusSourceIndices.add(matchedResultEntry.messageIndex);
       }
@@ -862,8 +893,18 @@ function buildAssistantMessage(params: {
     }
   });
 
-  const extraMessages = getRemainingResults(resultBuckets).map(
-    (entry, orphanIndex) => {
+  const remainingResults = getRemainingResults(resultBuckets);
+  const extraMessages = remainingResults
+    .filter(
+      (entry) =>
+        !params.internalScreenshotToolCallIds ||
+        !isInternalScreenshotPart(
+          entry.part,
+          params.internalScreenshotToolCallIds,
+        ) ||
+        !!getToolErrorText(entry.part),
+    )
+    .map((entry, orphanIndex) => {
       const toolName = getToolName(entry.part);
       const toolCallId =
         entry.part.toolCallId ??
@@ -906,8 +947,7 @@ function buildAssistantMessage(params: {
         },
         focusSourceIndices: [entry.messageIndex],
       } satisfies AdaptedUiMessage;
-    },
-  );
+    });
 
   return {
     message: {
@@ -957,10 +997,18 @@ function buildOrphanToolMessages(params: {
   connectedServerIds: Set<string>;
   toolRenderOverrides: Record<string, ToolRenderOverride>;
   toolResultDisplay: ToolResultDisplay;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }) {
   return params.toolMessages.flatMap((message, messageOffset) =>
     normalizeMessageContent(message).flatMap((part, partIndex) => {
       if (part.type !== "tool-result") return [];
+      if (
+        params.internalScreenshotToolCallIds &&
+        isInternalScreenshotPart(part, params.internalScreenshotToolCallIds) &&
+        !getToolErrorText(part)
+      ) {
+        return [];
+      }
       const toolName = getToolName(part);
       const toolCallId =
         part.toolCallId ??
@@ -1014,6 +1062,7 @@ export function adaptTraceToUiMessages(params: {
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): AdaptedTraceResult {
   const { messages, widgetSnapshots } = resolveTraceMessages(params.trace);
   const widgetSnapshotMap = new Map(
@@ -1031,6 +1080,8 @@ export function adaptTraceToUiMessages(params: {
   const toolServerMap = params.toolServerMap ?? {};
   const connectedServerIds = new Set(params.connectedServerIds ?? []);
   const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
+  const internalScreenshotToolCallIds =
+    params.internalScreenshotToolCallIds;
 
   function recordUiMessage(entry: AdaptedUiMessage): void {
     uiMessages.push(entry.message);
@@ -1074,8 +1125,14 @@ export function adaptTraceToUiMessages(params: {
         connectedServerIds,
         toolRenderOverrides,
         toolResultDisplay,
+        internalScreenshotToolCallIds,
       });
-      recordUiMessage(adaptedAssistant.message);
+      if (
+        internalScreenshotToolCallIds === undefined ||
+        adaptedAssistant.message.message.parts.length > 0
+      ) {
+        recordUiMessage(adaptedAssistant.message);
+      }
       adaptedAssistant.extraMessages.forEach((entry) => recordUiMessage(entry));
       index = nextIndex - 1;
       continue;
@@ -1098,6 +1155,7 @@ export function adaptTraceToUiMessages(params: {
         connectedServerIds,
         toolRenderOverrides,
         toolResultDisplay,
+        internalScreenshotToolCallIds,
       }).forEach((entry) => recordUiMessage(entry));
       index = nextIndex - 1;
     }
