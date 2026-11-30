@@ -1244,6 +1244,38 @@ describe("the second pass keeps its contract with the run and the first pass", (
     expect(applied[0]?.body?.stageResults).toBeDefined();
   });
 
+  test("a case whose only model work is an agent step stays MODEL-DRIVEN", async () => {
+    // Its turns are all pinned, but its agent step needs the model, which the
+    // first pass reads from `steps`. Without them this pass called the case
+    // model-free and dropped the `selection` stage the first pass derived.
+    const pinned = { serverName: "flights", toolName: "list_flights", arguments: {} };
+    const { value, applied } = ports({
+      fetchRun: vi.fn(async () => {
+        const row = runRow();
+        return {
+          ...row,
+          iterations: row.iterations.map((iteration) => ({
+            ...iteration,
+            authoredCase: {
+              promptTurns: [{ id: "t1", prompt: "", expectedToolCalls: [], pinnedToolCall: pinned }],
+              steps: [
+                { id: "c1", kind: "toolCall", ...pinned },
+                { id: "g1", kind: "agent", instruction: "Pick the cheapest flight" },
+              ],
+            },
+          })),
+        };
+      }),
+    });
+
+    await runJudgeSecondPass("run1", value);
+
+    const stages = (applied[0]?.body?.stageResults ?? []) as Array<{ stage?: string; state?: string }>;
+    const selection = stages.find((row) => row.stage === "selection");
+    expect(selection).toBeDefined();
+    expect(selection?.state).not.toBe("notApplicable");
+  });
+
   test("a legacy widget_probe with no turns stays MODEL-FREE", async () => {
     // `isPinnedOnly` calls a zero-turn `widget_probe` model-free on the first
     // pass. `isModelFree(undefined)` is `false`, so deriving from `steps` here
