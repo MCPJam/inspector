@@ -37,7 +37,8 @@ manager.disconnect_all_servers()
 ```
 
 `examples/` has this script and three more:
-- `in_process_tools.py` serves a server inside the test process and needs no model key.
+- `in_process_tools.py` serves a server inside the test process. It needs no model
+  key, only the official MCP SDK 2.x: `pip install mcpjam "mcp>=2"`.
 - `test_evals_with_pytest.py` shows eval cases as pytest items.
 - `run_suite_file.py` runs a suite file and writes JUnit XML.
 

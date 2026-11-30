@@ -1,7 +1,8 @@
 """Call your own MCP server's tools from a test, with the server in process.
 
-Runs as is: no model key needed.
+It needs the official MCP SDK 2.x, for its ``MCPServer``, and no model key:
 
+    pip install mcpjam "mcp>=2"
     python examples/in_process_tools.py
 """
 

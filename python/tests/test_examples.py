@@ -1,4 +1,5 @@
-"""The examples compile, and the one that needs no model key runs as written."""
+"""The examples compile (pyright type-checks them too), and the one that needs
+no model key runs as written."""
 
 from __future__ import annotations
 
