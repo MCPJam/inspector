@@ -1243,6 +1243,16 @@ export const startSuiteRunWithRecorder = async ({
      * new refusal.
      */
     deduped: response?.deduped as boolean | undefined,
+    /**
+     * The mode the run row records. A replay that names no mode keeps its
+     * source run's, so this can differ from the request, and the runner must
+     * execute this one: a live execution of a run stored as frozen would join
+     * the frozen baseline chain. An older backend returns none and stored the
+     * requested mode.
+     */
+    mode: (response?.mode === "frozen" || response?.mode === "live"
+      ? response.mode
+      : mode) as EvalRunMode | undefined,
     /** The run's status as the platform holds it — `completed` on a replay of
      *  a finished run, not the `running` a launch would report. */
     status: response?.status as string | undefined,
