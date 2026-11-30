@@ -41,9 +41,12 @@ import {
 import { installDeploymentPreflight } from "./lib/deployment-preflight.js";
 import { recordErrorHelp, writeErrorHelp } from "./lib/error-help.js";
 import {
-  readCachedFeatures,
+  readCachedFeatureContext,
   syncFeatureCacheAfter,
 } from "./lib/feature-cache.js";
+import {
+  environmentProjectSelectorFromArgv,
+} from "./lib/environment-project-selector.js";
 import { hideUnavailableCommands } from "./lib/feature-visibility.js";
 import { installProxyDispatcher } from "./lib/network-proxy.js";
 import { addGlobalOptions } from "./lib/server-config.js";
@@ -137,9 +140,16 @@ export async function main(
   registerMcpCommands(program);
   registerTelemetryCommands(program, dependencies.telemetry);
 
-  // Betas the cached features report leaves off are hidden from help, and the
-  // cache is kept in step after each cloud command (see `feature-cache.ts`).
-  hideUnavailableCommands(program, readCachedFeatures());
+  // Betas the cached features report leaves off are hidden from help. The
+  // Environments group is scoped to the selected project's organization.
+  const cachedFeatures = readCachedFeatureContext();
+  const environmentSelector = environmentProjectSelectorFromArgv(argv);
+  hideUnavailableCommands(program, cachedFeatures.features, {
+    organizations: cachedFeatures.organizations,
+    projects: cachedFeatures.projects,
+    selector: environmentSelector.project,
+    selectorValid: environmentSelector.valid,
+  });
   program.hook("postAction", async (_program, actionCommand) => {
     await syncFeatureCacheAfter(actionCommand);
   });

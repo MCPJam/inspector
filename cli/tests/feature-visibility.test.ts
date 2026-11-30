@@ -8,6 +8,9 @@ import {
   hideUnavailableCommands,
   unavailableCommandPaths,
 } from "../src/lib/feature-visibility.js";
+import {
+  environmentProjectSelectorFromArgv,
+} from "../src/lib/environment-project-selector.js";
 
 function buildProgram(): Command {
   const program = new Command().name("mcpjam").exitOverride();
@@ -22,6 +25,35 @@ function child(command: Command, name: string): Command {
   const found = command.commands.find((candidate) => candidate.name() === name);
   assert.ok(found, name);
   return found;
+}
+
+const environmentOrganizations = [
+  { organizationId: "org-disabled", enabled: [] },
+  { organizationId: "org-enabled", enabled: ["environments"] },
+];
+
+const environmentProjects = [
+  {
+    id: "proj-disabled",
+    name: "Disabled project",
+    organizationId: "org-disabled",
+    updatedAt: 2,
+  },
+  {
+    id: "proj-enabled",
+    name: "Enabled project",
+    organizationId: "org-enabled",
+    updatedAt: 1,
+  },
+];
+
+function environmentScope(selector?: string, selectorValid = true) {
+  return {
+    organizations: environmentOrganizations,
+    projects: environmentProjects,
+    selector,
+    selectorValid,
+  };
 }
 
 describe("commands hidden by the features report", () => {
@@ -67,14 +99,20 @@ describe("commands hidden by the features report", () => {
     assert.ok(hidden.has("cloud environments"));
     assert.ok(hidden.has("cloud environments list"));
 
-    const enabled = unavailableCommandPaths(buildProgram(), {
-      environments: true,
-    });
+    const enabled = unavailableCommandPaths(
+      buildProgram(),
+      { environments: true },
+      environmentScope("proj-enabled"),
+    );
     assert.equal(enabled.has("cloud environments"), false);
     assert.equal(enabled.has("cloud environments list"), false);
 
     const enabledProgram = buildProgram();
-    hideUnavailableCommands(enabledProgram, { environments: true });
+    hideUnavailableCommands(
+      enabledProgram,
+      { environments: true },
+      environmentScope("proj-enabled"),
+    );
     assert.match(
       child(child(enabledProgram, "cloud"), "environments").helpInformation(),
       /Usage: mcpjam cloud environments/
@@ -88,5 +126,79 @@ describe("commands hidden by the features report", () => {
     assert.doesNotMatch(cloud.helpInformation(), /^\s+mocks\b/m);
     assert.match(cloud.helpInformation(), /^\s+projects\b/m);
     assert.ok(child(cloud, "mocks"));
+  });
+
+  test("Environments help follows the selected project's organization", () => {
+    const helpFor = (args: string[]): string => {
+      const selector = environmentProjectSelectorFromArgv(
+        ["node", "mcpjam", ...args],
+        {},
+      );
+      const program = buildProgram();
+      hideUnavailableCommands(
+        program,
+        { environments: true },
+        environmentScope(selector.project, selector.valid),
+      );
+      return child(program, "cloud").helpInformation();
+    };
+
+    assert.doesNotMatch(
+      helpFor([
+        "cloud",
+        "environments",
+        "list",
+        "--project",
+        "proj-disabled",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.match(
+      helpFor([
+        "cloud",
+        "environments",
+        "list",
+        "--project",
+        "proj-enabled",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.match(
+      helpFor([
+        "cloud",
+        "environments",
+        "create",
+        "--json",
+        JSON.stringify({ project: "proj-enabled" }),
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.doesNotMatch(
+      helpFor([
+        "cloud",
+        "environments",
+        "create",
+        "--json",
+        JSON.stringify({ project: "proj-enabled" }),
+        "--project",
+        "proj-disabled",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.doesNotMatch(
+      helpFor([
+        "cloud",
+        "environments",
+        "create",
+        "--json",
+        "{",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
   });
 });

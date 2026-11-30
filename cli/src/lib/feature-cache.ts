@@ -14,6 +14,7 @@ import type { Command } from "commander";
 import {
   featureAvailabilityFromReport,
   type FeatureAvailability,
+  type PlatformProject,
 } from "@mcpjam/sdk/platform";
 import { getAuthFilePath, readStoredAuth } from "./auth-store.js";
 import { writeFileAtomic } from "./atomic-write.js";
@@ -29,6 +30,24 @@ interface CachedReport {
   apiUrl: string;
   savedAt: number;
   enabled: string[];
+  organizations?: CachedOrganization[];
+  projects?: CachedProject[];
+}
+
+interface CachedOrganization {
+  organizationId: string;
+  enabled: string[];
+}
+
+type CachedProject = Pick<
+  PlatformProject,
+  "id" | "name" | "organizationId" | "updatedAt"
+>;
+
+export interface CachedFeatureContext {
+  features: FeatureAvailability;
+  organizations: CachedOrganization[];
+  projects: CachedProject[];
 }
 
 export function featureCachePath(env: NodeJS.ProcessEnv = process.env): string {
@@ -43,10 +62,8 @@ function readCache(filePath: string): CachedReport | null {
     // Missing or unreadable reads as no cache: released commands only.
     return null;
   }
-  const { apiUrl, savedAt, enabled } = (parsed ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const { apiUrl, savedAt, enabled, organizations, projects } =
+    (parsed ?? {}) as Record<string, unknown>;
   if (
     typeof apiUrl !== "string" ||
     typeof savedAt !== "number" ||
@@ -54,10 +71,57 @@ function readCache(filePath: string): CachedReport | null {
   ) {
     return null;
   }
+  const cachedOrganizations = Array.isArray(organizations)
+    ? organizations.flatMap((organization) => {
+        if (!organization || typeof organization !== "object") return [];
+        const row = organization as Record<string, unknown>;
+        if (
+          typeof row.organizationId !== "string" ||
+          !Array.isArray(row.enabled)
+        ) {
+          return [];
+        }
+        return [
+          {
+            organizationId: row.organizationId,
+            enabled: row.enabled.filter(
+              (key): key is string => typeof key === "string",
+            ),
+          },
+        ];
+      })
+    : undefined;
+  const cachedProjects = Array.isArray(projects)
+    ? projects.flatMap((project) => {
+        if (!project || typeof project !== "object") return [];
+        const row = project as Record<string, unknown>;
+        if (
+          typeof row.id !== "string" ||
+          typeof row.name !== "string" ||
+          (typeof row.organizationId !== "string" &&
+            row.organizationId !== null) ||
+          (typeof row.updatedAt !== "number" && row.updatedAt !== null)
+        ) {
+          return [];
+        }
+        return [
+          {
+            id: row.id,
+            name: row.name,
+            organizationId: row.organizationId,
+            updatedAt: row.updatedAt,
+          },
+        ];
+      })
+    : undefined;
   return {
     apiUrl,
     savedAt,
     enabled: enabled.filter((key): key is string => typeof key === "string"),
+    ...(cachedOrganizations !== undefined
+      ? { organizations: cachedOrganizations }
+      : {}),
+    ...(cachedProjects !== undefined ? { projects: cachedProjects } : {}),
   };
 }
 
@@ -65,13 +129,25 @@ function readCache(filePath: string): CachedReport | null {
  * The cached features for the deployment the stored login belongs to, or
  * nothing on when there is no such cache.
  */
+export function readCachedFeatureContext(
+  env: NodeJS.ProcessEnv = process.env,
+): CachedFeatureContext {
+  const cached = readCache(featureCachePath(env));
+  const apiUrl = readStoredAuth(getAuthFilePath({ env }))?.apiUrl;
+  if (!cached || (apiUrl !== undefined && cached.apiUrl !== apiUrl)) {
+    return { features: {}, organizations: [], projects: [] };
+  }
+  return {
+    features: featureAvailabilityFromReport(cached),
+    organizations: cached.organizations ?? [],
+    projects: cached.projects ?? [],
+  };
+}
+
 export function readCachedFeatures(
   env: NodeJS.ProcessEnv = process.env,
 ): FeatureAvailability {
-  const cached = readCache(featureCachePath(env));
-  const apiUrl = readStoredAuth(getAuthFilePath({ env }))?.apiUrl;
-  if (!cached || (apiUrl !== undefined && cached.apiUrl !== apiUrl)) return {};
-  return featureAvailabilityFromReport(cached);
+  return readCachedFeatureContext(env).features;
 }
 
 /** `cloud eval run` for `mcpjam cloud eval run`. */
@@ -122,15 +198,30 @@ export async function syncFeatureCacheAfter(
     if (credentialKind !== "oauth") return "skipped";
     const cached = readCache(filePath);
     const fresh =
-      cached?.apiUrl === baseUrl && now - cached.savedAt < STALE_AFTER_MS;
+      cached?.apiUrl === baseUrl &&
+      cached.organizations !== undefined &&
+      cached.projects !== undefined &&
+      now - cached.savedAt < STALE_AFTER_MS;
     if (fresh && commandPath !== "cloud login") return "fresh";
-    const report = await client.getMyFeatures({
-      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-    });
+    const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+    const report = await client.getMyFeatures({ signal });
+    const projectPage = report.enabled.includes("environments")
+      ? await client.listProjects({}, { signal })
+      : undefined;
     const contents: CachedReport = {
       apiUrl: baseUrl,
       savedAt: now,
       enabled: report.enabled,
+      organizations: report.organizations.map((organization) => ({
+        organizationId: organization.organizationId,
+        enabled: organization.enabled,
+      })),
+      projects: (projectPage?.items ?? []).map((project) => ({
+        id: project.id,
+        name: project.name,
+        organizationId: project.organizationId,
+        updatedAt: project.updatedAt,
+      })),
     };
     await mkdir(path.dirname(filePath), { recursive: true });
     await writeFileAtomic(filePath, `${JSON.stringify(contents)}\n`);

@@ -8,6 +8,7 @@ import { Command } from "commander";
 import { getAuthFilePath } from "../src/lib/auth-store.js";
 import {
   featureCachePath,
+  readCachedFeatureContext,
   readCachedFeatures,
   syncFeatureCacheAfter,
 } from "../src/lib/feature-cache.js";
@@ -60,8 +61,28 @@ afterEach(() => {
 function stubReport(enabled: string[]): string[] {
   const requested: string[] = [];
   globalThis.fetch = (async (target: unknown) => {
-    requested.push(new URL(String(target)).pathname);
-    return Response.json({ enabled, organizations: [] });
+    const pathname = new URL(String(target)).pathname;
+    requested.push(pathname);
+    if (pathname.endsWith("/projects")) {
+      return Response.json({
+        items: [
+          {
+            id: "project-1",
+            name: "Project",
+            description: null,
+            icon: null,
+            organizationId: "org-1",
+            visibility: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      });
+    }
+    return Response.json({
+      enabled,
+      organizations: [{ organizationId: "org-1", enabled }],
+    });
   }) as typeof fetch;
   return requested;
 }
@@ -94,6 +115,11 @@ describe("the features cache", () => {
     );
     assert.deepEqual(requested, ["/api/v1/me/features"]);
     assert.deepEqual(readCachedFeatures(env), { "mock-servers": true });
+    assert.deepEqual(readCachedFeatureContext(env), {
+      features: { "mock-servers": true },
+      organizations: [{ organizationId: "org-1", enabled: ["mock-servers"] }],
+      projects: [],
+    });
 
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
@@ -113,6 +139,29 @@ describe("the features cache", () => {
       "written",
     );
     assert.equal(requested.length, 2);
+  });
+
+  test("refreshes a union-only cache with organization and project scope", async () => {
+    const env = await isolatedEnv();
+    writeLogin(env);
+    writeCache(env, {
+      apiUrl: API_URL,
+      savedAt: 1_000,
+      enabled: ["environments"],
+    });
+    const requested = stubReport(["environments"]);
+
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 2_000,
+      }),
+      "written",
+    );
+    assert.equal(requested.length, 2);
+    assert.deepEqual(readCachedFeatureContext(env).organizations, [
+      { organizationId: "org-1", enabled: ["environments"] },
+    ]);
   });
 
   test("is left alone for a command run with an API key", async () => {
