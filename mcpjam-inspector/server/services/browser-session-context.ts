@@ -5,6 +5,7 @@ import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
+import { createSecretScrubber, type SecretRegistryEntry, type SecretScrubber } from "../../shared/secret-scrubber.js";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
@@ -384,6 +385,12 @@ export interface BrowserSessionContext {
   readAppText(toolName?: string): Promise<string | null>;
   /** Types `text`; the record keeps `shownText`, so a substituted secret stays out of the trace. */
   typeInAppControl(control: PersonaAppControl, text: string, shownText: string): Promise<WidgetStepOutcome>;
+  /**
+   * An agent step's secret values. From now on they are scrubbed from the app
+   * tool calls and follow-ups this session records; once one is typed, it
+   * keeps no more screenshots and no video, since a plain field shows it.
+   */
+  protectSecrets(secrets: readonly SecretRegistryEntry[]): void;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
@@ -444,6 +451,11 @@ export async function createBrowserSessionContext(
   const { mcpClientManager, injectOpenAiCompat } = params;
   let widgetToolCall = params.callWidgetTool;
   let appCallContext: (<R>(call: () => R) => R) | null = null;
+  const protectedEntries: SecretRegistryEntry[] = [];
+  let protectedSecrets: SecretScrubber | null = null;
+  let secretTyped = false;
+  const scrubbed = <T>(value: T): T => (protectedSecrets ? protectedSecrets.scrubDeep(value) : value);
+  const keptShot = (base64: string | undefined) => (secretTyped ? undefined : base64);
   const viewToolCalls: Array<{ promptIndex: number; call: ViewToolCallRecord }> = [];
   const scope = params.logScope ?? "evals";
   // Computer Use is OPT-IN (default off) and reserved for session simulation;
@@ -682,7 +694,7 @@ export async function createBrowserSessionContext(
         thumbnailMediaType = captured.startsWith("/9j/")
           ? "image/jpeg"
           : "image/png";
-      } else {
+      } else if (!secretTyped) {
         // Re-shot from the live page. This CAN show state a later action has
         // already changed — the durable screenshot on the step is the accurate
         // record; a live frame trades exactness for immediacy by design.
@@ -818,8 +830,8 @@ export async function createBrowserSessionContext(
             scrollDirection: result.action.scrollDirection,
             scrollAmount: result.action.scrollAmount,
             duration: result.action.duration,
-            screenshotBase64: result.screenshotBase64,
-            widgetToolCalls: result.widgetToolCalls,
+            screenshotBase64: keptShot(result.screenshotBase64),
+            widgetToolCalls: scrubbed(result.widgetToolCalls),
             elapsedMs: result.elapsedMs,
             ...(note ? { note } : {}),
             ts,
@@ -903,8 +915,8 @@ export async function createBrowserSessionContext(
             }
           : {}),
         ok: res.ok,
-        screenshotBase64: res.screenshotBase64,
-        widgetToolCalls: res.widgetToolCalls,
+        screenshotBase64: keptShot(res.screenshotBase64),
+        widgetToolCalls: scrubbed(res.widgetToolCalls),
         ...(res.followUps?.length
           ? { followUps: boundFollowUpsForArtifact(res.followUps) }
           : {}),
@@ -958,7 +970,9 @@ export async function createBrowserSessionContext(
         ...res.widgetToolCalls,
       ]);
     }
-    if (res.followUps.length) capturedFollowUps.push(...res.followUps);
+    if (res.followUps.length) capturedFollowUps.push(...scrubbed(res.followUps));
+    if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secretTyped = true;
+    const widgetToolCalls = scrubbed(res.widgetToolCalls);
     const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
     stepIndexByToolCallId.set(toolCallId, stepIndex);
     let note: RunnerBrowserInteractionStep["note"];
@@ -991,10 +1005,10 @@ export async function createBrowserSessionContext(
           }
         : {}),
       ok: res.ok,
-      screenshotBase64: res.screenshotBase64,
-      widgetToolCalls: res.widgetToolCalls,
+      screenshotBase64: keptShot(res.screenshotBase64),
+      widgetToolCalls,
       ...(res.followUps?.length
-        ? { followUps: boundFollowUpsForArtifact(res.followUps) }
+        ? { followUps: boundFollowUpsForArtifact(scrubbed(res.followUps)) }
         : {}),
       elapsedMs: res.elapsedMs,
       ...(note ? { note } : {}),
@@ -1005,9 +1019,7 @@ export async function createBrowserSessionContext(
     return {
       ok: res.ok,
       ...(res.reason ? { reason: res.reason } : {}),
-      ...(res.widgetToolCalls.length
-        ? { widgetToolCalls: res.widgetToolCalls }
-        : {}),
+      ...(widgetToolCalls.length ? { widgetToolCalls } : {}),
     };
   };
 
@@ -1279,6 +1291,10 @@ export async function createBrowserSessionContext(
       const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };
       return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText);
     },
+    protectSecrets(secrets) {
+      protectedEntries.push(...secrets);
+      protectedSecrets = createSecretScrubber(protectedEntries, { replacement: (name) => `{{secret:${name}}}` });
+    },
     runAppToolCallsIn(context) {
       appCallContext = context;
     },
@@ -1349,7 +1365,9 @@ export async function createBrowserSessionContext(
       mountedWidget = null;
     },
     async collectVideo(): Promise<Buffer | null> {
-      return (await widgetHarnessRef.current?.collectVideo()) ?? null;
+      const video = (await widgetHarnessRef.current?.collectVideo()) ?? null;
+      // The video may show a typed secret, so it is closed and dropped.
+      return secretTyped ? null : video;
     },
     async startWorkspace(options) {
       options.signal?.throwIfAborted();
