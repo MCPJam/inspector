@@ -19,6 +19,7 @@ function browserWith(overrides: Partial<AgentStepBrowser> = {}) {
     readAppText: vi.fn<AgentStepBrowser["readAppText"]>().mockResolvedValue("- text: LA2045 · $412"),
     clickPersonaAppControl: vi.fn<AgentStepBrowser["clickPersonaAppControl"]>().mockResolvedValue({ ok: true }),
     typeInAppControl: vi.fn<AgentStepBrowser["typeInAppControl"]>().mockResolvedValue({ ok: true }),
+    protectSecrets: vi.fn<AgentStepBrowser["protectSecrets"]>(),
     runAppToolCallsIn: vi.fn<AgentStepBrowser["runAppToolCallsIn"]>(),
     ...overrides,
   };
@@ -169,6 +170,7 @@ describe("agent step driver", () => {
 
       expect((await runAgentStep(args)).failure).toBeUndefined();
 
+      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "APP_PASSWORD", value: VALUE }]);
       expect(browser.typeInAppControl).toHaveBeenCalledExactlyOnceWith(PASSWORD, VALUE, "{{secret:APP_PASSWORD}}");
       const seen = JSON.stringify(requests.map(({ system, prompt }) => ({ system, prompt })));
       expect(seen).not.toContain(VALUE);

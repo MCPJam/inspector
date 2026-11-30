@@ -26,6 +26,7 @@ function makeBrowser(overrides: Record<string, unknown> = {}) {
       widgetToolCalls: [{ name: "book_flight", args: { id: "LA2045" }, ok: true, elapsedMs: 1 }],
     })),
     typeInAppControl: vi.fn(async () => ({ ok: true })),
+    protectSecrets: vi.fn(),
     runAppToolCallsIn: vi.fn(),
     ...overrides,
   };
