@@ -43,15 +43,21 @@ export function createClientSession({ view, subscribe, execute, now = Date.now }
     // Keep unsettled or uncertain attempts reserved for the lifetime of the session.
     // Evicting an attempt could let a delayed duplicate send a second request.
     if (applied.size >= 4096) return { ok: false, reason: "lost" };
-    if ("request" in intent) {
-      if (state.answeredBy === "nobody") return { ok: false, reason: "denied-by-policy" };
+    const pendingFailure = (snapshot: ReturnType<typeof view>) => {
+      if (!("request" in intent)) return undefined;
+      if (snapshot.answeredBy === "nobody") return "denied-by-policy";
       const { ownerId, requestId } = intent.request;
       const kind = pendingKind[intent.kind];
-      const pending = state.pending.filter((item) => item.kind === kind && item.ownerId === ownerId && item.requestId === requestId);
-      if (pending.length !== 1) return { ok: false, reason: "not-pending" };
-      if (pending[0].expiresAt !== undefined && now() >= pending[0].expiresAt) {
-        return { ok: false, reason: "expired" };
-      }
+      const pending = snapshot.pending.filter((item) => item.kind === kind && item.ownerId === ownerId && item.requestId === requestId);
+      if (pending.length !== 1) return "not-pending";
+      if (pending[0].expiresAt !== undefined && now() >= pending[0].expiresAt) return "expired";
+      return undefined;
+    };
+    const failure = pendingFailure(state);
+    if (failure) return { ok: false, reason: failure };
+    if ("request" in intent) {
+      const { ownerId, requestId } = intent.request;
+      const kind = pendingKind[intent.kind];
       const requestKey = JSON.stringify([sessionId, selectionId, kind, ownerId, requestId]);
       if (consumed.has(requestKey)) return { ok: false, reason: "not-pending" };
       consumed.add(requestKey);
@@ -61,6 +67,8 @@ export function createClientSession({ view, subscribe, execute, now = Date.now }
       if (latest.sessionId !== sessionId || latest.selectionId !== selectionId || latest.status === "ended") {
         return { ok: false, reason: "stale" };
       }
+      const failure = pendingFailure(latest);
+      if (failure) return { ok: false, reason: failure };
       return execute(intent);
     }).catch((): IntentReceipt => ({ ok: false, reason: "lost" }));
     applied.set(key, receipt);

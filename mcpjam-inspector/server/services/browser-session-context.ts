@@ -52,11 +52,13 @@ import { currentAppToolVisibility } from "../utils/browser-harness/current-tool"
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolSet } from "ai";
 import {
+  ChromiumNotInstalledError,
   DEFAULT_VIEWPORT,
   McpAppBrowserHarness,
   type WidgetToolCall,
   type McpAppBrowserHarnessOptions,
 } from "../utils/mcp-app-browser-harness";
+import { acquireRunWorkspaceSlot } from "./evals/run-concurrency";
 import {
   MAX_SCRIPTED_STEP_TEXT_CHARS,
   type ElementLocator,
@@ -461,6 +463,7 @@ export async function createBrowserSessionContext(
   // values and approval gestures belong to the iteration, not the widget.
   let controlHarness: McpAppBrowserHarness | undefined;
   let controlTail = Promise.resolve();
+  let releaseWorkspaceSlot: (() => void) | undefined;
   let disposed = false;
   const widgetHarnessRef: { current: McpAppBrowserHarness | null } = {
     current: null,
@@ -1350,11 +1353,23 @@ export async function createBrowserSessionContext(
       if (options.discoverApps && mcpClientManager) {
         appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
       }
-      if (appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed)) {
-        await ensureWidgetHarness().showWorkspace();
-      }
-      if (options.hasClientDecisions) {
-        await ensureControlHarness().showWorkspace(true);
+      const hasApps = appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed);
+      if (!hasApps && !options.hasClientDecisions) return;
+      releaseWorkspaceSlot ??= await acquireRunWorkspaceSlot(options.signal);
+      try {
+        options.signal?.throwIfAborted();
+        if (disposed) {
+          releaseWorkspaceSlot();
+          throw new Error("The browser session has ended.");
+        }
+        if (hasApps) await ensureWidgetHarness().showWorkspace();
+        options.signal?.throwIfAborted();
+        if (options.hasClientDecisions) await ensureControlHarness().showWorkspace(true);
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (!(error instanceof ChromiumNotInstalledError)) throw error;
+        // A workspace preview is optional. A later decision still has to
+        // render successfully before its tool or answer can be released.
       }
     },
     performClientAction(action, signal) {
@@ -1370,7 +1385,16 @@ export async function createBrowserSessionContext(
     },
     async dispose(): Promise<void> {
       disposed = true;
-      await Promise.all([widgetHarnessRef.current?.dispose(), controlHarness?.dispose()]);
+      try {
+        const results = await Promise.allSettled([
+          widgetHarnessRef.current?.dispose(),
+          controlHarness?.dispose(),
+        ]);
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+      } finally {
+        releaseWorkspaceSlot?.();
+      }
       if (widgetRenderObservations.length > 0) {
         logger.debug(`[${scope}] widget render observations`, {
           count: widgetRenderObservations.length,

@@ -71,12 +71,16 @@ export function createRunClientSession(input: {
       } else {
         throw new Error("This client decision is unavailable.");
       }
-      active = { item, run: () => perform(action, signal) };
+      let execution: Promise<void> | undefined;
+      active = { item, run: () => (execution = (async () => perform(action, signal))()) };
       notify();
       try {
         const receipt = await session.dispatch({ ...decision, target, id: randomUUID() });
         signal?.throwIfAborted();
-        if (!receipt.ok) throw new Error(`Client decision could not be submitted (${receipt.reason}).`);
+        if (!receipt.ok) {
+          await execution;
+          throw new Error(`Client decision could not be submitted (${receipt.reason}).`);
+        }
       } finally {
         active = undefined;
         notify();
