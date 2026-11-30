@@ -157,6 +157,7 @@ mcpjam events conformance \
   --url https://your-server.com/mcp \
   --event-args 'comment.created={"document_id":"doc_1"}' \
   --listen 0.0.0.0:8787 \
+  --public-url https://receiver.example.com:8787 \
   --tls-cert ./cert.pem --tls-key ./key.pem \
   --trigger-tool add_comment --trigger-args '{"document_id":"doc_1","text":"hi"}'
 ```
@@ -165,7 +166,7 @@ mcpjam events conformance \
   `--event-args` takes a different form here. `poll`, `watch`, `subscribe` and `unsubscribe` take a plain JSON object, because they name one event type: `--event-args '{"document_id":"doc_1"}'`. `conformance` can cover several event types, so each value names its type first: `--event-args 'comment.created={"document_id":"doc_1"}'`.
 </Warning>
 
-The example listens on port `8787` on every interface and serves https, so the server must be able to reach this machine at a host name that matches the certificate. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
+The example listens on port `8787` on every interface and serves https. `--public-url` is the address the server calls back: use a host name the certificate covers, and make sure the server can reach it. Without `--public-url`, the CLI advertises the `--listen` host, and `0.0.0.0` is not an address the server can call. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
 
 If the server can't reach this machine, use a tunnel: replace `--listen 0.0.0.0:8787 --tls-cert … --tls-key …` with `--listen 127.0.0.1:8787 --public-url https://your-tunnel.example.com`, and point the tunnel at `http://127.0.0.1:8787`. The tunnel terminates TLS, and the receiver serves plain http behind it.
 
@@ -214,6 +215,6 @@ Two more CLI codes come from the CLI itself, before or instead of a server error
 | CLI code | When |
 |---|---|
 | `EVENTS_NOT_DECLARED` | The server didn't declare Events where the selected `--profile` looks for it: the Beta extension for `beta`, `capabilities.events` for `draft` and `chatgpt`. A Beta server under `--profile draft` gets this error too. No `events/*` request is sent unless you pass `--force`. |
-| `EVENTS_NO_COMPATIBLE_DELIVERY_MODE` | `watch` has no delivery mode that the event type, the profile and your options all allow. For example: a push-only event under the webhook-only `chatgpt` profile; a webhook event with no receiver configured (pass `--tls-cert`/`--tls-key`, `--public-url` or `--insecure-local-receiver`); or a `--mode` that the event or profile doesn't support. |
+| `EVENTS_NO_COMPATIBLE_DELIVERY_MODE` | `watch` has no delivery mode that the event type, the profile and your options all allow. For example: a push-only event under the webhook-only `chatgpt` profile; a webhook event with no receiver configured (pass `--public-url`, or `--insecure-local-receiver` for development); or a `--mode` that the event or profile doesn't support. |
 
 Anything that looks like a webhook secret is removed from error messages before they are printed, even when the server quotes one back.

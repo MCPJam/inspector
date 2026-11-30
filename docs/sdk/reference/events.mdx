@@ -103,13 +103,23 @@ import { EventsPushRuntime, createManagerPushPort } from "@mcpjam/sdk/events";
 
 const push = new EventsPushRuntime({ port: createManagerPushPort(manager, "docs"), inbox });
 const savedCursor = await loadCursor(); // your storage; null on the first run
+let saving = Promise.resolve();
 const stream = push.start({ ...subscription, mode: "push", lastCursor: savedCursor }, {
-  onCursor: (cursor) => saveCursor(cursor),
+  // The runtime doesn't wait for onCursor, so chain the saves to keep them in order.
+  onCursor: (cursor) => {
+    if (cursor === null) return; // this event type can't replay; nothing to save
+    saving = saving.then(() => saveCursor(cursor)).catch((error) => console.error("cursor save failed", error));
+  },
 });
 // later: stream.stop()
 ```
 
 The stream resumes from `lastCursor`, so pass the saved value back in on restart. This only recovers events if the inbox also survives a restart: the cursor moves past an event once the inbox accepts it. `MemoryEventInbox` loses its entries when the process exits, so with it a restart skips events that were accepted but not yet processed. Persist the cursor only together with an `InboxPort` that keeps accepted entries across restarts.
+
+Recovery also depends on the server:
+
+- The event type must return a non-null cursor. A `null` cursor means it can't replay, so events sent while the stream was down are lost even with a durable inbox.
+- The server must still be able to replay from the saved cursor. A cursor older than the server's retention window may not be replayable.
 
 ## Webhook secrets never reach your logs
 
