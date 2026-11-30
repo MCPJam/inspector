@@ -8,6 +8,7 @@ const ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES = [
   "credit_topup_",
   "plan_limit_",
   "plans_upgrade_confirm_",
+  "upgrade_",
   "pricing_",
 ] as const;
 

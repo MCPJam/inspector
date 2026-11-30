@@ -1,0 +1,184 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
+import { UpgradePage } from "../UpgradePage";
+
+const mockTrack = vi.fn();
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: unknown[]) => mockTrack(...args),
+}));
+
+vi.mock("@/lib/app-route-context", () => ({
+  useAppRouteContext: () => ({ activeOrganizationId: "org-1" }),
+}));
+
+vi.mock("../NewSubscriptionCheckout", () => ({
+  NewSubscriptionCheckout: (props: { interval: string; dueToday: string }) => (
+    <div data-testid="new-subscription-checkout">
+      {props.interval} {props.dueToday}
+    </div>
+  ),
+}));
+
+const proEntry = {
+  plan: "pro",
+  displayName: "Pro",
+  prices: { monthly: 2_900, annual: 28_800 },
+  checkout: { plan: "pro", supportedIntervals: ["monthly", "annual"] },
+  display: {
+    support: "email",
+    features: [
+      { key: "seats", label: "Up to 5 members", included: true },
+      {
+        key: "evals",
+        label: "Unlimited evals",
+        included: true,
+        detail: "Run on every PR",
+      },
+      { key: "sso", label: "SSO", included: false },
+    ],
+  },
+};
+
+let billing: {
+  billingStatus: Record<string, unknown> | undefined;
+  planCatalog: Record<string, unknown> | undefined;
+};
+
+vi.mock("@/hooks/useOrganizationBilling", () => ({
+  useOrganizationBilling: () => billing,
+}));
+
+function freeStatus(overrides: Record<string, unknown> = {}) {
+  return { plan: "free", source: "free", canManageBilling: true, ...overrides };
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.search}</div>;
+}
+
+function renderPage(search: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/upgrade${search}`]}>
+      <UpgradePage />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+describe("UpgradePage", () => {
+  beforeEach(() => {
+    mockTrack.mockClear();
+    billing = {
+      billingStatus: freeStatus(),
+      planCatalog: { currency: "usd", plans: { pro: proEntry } },
+    };
+  });
+
+  it("shows the included features, totals and payment form for a free owner", () => {
+    renderPage("?plan=pro&interval=annual&source=sidebar_cta");
+
+    expect(
+      screen.getByRole("heading", { name: "Upgrade to Pro" }),
+    ).toBeInTheDocument();
+    const checklist = screen.getByTestId("upgrade-checklist");
+    expect(checklist).toHaveTextContent("Up to 5 members");
+    expect(checklist).toHaveTextContent("Run on every PR");
+    expect(checklist).not.toHaveTextContent("SSO");
+    expect(screen.getByTestId("upgrade-due-today")).toHaveTextContent("$288");
+    expect(screen.getByRole("radio", { name: /Annual/ })).toHaveTextContent(
+      "Save 17%",
+    );
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "annual $288",
+    );
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_page_viewed",
+      expect.objectContaining({
+        plan: "pro",
+        interval: "annual",
+        org_state: "free",
+        source: "sidebar_cta",
+        organization_id: "org-1",
+      }),
+    );
+  });
+
+  it("switches interval in the URL and tracks it", async () => {
+    renderPage("?plan=pro&interval=annual&source=plans");
+
+    await userEvent.click(screen.getByRole("radio", { name: /Monthly/ }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "interval=monthly",
+    );
+    expect(screen.getByTestId("upgrade-due-today")).toHaveTextContent("$29");
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_interval_changed",
+      expect.objectContaining({ to_interval: "monthly", interval: "annual" }),
+    );
+  });
+
+  it("tells a member that only owners can upgrade", () => {
+    billing.billingStatus = freeStatus({ canManageBilling: false });
+    renderPage("?plan=pro");
+
+    expect(screen.getByText("Only owners can upgrade")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-subscription-checkout"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends a paid organization to Plans", () => {
+    billing.billingStatus = freeStatus({
+      plan: "team",
+      source: "subscription",
+    });
+    renderPage("?plan=pro");
+
+    expect(
+      screen.getByRole("button", { name: "Open Plans" }),
+    ).toBeInTheDocument();
+  });
+
+  it("waits for the webhook after Stripe returns, then confirms the plan", () => {
+    const view = renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.getByText("Updating your plan")).toBeInTheDocument();
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/upgrade?plan=pro&interval=annual&done=1"]}
+      >
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("You're on Pro")).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+  });
+
+  it("explains when the plan can't be bought self-serve", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: { pro: { ...proEntry, checkout: null } },
+    };
+    renderPage("?plan=pro");
+
+    expect(
+      screen.getByText("This plan isn't available to buy here"),
+    ).toBeInTheDocument();
+  });
+});

@@ -4,6 +4,7 @@ import { LegacyEvalRedirect } from "./components/routing/legacy-eval-redirect";
 import { LegacyEvalCaseRedirect } from "./components/routing/legacy-eval-case-redirect";
 import { ByokCreditsPage } from "./components/billing/ByokCreditsPage";
 import { CreditUsagePage } from "./components/billing/CreditUsagePage";
+import { UpgradePage } from "./components/billing/upgrade/UpgradePage";
 import { createBrowserRouter, redirect } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { RouteErrorScreen } from "./components/RouteErrorScreen";
@@ -167,6 +168,7 @@ const ROUTE_ELEMENTS: Record<
   // get one 0-100 number on a private shareable link. Chrome-less like the
   // caniuse surface above, and reachable by guests with no sign-in.
   "embed/score": { element: <ScoreRunnerRoute /> },
+  upgrade: { element: <UpgradePage /> },
   // The benchmark flow on the same chrome-less surface: classify, price,
   // consent, run on our infrastructure, read the scorecard. Same element for
   // both paths — the run id is a route param, and it is what makes refresh

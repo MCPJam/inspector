@@ -1,0 +1,221 @@
+import { useCallback, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { Button } from "@mcpjam/design-system/button";
+import { Skeleton } from "@mcpjam/design-system/skeleton";
+import { useAppRouteContext } from "@/lib/app-route-context";
+import { buildOrganizationPath } from "@/lib/app-navigation";
+import {
+  useOrganizationBilling,
+  type BillingInterval,
+} from "@/hooks/useOrganizationBilling";
+import { UpgradeLayout } from "./UpgradeLayout";
+import {
+  formatCents,
+  UpgradeChecklist,
+  UpgradeIntervalChoice,
+  UpgradeTotals,
+} from "./UpgradeSummary";
+import {
+  NewSubscriptionCheckout,
+  type StripeTotals,
+} from "./NewSubscriptionCheckout";
+import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
+import { useUpgradeTracker } from "./upgrade-analytics";
+import { TrackImpression } from "./TrackImpression";
+
+function Notice(props: {
+  title: string;
+  body: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3" data-testid="upgrade-notice">
+      <h2 className="text-lg font-semibold">{props.title}</h2>
+      <p className="text-sm text-foreground/80">{props.body}</p>
+      {props.action}
+    </section>
+  );
+}
+
+function LoadingColumn() {
+  return (
+    <div className="space-y-3" aria-label="Loading">
+      <Skeleton className="h-8 w-2/3" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-5/6" />
+    </div>
+  );
+}
+
+export function UpgradePage() {
+  const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
+  const params = readUpgradeParams(search);
+  const { tier, interval, source, returned } = params;
+  const { activeOrganizationId } = useAppRouteContext();
+  const organizationId = search.get("org") ?? activeOrganizationId ?? null;
+  const { billingStatus, planCatalog } = useOrganizationBilling(organizationId);
+  const [totals, setTotals] = useState<StripeTotals | null>(null);
+
+  const entry = planCatalog?.plans[tier];
+  const isPaid =
+    billingStatus?.source === "subscription" ||
+    billingStatus?.source === "trial";
+  const orgState = !billingStatus ? "unknown" : isPaid ? "paid" : "free";
+  const track = useUpgradeTracker({
+    organizationId,
+    tier,
+    interval,
+    orgState,
+    source,
+  });
+  const completed = returned && billingStatus?.plan === tier;
+
+  const completedRef = useRef(false);
+
+  const changeInterval = useCallback(
+    (next: BillingInterval) => {
+      if (next === interval) return;
+      track("upgrade_interval_changed", { to_interval: next });
+      const nextSearch = new URLSearchParams(
+        buildUpgradeSearch({ tier, interval: next, source }),
+      );
+      if (search.get("org")) nextSearch.set("org", search.get("org") ?? "");
+      setSearch(nextSearch, { replace: true });
+    },
+    [interval, search, setSearch, source, tier, track],
+  );
+
+  const currency = planCatalog?.currency ?? "usd";
+  const price = entry?.prices[interval] ?? null;
+  const dueToday =
+    totals?.total ?? (price != null ? formatCents(price, currency) : "");
+  const backToApp = (
+    <Button variant="outline" onClick={() => navigate("/")}>
+      Back to MCPJam
+    </Button>
+  );
+
+  const summary = !entry ? (
+    <LoadingColumn />
+  ) : (
+    <>
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Upgrade to {entry.displayName}
+        </h1>
+        <p className="text-sm text-foreground/80">
+          Everything in your current plan, plus:
+        </p>
+      </header>
+      <UpgradeChecklist entry={entry} />
+      <section className="space-y-3" aria-labelledby="upgrade-billing-heading">
+        <h2 id="upgrade-billing-heading" className="text-sm font-medium">
+          Billing
+        </h2>
+        <UpgradeIntervalChoice
+          entry={entry}
+          interval={interval}
+          currency={currency}
+          disabled={returned}
+          onChange={changeInterval}
+        />
+      </section>
+      <UpgradeTotals
+        entry={entry}
+        interval={interval}
+        currency={currency}
+        stripeTotals={totals}
+      />
+    </>
+  );
+
+  let payment: React.ReactNode;
+  if (!organizationId || !billingStatus || !planCatalog) {
+    payment = <LoadingColumn />;
+  } else if (!entry?.checkout || price == null) {
+    payment = (
+      <Notice
+        title="This plan isn't available to buy here"
+        body="Self-serve checkout doesn't offer this plan for your organization. Email support@mcpjam.com and we'll set it up."
+        action={backToApp}
+      />
+    );
+  } else if (completed) {
+    payment = (
+      <Notice
+        title={`You're on ${entry.displayName}`}
+        body="Your new plan is active and its features are ready to use."
+        action={
+          <>
+            <Button onClick={() => navigate("/")}>Go to MCPJam</Button>
+            <TrackImpression
+              onShow={() => {
+                completedRef.current = true;
+                track("upgrade_completed");
+              }}
+            />
+          </>
+        }
+      />
+    );
+  } else if (returned) {
+    payment = (
+      <Notice
+        title="Updating your plan"
+        body="Payment received. Your plan updates in a few seconds; keep this page open."
+      />
+    );
+  } else if (!billingStatus.canManageBilling) {
+    payment = (
+      <Notice
+        title="Only owners can upgrade"
+        body="Ask an owner of this organization to upgrade, or switch to an organization you own."
+        action={backToApp}
+      />
+    );
+  } else if (isPaid) {
+    payment = (
+      <Notice
+        title="Change your plan from Plans"
+        body="Your organization already has a paid plan. Plan changes for paid plans happen on the Plans page."
+        action={
+          <Button
+            onClick={() =>
+              navigate(buildOrganizationPath(organizationId, "plans"))
+            }
+          >
+            Open Plans
+          </Button>
+        }
+      />
+    );
+  } else {
+    payment = (
+      <NewSubscriptionCheckout
+        key={`${tier}:${interval}`}
+        organizationId={organizationId}
+        tier={tier}
+        interval={interval}
+        source={source}
+        dueToday={dueToday}
+        track={track}
+        onTotals={setTotals}
+      />
+    );
+  }
+
+  return (
+    <div data-testid="upgrade-page">
+      {billingStatus ? (
+        <TrackImpression
+          onShow={() => track("upgrade_page_viewed", { returned })}
+          onHide={() => {
+            if (!completedRef.current) track("upgrade_page_left");
+          }}
+        />
+      ) : null}
+      <UpgradeLayout summary={summary} payment={payment} />
+    </div>
+  );
+}
