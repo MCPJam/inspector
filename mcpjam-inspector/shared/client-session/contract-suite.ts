@@ -14,8 +14,8 @@ export function clientSessionContractSuite(name: string, makeAdapter: (now: () =
     const { sessionId, selectionId } = adapter.session.view();
     return { ...answer, id, target: { sessionId, selectionId } };
   }
-  function prepare(now = 10) {
-    const adapter = makeAdapter(() => now);
+  function prepare(now: () => number = () => 10) {
+    const adapter = makeAdapter(now);
     adapter.update({ pending: [{ ...request, expiresAt: 20, kind: "question", mode: "form" }] });
     return adapter;
   }
@@ -50,8 +50,25 @@ export function clientSessionContractSuite(name: string, makeAdapter: (now: () =
     });
 
     it("does not dispatch an expired item", async () => {
-      const adapter = prepare(20);
+      const adapter = prepare(() => 20);
       expect(await adapter.session.dispatch(intent(adapter))).toEqual({ ok: false, reason: "expired" });
+      expect(adapter.executions).toHaveLength(0);
+    });
+
+    it("does not execute a decision removed after dispatch", async () => {
+      const adapter = prepare();
+      const pending = adapter.session.dispatch(intent(adapter));
+      adapter.update({ pending: [] });
+      expect(await pending).toEqual({ ok: false, reason: "not-pending" });
+      expect(adapter.executions).toHaveLength(0);
+    });
+
+    it("checks the expiry again at execution", async () => {
+      let now = 19;
+      const adapter = prepare(() => now);
+      const pending = adapter.session.dispatch(intent(adapter));
+      now = 20;
+      expect(await pending).toEqual({ ok: false, reason: "expired" });
       expect(adapter.executions).toHaveLength(0);
     });
   });
