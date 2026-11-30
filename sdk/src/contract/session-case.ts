@@ -1,0 +1,393 @@
+import type { ClientActionReceipt } from "./client-action-receipt.js";
+import type { InputAnswer } from "./input-answers.js";
+import {
+  MAX_RECORDED_TOOL_CALLS,
+  MAX_TEST_STEPS,
+  type ElementLocator,
+  type InteractStep,
+  type PromptStep,
+  type RecordedToolCall,
+  type StepAssertionPayload,
+  type TestStep,
+} from "./steps.js";
+import type { ToolApproval } from "./tool-approvals.js";
+
+/**
+ * Compiles a recorded session into an eval case (KES-1125): what the person
+ * did becomes the script, what happened becomes proposed checks. Pure and
+ * browser-safe, so "Save as test case", Record and agents share one compiler
+ * through `propose_eval_case`.
+ */
+
+/** One stored transcript message, as the v1 session read returns it. */
+export interface SessionCaseMessage {
+  role: string;
+  content: unknown;
+}
+
+/** One recorded app action: a click or typing in an app, by the person or a persona. */
+export interface SessionCaseInteraction {
+  promptIndex: number;
+  stepIndex: number;
+  toolCallId: string;
+  /** The app's tool; read from the transcript when the row lacks it. */
+  toolName?: string;
+  action: string;
+  actor?: string;
+  ok?: boolean;
+  locator?: ElementLocator;
+  target?: { role: string; name: string; scope?: "host" };
+  text?: string;
+  followUps?: readonly string[];
+}
+
+export interface CompileSessionCaseInput {
+  title: string;
+  messages: readonly SessionCaseMessage[];
+  receipts?: readonly ClientActionReceipt[];
+  interactions?: readonly SessionCaseInteraction[];
+  /** Server name for each tool call id, from the session's trace. */
+  toolCallServers?: Readonly<Record<string, string>>;
+  /** The server to assume when the session used exactly one. */
+  soleServer?: string;
+  /** Compile only the turn this prompt opened (0-based, counted over every user message). */
+  promptIndex?: number;
+}
+
+export interface ProposedAssertion {
+  /** The assert step in `case.steps` that holds it. */
+  stepId: string;
+  assertion: StepAssertionPayload;
+  /** True when the recorded session already satisfies it. */
+  satisfied: boolean;
+}
+
+export interface CompiledSessionCase {
+  case: {
+    title: string;
+    steps: TestStep[];
+    inputAnswers?: InputAnswer[];
+    toolApprovals?: ToolApproval[];
+  };
+  proposals: ProposedAssertion[];
+  /** What couldn't be compiled, in words an author can act on. */
+  notes: string[];
+}
+
+/** The header the chat writes on context it adds on the user's side ("[Skill loaded by the user: x]"). */
+const CONTEXT_HEADER = /^\[[^\]\n]+: [^\]\n]+\]\n/;
+const EVENT_TURN_PREFIX = "Standing instruction:\n";
+const CLICKS = new Set(["left_click", "double_click", "right_click"]);
+const DECIDERS = new Set(["person", "persona"]);
+
+interface ToolCall {
+  toolCallId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+}
+
+interface Turn {
+  step: PromptStep;
+  promptIndexes: number[];
+  calls: ToolCall[];
+}
+
+export function compileSessionCase(
+  input: CompileSessionCaseInput
+): CompiledSessionCase {
+  const notes: string[] = [];
+  const followUps = new Set(
+    (input.interactions ?? []).flatMap((row) => row.followUps ?? [])
+  );
+  const turns = readTurns(input.messages, followUps, input.promptIndex);
+  if (!turns.length) {
+    return {
+      case: { title: input.title, steps: [] },
+      proposals: [],
+      notes: ["This session has no prompt typed by a person to start a case from."],
+    };
+  }
+  const promptIndexes = new Set(turns.flatMap((turn) => turn.promptIndexes));
+  const callTool = new Map(
+    turns.flatMap((turn) => turn.calls.map((call) => [call.toolCallId, call.toolName] as const))
+  );
+  const serverOf = (toolCallId: string | undefined) =>
+    (toolCallId && input.toolCallServers?.[toolCallId]) || input.soleServer;
+
+  const steps: TestStep[] = [];
+  const proposals: ProposedAssertion[] = [];
+  const propose = (assertion: StepAssertionPayload) => {
+    const stepId = `check-${proposals.length + 1}`;
+    steps.push({ id: stepId, kind: "assert", assertion });
+    proposals.push({ stepId, assertion, satisfied: true });
+  };
+  const interactionsByPrompt = groupInteractions(
+    input.interactions ?? [],
+    promptIndexes,
+    callTool,
+    notes
+  );
+
+  for (const turn of turns) {
+    const recorded: RecordedToolCall[] = [];
+    for (const call of turn.calls) {
+      const serverName = serverOf(call.toolCallId);
+      if (!serverName) {
+        notes.push(
+          `The server behind the ${call.toolName} call isn't recorded, so a frozen run can't replay it.`
+        );
+        continue;
+      }
+      recorded.push({ serverName, toolName: call.toolName, arguments: call.arguments });
+    }
+    if (recorded.length > MAX_RECORDED_TOOL_CALLS) {
+      notes.push(
+        `A prompt made ${recorded.length} tool calls; a frozen run replays the first ${MAX_RECORDED_TOOL_CALLS}.`
+      );
+    }
+    steps.push({
+      ...turn.step,
+      ...(recorded.length && { recordedToolCalls: recorded.slice(0, MAX_RECORDED_TOOL_CALLS) }),
+    });
+    for (const step of turn.promptIndexes.flatMap((index) => interactionsByPrompt.get(index) ?? [])) {
+      steps.push(step);
+    }
+    const proposedTools = new Set<string>();
+    for (const call of turn.calls) {
+      if (proposedTools.has(call.toolName)) continue;
+      proposedTools.add(call.toolName);
+      propose({
+        type: "toolCalledWith",
+        toolName: call.toolName,
+        args: { args: call.arguments, argumentMatching: "partial" },
+      });
+    }
+  }
+
+  const decisions = (input.receipts ?? [])
+    .filter((receipt) => DECIDERS.has(receipt.actor))
+    .filter((receipt) => receiptInScope(receipt, callTool, input.promptIndex));
+  const inputAnswers = compileReplies(decisions, notes);
+  for (const reply of inputAnswers.proposals) propose(reply);
+  const toolApprovals = compileApprovals(decisions, callTool, serverOf);
+  for (const rule of toolApprovals) {
+    propose({
+      type: "approvalDecided",
+      ...(rule.server && { server: rule.server }),
+      toolName: rule.tool,
+      decision: rule.action === "approve" ? "approved" : "denied",
+    });
+  }
+
+  if (steps.length > MAX_TEST_STEPS) {
+    notes.push(`The recording needs ${steps.length} steps; a case holds ${MAX_TEST_STEPS}, so the rest were left out.`);
+  }
+  return {
+    case: {
+      title: input.title,
+      steps: steps.slice(0, MAX_TEST_STEPS),
+      ...(inputAnswers.answers.length && { inputAnswers: inputAnswers.answers }),
+      ...(toolApprovals.length && { toolApprovals }),
+    },
+    proposals: proposals.filter((proposal) =>
+      steps.slice(0, MAX_TEST_STEPS).some((step) => step.id === proposal.stepId)
+    ),
+    notes,
+  };
+}
+
+/** Typed prompts and the tool calls the model made after each, counting user messages as the server does. */
+function readTurns(
+  messages: readonly SessionCaseMessage[],
+  followUps: ReadonlySet<string>,
+  only: number | undefined
+): Turn[] {
+  const turns: Turn[] = [];
+  let promptIndex = -1;
+  let current: Turn | undefined;
+  for (const message of messages) {
+    if (message.role === "user") {
+      promptIndex += 1;
+      const text = messageText(message.content).trim();
+      const typed = text.length > 0 && !CONTEXT_HEADER.test(text) &&
+        !text.startsWith(EVENT_TURN_PREFIX) && !followUps.has(text);
+      if (typed && (only === undefined || only === promptIndex)) {
+        current = {
+          step: { id: `prompt-${turns.length + 1}`, kind: "prompt", prompt: text },
+          promptIndexes: [promptIndex],
+          calls: [],
+        };
+        turns.push(current);
+      } else if (typed) {
+        current = undefined;
+      } else {
+        current?.promptIndexes.push(promptIndex);
+      }
+      continue;
+    }
+    if (message.role !== "assistant" || !current || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const call = readToolCall(part);
+      if (call) current.calls.push(call);
+    }
+  }
+  return turns;
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) =>
+      part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+        ? String((part as { text?: unknown }).text ?? "")
+        : ""
+    )
+    .join("");
+}
+
+function readToolCall(part: unknown): ToolCall | undefined {
+  if (!part || typeof part !== "object") return undefined;
+  const row = part as Record<string, unknown>;
+  if (row.type !== "tool-call" || typeof row.toolName !== "string" || typeof row.toolCallId !== "string") {
+    return undefined;
+  }
+  const args = row.input ?? row.args;
+  return {
+    toolCallId: row.toolCallId,
+    toolName: row.toolName,
+    arguments: args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {},
+  };
+}
+
+function receiptInScope(
+  receipt: ClientActionReceipt,
+  callTool: ReadonlyMap<string, string>,
+  only: number | undefined
+): boolean {
+  // A single-prompt save keeps only decisions on that prompt's calls.
+  return only === undefined || (receipt.invocationId !== undefined && callTool.has(receipt.invocationId));
+}
+
+/** Interact steps for each prompt's recorded clicks and typing, in the order they happened. */
+function groupInteractions(
+  rows: readonly SessionCaseInteraction[],
+  promptIndexes: ReadonlySet<number>,
+  callTool: ReadonlyMap<string, string>,
+  notes: string[]
+): Map<number, InteractStep[]> {
+  const byPrompt = new Map<number, InteractStep[]>();
+  const sorted = [...rows]
+    .filter((row) => promptIndexes.has(row.promptIndex))
+    .sort((a, b) => a.promptIndex - b.promptIndex || a.stepIndex - b.stepIndex);
+  let skipped = 0;
+  for (const row of sorted) {
+    if (row.ok === false || (row.actor !== undefined && !DECIDERS.has(row.actor))) continue;
+    const toolName = row.toolName ?? callTool.get(row.toolCallId);
+    const target = row.locator ?? (row.target && {
+      ...(row.target.scope && { scope: row.target.scope }),
+      role: { role: row.target.role, name: row.target.name, exact: true },
+    });
+    const action = CLICKS.has(row.action) && target
+      ? { kind: "click" as const, target, ...(row.action !== "left_click" && { clickType: row.action === "double_click" ? "double" as const : "right" as const }) }
+      : row.action === "type" && target && row.text !== undefined
+        ? { kind: "type" as const, target, text: row.text }
+        : undefined;
+    if (!toolName || !action) {
+      skipped += 1;
+      continue;
+    }
+    const steps = byPrompt.get(row.promptIndex) ?? [];
+    steps.push({ id: `app-${row.promptIndex}-${row.stepIndex}`, kind: "interact", toolName, action });
+    byPrompt.set(row.promptIndex, steps);
+  }
+  if (skipped) {
+    notes.push(
+      skipped === 1
+        ? "1 app action had no element to target and was left out."
+        : `${skipped} app actions had no element to target and were left out.`
+    );
+  }
+  return byPrompt;
+}
+
+/** A saved reply for each answered question, matched by server and tool (decision 13). */
+function compileReplies(
+  decisions: readonly ClientActionReceipt[],
+  notes: string[]
+): { answers: InputAnswer[]; proposals: StepAssertionPayload[] } {
+  const questions = decisions.filter((receipt) => receipt.kind === "question");
+  const answers: InputAnswer[] = [];
+  const proposals: StepAssertionPayload[] = [];
+  const action = { accepted: "accept", declined: "decline", cancelled: "cancel" } as const;
+  const sameAsker = (a: ClientActionReceipt, b: ClientActionReceipt) =>
+    a.serverName === b.serverName && a.toolName === b.toolName;
+  for (const receipt of questions) {
+    const replyAction = action[receipt.outcome as keyof typeof action];
+    if (!replyAction) continue;
+    if (replyAction === "accept" && !receipt.reply) {
+      notes.push(`The reply to "${receipt.asked?.message ?? "a question"}" wasn't recorded. Add it before saving.`);
+      continue;
+    }
+    // Message text only tells apart two questions from the same tool, and
+    // only its stable part: a question can carry an id or a date.
+    const twins = questions.filter((other) => other !== receipt && sameAsker(other, receipt));
+    const message = twins.length && receipt.asked ? stablePart(receipt.asked.message) : undefined;
+    const answer: InputAnswer = {
+      ...(receipt.serverName && { server: receipt.serverName }),
+      ...(receipt.toolName && { tool: receipt.toolName }),
+      ...(message && { message }),
+      action: replyAction,
+      ...(replyAction === "accept" && receipt.reply && { content: receipt.reply.content }),
+    };
+    if (!answers.some((existing) => JSON.stringify(existing) === JSON.stringify(answer))) answers.push(answer);
+    const asked = receipt.asked && stablePart(receipt.asked.message);
+    if (asked && !proposals.some((p) => "messageContains" in p && p.messageContains === asked)) {
+      proposals.push({
+        type: "serverAsked",
+        ...(receipt.serverName && { server: receipt.serverName }),
+        messageContains: asked,
+      });
+    }
+  }
+  return { answers: answers.slice(0, 20), proposals };
+}
+
+/**
+ * The part of a question that stays the same between runs: its first
+ * sentence when that carries no number, else the words before the first
+ * number (an id, a date, a count).
+ */
+export function stablePart(message: string): string | undefined {
+  const trimmed = message.trim();
+  const sentence = /^[^?.!:\n]*[?.!:]/.exec(trimmed)?.[0];
+  if (sentence && !/\d/.test(sentence)) return sentence.slice(0, 500);
+  const stable: string[] = [];
+  for (const word of trimmed.split(/\s+/)) {
+    if (/\d/.test(word)) break;
+    stable.push(word);
+  }
+  const text = stable.join(" ").replace(/[\s([{#-]+$/, "").slice(0, 500);
+  return text.length >= 3 ? text : undefined;
+}
+
+/** One rule per tool and decision, capped at the decisions the person made. */
+function compileApprovals(
+  decisions: readonly ClientActionReceipt[],
+  callTool: ReadonlyMap<string, string>,
+  serverOf: (toolCallId: string | undefined) => string | undefined
+): ToolApproval[] {
+  const rules = new Map<string, ToolApproval>();
+  for (const receipt of decisions) {
+    if (receipt.kind !== "approval" || (receipt.outcome !== "approved" && receipt.outcome !== "denied")) continue;
+    const tool = receipt.toolName ?? (receipt.invocationId ? callTool.get(receipt.invocationId) : undefined);
+    if (!tool) continue;
+    const server = receipt.serverName ?? serverOf(receipt.invocationId);
+    const action = receipt.outcome === "approved" ? "approve" : "deny";
+    const key = JSON.stringify([server, tool, action]);
+    const rule = rules.get(key);
+    if (rule) rule.times = (rule.times ?? 1) + 1;
+    else rules.set(key, { ...(server && { server }), tool, action, times: 1 });
+  }
+  return [...rules.values()].slice(0, 20);
+}
