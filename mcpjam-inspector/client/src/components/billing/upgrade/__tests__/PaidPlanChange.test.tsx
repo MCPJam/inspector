@@ -148,4 +148,27 @@ describe("PaidPlanChange", () => {
     );
     expect(onPaid).not.toHaveBeenCalled();
   });
+  it("drops a quote that lands after the interval switched away", async () => {
+    let resolve: (value: typeof preview) => void = () => {};
+    actions.preview.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const onTotals = vi.fn();
+    const view = render(
+      <PaidPlanChange
+        organizationId="org-1"
+        tier="team"
+        interval="monthly"
+        track={vi.fn()}
+        onTotals={onTotals}
+        onPaid={vi.fn()}
+      />,
+    );
+    view.unmount();
+    resolve(preview);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(onTotals).not.toHaveBeenCalled();
+  });
 });

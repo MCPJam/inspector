@@ -58,6 +58,9 @@ export function PaidPlanChange(props: {
   const [busy, setBusy] = useState(false);
   const card = useRef<PlanChangeCardForm | null>(null);
   const started = useRef(false);
+  // Switching interval remounts this component; a quote that lands after
+  // that belongs to the old interval and must not reach the summary.
+  const mounted = useRef(true);
   const { organizationId, tier, interval, track, onTotals } = props;
   const target = { organizationId, tier, billingInterval: interval };
 
@@ -68,20 +71,26 @@ export function PaidPlanChange(props: {
         tier,
         billingInterval: interval,
       });
+      if (!mounted.current) return null;
       setState(next);
       onTotals(totalsOf(next));
       if (!isUsableCard(next.card)) setNewCard(true);
       return next;
     } catch (caught) {
-      setError(convexErrMessage(caught, PREVIEW_ERROR));
+      if (mounted.current) setError(convexErrMessage(caught, PREVIEW_ERROR));
       return null;
     }
   }, [interval, onTotals, organizationId, preview, tier]);
 
   const startPreview = useCallback(
     (node: HTMLElement | null) => {
-      if (!node || started.current) return;
+      if (!node) {
+        mounted.current = false;
+        return;
+      }
+      if (started.current) return;
       started.current = true;
+      mounted.current = true;
       void load();
     },
     [load],
