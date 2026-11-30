@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import {
-  HELD_OPERATION_NAMES,
+  EVAL_TOOL_NAMES,
   localEvalToolNames,
   operationAnnotations,
   operationDescription,
@@ -79,7 +79,7 @@ test("without --evals, the tools are the debugging tools alone", async () => {
   }
 });
 
-test("with --evals, it lists the hosted eval tools as the hosted server describes them, minus held betas", async () => {
+test("with --evals, it lists the hosted eval tools as the hosted server describes them, minus betas", async () => {
   const session = await connect({ evals: true });
   try {
     const { tools } = await session.client.listTools();
@@ -95,9 +95,13 @@ test("with --evals, it lists the hosted eval tools as the hosted server describe
       assert.equal(tool.description, operationDescription(operation));
       assert.deepEqual(tool.annotations, operationAnnotations(operation));
     }
-    for (const held of HELD_OPERATION_NAMES) {
-      assert.equal(byName.has(held), false, held);
+    // No features report yet, so the gated betas in the group stay off.
+    for (const name of EVAL_TOOL_NAMES) {
+      if (!localEvalToolNames().includes(name)) {
+        assert.equal(byName.has(name), false, name);
+      }
     }
+    assert.equal(byName.has("connect_eval_check_repo"), false);
     assert.ok(byName.has("list_projects") && byName.has("run_eval_suite"));
   } finally {
     await session.close();

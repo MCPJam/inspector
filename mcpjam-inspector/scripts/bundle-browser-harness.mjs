@@ -51,9 +51,9 @@ const aliasPlugin = {
   },
 };
 
-try {
-  const result = await build({
-    entryPoints: [entry],
+async function bundle(entryPoint) {
+  return build({
+    entryPoints: [entryPoint],
     bundle: true,
     format: "iife",
     platform: "browser",
@@ -76,6 +76,25 @@ try {
     resolveExtensions: [".ts", ".tsx", ".mjs", ".js", ".json"],
     logLevel: "warning",
   });
+}
+
+try {
+  const [result, controls] = await Promise.all([
+    bundle(entry),
+    bundle(resolve(inspectorRoot, "server/utils/browser-harness/client-control-view.tsx")),
+  ]);
+  const controlsScript = controls.outputFiles.find((file) => file.path.endsWith(".js"))?.text;
+  if (!controlsScript) throw new Error("Client controls JavaScript output missing");
+  const controlsCss = controls.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "";
+  const controlStyles = await postcss([
+    tailwind({ base: inspectorRoot, optimize: false }),
+  ]).process(
+    `${readFileSync(resolve(clientSrc, "index.css"), "utf8")}
+${controlsCss}`,
+    { from: resolve(clientSrc, "index.css") },
+  );
+  const controlBundle = `(function(){const style=document.createElement("style");style.textContent=${JSON.stringify(controlStyles.css)};document.head.appendChild(style);})();
+${controlsScript}`;
 
   const script = result.outputFiles.find((file) =>
     file.path.endsWith(".js"),
@@ -99,6 +118,7 @@ try {
 /* eslint-disable */
 
 export const HARNESS_PAGE_BUNDLE = ${JSON.stringify(js)};
+export const HARNESS_CLIENT_CONTROL_BUNDLE = ${JSON.stringify(controlBundle)};
 `;
   writeFileSync(outputTsPath, outputContent);
   process.stdout.write(

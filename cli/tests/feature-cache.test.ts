@@ -1,0 +1,167 @@
+import { afterEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Command } from "commander";
+import { getAuthFilePath } from "../src/lib/auth-store.js";
+import {
+  featureCachePath,
+  readCachedFeatures,
+  syncFeatureCacheAfter,
+} from "../src/lib/feature-cache.js";
+
+const API_URL = "https://app.example.test/api/v1";
+
+async function isolatedEnv(): Promise<NodeJS.ProcessEnv> {
+  const dir = await mkdtemp(path.join(tmpdir(), "mcpjam-features-"));
+  return { XDG_CONFIG_HOME: dir, APPDATA: dir };
+}
+
+function writeCache(env: NodeJS.ProcessEnv, contents: unknown): void {
+  const file = featureCachePath(env);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(contents));
+}
+
+/** A saved login for `API_URL`, the credential the cache follows. */
+function writeLogin(env: NodeJS.ProcessEnv): void {
+  const file = getAuthFilePath({ env });
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      issuer: "https://login.example.test",
+      clientId: "client_123",
+      tokenEndpoint: "https://login.example.test/oauth2/token",
+      apiUrl: API_URL,
+      accessToken: "access-token",
+      refreshToken: "refresh-token",
+      expiresAt: 1893456000000,
+    }),
+  );
+}
+
+/** `mcpjam cloud <name>`, with the options the real tree carries. */
+function cloudCommand(name: string, apiKey?: string): Command {
+  const program = new Command().name("mcpjam");
+  const cloud = program.command("cloud").option("--api-key <key>");
+  if (apiKey) cloud.setOptionValue("apiKey", apiKey);
+  return cloud.command(name);
+}
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function stubReport(enabled: string[]): string[] {
+  const requested: string[] = [];
+  globalThis.fetch = (async (target: unknown) => {
+    requested.push(new URL(String(target)).pathname);
+    return Response.json({ enabled, organizations: [] });
+  }) as typeof fetch;
+  return requested;
+}
+
+describe("the features cache", () => {
+  test("reads nothing on without a cache", async () => {
+    assert.deepEqual(readCachedFeatures(await isolatedEnv()), {});
+  });
+
+  test("reads the cached features this CLI knows", async () => {
+    const env = await isolatedEnv();
+    writeCache(env, {
+      apiUrl: API_URL,
+      savedAt: 1,
+      enabled: ["mock-servers", "a-newer-beta"],
+    });
+    assert.deepEqual(readCachedFeatures(env), { "mock-servers": true });
+  });
+
+  test("is written after a cloud command, and not again within the hour", async () => {
+    const env = await isolatedEnv();
+    writeLogin(env);
+    const requested = stubReport(["mock-servers"]);
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 1_000,
+      }),
+      "written",
+    );
+    assert.deepEqual(requested, ["/api/v1/me/features"]);
+    assert.deepEqual(readCachedFeatures(env), { "mock-servers": true });
+
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 2_000,
+      }),
+      "fresh",
+    );
+    assert.equal(requested.length, 1);
+
+    // A login always rewrites it: the account may have changed.
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("login"), {
+        env,
+        now: () => 3_000,
+      }),
+      "written",
+    );
+    assert.equal(requested.length, 2);
+  });
+
+  test("is left alone for a command run with an API key", async () => {
+    const env = await isolatedEnv();
+    const requested = stubReport(["mock-servers"]);
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami", "sk_test"), { env }),
+      "skipped",
+    );
+    assert.deepEqual(requested, []);
+    assert.equal(existsSync(featureCachePath(env)), false);
+  });
+
+  test("keeps the cache when the report can't be read", async () => {
+    const env = await isolatedEnv();
+    writeLogin(env);
+    writeCache(env, { apiUrl: API_URL, savedAt: 0, enabled: ["skills"] });
+    globalThis.fetch = (async () =>
+      new Response("not found", { status: 404 })) as typeof fetch;
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 10 * 60 * 60 * 1000,
+      }),
+      "unavailable",
+    );
+    assert.deepEqual(readCachedFeatures(env), { skills: true });
+  });
+
+  test("is removed on logout, and ignored outside cloud commands", async () => {
+    const env = await isolatedEnv();
+    writeCache(env, { apiUrl: API_URL, savedAt: 1, enabled: ["skills"] });
+    const requested = stubReport([]);
+    assert.equal(
+      await syncFeatureCacheAfter(
+        new Command().name("mcpjam").command("server"),
+        {
+          env,
+        },
+      ),
+      "skipped",
+    );
+    assert.equal(requested.length, 0);
+    assert.ok(existsSync(featureCachePath(env)));
+
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("logout"), { env }),
+      "removed",
+    );
+    assert.equal(existsSync(featureCachePath(env)), false);
+  });
+});
