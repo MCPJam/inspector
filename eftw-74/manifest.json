@@ -1,0 +1,22 @@
+{
+  "inspectorHead": "be2f1f7311a958658c35078c1db7c50d3c42a04f",
+  "backendHead": "1114266f80d1db15a4755baf54c7407700f90ba7",
+  "images": {
+    "before-light.png": {
+      "sha256": "ea2489687f0bac1d6bb985da665abcdafe687332ae946fc61e8d6674d42f7967",
+      "bytes": 53967
+    },
+    "fixed-light.png": {
+      "sha256": "04677e0dac4f3614e81abae3f218934d01e339f669de5d88a760cc7799d33faf",
+      "bytes": 55746
+    },
+    "before-dark.png": {
+      "sha256": "857964fc44522504549fe40909f24fef3a42167733f9933a40bfcdc691ec87b8",
+      "bytes": 53245
+    },
+    "fixed-dark.png": {
+      "sha256": "28604aa0d0066de5edcac1be010028cdb4bc4bee5d1e935e761b4eb3aa166121",
+      "bytes": 54653
+    }
+  }
+}
