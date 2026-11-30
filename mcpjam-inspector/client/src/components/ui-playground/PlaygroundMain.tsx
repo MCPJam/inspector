@@ -1576,8 +1576,8 @@ export function PlaygroundMain({
     harnessBoxPreparation,
   } = useChatSession({
     // Read when called: the adapter is created further down this component.
-    onMrtrRoundAnswered: (round, responses) =>
-      playgroundSession.recordQuestionRound(round, responses),
+    onMrtrRoundAnswered: (round, responses, origin) =>
+      playgroundSession.recordQuestionRound(round, responses, origin),
     pluginWorkspace: extensionWorkspaceForSession,
     pluginContextReferences: currentExtensionContext,
     pluginGlobalContext: currentGlobalExtensionContext,

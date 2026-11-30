@@ -96,14 +96,18 @@ export function createTurnOutbox<T>({
       again = true;
       return running;
     }
+    // Cleared in the same step the loop exits, so a flush called after the
+    // last pass starts a new loop instead of setting `again` on a finished one.
     running = (async () => {
-      do {
-        again = false;
-        await pass();
-      } while (again && batches.size);
-    })().finally(() => {
-      running = undefined;
-    });
+      try {
+        do {
+          again = false;
+          await pass();
+        } while (again && batches.size);
+      } finally {
+        running = undefined;
+      }
+    })();
     return running;
   }
 

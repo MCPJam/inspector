@@ -210,6 +210,17 @@ export const SECRET_SHAPE_RULES = {
 };
 export type SecretShapeRules = typeof SECRET_SHAPE_RULES;
 
+/**
+ * Whether a value saved under `key` would keep a secret: the key names one
+ * (`password`, `apiKey`, `email`) or the value has a credential's or an
+ * address's shape. A recording keeps a placeholder in its place.
+ */
+export function readsAsSecret(key: string, value: string): boolean {
+  if (isForbiddenKey(key)) return true;
+  return SECRET_SHAPE_RULES.valueShapes.some(({ source, flags }) => new RegExp(source, flags).test(value)) ||
+    scrubCredentialsInText(value) !== value;
+}
+
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
 function keyWords(key: string): string[] {
   return key
