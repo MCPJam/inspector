@@ -37,7 +37,7 @@ permissions:
   actions: read
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
 
 jobs:
   plan:

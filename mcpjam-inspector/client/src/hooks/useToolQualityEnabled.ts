@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 /**
  * PostHog rollout gate for the Tools-tab tool-quality lint badges. Flag off ⇒

@@ -32,7 +32,6 @@ import {
   killBrowserFrameSockets,
   shutdownBrowserFrameSockets,
 } from "./routes/web/computer-browser-frames.js";
-import { logGradingEngineModeOnce } from "./services/evals/grading-mode.js";
 import { logGuestAuthorityOnce } from "./utils/guest-authority.js";
 import v1Routes from "./routes/v1/index.js";
 import cliAuthRoutes from "./routes/cli-auth/index.js";
@@ -61,7 +60,6 @@ import { recordLocalObservation } from "./services/server-canvas/observation-rec
 import { startProcessVitalsSampler } from "./utils/process-vitals.js";
 import { inspectorCommandBus } from "./services/inspector-command-bus.js";
 import { CORS_OPTIONS, HOSTED_MODE, ALLOWED_HOSTS, LOCAL_HARNESS_ENABLED } from "./config.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser.js";
 import path from "path";
 
 // Security imports
@@ -154,10 +152,6 @@ export async function createHonoApp() {
   const loadedEnv = loadInspectorEnv(__dirname);
   warnOnConvexDevMisconfiguration(loadedEnv);
   void startPluginFormFileJanitor(!HOSTED_MODE);
-  // One line, after the env is loaded: which grading-engine mode this process
-  // could reach. An operator debugging "why are there no score rows" should
-  // find the answer in the log, not in a flag dashboard.
-  logGradingEngineModeOnce();
   logGuestAuthorityOnce(appLogger);
 
   // Under Electron this process IS the main process, and it is the one that
@@ -629,11 +623,6 @@ export async function createHonoApp() {
     // Serve static assets (JS, CSS, images) - no token injection needed
     app.use("/assets/*", serveStatic({ root }));
 
-    // In-app browser redirect: detect embedded WebViews (LinkedIn, Facebook, etc.)
-    // and serve a redirect page before the SPA loads, since Google OAuth blocks
-    // sign-in from in-app browsers with `disallowed_useragent`.
-    app.use("/*", inAppBrowserMiddleware);
-
     // Serve all static files from client root (images, svgs, etc.)
     // This handles files like /mcp_jam_light.png, /favicon.ico, etc.
     //
@@ -729,8 +718,7 @@ export async function createHonoApp() {
       return c.redirect(target, 307);
     });
   } else {
-    // Development mode - in-app browser redirect + API
-    app.use("/*", inAppBrowserMiddleware);
+    // Development mode - API only
     app.get("/", (c) => {
       return c.json({
         message: "MCPJam API Server",

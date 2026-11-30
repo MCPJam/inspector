@@ -156,10 +156,11 @@ describe("mock server operations", () => {
     expect(setMockForwardingPolicyOperation.risk).toBe("exposure");
   });
 
-  it("are not hidden by an organization feature: the backend answers the flag", () => {
+  it("are hidden unless the caller's organization has mock servers", () => {
     for (const name of ["create_mock_server", "update_mock_server", "get_mock_server", "patch_mock_server", "refresh_mock_server", "get_mock_forwarding_policy", "set_mock_forwarding_policy"]) {
-      expect(OPERATION_FEATURES[name]).toBeNull();
-      expect(isOperationAvailable(name, {} as never)).toBe(true);
+      expect(OPERATION_FEATURES[name]).toBe("mock-servers");
+      expect(isOperationAvailable(name, {})).toBe(false);
+      expect(isOperationAvailable(name, { "mock-servers": true })).toBe(true);
     }
   });
 });
@@ -218,5 +219,11 @@ describe("results match the shared surface fixture", () => {
     expect(reset).toEqual(withProject(fixture.reset));
     expect(runBodies).toEqual([{ expectedEpoch: 1 }]);
     expect(await run(closeMockRunOperation, { mock: "markets (mock)", runId: "run-1" }, client)).toEqual(withProject(fixture.closed));
+  });
+
+  it("takes a platform run ID of up to 200 characters, as the route does", () => {
+    const open = (platformRunId: string) => openMockRunOperation.inputSchema.safeParse({ mock: "m", platformRunId }).success;
+    expect(open("r".repeat(200))).toBe(true);
+    expect(open("r".repeat(201))).toBe(false);
   });
 });

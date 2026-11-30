@@ -20,9 +20,11 @@ const englishShortDate =
   /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:[1-9]|[12]\d|3[01])$/;
 
 export function describeSwarmIdentity(wave: SwarmWave) {
-  // A reused journey can carry its original swarm name on a legacy row.
-  // Use the wave anchor so a sibling's older name never labels this wave.
-  const authored = wave.anchor.swarmName?.trim() || undefined;
+  // The swarm the swarm run was launched for names it. Else the name its runs
+  // carry: a reused journey can carry its original swarm name on a legacy row,
+  // so use the wave anchor, and a sibling's older name never labels this wave.
+  const authored =
+    wave.swarmName?.trim() || wave.anchor?.swarmName?.trim() || undefined;
   const savedDate = authored?.match(/^Swarm · (.+)$/)?.[1];
   const defaultDate =
     savedDate &&

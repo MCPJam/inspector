@@ -222,7 +222,7 @@ export function OpenAiReview({
         if (!next) onClose();
       }}
     >
-      <SheetContent className="portal-openai w-full gap-0 bg-popover text-popover-foreground sm:max-w-2xl">
+      <SheetContent className="w-full gap-0 bg-popover text-popover-foreground sm:max-w-2xl">
         <SheetHeader className="gap-2 px-6 pt-6">
           <SheetTitle className="text-xl">{step.title}</SheetTitle>
           <SheetDescription className="flex items-center gap-2 text-xs">

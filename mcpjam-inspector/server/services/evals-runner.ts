@@ -1,3 +1,4 @@
+import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -131,6 +132,12 @@ import {
   type ToolTaskSeamOptions,
 } from "@mcpjam/sdk";
 import { resolveToolTaskSeam } from "../utils/task-seam.js";
+import {
+  inputAnswerResolverOf,
+  openInputAnswerConnection,
+  withInputAnswerResolverScope,
+} from "./evals/input-answers.js";
+import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { mcpToolOptionsFor } from "../utils/mcp-tool-options.js";
 import {
   createLlmModel,
@@ -342,17 +349,12 @@ import {
 } from "../utils/run-bearer.js";
 import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 
-/**
- * Max render-check (`widget_probe`) cases that may execute at once. Each one
- * launches a headless Chromium (~hundreds of MB), so a monitoring suite full
- * of render checks would otherwise spawn one browser PER case in parallel and
- * exhaust the worker's memory. LLM-only cases are network-bound and run
- * unbounded. Override with MCPJAM_MAX_CONCURRENT_RENDER_CHECKS.
- */
-const MAX_CONCURRENT_RENDER_CHECKS = (() => {
-  const raw = Number(process.env.MCPJAM_MAX_CONCURRENT_RENDER_CHECKS);
-  return Number.isInteger(raw) && raw >= 1 ? raw : 4;
-})();
+import {
+  createConcurrencyLimiter,
+  MAX_CONCURRENT_RENDER_CHECKS,
+} from "./evals/run-concurrency.js";
+
+export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
 /**
  * Narrow the run-level benchmark write guard to ONE case's iteration.
@@ -431,39 +433,6 @@ export function resolveEnforcementGate(args: {
   });
 }
 
-/**
- * Minimal async concurrency limiter: returns a function that runs at most
- * `max` thunks concurrently and queues the rest. A slot is released when its
- * thunk SETTLES (resolve or reject), so a slot can never leak even if the work
- * throws — unlike tying the cap to a browser's dispose() call.
- */
-export function createConcurrencyLimiter(max: number) {
-  const limit = Math.max(1, max);
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const pump = () => {
-    while (active < limit && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return <T>(thunk: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const run = async () => {
-        try {
-          resolve(await thunk());
-        } catch (err) {
-          reject(err);
-        } finally {
-          active--;
-          pump();
-        }
-      };
-      queue.push(run);
-      pump();
-    });
-}
-
 export type EvalTestCase = {
   title: string;
   query: string;
@@ -509,6 +478,7 @@ export type EvalTestCase = {
    * the runner converts via `resolveSteps` until the backend emits `steps`.
    */
   steps?: TestStep[];
+  inputAnswers?: InputAnswer[];
   advancedConfig?: {
     system?: string;
     temperature?: number;
@@ -604,11 +574,8 @@ export type RunEvalSuiteOptions = {
    * `configSnapshot.gradingEngine` at run start and threaded to every
    * iteration's finalization.
    *
-   * ABSENT ⇒ each finalization falls back to the env kill switch alone, which
-   * is `off` unless an operator set it — the pre-B3b behaviour. Threading it
-   * is what makes a per-suite `off` real on the FIRST pass (it was previously
-   * honoured only by the judge second pass, which reads the run row) and what
-   * lets a run reach `enforce` at all.
+   * ABSENT ⇒ `off`: each finalization writes no score keys. A suite run and a
+   * replay always pass it, and a quick run passes `QUICK_RUN_GRADING_MODE`.
    */
   gradingMode?: GradingEngineMode;
   /**
@@ -986,8 +953,7 @@ function formatBudget(ms: number): string {
  *
  * `0` restores the old behaviour — an iteration timeout aborts the whole run —
  * for one release, so a customer surprised by runs that now finish with a
- * verdict instead of exiting 5 has a way back. Naming follows
- * `MCPJAM_GRADING_ENGINE_MODE`.
+ * verdict instead of exiting 5 has a way back.
  */
 /**
  * The platform defaults, resolved through the real resolver.
@@ -1244,6 +1210,16 @@ function getServerLabelForEvalError(
       entry.projectServerId?.toLowerCase() === serverId.toLowerCase(),
   );
   return binding?.serverName || serverId;
+}
+
+/** Each selected server's name from the run's bindings, for prompt headings. */
+function serverNamesForEval(
+  serverIds: readonly string[],
+  environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
+): Record<string, string> {
+  return Object.fromEntries(
+    serverIds.map((id) => [id, getServerLabelForEvalError(id, environment)]),
+  );
 }
 
 function isMissingRuntimeServerError(error: unknown): boolean {
@@ -2072,6 +2048,8 @@ export function describeModelRefusalForIteration(
 ): string {
   return `Model selection refused — ${refusal.message}`;
 }
+
+class SavedReplyConnectionError extends Error {}
 
 /**
  * Record a case's refusal on its pre-created rows: a refused model selection,
@@ -3364,7 +3342,10 @@ const executeTestCase = async (params: {
       signal: AbortSignal,
       deadline: number,
     ) => {
-      const outcome = await runner(signal, deadline, noteIterationStarted);
+      const outcome = await withInputAnswerResolverScope(
+        inputAnswerResolverOf(mcpClientManager),
+        () => runner(signal, deadline, noteIterationStarted),
+      );
       if (outcome.creditsExhausted && !creditStop.exhausted) {
         creditStop.exhausted = true;
         logger.info("[evals] credits exhausted; remaining iterations skipped", {
@@ -4208,15 +4189,30 @@ export const runEvalSuiteWithAiSdk = async ({
     }
   };
 
-  const evalTasksSeam = resolveToolTaskSeam({
+  const resolveEvalTasks = (manager: MCPClientManager) => {
+    const evalInputAnswers = inputAnswerResolverOf(manager);
+    return resolveToolTaskSeam({
     tasksPolicy: readTasksPolicy(
       (suiteHostConfig ?? undefined) as Parameters<typeof readTasksPolicy>[0],
     ),
     surface: "eval",
     // Driver `timeoutMs` stays at its default — the task drive nests under
     // the run timeout, which aborts through this same signal.
-    await: { signal: abortController.signal },
-  });
+    await: {
+      signal: abortController.signal,
+      // A task that asks gets the case's replies, through the same resolver
+      // the connection's callback and collector use.
+      ...(evalInputAnswers
+        ? {
+            input: {
+              declaredCapabilities: { elicitation: { form: {} } },
+              handlers: evalInputAnswers.taskHandlers,
+            },
+          }
+        : {}),
+    },
+    });
+  };
 
   const runSetupStartedAt = Date.now();
   // EFTW-90: run setup and cleanup; set once the cases are about to start.
@@ -4251,6 +4247,7 @@ export const runEvalSuiteWithAiSdk = async ({
       manager: MCPClientManager,
       observer: RunSetupObserver,
     ) => {
+      const evalTasksSeam = resolveEvalTasks(manager);
       let resolvedToolPolicyWarnings: string[] | undefined;
       // When a host policy is present we need the full tool set (including
       // app-only) so `applyVisibilityPolicyAndCountSignals` can:
@@ -4355,6 +4352,7 @@ export const runEvalSuiteWithAiSdk = async ({
 
       return {
         tools,
+        evalTasksSeam,
         toolAnnotations,
         resolvedToolPolicyWarnings,
         resolvedToolSignals,
@@ -4363,20 +4361,26 @@ export const runEvalSuiteWithAiSdk = async ({
         resolvedSetupAudit,
       };
     };
-    const managers = new Map(tests.map((test) => [
-      test,
-      accountManagerForCase ? accountManagerForCase(test.testCaseId ?? testCaseId) : mcpClientManager,
-    ]));
-    const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
-    for (const manager of new Set(managers.values())) {
-      const observer = manager === mcpClientManager ? setupObserver : createRunSetupObserver({
+    const baseManager = (test: EvalTestCase) =>
+      accountManagerForCase?.(test.testCaseId ?? testCaseId) ?? mcpClientManager;
+    const needsReplyConnection = (test: EvalTestCase, base: MCPClientManager) =>
+      serverIds.length > 0 && Boolean(test.inputAnswers?.length) && !inputAnswerResolverOf(base);
+    const setupFor = (manager: MCPClientManager) => prepareManager(
+      manager,
+      manager === mcpClientManager ? setupObserver : createRunSetupObserver({
         expectedServerIds: serverIds,
         convexHttpUrl,
         context: (serverId) => ({
           serverLabel: getServerLabelForEvalError(serverId, config.environment),
         }),
-      });
-      managerSetups.set(manager, await prepareManager(manager, observer));
+      }),
+    );
+    const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
+    for (const test of tests) {
+      const base = baseManager(test);
+      if (!needsReplyConnection(test, base) && !managerSetups.has(base)) {
+        managerSetups.set(base, await setupFor(base));
+      }
     }
 
     // Note: Iterations are now pre-created in startSuiteRunWithRecorder
@@ -4451,12 +4455,15 @@ export const runEvalSuiteWithAiSdk = async ({
       });
     }
     const creditStop: RunStop = { exhausted: false };
-    const runOne = (test: (typeof tests)[number]) => {
-      const manager = managers.get(test);
-      const setup = manager && managerSetups.get(manager);
-      if (!manager || !setup) throw new Error("The eval case has no prepared connection.");
+    const replyConnectionLimit = createConcurrencyLimiter(MAX_CONCURRENT_RENDER_CHECKS);
+    const runWithManager = (
+      test: EvalTestCase,
+      manager: MCPClientManager,
+      setup: Awaited<ReturnType<typeof prepareManager>>,
+    ) => {
       const {
         tools,
+        evalTasksSeam,
         toolAnnotations,
         resolvedToolPolicyWarnings,
         resolvedToolSignals,
@@ -4522,6 +4529,34 @@ export const runEvalSuiteWithAiSdk = async ({
         // run's abort signal.
         ...(evalTasksSeam ? { tasks: evalTasksSeam } : {}),
         ...(extraHeaders ? { extraHeaders } : {}),
+      });
+    };
+    const runOne = async (test: EvalTestCase) => {
+      const base = baseManager(test);
+      const setup = managerSetups.get(base);
+      if (!needsReplyConnection(test, base) && setup) return runWithManager(test, base, setup);
+      return replyConnectionLimit(async () => {
+        abortController.signal.throwIfAborted();
+        let manager: MCPClientManager | undefined;
+        try {
+          let replySetup: Awaited<ReturnType<typeof prepareManager>>;
+          try {
+            manager = await openInputAnswerConnection(base, test.inputAnswers ?? [], serverIds);
+            abortController.signal.throwIfAborted();
+            replySetup = await setupFor(manager);
+          } catch (cause) {
+            abortController.signal.throwIfAborted();
+            throw new SavedReplyConnectionError(
+              "MCPJam couldn't connect with this case's saved replies. Check the case's servers and try again.",
+              { cause },
+            );
+          }
+          return await runWithManager(test, manager, replySetup);
+        } finally {
+          await manager?.disconnectAllServers().catch(() => {
+            logger.warn("[evals] Could not close a saved-reply connection", { runId });
+          });
+        }
       });
     };
     // A web client's account runs one turn per server at a time (a second
@@ -4759,7 +4794,8 @@ export const runEvalSuiteWithAiSdk = async ({
       } else {
         if (
           runId === null &&
-          result.reason instanceof HarnessIterationRecordError
+          (result.reason instanceof HarnessIterationRecordError ||
+            result.reason instanceof SavedReplyConnectionError)
         ) {
           throw result.reason;
         }
@@ -4795,6 +4831,7 @@ export const runEvalSuiteWithAiSdk = async ({
           refusedTest &&
           (result.reason instanceof ModelResolutionRefusalError ||
             result.reason instanceof InvalidClientProfileError ||
+            result.reason instanceof SavedReplyConnectionError ||
             isBearerRefusal(result.reason))
         ) {
           try {
@@ -5384,6 +5421,7 @@ const runLocalIteration = async ({
       prepared = await prepareChatV2({
         mcpClientManager,
         selectedServers,
+        serverNames: serverNamesForEval(selectedServers, environment),
         modelDefinition,
         systemPrompt: system,
         temperature,
@@ -5801,11 +5839,14 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
-    const stepOutcome = await executeSteps({
+    const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
       handlers: stepHandlers,
+      onClientDecision: (span) => acc.capturedSpans.push(span),
+      resolveDeniedToolServer: (step) =>
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
       isAborted: localIsAborted,
       // PR5: per-step status → SSE (keyed by stepId for per-card ticking).
       ...(emit
@@ -5820,6 +5861,15 @@ const runLocalIteration = async ({
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = stepState.skippedSteps;
@@ -7194,6 +7244,7 @@ const runHostedIterationWithBrowser = async (
     prepared = await prepareChatV2({
       mcpClientManager,
       selectedServers,
+      serverNames: serverNamesForEval(selectedServers, environment),
       modelDefinition,
       systemPrompt,
       temperature,
@@ -7708,11 +7759,14 @@ const runHostedIterationWithBrowser = async (
   const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   try {
-    result = await executeSteps({
+    result = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
       handlers: hostedHandlers,
+      onClientDecision: (span) => capturedSpans.push(span),
+      resolveDeniedToolServer: (step) =>
+        resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
       isAborted,
       ...(emit
         ? {
@@ -7726,6 +7780,15 @@ const runHostedIterationWithBrowser = async (
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.

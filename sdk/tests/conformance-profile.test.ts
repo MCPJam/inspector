@@ -32,13 +32,13 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 43 checks of v2026-11-25.1", () => {
-    // The pre-gap-program pool of 36, less Multiple POST Streams, plus the
+  it("scores exactly the 41 checks of v2026-11-29.1", () => {
+    // The pre-gap-program pool of 36, less the three retired checks, plus the
     // eight gap-program checks the revision states as requirements. Adding a check without a profile bump
     // keeps this green (the check lands pending, which is the intent);
     // silently PROMOTING one moves the count and fails.
-    expect(PROFILE.version).toBe("2026-11-25.1");
-    expect(PROFILE.scored).toHaveLength(43);
+    expect(PROFILE.version).toBe("2026-11-29.1");
+    expect(PROFILE.scored).toHaveLength(41);
   });
 
   it("no longer scores the check that graded a client rule", () => {
