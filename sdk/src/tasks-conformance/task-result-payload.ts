@@ -57,6 +57,9 @@ function callToolResultIssues(
           `content[${index}] is not a valid content block (text, image, audio, resource_link or resource)`,
         ]
   );
+  if (result._meta !== undefined && !isRecord(result._meta)) {
+    issues.push("_meta must be an object");
+  }
   if (result.isError !== undefined && typeof result.isError !== "boolean") {
     issues.push("isError must be a boolean");
   }

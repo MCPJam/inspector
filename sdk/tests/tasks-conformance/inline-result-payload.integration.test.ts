@@ -214,6 +214,16 @@ describe("the result and error are checked against the schema (Nacho's review on
     expect(check.error?.message).toContain("result content[0] is not a valid content block");
   });
 
+  it("2026-07-28: fails a completed tool result with non-object metadata", async () => {
+    const check = await runExtension({
+      status: "completed",
+      result: { content: [], _meta: "invalid" },
+    });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain("_meta must be an object");
+  });
+
   it("2026-07-28: fails a failed task whose error code is a string", async () => {
     const check = await runExtension({
       status: "failed",
