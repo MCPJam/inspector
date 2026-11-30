@@ -550,24 +550,65 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     resourceUris: successfulReads.map((outcome) => outcome.uri),
   };
 
+  // A read the MCP client refused for its content (no text or blob, a blob
+  // that is not base64) is a server answer to grade, not a read that failed:
+  // apps.mdx:268 says the content MUST be text or blob (A6.F2, A6.F4).
+  const rejectedReads = readOutcomes.flatMap((outcome) => {
+    const reason = outcome.result ? undefined : clientRejectedContent(outcome.error);
+    return reason ? [{ uri: outcome.uri, reason }] : [];
+  });
+  const unreadUris = readOutcomes
+    .filter(
+      (outcome) =>
+        outcome.error !== undefined &&
+        !outcome.result &&
+        !rejectedReads.some((rejected) => rejected.uri === outcome.uri),
+    )
+    .map((outcome) => outcome.uri);
+
+  // apps.mdx:267: the read content's "mimeType MUST be text/html;profile=mcp-app"
+  // (A6.F1). Graded apart from the payload, which has its own requirements.
+  if (selectedCheckIds.has("ui-resource-mime-type-valid")) {
+    const stepStartedAt = Date.now();
+    // A refused read never reached us, so its mimeType was not seen.
+    const unseenUris = [...unreadUris, ...rejectedReads.map(({ uri }) => uri)];
+    if (successfulReads.length === 0) {
+      checks.push(
+        skippedResult(
+          "ui-resource-mime-type-valid",
+          unseenUris.length > 0 ? "could-not-run" : "not-applicable",
+          unseenUris.length > 0
+            ? `UI resources exist but none came back from resources/read, so their mimeType was not checked: ${unseenUris.join(", ")}`
+            : "Skipping check because no UI resources were read successfully",
+          unseenUris.length > 0 ? { unreadUris: unseenUris } : undefined,
+        ),
+      );
+    } else {
+      const violations = successfulReads.flatMap((outcome) =>
+        (Array.isArray(outcome.result.contents) ? outcome.result.contents : []).flatMap(
+          (content, index) =>
+            isPlainObject(content) && content.mimeType !== MCP_UI_RESOURCE_MIME_TYPE
+              ? [
+                  `${outcome.uri} contents[${index}] returned mimeType "${String(content.mimeType ?? "<missing>")}" instead of "${MCP_UI_RESOURCE_MIME_TYPE}"`,
+                ]
+              : [],
+        ),
+      );
+      checks.push(
+        violationsResult(
+          "ui-resource-mime-type-valid",
+          stepStartedAt,
+          violations,
+          "UI resource MIME type",
+          {},
+          successfulReadDetails,
+        ),
+      );
+    }
+  }
+
   if (selectedCheckIds.has("ui-resource-contents-valid")) {
     const stepStartedAt = Date.now();
-
-    // A read the MCP client refused for its content (no text or blob, a blob
-    // that is not base64) is a server answer to grade, not a read that failed:
-    // apps.mdx:266-269 says the content MUST be text or blob (A6.F2, A6.F4).
-    const rejectedReads = readOutcomes.flatMap((outcome) => {
-      const reason = outcome.result ? undefined : clientRejectedContent(outcome.error);
-      return reason ? [{ uri: outcome.uri, reason }] : [];
-    });
-    const unreadUris = readOutcomes
-      .filter(
-        (outcome) =>
-          outcome.error !== undefined &&
-          !outcome.result &&
-          !rejectedReads.some((rejected) => rejected.uri === outcome.uri),
-      )
-      .map((outcome) => outcome.uri);
 
     if (successfulReads.length === 0 && rejectedReads.length === 0) {
       checks.push(
@@ -614,12 +655,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           if (content.uri !== outcome.uri) {
             violations.push(
               `${outcome.uri} contents[${index}] returned uri "${String(content.uri)}" instead of "${outcome.uri}"`,
-            );
-          }
-
-          if (content.mimeType !== MCP_UI_RESOURCE_MIME_TYPE) {
-            violations.push(
-              `${outcome.uri} contents[${index}] returned mimeType "${String(content.mimeType ?? "<missing>")}" instead of "${MCP_UI_RESOURCE_MIME_TYPE}"`,
             );
           }
 

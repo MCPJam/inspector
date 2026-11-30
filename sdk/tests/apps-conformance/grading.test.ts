@@ -4,7 +4,10 @@ import {
   type MCPListedTool,
 } from "../../src/apps-conformance/grading.js";
 import { MCPAppsConformanceTest } from "../../src/apps-conformance/index.js";
-import type { MCPAppsResourceReadOutcome } from "../../src/apps-conformance/types.js";
+import type {
+  MCPAppsCheckId,
+  MCPAppsResourceReadOutcome,
+} from "../../src/apps-conformance/types.js";
 import type {
   MCPReadResourceResult,
   MCPResource,
@@ -129,6 +132,8 @@ describe("gradeMCPApps", () => {
       // ui://orphan is listed as text/plain: a SHOULD, so advice, not a fail.
       "ui-listed-resources-valid": "passed",
       "ui-resources-readable": "failed",
+      // Both read contents use the Apps mimeType; ui://orphan is not HTML.
+      "ui-resource-mime-type-valid": "passed",
       "ui-resource-contents-valid": "failed",
       "ui-resource-meta-valid": "failed",
     });
@@ -396,5 +401,98 @@ describe("ui-resource-contents-valid when no read came back usable (catalog A6.F
 
     expect(check?.status).toBe("failed");
     expect(JSON.stringify(check?.details)).not.toContain("ui://other");
+  });
+});
+
+describe("resources/read content: MIME type and HTML payload are graded apart (catalog A6)", () => {
+  // Apps apps.mdx:267 (mimeType MUST be text/html;profile=mcp-app) and
+  // apps.mdx:268-269 (content MUST be text or base64 blob, and a valid HTML5
+  // document) are separate requirements, so each gets its own verdict.
+  const UI = "ui://chart";
+  const DOC = "<!doctype html><html></html>";
+  const gradeRead = (
+    outcome: Partial<MCPAppsResourceReadOutcome>,
+    checkIds: MCPAppsCheckId[] = ["ui-resource-mime-type-valid", "ui-resource-contents-valid"]
+  ) => {
+    const grading = gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [{ uri: UI, referencedByTools: [], listed: true, ...outcome }],
+      checkIds,
+    });
+    const find = (id: MCPAppsCheckId) => grading.checks.find((check) => check.id === id);
+    return { mime: find("ui-resource-mime-type-valid"), payload: find("ui-resource-contents-valid") };
+  };
+  const content = (fields: Record<string, unknown>) => ({
+    result: { contents: [{ uri: UI, ...fields }] } as MCPReadResourceResult,
+  });
+
+  it("fails only the MIME check for HTML served as text/html (A6.F1)", () => {
+    const { mime, payload } = gradeRead(content({ mimeType: "text/html", text: DOC }));
+
+    expect(mime?.status).toBe("failed");
+    expect(JSON.stringify(mime?.details)).toContain(
+      'ui://chart contents[0] returned mimeType \\"text/html\\" instead of \\"text/html;profile=mcp-app\\"'
+    );
+    expect(payload?.status).toBe("passed");
+  });
+
+  it("fails the MIME check when the content has no mimeType", () => {
+    const { mime } = gradeRead(content({ text: DOC }));
+
+    expect(mime?.status).toBe("failed");
+    expect(JSON.stringify(mime?.details)).toContain("<missing>");
+  });
+
+  it("fails only the payload check for markup-free text with the right MIME type (A6.F3)", () => {
+    const { mime, payload } = gradeRead(content({ mimeType: HTML, text: "Hello, world!" }));
+
+    expect(mime?.status).toBe("passed");
+    expect(payload?.status).toBe("failed");
+    expect(JSON.stringify(payload?.details)).toContain("must contain an HTML document");
+  });
+
+  it("passes both for the right MIME type and an HTML document as text or blob (A6.P1, A6.P2)", () => {
+    for (const body of [{ text: DOC }, { blob: Buffer.from(DOC).toString("base64") }]) {
+      const { mime, payload } = gradeRead(content({ mimeType: HTML, ...body }));
+      expect([mime?.status, payload?.status]).toEqual(["passed", "passed"]);
+    }
+  });
+
+  it("could not check the MIME type when the client refused the content (A6.F2)", () => {
+    const refused = Object.assign(
+      new Error(
+        `Invalid result for resources/read: ${JSON.stringify([
+          { code: "custom", path: ["contents", 0, "blob"], message: "Invalid Base64 string" },
+        ])}`
+      ),
+      { code: "INVALID_RESULT" }
+    );
+    const { mime, payload } = gradeRead({ error: refused });
+
+    expect([mime?.status, mime?.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect(mime?.error?.message).toContain("ui://chart");
+    expect(payload?.status).toBe("failed");
+  });
+
+  it("could not run either when the read failed (A6.W1), and is not applicable with nothing to read", () => {
+    const failed = gradeRead({ error: Object.assign(new Error("Internal error"), { code: -32603 }) });
+    expect([failed.mime?.status, failed.mime?.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect([failed.payload?.status, failed.payload?.skipReason]).toEqual(["skipped", "could-not-run"]);
+
+    const none = gradeMCPApps({
+      tools: [],
+      resources: [],
+      readOutcomes: [],
+      checkIds: ["ui-resource-mime-type-valid"],
+    }).checks.find((check) => check.id === "ui-resource-mime-type-valid");
+    expect([none?.status, none?.skipReason]).toEqual(["skipped", "not-applicable"]);
+  });
+
+  it("names its spec line and its own title", () => {
+    const { mime } = gradeRead(content({ mimeType: HTML, text: DOC }), ["ui-resource-mime-type-valid"]);
+
+    expect(mime?.title).toBe("UI Resource MIME Type Valid");
+    expect(mime?.category).toBe("resources");
   });
 });

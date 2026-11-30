@@ -9,6 +9,7 @@ export const APPS_CHECK_FEATURES = {
   "ui-tool-input-schema-valid": ["apps.tool-resource-uri"],
   "ui-listed-resources-valid": ["apps.ui-resource"],
   "ui-resources-readable": ["apps.html-content"],
+  "ui-resource-mime-type-valid": ["apps.html-content"],
   "ui-resource-contents-valid": ["apps.html-content"],
   "ui-resource-meta-valid": [
     "apps.csp",

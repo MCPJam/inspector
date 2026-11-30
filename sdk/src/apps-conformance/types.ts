@@ -21,6 +21,7 @@ export const MCP_APPS_CHECK_IDS = [
   "ui-tool-input-schema-valid",
   "ui-listed-resources-valid",
   "ui-resources-readable",
+  "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
 ] as const;

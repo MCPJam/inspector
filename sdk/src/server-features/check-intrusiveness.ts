@@ -135,6 +135,7 @@ export const APPS_CHECK_INTRUSIVENESS = {
   // The read checks grade the `ui://` reads a background run sends itself and
   // abandons when the server asks for input (see the header).
   "ui-resources-readable": "read-only",
+  "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;
