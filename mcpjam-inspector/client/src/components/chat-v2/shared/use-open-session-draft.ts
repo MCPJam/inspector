@@ -38,9 +38,9 @@ export type OpenSessionDraftOutcome = "opened" | "no-suite" | "failed";
 
 /** `projectId` is where a suite is picked; null when the caller passes `suiteId`. */
 export function useOpenSessionDraft(projectId: string | null) {
-  const enabled =
-    useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true &&
-    useFeatureFlagEnabled(TEST_CASE_STEPS_EDITOR_FLAG) === true;
+  const recordedCases = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true;
+  const stepsEditor = useFeatureFlagEnabled(TEST_CASE_STEPS_EDITOR_FLAG) === true;
+  const enabled = recordedCases && stepsEditor;
   const userReady = useDbUserReady();
   const suites = useQuery(
     "testSuites:getTestSuitesOverview" as never,
