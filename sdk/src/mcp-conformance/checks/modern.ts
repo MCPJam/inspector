@@ -74,6 +74,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
   type ConformanceInputKey,
@@ -1520,16 +1521,20 @@ async function runUndeclaredCapabilityCheck(
     );
   }
 
-  // Declared capabilities are deliberately EMPTY: that is the condition under
-  // test. A server that needs `elicitation` (or any other client capability) to
-  // serve `input_required` must answer -32021 instead of asking anyway.
-  const result = await modernToolCall(ctx, state, {
-    id: 7600,
-    method: "tools/call",
-    params: { name: probe.toolName, arguments: probe.arguments ?? {} },
-    name: probe.toolName,
-    clientCapabilities: {},
-  });
+  // Every round declares no client capabilities. A state-only round can be
+  // retried with the original arguments and the server's opaque state.
+  const params = { name: probe.toolName, arguments: probe.arguments ?? {} };
+  const { result, retries, stateOnly } = await probeStateOnlyRounds(
+    (round, requestState) =>
+      modernToolCall(ctx, state, {
+        id: 7600 + round,
+        method: "tools/call",
+        params: requestState === undefined ? params : { ...params, requestState },
+        name: probe.toolName,
+        clientCapabilities: {},
+      }),
+    ctx.config.signal
+  );
 
   // Still refused for its headers, after the retry: the request never
   // reached the tool, so nothing here is about an undeclared capability.
@@ -1550,11 +1555,24 @@ async function runUndeclaredCapabilityCheck(
   }
 
   const payload = jsonRpcResult(result);
+  if (
+    stateOnly ||
+    (retries > 0 && payload?.resultType === "complete" && payload.isError !== true)
+  ) {
+    return couldNotRunResult(
+      meta,
+      stateOnly
+        ? `Tool "${probe.toolName}" kept returning only requestState through ${retries} retries, so the undeclared-capability path was never exercised`
+        : `Tool "${probe.toolName}" completed after retrying with requestState, so the undeclared-capability path was never exercised`,
+      { httpStatus: result.status, resultType: payload?.resultType, retries }
+    );
+  }
+
   if (payload?.resultType === "input_required") {
     return failedResult(
       meta,
       Date.now() - startedAt,
-      "Server requested input although the request declared no client capabilities; it must answer JSON-RPC -32021 instead",
+      "Server returned input_required without a valid state-only reply. If it needs a client capability, it must answer JSON-RPC -32021 because the call declared no capabilities",
       { httpStatus: result.status, resultType: payload.resultType }
     );
   }
