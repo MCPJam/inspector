@@ -1,4 +1,4 @@
-import { Link2, Server, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import type { HandoffState } from "./handoff-api";
 
 /** Only rendered after the continuation cookie has opened the request. */
@@ -13,19 +13,21 @@ export function ConnectionIdentity({
 
   return (
     <>
-      <div className="flex items-center gap-3" aria-hidden="true">
-        <img src="/mcp_jam.svg" alt="" className="size-12" />
-        <Link2 className="size-4 text-muted-foreground" />
-        <span className="flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground">
-          <Server className="size-6" />
-        </span>
-      </div>
       <div className="space-y-2">
         <h1 className="break-words text-2xl font-semibold tracking-tight">
-          {state.status === "ready"
-            ? `${name ?? "Your server"} is connected`
-            : `Connect ${name ?? "a server"} to MCPJam`}
+          {state.status === "awaiting_project"
+            ? "Choose a project"
+            : state.status === "awaiting_authorization"
+              ? `Authorize ${name ?? "your server"}`
+              : state.status === "ready"
+                ? `${name ?? "Your server"} is connected`
+                : `Connect ${name ?? "a server"} to MCPJam`}
         </h1>
+        {state.status === "awaiting_project" && (
+          <p className="break-words text-sm text-foreground/80">
+            Save {name ?? "this server"} in MCPJam.
+          </p>
+        )}
         {!state.isGuestOwner && email && (
           <div className="flex items-start gap-2 text-sm text-foreground/80">
             <UserRound className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -39,18 +41,22 @@ export function ConnectionIdentity({
           <p className="text-sm text-foreground/80">Guest connection</p>
         )}
       </div>
-      <div className="space-y-2 rounded-lg border p-4">
-        <p className="text-xs text-foreground/80">MCP server</p>
-        <p className="break-words text-sm font-medium">{name ?? "MCP server"}</p>
-        <p className="break-all font-mono text-xs text-foreground/80">
-          {state.displayUrl}
-        </p>
-        {state.hasQuery && (
-          <p className="text-xs text-foreground/80">
-            Query values are hidden to protect credentials.
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">
+          Connection details
+        </summary>
+        <div className="space-y-2 pt-3">
+          <p className="break-words font-medium">{name ?? "MCP server"}</p>
+          <p className="break-all font-mono text-xs text-foreground/80">
+            {state.displayUrl}
           </p>
-        )}
-      </div>
+          {state.hasQuery && (
+            <p className="text-xs text-foreground/80">
+              Query values are hidden to protect credentials.
+            </p>
+          )}
+        </div>
+      </details>
     </>
   );
 }

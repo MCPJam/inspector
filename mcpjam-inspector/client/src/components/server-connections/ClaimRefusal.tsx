@@ -1,16 +1,14 @@
 import type { ClaimRefusalDetails } from "@/shared/server-connection-claim-refusal";
 import { Button } from "@mcpjam/design-system/button";
-import { LockKeyhole, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { Shell } from "./HandoffShell";
 
 /**
  * The claim was refused because of WHO is asking — the one failure on this page
  * with something to do about it.
  *
- * Both branches say the link survives, because it does: the backend checks the
- * claimant before it consumes the token, so the same URL still works after
- * signing in or switching accounts. That is the fact the old single message
- * left out, and the reason people treated a recoverable state as a dead end.
+ * The backend checks the claimant before it consumes the token, so the same
+ * URL still works after signing in or switching accounts.
  */
 export function ClaimRefusal({
   refusal,
@@ -30,9 +28,7 @@ export function ClaimRefusal({
   if (refusal.reason === "sign-in-required") {
     return (
       <Shell>
-        <div className="flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground">
-          <LockKeyhole className="size-5" aria-hidden="true" />
-        </div>
+        <img src="/mcp_jam.svg" alt="MCPJam" className="size-12" />
         <div className="space-y-3">
           <h1 className="text-2xl font-semibold tracking-tight">
             Sign in to finish connecting
@@ -57,16 +53,13 @@ export function ClaimRefusal({
         </div>
         <Button
           type="button"
-          variant="contrast"
+          variant="default"
           disabled={busy}
-          className="w-full"
+          className="h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
           onClick={onSignIn}
         >
           {busy ? "Opening sign-in…" : "Sign in to MCPJam"}
         </Button>
-        <p className="text-center text-xs text-foreground/80">
-          Your connection link is still valid.
-        </p>
       </Shell>
     );
   }

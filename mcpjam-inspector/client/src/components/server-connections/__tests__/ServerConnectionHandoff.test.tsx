@@ -527,13 +527,29 @@ it("reviews the account and chosen project without authorizing on selection", as
   goTo("/connect/server/request/scr_1");
   try {
     render(<ServerConnectionHandoff />);
-    fireEvent.click(await screen.findByRole("button", { name: "Research" }));
+    const project = await screen.findByRole("radio", { name: "Research" });
+    const confirm = screen.getByRole("button", { name: "Continue", exact: true });
+    expect(
+      screen.getByRole("heading", { name: "Choose a project" }),
+    ).toBeInTheDocument();
+    expect(confirm).toBeDisabled();
+    fireEvent.click(project);
+    expect(project).toBeChecked();
+    expect(confirm).toBeEnabled();
+    expect(calls.some((entry) => entry.path === "/select-project")).toBe(false);
+    expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
+    fireEvent.click(confirm);
     const proceed = await screen.findByRole("button", {
       name: "Continue to Target",
     });
     expect(screen.getByText("owner@mcpjam.com")).toBeInTheDocument();
     expect(screen.getByText("Research")).toBeInTheDocument();
-    expect(screen.getByText(/Access is approved on the server/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Authorize Target" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Review and approve access on the server/),
+    ).toBeInTheDocument();
     expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
     fireEvent.click(proceed);
     await screen.findByText("Try again.");
@@ -883,7 +899,7 @@ describe("a refused claim", () => {
     authkit.user = null;
   });
 
-  it("asks a signed-out visitor to sign in, and says the link survives", async () => {
+  it("offers MCPJam sign-in without exposing server details", async () => {
     refuseClaim({ reason: "sign-in-required" });
     goTo("/connect/server/handoff-token-abc");
 
@@ -894,9 +910,9 @@ describe("a refused claim", () => {
     // old single message, and it is what sent people looking for a problem
     // they did not have.
     expect(screen.queryByText(/different account/i)).toBeNull();
-    expect(screen.getByText(/still valid/i)).toBeTruthy();
+    expect(screen.queryByText(/still valid/i)).toBeNull();
     expect(screen.getByRole("button", { name: "Sign in to MCPJam" })).toBeTruthy();
-    expect(screen.getByText("MCPJam")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "MCPJam" })).toBeInTheDocument();
     expect(screen.getByText("Signing in does not grant server access.")).toBeInTheDocument();
     expect(screen.queryByText("Target")).not.toBeInTheDocument();
     // The link survives, but not in the address bar: the page holds it.

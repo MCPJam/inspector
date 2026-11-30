@@ -23,7 +23,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { ArrowUpRight, ChevronRight, Folder, LockKeyhole } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
+import { ArrowRight, ArrowUpRight, Folder } from "lucide-react";
 import {
   callbackMatchesPending,
   clearPendingAuthorization,
@@ -85,6 +86,7 @@ export function ServerConnectionHandoff() {
   const [usedLink, setUsedLink] = useState(false);
   const [refusal, setRefusal] = useState<ClaimRefusalDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedProjectName, setSelectedProjectName] = useState<string | null>(
     null,
   );
@@ -525,6 +527,10 @@ export function ServerConnectionHandoff() {
     );
   }
 
+  const selectedProject = state.projects.find(
+    (project) => project.id === selectedProjectId,
+  );
+
   return (
     <Shell>
       <ConnectionIdentity state={state} email={user?.email ?? null} />
@@ -550,43 +556,59 @@ export function ServerConnectionHandoff() {
 
       {state.status === "awaiting_project" && (
         <div className="space-y-3">
-          <div className="space-y-1">
-            <h2 className="text-sm font-medium">MCPJam project</h2>
+          {state.projects.length ? (
+            <>
+              <RadioGroup
+                aria-label="MCPJam project"
+                value={selectedProjectId}
+                onValueChange={setSelectedProjectId}
+                disabled={busy}
+              >
+                {state.projects.map((project) => (
+                  <label
+                    key={project.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+                  >
+                    <RadioGroupItem value={project.id} />
+                    <Folder className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 break-words text-sm font-medium">
+                      {project.name}
+                    </span>
+                  </label>
+                ))}
+              </RadioGroup>
+              <Button
+                type="button"
+                disabled={busy || !selectedProject}
+                className="h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
+                onClick={() => {
+                  if (!selectedProject) return;
+                  void act(async () => {
+                    await call("/select-project", {
+                      projectId: selectedProject.id,
+                    });
+                    setSelectedProjectName(selectedProject.name);
+                  });
+                }}
+              >
+                {busy ? "Saving…" : "Continue"}
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </>
+          ) : (
             <p className="text-sm text-foreground/80">
-              {state.projects.length
-                ? "Choose where MCPJam will save this connection."
-                : "You don’t have a project yet. Create one for this connection."}
+              You don’t have a project yet. Create one for this connection.
             </p>
-          </div>
-          <ul className="space-y-2">
-            {state.projects.map((project) => (
-              <li key={project.id}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  className="h-auto min-h-11 w-full justify-start whitespace-normal py-3 text-left"
-                  onClick={() =>
-                    void act(async () => {
-                      await call("/select-project", { projectId: project.id });
-                      setSelectedProjectName(project.name);
-                    })
-                  }
-                >
-                  <Folder aria-hidden="true" />
-                  <span className="min-w-0 flex-1 break-words">
-                    {project.name}
-                  </span>
-                  <ChevronRight aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
-          </ul>
+          )}
           <Button
             type="button"
-            variant="ghost"
+            variant={state.projects.length ? "ghost" : "default"}
             disabled={busy}
-            className="h-auto min-h-9 w-full whitespace-normal"
+            className={
+              state.projects.length
+                ? "h-auto min-h-9 w-full whitespace-normal"
+                : "h-auto min-h-12 w-full whitespace-normal text-xl font-bold hover:bg-primary"
+            }
             onClick={() => void act(() => call("/create-project", {}))}
           >
             {state.projects.length
@@ -607,24 +629,13 @@ export function ServerConnectionHandoff() {
             </div>
           )}
           <p className="text-sm text-foreground/80">
-            MCPJam will save this connection in your selected project. Next,
-            review and approve access on the server’s own authorization page.
+            Review and approve access on the server’s authorization page.
+            You’ll return to MCPJam when you finish.
           </p>
-          <details className="text-sm">
-            <summary className="cursor-pointer font-medium">
-              What am I allowing?
-            </summary>
-            <p className="pt-2 text-foreground/80">
-              Continuing opens the server’s sign-in and permission review.
-              Approve access there only if you agree. You’ll return to MCPJam
-              after authorization.
-            </p>
-          </details>
           <Button
             type="button"
-            variant="contrast"
             disabled={busy}
-            className="h-auto min-h-10 w-full whitespace-normal break-words"
+            className="h-auto min-h-12 w-full whitespace-normal break-words text-xl font-bold hover:bg-primary"
             onClick={() => void authorize()}
           >
             <span className="min-w-0 break-words">
@@ -636,10 +647,6 @@ export function ServerConnectionHandoff() {
             </span>
             <ArrowUpRight className="shrink-0" aria-hidden="true" />
           </Button>
-          <p className="flex items-start justify-center gap-1.5 text-xs text-foreground/80">
-            <LockKeyhole className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-            Access is approved on the server’s authorization page.
-          </p>
         </div>
       )}
 
