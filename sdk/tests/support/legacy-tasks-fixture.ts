@@ -28,6 +28,8 @@ import type { AddressInfo } from "node:net";
 export const LEGACY_TASK_TOOL_NAME = "long_running";
 export const LEGACY_TASK_ID = "legacy-task-1";
 
+export const RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
+
 /** `-32602`. The code a 2025-11-25 server returns for a task it does not know. */
 export const LEGACY_UNKNOWN_TASK_CODE = -32602;
 
@@ -109,6 +111,18 @@ export interface LegacyTasksFixtureOptions {
    * `execution` out, the case where a client must not call the tool as a task.
    */
   toolTaskSupport?: string | null;
+  /**
+   * Leave the `io.modelcontextprotocol/related-task` key out of the
+   * `tasks/result` answer. tasks.mdx:755: "The `tasks/result` operation
+   * MUST include this metadata in its response".
+   */
+  omitRelatedTaskMeta?: boolean;
+  /**
+   * Answer `tasks/result` with exactly this object instead of the task's
+   * result, with no related-task key added: a missing payload, or a task
+   * object where the tool's result belongs.
+   */
+  tasksResultAnswer?: Record<string, unknown>;
 }
 
 export interface ReceivedRequest {
@@ -269,8 +283,16 @@ export async function serveLegacyTasksFixture(
         state.pollsOnPhase += 1;
         return taskFields(currentPhase().status);
       }
-      case "tasks/result":
-        return currentPhase().result ?? DEFAULT_RESULT;
+      case "tasks/result": {
+        if (options.tasksResultAnswer) return options.tasksResultAnswer;
+        const result = currentPhase().result ?? DEFAULT_RESULT;
+        if (options.omitRelatedTaskMeta) return result;
+        const meta = typeof result._meta === "object" && result._meta !== null ? result._meta : {};
+        return {
+          ...result,
+          _meta: { ...meta, [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } },
+        };
+      }
       case "tasks/cancel":
         state.cancelled = true;
         return taskFields("cancelled");

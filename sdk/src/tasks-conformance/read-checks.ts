@@ -23,6 +23,10 @@ import {
   isRawTaskShaped,
   sentRequestIds,
 } from "./evidence.js";
+import {
+  findRawTaskResults,
+  taskResultPayloadViolations,
+} from "./task-result-payload.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { needsSetupDetails } from "../conformance-input.js";
 
@@ -93,9 +97,27 @@ export async function runReadChecks(context: TaskCheckContext) {
     // for input. Shown on every verdict, so the report says it came first.
     const leg = context.resultLeg;
     const resultCall = leg?.details();
-    if (!finalTask || !createdTaskId) {
+    // 2026-07-28: the client refuses a completed task with no `result` (or a
+    // failed one with no `error`), so the poll stops before the terminal
+    // status. The raw `tasks/get` answer still shows it, and is graded.
+    const rawTerminal =
+      wire === "extension" &&
+      createdTaskId &&
+      finalTask &&
+      !TERMINAL_STATUSES.has(String(finalTask.status))
+        ? findRawTaskStates(
+            received,
+            createdTaskId,
+            sentRequestIds(sent, "tasks/get")
+          )
+            .filter((state) => TERMINAL_STATUSES.has(String(state.status)))
+            .pop()
+        : undefined;
+    const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
+      rawTerminal ?? finalTask;
+    if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
-    } else if (!TERMINAL_STATUSES.has(String(finalTask.status))) {
+    } else if (!TERMINAL_STATUSES.has(String(graded.status))) {
       checks.push(
         couldNotRun(
           "tasks-inline-result",
@@ -115,13 +137,13 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     } else if (wire === "extension") {
       const hasInline =
-        finalTask.status !== "completed" || finalTask.result !== undefined;
+        graded.status !== "completed" || graded.result !== undefined;
       const failedCarriesError =
-        finalTask.status !== "failed" || isRecord(finalTask.error);
+        graded.status !== "failed" || isRecord(graded.error);
       checks.push(
         hasInline && failedCarriesError
           ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
-              status: finalTask.status,
+              status: graded.status,
             })
           : failed(
               "tasks-inline-result",
@@ -129,7 +151,12 @@ export async function runReadChecks(context: TaskCheckContext) {
               hasInline
                 ? "a failed task must carry a JSON-RPC error object"
                 : "a completed task must carry its result INLINE on tasks/get (the extension has no tasks/result)",
-              { status: finalTask.status }
+              {
+                status: graded.status,
+                ...(rawTerminal
+                  ? { clientRefused: errorMessage(context.pollError) }
+                  : {}),
+              }
             )
       );
     } else if (
@@ -180,8 +207,16 @@ export async function runReadChecks(context: TaskCheckContext) {
           const result = held
             ? held.result
             : await manager.getTaskResult(serverId, createdTaskId);
+          const raw = findRawTaskResults(
+            received,
+            sentRequestIds(sent, "tasks/result")
+          ).pop();
+          const payload = raw ?? (isRecord(result) ? result : undefined);
+          const violations = payload
+            ? taskResultPayloadViolations(payload, createdTaskId, raw !== undefined)
+            : ["legacy tasks/result must return the original request's result"];
           checks.push(
-            isRecord(result)
+            violations.length === 0
               ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
                   status: finalTask.status,
                   ...resultCall,
@@ -189,8 +224,8 @@ export async function runReadChecks(context: TaskCheckContext) {
               : failed(
                   "tasks-inline-result",
                   Date.now() - stepStartedAt,
-                  "legacy tasks/result must return the original request's result",
-                  resultCall
+                  violations.join("; "),
+                  { ...resultCall, violations }
                 )
           );
         } catch (error) {
