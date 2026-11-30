@@ -170,14 +170,13 @@ describe("tasks-status-payload-shape", () => {
     },
   );
 
-  it("leaves a tasks/get result with no resultType to the resultType check", async () => {
-    // A missing resultType on any 2026 result is modern-result-type-present's
-    // finding (catalog 23.F1); this check judges a present, wrong value.
+  it("fails a tasks/get result with no resultType", async () => {
     const entry = check(
       await run(await serve(quickPhases(), { emitTaskResultType: false }), [ID]),
       ID,
     );
-    expect(entry.error?.message ?? "").not.toContain("resultType");
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain('missing the required resultType "complete"');
   });
 
   it("fails a completed task with no result field", async () => {
