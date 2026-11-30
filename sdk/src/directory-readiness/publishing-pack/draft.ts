@@ -1,5 +1,7 @@
 import { stableStringifyJson } from "../../widget-runtime/json-utils.js";
 import { comparePublishingDrafts } from "./compare.js";
+import { savedClaudeAnswers } from "./claude-form.js";
+import type { DirectoryAnswer } from "../flows/types.js";
 import type {
   PublishingPackCase, PublishingPackDraft, PublishingPackEdits,
   PublishingPackListing, PublishingPackSource,
@@ -70,7 +72,7 @@ function withCurrentProof(
     const old = before.evidence.checks.find(c => c.id === check.id);
     const affected = diff.endpointChanged || diff.authenticationChanged ||
       check.toolNames?.some(name => changed.has(name)) ||
-      (check.id === "directory.requirements" && (diff.packageChanged || changed.size > 0));
+      (check.id === "directory.requirements" && (diff.packageChanged || diff.listingFields.length > 0 || changed.size > 0));
     const key = `check:${check.id}`;
     // Live observations such as tool discovery have no worker run ID. An
     // explicit observation from this generation supersedes the old capture.
@@ -86,13 +88,16 @@ function withCurrentProof(
   return { ...next, evidence, staleRuns: Object.keys(staleRuns).length ? staleRuns : undefined };
 }
 
-export function generatePublishingDraft(source: PublishingPackSource, previous?: PublishingPackDraft): PublishingPackDraft {
+export function generatePublishingDraft(
+  source: PublishingPackSource, previous?: PublishingPackDraft, directoryAnswers?: readonly DirectoryAnswer[],
+): PublishingPackDraft {
   if (!publishingHttpsUrl(source.server.url)) throw new Error("Choose a public HTTPS MCP endpoint without credentials.");
   if (previous && previous.directory !== source.directory) throw new Error("Choose a draft for the same directory.");
   const listing = initialListing(source);
   const cases = proposeCases(source);
   const draft: PublishingPackDraft = {
     ...source, ...(previous?.icon && !source.icon && { icon: previous.icon }), listing, cases, editedFields: previous?.editedFields ?? [],
+    ...(source.directory === "claude" && { directoryAnswers: savedClaudeAnswers(directoryAnswers ?? previous?.directoryAnswers ?? []) }),
     evidence: source.evidence ?? previous?.evidence ?? { checks: [], media: [] },
   };
   if (previous) {
