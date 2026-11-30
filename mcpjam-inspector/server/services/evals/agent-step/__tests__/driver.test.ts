@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AgentStep } from "@mcpjam/sdk/contract";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { CLIENT_DENIAL_MARKER } from "@/shared/tool-approval";
 import type { PersonaAppControl } from "../../../../utils/browser-harness/app-controls";
 import { createInputAnswerResolver } from "../../input-answers";
 import { bindEvalModelToolApprovals, withModelToolApprovals } from "../../model-tool-approvals";
@@ -250,9 +251,11 @@ describe("agent step driver", () => {
       };
       const performClientAction = vi.fn().mockResolvedValue(undefined);
       const onDecision = vi.fn();
+      const results: unknown[] = [];
       // The app's click makes the model call a tool that needs approval.
       const click = async () => {
         const result = await bindEvalModelToolApprovals(tools, 0).book.execute!({ seat: "1A" }, { toolCallId: "call-1", messages: [] });
+        results.push(result);
         return { ok: true, reason: JSON.stringify(result) };
       };
       // A rule for another tool, so no rule fits the call the app makes.
@@ -264,7 +267,7 @@ describe("agent step driver", () => {
         },
         body,
       );
-      return { execute, click, inScope, onDecision };
+      return { execute, click, inScope, onDecision, results };
     }
 
     it("denies an approval no rule decides when canApprove is off, without asking the agent", async () => {
@@ -293,6 +296,22 @@ describe("agent step driver", () => {
       expect(f.execute).toHaveBeenCalledTimes(1);
       expect(requests[1]!.prompt).toContain('{"tool":"book","arguments":{"seat":"1A"}}');
       expect(f.onDecision.mock.calls[0]![0].name).toBe("Agent step approved the call");
+    });
+
+    it("reads the agent's denial as the case's own: the call never ran, and it is no tool error", async () => {
+      const f = approvalFixture();
+      const { model } = scriptedModel([
+        '{"action":"click","target":1}', '{"action":"deny"}', '{"action":"finish","summary":""}',
+      ]);
+      const { args, browser } = run({ model, step: step({ canApprove: true }) });
+      browser.clickPersonaAppControl.mockImplementation(f.click);
+
+      await f.inScope(() => runAgentStep(args));
+
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.onDecision.mock.calls[0]![0].name).toBe("Agent step denied the call");
+      expect(f.results).toEqual([expect.objectContaining({ [CLIENT_DENIAL_MARKER]: "denied" })]);
+      expect(f.results[0]).not.toHaveProperty("isError");
     });
 
     it("hands a question no saved reply fits to the agent", async () => {

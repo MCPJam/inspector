@@ -98,7 +98,8 @@ export function withModelToolApprovals<T>(options: {
       const agent = "reason" in decision && decision.reason === "no-rule"
         ? activeAgentStepDecider()
         : undefined;
-      const byAgent = agent?.canApprove ? agent : undefined;
+      // The agent decides on the card, so only where there is one.
+      const byAgent = options.browser && agent?.canApprove ? agent : undefined;
 
       const askedAt = Date.now();
       const ms = askedAt - started;
@@ -156,9 +157,11 @@ export function withModelToolApprovals<T>(options: {
         ...(offRecording && { offRecording }),
       }, Date.now() - askedAt);
       if (approved) return "approved";
-      // A deny card that never showed is not the person's denial replayed:
-      // the client failed, so the call fails as it would for an approval.
-      return decided && decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
+      // A deny rule's denial, or the agent step's, is the case's own decision.
+      // A deny card that never showed is not: the client failed, so the call
+      // fails as it would for an approval.
+      const caseDenied = byAgent !== undefined || (decision.action === "deny" && !("reason" in decision));
+      return decided && caseDenied ? "denied" : "refused";
     },
   };
   return driverScope.run(driver, run);
