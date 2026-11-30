@@ -54,6 +54,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "github-checks",
   "scheduled-evals",
   "web-clients",
+  "export-destinations",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -86,6 +87,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "web-clients": "Claude web and ChatGPT web",
+  "export-destinations": "Export destinations",
 };
 
 /**
@@ -209,6 +211,11 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   undismiss_swarm_finding: "sandboxes",
   get_swarm_run_insights: "sandboxes",
   request_swarm_run_insights: "sandboxes",
+  get_swarm_run: "sandboxes",
+  list_swarm_run_sessions: "sandboxes",
+  plan_swarm_run: "sandboxes",
+  launch_swarm_run: "sandboxes",
+  resume_swarm_run: "sandboxes",
   publish_study: "sandboxes",
   list_study_sessions: "sandboxes",
   get_study_session: "sandboxes",
@@ -242,6 +249,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_goal_runs: null,
   get_goal_run: null,
   cancel_goal_run: null,
+  stop_swarm_run: null,
   list_studies: null,
   get_study: null,
   // Renames a study or sets who may open its link. The backend does not gate
@@ -390,6 +398,17 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_chat_message: null,
   get_chat_session: null,
   get_chat_session_trace: null,
+  request_session_export: null,
+  get_session_export: null,
+  // Writing to a bucket needs the feature. Editing never does here: switching
+  // a destination off must stay possible, and the backend checks the feature
+  // on any other edit.
+  create_export_destination: "export-destinations",
+  test_export_destination: "export-destinations",
+  list_export_destinations: null,
+  get_export_destination: null,
+  update_export_destination: null,
+  delete_export_destination: null,
   compile_recorded_app_case: null,
   summarize_recorded_app_actions: null,
   list_clients: null,

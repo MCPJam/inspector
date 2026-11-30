@@ -120,6 +120,8 @@ beta; they are listed [after the table](#held-tools).
 | `send_chat_message` | Send one message to a project's MCP servers and get the reply plus the raw tool calls, per-call latency and token usage. SPENDS model credits. Send `browser: {policy: …}` initially and `browser: {}` on later browser turns. Pass the returned `sessionId` back to continue. Tools default to `read_only`; `toolMode=auto` may cause real side effects. `idempotencyKey` is required and must be stable across retries. | — |
 | `get_chat_session` | Read a session's metadata and a window of its raw messages, indexed by absolute transcript position — the same indices the trace spans reference. | — |
 | `get_chat_session_trace` | Read a session's per-turn spans: tool latency, token usage, transcript indices. Returns the latest turn by default; page older turns with `afterPromptIndex`, or pass `includeSpans=false` for summaries. | — |
+| `request_session_export` | Export the full, uncut transcripts of a finished swarm run, a finished eval run or up to 500 listed sessions as JSON Lines parts. Pass `waitSeconds` (up to 25) to wait for it. Exports served as links are private to you and deleted after 24 hours; with `destinationId` the parts go into your bucket and follow its policy. | — |
+| `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
 | `compile_recorded_app_case` | Compile a recorded persona interaction into eval steps and checks. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
@@ -143,6 +145,12 @@ beta; they are listed [after the table](#held-tools).
 | `list_goal_run_sessions` | List the chat sessions a goal run produced, with readiness, goal scores and a first-message preview. | — |
 | `launch_goal_run` | Launch a goal run and return immediately with its id. Spends model credits across the whole fan-out; pass an idempotency key. | — |
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
+| `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
+| `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
+| `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
+| `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
+| `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |
