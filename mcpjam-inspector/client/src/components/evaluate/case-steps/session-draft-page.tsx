@@ -207,7 +207,7 @@ function SessionDraftEditor({
             name="session-draft-recording"
             fallback={
               <p className="p-4 text-sm text-muted-foreground">
-                Couldn't show the recorded chat. The draft is still here.
+                Couldn't show the recorded session. The draft is still here.
               </p>
             }
           >
