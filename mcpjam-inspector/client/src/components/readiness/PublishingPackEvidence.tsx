@@ -8,6 +8,7 @@ import type {
 } from "@mcpjam/sdk/browser";
 
 type Previews = { id: string; url: string }[];
+// Keep the three status labels consistent. Each check supplies its own observation and next action.
 export const packStatus: Record<PublishingCheckStatus, string> = {
   passed: "Passed",
   failed: "Failed",
