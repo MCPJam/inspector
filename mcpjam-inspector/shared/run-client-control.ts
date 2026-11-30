@@ -12,7 +12,10 @@ export type RunClientIntent =
   | { kind: "approval"; requestId: string; approved: boolean };
 
 export interface RunClientControlView {
-  show(control: RunClientControl): void;
+  show(control: RunClientControl, replay?: {
+    answeredFields: string[];
+    emptySelections: string[];
+  }): void;
   questionFields(): Array<{
     name: string;
     kind: string;

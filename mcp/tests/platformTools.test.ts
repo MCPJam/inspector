@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
+  PLATFORM_FEATURE_KEYS,
   expandComposeModelChoices,
   getPluginVersionOperation,
   listProjectPluginsOperation,
@@ -10,10 +11,7 @@ import {
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
-import {
-  compactModelCatalogForModel,
-  HELD_OPERATION_NAMES,
-} from "@mcpjam/sdk/internal/mcp-surface";
+import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
 import {
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
@@ -96,6 +94,10 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(separator === -1 ? text : text.slice(separator + 2));
 }
 
+const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
+  PLATFORM_FEATURE_KEYS.map((key) => [key, true])
+);
+
 function fakeToolContext(
   overrides: {
     bearerToken?: string;
@@ -104,6 +106,7 @@ function fakeToolContext(
     appOrigin?: string;
     callerUserAgent?: string;
     isGuestSession?: boolean;
+    features?: Record<string, boolean>;
   } = {}
 ): PlatformToolContext {
   return {
@@ -127,6 +130,8 @@ function fakeToolContext(
     ...(overrides.isGuestSession !== undefined
       ? { isGuestSession: overrides.isGuestSession }
       : {}),
+    // Every feature on, so registration tests see the whole catalog.
+    features: overrides.features ?? EVERY_FEATURE_ON,
   };
 }
 
@@ -500,6 +505,27 @@ describe("platform tool registration", () => {
     }
   });
 
+  it("lists a beta only to a caller whose organization has it", () => {
+    const listed = (features: Record<string, boolean>) => {
+      const { registrar, registrations } = fakeRegistrar();
+      registerPlatformCatalogTools(
+        registrar,
+        fakeToolContext({ bearerToken: "jwt", features })
+      );
+      return registrations.map((registration) => registration.name);
+    };
+    const released = listed({});
+    expect(released).toContain("list_projects");
+    expect(released).not.toContain("create_mock_server");
+    expect(released).not.toContain("list_directory_submissions");
+    expect(listed({ "mock-servers": true })).toEqual(
+      expect.arrayContaining(["create_mock_server", "close_mock_run"])
+    );
+    expect(listed({ "mock-servers": true })).not.toContain(
+      "list_directory_submissions"
+    );
+  });
+
   it("registers the whole operation catalog in order", () => {
     const { registrar, registrations } = fakeRegistrar();
 
@@ -528,6 +554,16 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
+      "create_mock_server",
+      "update_mock_server",
+      "get_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "get_mock_forwarding_policy",
+      "set_mock_forwarding_policy",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -549,6 +585,36 @@ describe("platform tool registration", () => {
       "cancel_readiness_run",
       "resume_readiness_run",
       "get_readiness_report",
+      "list_directory_flows",
+      "get_directory_flow",
+      "create_directory_submission",
+      "list_directory_submissions",
+      "get_directory_submission",
+      "update_directory_submission",
+      "delete_directory_submission",
+      "start_directory_submission_run",
+      "get_directory_submission_results",
+      "create_reviewer_attempt",
+      "list_reviewer_attempts",
+      "get_reviewer_attempt",
+      "resume_reviewer_attempt",
+      "cancel_reviewer_attempt",
+      "get_directory_submission_handoff",
+      "list_directory_submission_findings",
+      "get_directory_submission_finding",
+      "export_directory_submission",
+      "list_directory_submission_events",
+      "record_directory_submission_status",
+      "record_directory_submission_snapshot",
+      "import_directory_finding",
+      "get_directory_submission_test_plan",
+      "draft_directory_submission_test_plan",
+      "save_directory_submission_test_plan",
+      "get_directory_submission_tool_tests",
+      "get_directory_submission_evals",
+      "set_directory_submission_evals",
+      "import_directory_submission_test_cases",
+      "export_directory_submission_test_cases",
       "start_conformance_run",
       "get_conformance_run",
       "list_conformance_runs",
@@ -564,6 +630,7 @@ describe("platform tool registration", () => {
       "update_eval_suite",
       "list_eval_suite_revisions",
       "delete_eval_suite",
+      "set_eval_suite_schedule",
       "set_eval_suite_environments",
       "list_eval_cases",
       "get_eval_case",
@@ -591,18 +658,38 @@ describe("platform tool registration", () => {
       "build_eval_run_findings",
       "request_eval_run_insights",
       "cancel_eval_run_insights",
+      "propose_eval_description_rewrite",
+      "start_eval_description_experiment",
+      "get_eval_description_experiment",
+      "list_eval_github_repos",
+      "connect_eval_github_repo",
+      "list_eval_check_repos",
+      "connect_eval_check_repo",
       "list_project_environments",
       "get_project_environment",
       "resolve_project_environment",
       "ensure_adhoc_environment",
+      "list_sandbox_images",
+      "get_sandbox_image",
+      "list_project_plugins",
+      "get_plugin_version",
+      "list_project_skills",
+      "get_project_skill",
       "list_studies",
       "get_study",
       "list_chat_sessions",
+      "search_sessions",
       "send_chat_message",
+      "drive_chat_session_browser",
+      "observe_chat_session_browser",
       "get_chat_session",
       "get_chat_session_trace",
       "request_session_export",
       "get_session_export",
+    "list_export_destinations",
+    "get_export_destination",
+    "delete_export_destination",
+    "test_export_destination",
       "compile_recorded_app_case",
       "summarize_recorded_app_actions",
       "get_capabilities",
@@ -670,8 +757,12 @@ describe("platform tool registration", () => {
       "update_client",
       "set_client_servers",
       "duplicate_client",
+      "search_registry_directory",
+      "get_registry_directory_server",
+      "list_registry_directory_sources",
       "list_registry_servers",
       "list_registry_connections",
+      "install_registry_directory_server",
       "install_registry_server",
       "uninstall_registry_server",
       "send_feedback",
@@ -779,10 +870,8 @@ describe("platform tool registration", () => {
       "import_directory_submission_test_cases",
     ]);
     const names = new Set(registrations.map((registration) => registration.name));
-    // A held tool keeps its claim here for the day it is released.
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
-      const known = names.has(name) || HELD_OPERATION_NAMES.has(name);
-      expect(known, `${name} is neither registered nor held`).toBe(true);
+      expect(names.has(name), `${name} is not registered`).toBe(true);
     }
 
     // The ones the directory review named, and the ones the audit moved.
