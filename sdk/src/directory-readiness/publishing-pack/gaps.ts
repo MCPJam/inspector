@@ -1,5 +1,6 @@
 import { OPENAI_SUBMISSION_TEST_CASES } from "../../openai-readiness/profile.js";
 import { publishingHttpsUrl } from "./draft.js";
+import { matchesFormat } from "../flows/validate.js";
 import type { PublishingPackDraft, PublishingPackGap } from "./types.js";
 
 export function publishingPackGaps(draft: PublishingPackDraft): PublishingPackGap[] {
@@ -12,6 +13,15 @@ export function publishingPackGaps(draft: PublishingPackDraft): PublishingPackGa
     if (!listing[key].trim()) missing(`listing.${key}`, `Missing ${key}.`, "Fill in the listing details.");
   }
   for (const key of ["websiteUrl", "supportUrl", "privacyUrl", ...(draft.directory === "openai" ? ["termsUrl" as const] : [])] as const) {
+    if (draft.directory === "claude" && (key === "supportUrl" || key === "websiteUrl")) {
+      const value = listing[key].trim();
+      const email = key === "supportUrl" && !value.includes("/") && matchesFormat("email", value);
+      if (!email && !publishingHttpsUrl(value.replace(/^http:/i, "https:"))) {
+        missing(`listing.${key}`, key === "supportUrl" ? "Missing a support URL or email address." : "Missing a public company website.",
+          key === "supportUrl" ? "Enter the publisher's support URL or email address." : "Enter the publisher's website URL.");
+      }
+      continue;
+    }
     if (!publishingHttpsUrl(listing[key])) missing(`listing.${key}`, `Missing a public HTTPS ${key}.`, "Add the publisher's own link.");
   }
   if (draft.plugin && Object.keys(draft.plugin.servers).length > 0 && !Object.values(draft.plugin.servers).includes(server.url)) {

@@ -92,6 +92,32 @@ describe("publishing pack artifacts", () => {
     expect(JSON.parse(await zip.file("claude-connector.json")!.async("string")).tools[0].annotations.readOnlyHint).toBe(true);
   });
 
+  it("exports Claude form answers in portal order, with the saved draft edits and without internal reviewer inputs", async () => {
+    const d = generatePublishingDraft({ ...source, directory: "claude" }, undefined, [
+      { key: "dataHandling.sponsored", value: "no", origin: "confirmed" },
+      { key: "listing.support", value: "old@example.org", origin: "set" },
+      { key: "useCases.pairs", value: [{ useCase: "Find notes", examplePrompt: "Find my meeting notes" }], origin: "set" },
+      { key: "testLaunch.identityArgs", value: "private-fixture-marker", origin: "set" },
+    ]);
+    const edited = editPublishingDraft(d, { listing: { supportUrl: "review@example.org" } });
+    const artifact = await buildPublishingArtifacts(edited);
+    const zip = await JSZip.loadAsync(artifact.packZip);
+    const text = await zip.file("claude-connector.json")!.async("string");
+    const { submissionForm } = JSON.parse(text);
+    expect(submissionForm.map((s: { step: string }) => s.step)).toEqual([
+      "connection", "listing", "useCases", "company", "authentication", "dataHandling", "testLaunch", "compliance",
+    ]);
+    expect(submissionForm[1].answers).toContainEqual(expect.objectContaining({ key: "listing.support", value: "review@example.org" }));
+    expect(submissionForm[2].answers).toContainEqual(expect.objectContaining({ key: "useCases.pairs", value: [{ useCase: "Find notes", examplePrompt: "Find my meeting notes" }] }));
+    expect(submissionForm[5].answers).toContainEqual(expect.objectContaining({ key: "dataHandling.sponsored", value: "no", origin: "confirmed" }));
+    expect(text).not.toContain("private-fixture-marker");
+    expect(JSON.stringify(edited)).not.toContain("private-fixture-marker");
+    expect(artifact.gaps.map(g => g.id)).not.toContain("listing.supportUrl");
+    expect(publishingPackGaps(editPublishingDraft(draft(), { listing: { supportUrl: "review@example.org" } })).map(g => g.id)).toContain("listing.supportUrl");
+    const refreshed = generatePublishingDraft({ ...source, directory: "claude" }, edited, []);
+    expect(comparePublishingDrafts(edited, refreshed).listingFields).toContain("dataHandling.sponsored");
+  });
+
   it("derives proof reuse from changed inputs, with org proof explicitly labelled and demo playback bound to the URL", () => {
     const observed = generatePublishingDraft({ ...source, evidence: { checks: [], media: [{id:"m1",filename:"run.webm",kind:"recording",approved:true,runId:"run-1"}], reviewer: {
       runId:"run-1",status:"passed",scope:"organization",observation:"Review org marker returned.",toolName:"read_note",
