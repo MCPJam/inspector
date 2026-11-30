@@ -243,4 +243,10 @@ describe("UpgradePage", () => {
     expect(screen.getByText("You're already on Pro")).toBeInTheDocument();
     expect(screen.queryByTestId("paid-plan-change")).toBeNull();
   });
+  it("sends a trial org without a subscription through first-time checkout", () => {
+    billing.billingStatus = freeStatus({ source: "trial" });
+    renderPage("?plan=pro&interval=annual");
+    expect(screen.getByTestId("new-subscription-checkout")).toBeInTheDocument();
+    expect(screen.queryByTestId("paid-plan-change")).toBeNull();
+  });
 });

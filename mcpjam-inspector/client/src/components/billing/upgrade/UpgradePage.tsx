@@ -71,10 +71,16 @@ export function UpgradePage() {
   const interval: BillingInterval = available.includes(params.interval)
     ? params.interval
     : (available[0] ?? params.interval);
-  const isPaid =
-    billingStatus?.source === "subscription" ||
-    billingStatus?.source === "trial";
-  const orgState = !billingStatus ? "unknown" : isPaid ? "paid" : "free";
+  // A trial has no Stripe subscription yet, so it buys through first-time
+  // checkout like a Free org.
+  const isPaid = billingStatus?.source === "subscription";
+  const orgState = !billingStatus
+    ? "unknown"
+    : isPaid
+      ? "paid"
+      : billingStatus.source === "trial"
+        ? "trial"
+        : "free";
   const track = useUpgradeTracker({
     organizationId,
     tier,
