@@ -149,7 +149,7 @@ export function PlaygroundCompareLayout({
                 title={`${lane.label}: ${label}`}
                 aria-label={lane.label}
                 aria-describedby={descriptionId}
-                className="@container min-w-0 justify-start gap-1 px-1.5 text-xs"
+                className="@container min-w-0 justify-start gap-1 px-1 text-xs"
               >
                 <span className="relative inline-flex size-5 shrink-0 items-center">
                   {lane.logoSrc && (
