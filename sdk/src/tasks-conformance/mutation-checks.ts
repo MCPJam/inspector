@@ -18,6 +18,7 @@ import {
   TERMINAL_STATUSES,
   UndeclaredProbe,
   describeUndeclaredProbe,
+  rejectedOnWrongStatus,
 } from "./evidence.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
@@ -242,7 +243,8 @@ export async function runMutationChecks(context: TaskCheckContext) {
         // (an answer, or another error code) is a violation.
         const offenders = probes.filter(
           (probe) =>
-            probe.outcome !== "rejected" && probe.outcome !== "unsupported"
+            (probe.outcome !== "rejected" && probe.outcome !== "unsupported") ||
+            (probe.outcome === "rejected" && rejectedOnWrongStatus(probe))
         );
         const warnings = probes
           .filter((probe) => probe.outcome === "unsupported")
@@ -263,7 +265,7 @@ export async function runMutationChecks(context: TaskCheckContext) {
                 Date.now() - stepStartedAt,
                 `${
                   offenders.length
-                } undeclared request(s) were not rejected with -32021 (Missing Required Client Capability): ${offenders
+                } undeclared request(s) were not rejected with -32021 (Missing Required Client Capability) on HTTP 400: ${offenders
                   .map(describeUndeclaredProbe)
                   .join("; ")}`,
                 { taskId: createdTaskId, probes }
