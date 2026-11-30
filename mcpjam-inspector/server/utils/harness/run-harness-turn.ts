@@ -38,7 +38,8 @@ import {
   diskResumeState,
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
-import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools } from "./auto-approve-harness.js";
+import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
+import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
 import { hostedWarmAgentEligible, qualifiedForwardingRuntime } from "./forwarding/runtime-contract.js";
@@ -3061,7 +3062,26 @@ export async function runHarnessTurn(
       // still asks gets the engine's denial, and the model carries on.
       const nobodyAnswers = approvalAnswerOf(approvalMode) === "deny";
       if (nobodyAnswers) {
-        harnessRuntime = withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
+        const driver = nativeMcpApprovalDriver();
+        harnessRuntime = driver
+          ? withNativeRequestDecisions(harnessRuntime, async (call, request) => {
+              if (!call) return DENY_UNANSWERED;
+              const attributed = harnessAdapter.attributeToolCall
+                ? harnessAdapter.attributeToolCall({ rawToolName: call.name, input: call.input, keyToServerId: harnessKeyToServerId })
+                : harnessAdapter.parseToolName(call.name, harnessKeyToServerId);
+              const { serverId, toolName } = identifyHarnessTool({
+                rawToolName: call.name,
+                ...(harnessAdapter.attributeToolCall ? { input: call.input } : {}),
+                attributed,
+                hostToolRegistry: hostExecutedMcp.toolRegistry,
+                serverToolNames,
+              });
+              if (!serverId || !selectedServers?.includes(serverId)) return DENY_UNANSWERED;
+              return await driver({ serverId, toolName, invocationId: request.toolCallId, input: call.input, signal: effectiveAbortSignal })
+                ? APPROVE_NATIVE_REQUEST
+                : DENY_UNANSWERED;
+            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
+          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
       }
       // MCPJam's server-executed tools. The harness forwards each as a tool spec
       // to the runtime; when the runtime calls one it pauses, the agent runs the

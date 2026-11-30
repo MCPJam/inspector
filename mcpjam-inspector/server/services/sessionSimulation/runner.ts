@@ -1,6 +1,7 @@
 import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
+import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { buildServerNamesById } from "../../routes/web/auth.js";
@@ -671,10 +672,9 @@ export async function runSyntheticHostSession(
     };
   }
 
-  const useSharedWorkspace = !harness &&
-    Boolean(nextPersonaClientAction || runtime.clientWorkspaceHost) &&
+  const sharedWorkspaceEnabled = Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
     await sharedInterfaceEnabled(authHeader);
-  const presentClientDecisions = !!nextPersonaClientAction && useSharedWorkspace;
+  const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
   // stop signal, composed with cancel and the spend cap). `withDeadline`
@@ -1146,7 +1146,7 @@ export async function runSyntheticHostSession(
     // below — the scenario runtime config doesn't carry the flag.
     browser = await createBrowserSessionContext({
       model: String(modelDefinition.id),
-      ...(useSharedWorkspace && {
+      ...(sharedWorkspaceEnabled && {
         getWorkspacePresentation: () => projectWorkspaceTranscript(
           lastTranscript,
           runtime.clientWorkspaceHost?.hostContext,
@@ -1186,11 +1186,11 @@ export async function runSyntheticHostSession(
           }
         : {}),
     });
-    if (useSharedWorkspace) {
+    if (sharedWorkspaceEnabled) {
       await browser.startWorkspace({
         host: runtime.clientWorkspaceHost,
         servers: selectedServerIds.map((id) => ({ id, name: serverNames?.[id] ?? id })),
-        discoverApps: await sharedInterfaceAppsEnabled(authHeader),
+        discoverApps: !harness && await sharedInterfaceAppsEnabled(authHeader),
         hasClientDecisions: presentClientDecisions,
         signal: sessionSignal,
       });
@@ -1328,8 +1328,12 @@ export async function runSyntheticHostSession(
         modelSource: turnModelSource,
         harnessSessionCommit,
       } = await withAdmissionRetry(
-        () =>
-          drainAssistantTurn({
+        () => withNativeMcpApprovalDriver(
+          harness && presentClientDecisions && clientDriver
+            ? ({ serverId, toolName, invocationId, signal, input }) =>
+                clientDriver.approve(toolName, serverId, invocationId, signal, input)
+            : undefined,
+          () => drainAssistantTurn({
             messages: messageHistory,
             modelId: String(modelDefinition.id),
             modelDefinition,
@@ -1495,6 +1499,7 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
+        ),
         admissionOptions,
       ).catch((error: unknown) => {
         if (!(error instanceof RecordedAssistantTurnError)) throw error;

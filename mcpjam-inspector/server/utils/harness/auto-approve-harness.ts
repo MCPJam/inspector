@@ -21,6 +21,7 @@ export type NativeRequestDecision =
   { kind: "approve" } | { kind: "deny"; reason: string } | { kind: "ask" };
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
+type ApprovalRequest = { approvalId: string; toolCallId: string };
 
 /**
  * Answer a runtime's native requests in MCPJam. `decide` sees the call each
@@ -31,7 +32,8 @@ type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
  */
 export function withNativeRequestDecisions<T extends HarnessV1>(
   harness: T,
-  decide: (call: NativeRequestCall | undefined) => NativeRequestDecision,
+  decide: (call: NativeRequestCall | undefined, request: ApprovalRequest) =>
+    NativeRequestDecision | Promise<Answer>,
   settings: {
     pendingApprovalIds?: ReadonlySet<string>;
     onAnswer?: (approvalId: string, answer: Answer) => void;
@@ -60,7 +62,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
             ) => {
               const seen = new Set<string>();
               const toolCalls = new Map<string, NativeRequestCall>();
-              const queued: Array<{ approvalId: string; answer: Answer }> = [];
+              const queued: Array<{ approvalId: string; answer: Answer | Promise<Answer> }> = [];
               let control: HarnessV1PromptControl | undefined;
               let pending = Promise.resolve();
               let fail!: (error: unknown) => void;
@@ -69,8 +71,9 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
               });
               // Startup may emit before the caller can attach to done.
               void failure.catch(() => {});
-              const submit = (approvalId: string, answer: Answer) => {
+              const submit = (approvalId: string, proposed: Answer | Promise<Answer>) => {
                 pending = pending.then(async () => {
+                  const answer = await proposed;
                   if (!control?.submitToolApproval)
                     throw new Error(
                       "Runtime cannot answer its native approval request",
@@ -99,15 +102,16 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                   options.emit(part);
                   return;
                 }
+                if (seen.has(part.approvalId)) return;
                 const decision = pendingApprovalIds.has(part.approvalId)
                   ? ({ kind: "ask" } as const)
-                  : decide(toolCalls.get(part.toolCallId));
-                if (decision.kind === "ask") {
+                  : decide(toolCalls.get(part.toolCallId), part);
+                if (!(decision instanceof Promise) && decision.kind === "ask") {
                   options.emit(part);
                   return;
                 }
-                if (seen.has(part.approvalId)) return;
                 seen.add(part.approvalId);
+                if (decision instanceof Promise) void decision.catch(fail);
                 if (control) submit(part.approvalId, decision);
                 else
                   queued.push({

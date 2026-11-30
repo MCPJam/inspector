@@ -9,6 +9,7 @@ import {
   DENY_UNANSWERED,
   withAnsweredNativeRequests,
   withDeniedGatedHostTools,
+  withNativeRequestDecisions,
 } from "../auto-approve-harness.js";
 
 const request = {
@@ -93,6 +94,26 @@ describe("native automatic approval", () => {
     await control.done;
     expect(f.submitToolApproval).toHaveBeenCalledOnce();
     expect(emit).not.toHaveBeenCalled();
+  });
+  it("waits for an asynchronous driver and answers one time for a repeated request", async () => {
+    const f = fixture();
+    const hold = Promise.withResolvers<typeof APPROVE_NATIVE_REQUEST>();
+    const decide = vi.fn(() => hold.promise);
+    const session = await withNativeRequestDecisions(f.harness, decide).doStart({} as never);
+    const control = await session.doPromptTurn({ emit: vi.fn() } as never);
+    f.send({ type: "tool-call", toolCallId: "call", toolName: "mcp__parts__save", input: {} });
+    f.send(request);
+    f.send(request);
+    expect(decide).toHaveBeenCalledExactlyOnceWith(
+      { name: "mcp__parts__save", input: {} }, request,
+    );
+    expect(f.submitToolApproval).not.toHaveBeenCalled();
+    hold.resolve(APPROVE_NATIVE_REQUEST);
+    f.finish();
+    await control.done;
+    expect(f.submitToolApproval).toHaveBeenCalledExactlyOnceWith({
+      approvalId: "approval", approved: true,
+    });
   });
   it("propagates approval submission errors through done", async () => {
     const f = fixture(true, new Error("bridge unavailable"));
