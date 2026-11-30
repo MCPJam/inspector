@@ -74,6 +74,9 @@ async function choose(directory: "claude" | "openai" = "openai") {
       scope={scope}
       disabled={false}
       flushAnswers={async () => true}
+      reviewerSettings={(prepare) => (
+        <button onClick={() => void prepare()}>Prepare reviewer sign-in</button>
+      )}
       saveRevision={saveRevision}
       onRun={onRun}
       onError={onError}
@@ -119,6 +122,23 @@ describe("publisher-selected reviewer rehearsal", () => {
     actions.startDirectorySubmissionRun.mockResolvedValue({
       runId: "verified-run",
     });
+  });
+  it("binds the saved upload ZIP before the first OAuth attempt", async () => {
+    actions.getLatestReviewerAttempt.mockResolvedValue(null);
+    await choose();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Prepare reviewer sign-in" }),
+    );
+    await waitFor(() =>
+      expect(actions.updateDirectorySubmission).toHaveBeenCalledWith(scope, {
+        expectedRevision: 5,
+        plugin: { pluginVersionId: "v2" },
+      }),
+    );
+    expect(actions.commitImport).toHaveBeenCalledWith("import", {
+      setActive: false,
+    });
+    expect(actions.startDirectorySubmissionRun).not.toHaveBeenCalled();
   });
   it("limits the run to one approved read and preserves the literal widget-hidden assertion", async () => {
     await choose();

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -75,6 +75,7 @@ export function PackRehearsal({
   disabled,
   saveRevision,
   flushAnswers,
+  reviewerSettings,
   onRun,
   onError,
   onBusy,
@@ -84,6 +85,7 @@ export function PackRehearsal({
   disabled: boolean;
   saveRevision: () => Promise<number>;
   flushAnswers: () => Promise<boolean>;
+  reviewerSettings?: (prepare: () => Promise<boolean>) => ReactNode;
   onRun: (id: string) => void;
   onError: (error: string) => void;
   onBusy: (busy: boolean) => void;
@@ -105,6 +107,66 @@ export function PackRehearsal({
       ),
   );
   const chosen = candidates.find((entry) => entry.id === selected);
+  async function bindRevision() {
+    const number = await saveRevision();
+    let pluginVersionId: string | undefined;
+    if (draft.directory === "openai") {
+      const file = await readinessPlatformClient().downloadPublishingPack({
+        ...scope,
+        number,
+        kind: "plugin",
+      });
+      const staged = await imports.startImport({
+        projectId: scope.projectId,
+        bundle: await readPublishingPackFile(file),
+        sourceLabel: file.filename,
+      });
+      if (staged.inspect.status !== "preview_ready")
+        throw new Error(
+          "Inspector could not validate this plugin ZIP. Review the pack gaps and retry.",
+        );
+      const result = await imports.commitImport(staged.importId, {
+        setActive: false,
+      });
+      if (result.status !== "completed" || !result.pluginVersionId)
+        throw new Error(
+          "The plugin could not be saved for rehearsal. Retry the import.",
+        );
+      pluginVersionId = result.pluginVersionId;
+      const view = await getDirectorySubmission(scope);
+      if (view.pluginVersionId !== pluginVersionId) {
+        await updateDirectorySubmission(scope, {
+          expectedRevision: view.revision,
+          plugin: { pluginVersionId },
+        });
+      }
+    }
+    return pluginVersionId;
+  }
+  async function prepareSignIn() {
+    if (disabled || running.current) return false;
+    running.current = true;
+    onBusy(true);
+    onError("");
+    try {
+      if (!(await flushAnswers()))
+        throw new Error(
+          "The reviewer settings could not be saved. Check those fields and retry.",
+        );
+      if (draft.directory === "openai") await bindRevision();
+      return true;
+    } catch (error) {
+      onError(
+        error instanceof Error
+          ? error.message
+          : "The pack could not be prepared for reviewer sign-in. Save the draft and retry.",
+      );
+      return false;
+    } finally {
+      running.current = false;
+      onBusy(false);
+    }
+  }
   async function start() {
     if (disabled || running.current || !chosen) return;
     running.current = true;
@@ -136,39 +198,7 @@ export function PackRehearsal({
       }
       const fresh = await draftTestPlan(scope);
       const plan = reviewerCasePlan(fresh.plan, chosen, parsed, visibleValue);
-      const number = await saveRevision();
-      let pluginVersionId: string | undefined;
-      if (draft.directory === "openai") {
-        const file = await readinessPlatformClient().downloadPublishingPack({
-          ...scope,
-          number,
-          kind: "plugin",
-        });
-        const staged = await imports.startImport({
-          projectId: scope.projectId,
-          bundle: await readPublishingPackFile(file),
-          sourceLabel: file.filename,
-        });
-        if (staged.inspect.status !== "preview_ready")
-          throw new Error(
-            "Inspector could not validate this plugin ZIP. Review the pack gaps and retry.",
-          );
-        const result = await imports.commitImport(staged.importId, {
-          setActive: false,
-        });
-        if (result.status !== "completed" || !result.pluginVersionId)
-          throw new Error(
-            "The plugin could not be saved for rehearsal. Retry the import.",
-          );
-        pluginVersionId = result.pluginVersionId;
-        const view = await getDirectorySubmission(scope);
-        if (view.pluginVersionId !== pluginVersionId) {
-          await updateDirectorySubmission(scope, {
-            expectedRevision: view.revision,
-            plugin: { pluginVersionId },
-          });
-        }
-      }
+      const pluginVersionId = await bindRevision();
       const saved = await saveTestPlan(scope, fresh.currentRevision, plan);
       if (saved.issues.length)
         throw new Error(
@@ -193,66 +223,71 @@ export function PackRehearsal({
     }
   }
   return (
-    <div className="space-y-3 rounded-md border border-border p-4">
-      <h3 className="font-medium">Run one reviewer case</h3>
-      {candidates.length ? (
-        <>
-          <Label htmlFor="pack-selected-case">Read-only case</Label>
-          <select
-            id="pack-selected-case"
-            className="w-full rounded border border-border bg-background p-2 text-sm"
-            value={selected}
-            onChange={(event) => {
-              select(event.target.value);
-              setArgs("{}");
-              setVisibleValue("");
-            }}
-          >
-            <option value="">Choose a case</option>
-            {candidates.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.prompt || item.description} · {item.tools[0]}
-              </option>
-            ))}
-          </select>
-          {chosen && (
-            <>
-              <p className="text-sm">Expected result: {chosen.expected}</p>
-              <Label htmlFor="pack-case-arguments">Tool arguments (JSON)</Label>
-              <Textarea
-                id="pack-case-arguments"
-                value={args}
-                onChange={(e) => setArgs(e.target.value)}
-              />
-              <Label htmlFor="pack-visible-value">
-                Expected value with the widget hidden (optional)
-              </Label>
-              <Textarea
-                id="pack-visible-value"
-                value={visibleValue}
-                onChange={(e) => setVisibleValue(e.target.value)}
-                placeholder="A sample title or organization name visible to the reviewer"
-              />
-              <p className="text-xs text-muted-foreground">
-                This saves a one-case test plan revision. The run is authorized
-                to call {chosen.tools[0]} once.
-              </p>
-              <Button
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void start()}
-              >
-                Save plan and run case
-              </Button>
-            </>
-          )}
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Add a positive case for one tool that declares read-only behavior to
-          run it here.
-        </p>
-      )}
-    </div>
+    <>
+      {reviewerSettings?.(prepareSignIn)}
+      <div className="space-y-3 rounded-md border border-border p-4">
+        <h3 className="font-medium">Run one reviewer case</h3>
+        {candidates.length ? (
+          <>
+            <Label htmlFor="pack-selected-case">Read-only case</Label>
+            <select
+              id="pack-selected-case"
+              className="w-full rounded border border-border bg-background p-2 text-sm"
+              value={selected}
+              onChange={(event) => {
+                select(event.target.value);
+                setArgs("{}");
+                setVisibleValue("");
+              }}
+            >
+              <option value="">Choose a case</option>
+              {candidates.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.prompt || item.description} · {item.tools[0]}
+                </option>
+              ))}
+            </select>
+            {chosen && (
+              <>
+                <p className="text-sm">Expected result: {chosen.expected}</p>
+                <Label htmlFor="pack-case-arguments">
+                  Tool arguments (JSON)
+                </Label>
+                <Textarea
+                  id="pack-case-arguments"
+                  value={args}
+                  onChange={(e) => setArgs(e.target.value)}
+                />
+                <Label htmlFor="pack-visible-value">
+                  Expected value with the widget hidden (optional)
+                </Label>
+                <Textarea
+                  id="pack-visible-value"
+                  value={visibleValue}
+                  onChange={(e) => setVisibleValue(e.target.value)}
+                  placeholder="A sample title or organization name visible to the reviewer"
+                />
+                <p className="text-xs text-muted-foreground">
+                  This saves a one-case test plan revision. The run is
+                  authorized to call {chosen.tools[0]} once.
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void start()}
+                >
+                  Save plan and run case
+                </Button>
+              </>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Add a positive case for one tool that declares read-only behavior to
+            run it here.
+          </p>
+        )}
+      </div>
+    </>
   );
 }

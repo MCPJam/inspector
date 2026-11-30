@@ -370,17 +370,17 @@ export function ReadinessPage({
         onClose={close}
         onImport={openUpload}
         flushAnswers={session.saveNow}
-        reviewerSettings={reviewerStep && (
+        reviewerSettings={reviewerStep && ((prepare) => (
           <details className="space-y-3 rounded-md border border-border p-4">
             <summary className="cursor-pointer font-medium">Reviewer sign-in and expected account</summary>
-            <ReviewerSection projectId={projectId} submissionId={view.id} step={reviewerStep}
+            <ReviewerSection projectId={projectId} submissionId={view.id} step={reviewerStep} prepareSignIn={prepare}
               values={session.values} onAnswer={session.setAnswer} steps={view.steps} resultsRunId={view.resultsRunId} />
             {reviewerStep.fields.filter((field) => /\.(identityTool|identityArgs|expectedIdentity|expectedIdentityPath|expectedOrganization|expectedOrganizationPath)$/.test(field.key)).map((field) => (
               <PortalField key={field.key} field={field} value={session.values[field.key]}
                 onChange={(value) => session.setAnswer(field.key, value)} />
             ))}
           </details>
-        )}
+        ))}
       />
     );
   } else if (flow && view && flow.directory === "openai") {

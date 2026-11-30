@@ -272,6 +272,7 @@ function RehearsalState({
   scope,
   handover,
   onShowStop,
+  prepareSignIn,
 }: {
   rehearsal: ReviewerRehearsal;
   saved: boolean;
@@ -281,6 +282,7 @@ function RehearsalState({
   handover: Handover | null;
   /** Shows the page the sign-in stopped on, when the recording can. */
   onShowStop?: () => void;
+  prepareSignIn?: () => Promise<boolean>;
 }) {
   const attempt = rehearsal.attempt ?? null;
   const waiting = attempt?.state === "waiting-for-person" ? attempt : null;
@@ -325,7 +327,9 @@ function RehearsalState({
               type="button"
               size="sm"
               disabled={busy}
-              onClick={() => void rehearsal.start(signIn)}
+              onClick={async () => {
+                if (!prepareSignIn || (await prepareSignIn())) await rehearsal.start(signIn);
+              }}
             >
               Rehearse reviewer sign-in
             </Button>
@@ -355,6 +359,7 @@ export function ReviewerSection({
   onAnswer,
   steps = [],
   resultsRunId,
+  prepareSignIn,
 }: Scope & {
   step: DirectoryFlowStep;
   values: AnswerValues;
@@ -362,6 +367,7 @@ export function ReviewerSection({
   /** The latest run's results, where the identity check's answer is. */
   steps?: readonly PlacedStep[];
   resultsRunId?: string | null;
+  prepareSignIn?: () => Promise<boolean>;
 }) {
   const scope = { projectId, submissionId };
   const credentials = useReviewerCredentials(scope);
@@ -447,6 +453,7 @@ export function ReviewerSection({
             canAct={credentials.member === true}
             scope={scope}
             handover={handover}
+            prepareSignIn={prepareSignIn}
             onShowStop={evidence.show(handover?.frame)}
           />
         </>

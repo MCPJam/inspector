@@ -46,7 +46,7 @@ export function PublishingPackEditor({
   lastRunId?: string;
   pluginVersionId?: string;
   pluginError?: string | null;
-  reviewerSettings?: ReactNode;
+  reviewerSettings?: (prepare: () => Promise<boolean>) => ReactNode;
   flushAnswers: () => Promise<boolean>;
 }) {
   const api = useState(readinessPlatformClient)[0];
@@ -428,13 +428,13 @@ export function PublishingPackEditor({
                 />
               </TabsContent>
               <TabsContent value="review" className="space-y-5 pt-3">
-                {reviewerSettings}
                 <PackRehearsal
                   draft={draft}
                   scope={scope}
                   disabled={busy}
                   saveRevision={freeze}
                   flushAnswers={flushAnswers}
+                  reviewerSettings={reviewerSettings}
                   onRun={(id) => {
                     setRunId(id);
                     setMessage(
