@@ -129,7 +129,7 @@ export async function rehearseVisibleResult(
   return page.evaluate(
     async ({ tool, expected }): Promise<EmulatorCheckState> => {
       const title = document.createElement("h1");
-      title.textContent = "Reviewer rehearsal";
+      title.textContent = "MCPJam emulator · Reviewer rehearsal";
       const label = document.createElement("p");
       label.textContent = tool + " · Widget hidden";
       const observation = document.createElement("p");
