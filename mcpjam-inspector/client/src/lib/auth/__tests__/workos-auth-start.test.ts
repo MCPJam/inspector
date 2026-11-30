@@ -22,7 +22,7 @@ it("holds sign-in and asks to switch browsers inside an in-app browser", async (
   const start = vi.fn();
   await expect(
     startWorkosAuth(start, "https://caniuse.dev", X_IOS),
-  ).resolves.toBe("blocked");
+  ).resolves.toBe("deferred");
   expect(start).not.toHaveBeenCalled();
   const state = useInAppBrowserSignInStore.getState();
   expect(state.appName).toBe("X");
