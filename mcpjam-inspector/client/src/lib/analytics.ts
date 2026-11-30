@@ -31,6 +31,10 @@ export function setAnalyticsOrganizationGroup(
   signedInOrganizationId = organizationId || null;
 }
 
+export function getAnalyticsOrganizationGroup(): string | null {
+  return signedInOrganizationId;
+}
+
 function isForbiddenBillingProperty(name: string): boolean {
   const normalized = name.toLowerCase();
   return (
@@ -70,10 +74,15 @@ function isForbiddenBillingProperty(name: string): boolean {
  * of copying it onto every event payload.
  * The client also honors VITE_DISABLE_POSTHOG_LOCAL via
  * opt_out_capturing_by_default — no disabled-state branching needed here.
+ *
+ * `organizationId` defaults to the organization in view when the event is
+ * sent. An event that reports on something begun earlier passes the
+ * organization captured then, so a switch in between doesn't regroup it.
  */
 export function track(
   event: ClientAnalyticsEventName,
   props: Record<string, unknown> & { location?: string } = {},
+  organizationId: string | null = signedInOrganizationId,
 ): void {
   // Drop platform/environment from the caller's props rather than relying
   // on spread order alone: standardEventProps() OMITS `environment` when
@@ -102,7 +111,7 @@ export function track(
     // from the one in view; they never fall back to it.
     const groupOrganizationId = organizationGroupOnlyEvent
       ? billingOrganizationId
-      : (signedInOrganizationId ?? undefined);
+      : (organizationId ?? undefined);
     const eventProperties = organizationGroupOnlyEvent
       ? Object.fromEntries(
           Object.entries(rest).filter(

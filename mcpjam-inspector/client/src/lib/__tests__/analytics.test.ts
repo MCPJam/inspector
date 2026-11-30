@@ -18,7 +18,11 @@ vi.mock("../PosthogUtils", () => ({
   standardEventProps: standardEventPropsMock,
 }));
 
-import { track, retryPersonProfile } from "../analytics";
+import {
+  track,
+  retryPersonProfile,
+  setAnalyticsOrganizationGroup,
+} from "../analytics";
 import * as telemetry from "../telemetry-context";
 
 describe("track()", () => {
@@ -130,6 +134,20 @@ describe("track()", () => {
     track("skill_viewed", { location: "skills_tab", skill_name: "x" });
 
     expect(captureMock.mock.calls[0][1]).not.toHaveProperty("organization_id");
+  });
+
+  it("groups under an explicit organization instead of the one in view", () => {
+    setAnalyticsOrganizationGroup("org_b");
+    track("server_connect_outcome", { outcome: "cancelled" }, "org_a");
+    track("server_connect_outcome", { outcome: "cancelled" }, null);
+    track("server_connect_outcome", { outcome: "cancelled" });
+    setAnalyticsOrganizationGroup(null);
+
+    expect(captureMock.mock.calls.map((call) => call[1].$groups)).toEqual([
+      { organization: "org_a" },
+      undefined,
+      { organization: "org_b" },
+    ]);
   });
 
   it("never lets a capture failure break the product action", () => {
