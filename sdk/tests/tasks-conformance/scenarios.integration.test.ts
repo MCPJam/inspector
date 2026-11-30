@@ -840,3 +840,44 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     expect(entry.status).toBe("failed");
   });
 });
+
+describe("a malformed task the client refuses is still graded (catalog T6.F1, T10.F2)", () => {
+  // The client refuses a CreateTaskResult whose status is outside the five or
+  // whose ttlMs is not a number, so the run used to say "there was no task to
+  // check". The wire names the task the server made; the payload checks
+  // exist for exactly these frames.
+  const T6: MCPTasksCheckId = "tasks-ttl-shape";
+  const T10: MCPTasksCheckId = "tasks-status-payload-shape";
+
+  it("fails T10 for a status outside the five (T10.F2)", async () => {
+    const result = await run(
+      await serve(quickPhases(), { misbehave: { status: "paused" } }),
+      [T10],
+    );
+    const entry = check(result, T10);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain('got "paused"');
+  });
+
+  it("passes T6 on the raw frames when only the status is wrong", async () => {
+    const entry = check(
+      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), [T6]),
+      T6,
+    );
+
+    expect(entry.status).toBe("passed");
+  });
+
+  it("fails T6 for a task with no ttlMs (T6.F1)", async () => {
+    const result = await run(
+      await serve(quickPhases(), { misbehave: { omitTaskFields: ["ttlMs"] } }),
+      [T6],
+    );
+    const entry = check(result, T6);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("TTL shape violation");
+    expect(JSON.stringify(entry.details)).toContain("extension task ttlMs must be a number or null");
+  });
+});

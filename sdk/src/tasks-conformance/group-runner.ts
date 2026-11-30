@@ -297,6 +297,18 @@ export class TaskGroupRunner extends TaskOperations {
             ) {
               createdTaskId = undefined;
             }
+            // The client refuses a malformed CreateTaskResult (a status
+            // outside the five, a ttlMs that is not a number), but the server
+            // made the task, and the wire names it. Those frames are what the
+            // payload checks grade (T6.F1, T10.F2), so the run keeps the task.
+            if (
+              wire === "extension" &&
+              createdTaskId === undefined &&
+              creationResult instanceof Error &&
+              rawCreation?.discriminated
+            ) {
+              createdTaskId = rawCreation.taskId;
+            }
           }
 
           this.config.signal?.throwIfAborted();

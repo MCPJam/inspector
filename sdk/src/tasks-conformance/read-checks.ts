@@ -54,6 +54,18 @@ export async function runReadChecks(context: TaskCheckContext) {
     if (finalTask) tasks.push(finalTask);
     if (wire === "legacy" && createdTaskId) {
       if (context.legacyCreatedTask) tasks.push(context.legacyCreatedTask);
+    }
+    // Raw on both wires: the client refuses a task whose ttlMs is not a
+    // number, so the decoded view never shows the frames this check grades.
+    if (createdTaskId) {
+      if (wire === "extension") {
+        const creation = findRawCreationTask(
+          received,
+          createdTaskId,
+          sentRequestIds(sent, "tools/call")
+        );
+        if (creation && isRawTaskShaped(creation)) tasks.push(creation);
+      }
       const getIds = sentRequestIds(sent, "tasks/get");
       tasks.push(...findRawTaskStates(received, createdTaskId, getIds));
     }
@@ -70,7 +82,8 @@ export async function runReadChecks(context: TaskCheckContext) {
           { violations }
         )
       );
-    } else if (!finalTask) {
+    } else if (!finalTask && tasks.length === 0) {
+      // A raw frame the client refused still showed its TTL, and is graded.
       checks.push(noTask("tasks-ttl-shape"));
     } else {
       const warnings = [
