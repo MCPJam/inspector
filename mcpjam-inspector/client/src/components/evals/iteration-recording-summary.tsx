@@ -17,7 +17,7 @@ import {
 import type { EvalIteration } from "./types";
 
 const AFTER_LEAVING =
-  "This run failed and is left out of pass rates and gates. Record the case again, or add the missing reply or approval rule.";
+  "Record the case again, or add the missing reply or approval rule.";
 
 function markLine(mark: RecordingMark): string {
   const step = mark.step === undefined ? "" : ` at step ${mark.step}`;
