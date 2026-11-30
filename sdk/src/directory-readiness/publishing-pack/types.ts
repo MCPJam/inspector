@@ -61,6 +61,8 @@ export interface PublishingPackEvidence {
   media: PublishingPackMedia[];
   reviewer?: {
     evidenceSource?: "emulator-case";
+    reviewerAttemptId?: string;
+    redactedResult?: { expectedValueMatched: boolean | null; toolReturnedError: boolean | null };
     runId: string;
     status: PublishingCheckStatus;
     scope: "anonymous" | "organization" | "account";

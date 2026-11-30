@@ -19,6 +19,12 @@ const receipt = z.object({
   reviewerAccountId: z.string().optional(),
   reviewerAttemptId: z.string().optional(),
   evidenceSource: z.literal("emulator-case").optional(),
+  redactedResult: z
+    .object({
+      expectedValueMatched: z.boolean().nullable(),
+      toolReturnedError: z.boolean().nullable(),
+    })
+    .optional(),
   mediaGap: z.string().max(4000).optional(),
   caseId: z.string(),
   toolName: z.string(),
@@ -92,6 +98,17 @@ export async function packEvidence(
       : fields.length || verdict !== "ready"
         ? "unverified"
         : "passed";
+  const attempt =
+    latestAttempt?.serverId === input.submission.serverId
+      ? latestAttempt
+      : undefined;
+  const earlier = previous?.evidence.reviewer;
+  const keepEarlier =
+    earlier?.evidenceSource === "emulator-case" &&
+    (earlier.scope === "anonymous"
+      ? !attempt
+      : attempt?.state === "passed" &&
+        earlier.reviewerAttemptId === attempt.id);
   const evidence: PublishingPackEvidence = {
     checks: [
       {
@@ -110,10 +127,34 @@ export async function packEvidence(
         runId,
       },
     ],
-    media: [],
-    caseResults: [],
+    media: keepEarlier ? (previous?.evidence.media ?? []) : [],
+    caseResults: keepEarlier ? (previous?.evidence.caseResults ?? []) : [],
+    ...(keepEarlier && { reviewer: earlier }),
     ...(previous?.evidence.video && { video: previous.evidence.video }),
   };
+  if (attempt && attempt.state !== "passed") {
+    // The sign-in page can reject supplied credentials, or infrastructure can
+    // prevent us reaching it. Only a failed stage establishes a defect.
+    const rejection = [...attempt.stages]
+      .reverse()
+      .find(
+        (s) =>
+          ["sign-in", "identity", "credentials", "consent"].includes(s.stage) &&
+          s.status === "failed",
+      );
+    evidence.checks.push({
+      id: "reviewer.sign-in",
+      title: "Reviewer sign-in",
+      status: rejection ? "failed" : "unverified",
+      observation: rejection
+        ? `The reviewer attempt failed at the ${rejection.stage} stage.`
+        : `The reviewer attempt is ${attempt.state}. A successful sign-in has not been established.`,
+      nextAction: rejection
+        ? "Check the disposable account and its project secrets, then retry reviewer sign-in."
+        : "Open the reviewer attempt to resume or retry it.",
+      runId: rejection?.runId ?? attempt.currentRunId ?? attempt.runIds.at(-1),
+    });
+  }
   for (const step of input.results) {
     for (const { finding, evidenceStatus } of step.findings) {
       if (
@@ -157,9 +198,13 @@ export async function packEvidence(
             input.submission.serverId,
             input.latestRun?.createdAt,
           ));
+      if (!verifiedAccess) delete evidence.reviewer;
       if (proof.scope !== "unverified" && verifiedAccess) {
         evidence.reviewer = {
           evidenceSource: "emulator-case",
+          ...(proof.redactedResult && { redactedResult: proof.redactedResult }),
+          ...(attempt &&
+            proof.scope !== "anonymous" && { reviewerAttemptId: attempt.id }),
           runId,
           status: proof.status,
           scope: proof.scope,
