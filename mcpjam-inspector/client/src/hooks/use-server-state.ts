@@ -1,4 +1,5 @@
 import { credentialFailureMessage } from "@/lib/credential-refusal";
+import { subscribeLostSignInSync } from "@/state/lost-sign-in-sync";
 import { authorizationFlowDigest } from "@/lib/oauth/flow-digest";
 import {
   cancelPendingChatScopeStepUpForCallback,
@@ -1024,20 +1025,28 @@ export function useServerState({
   // A later connect for it clears that: both saves land on one row.
   const removedAtOpTokenRef = useRef(new Map<string, number>());
   const checkWasConnectedRef = useRef(new Map<string, boolean>());
-  useEffect(
-    () =>
-      serverCheckQueue.onCancel((_projectId, name) => {
-        opTokenRef.current.set(name, (opTokenRef.current.get(name) ?? 0) + 1);
-        const currentScope = tryResolveProjectServer(name);
-        if (currentScope?.projectId === _projectId)
-          dispatch({
-            type: "CONNECT_CANCELLED",
-            name,
-            wasConnected: checkWasConnectedRef.current.get(name) ?? false,
-          });
-      }),
-    [dispatch],
-  );
+  useEffect(() => {
+    const stopCancel = serverCheckQueue.onCancel((_projectId, name) => {
+      opTokenRef.current.set(name, (opTokenRef.current.get(name) ?? 0) + 1);
+      const currentScope = tryResolveProjectServer(name);
+      if (currentScope?.projectId === _projectId)
+        dispatch({
+          type: "CONNECT_CANCELLED",
+          name,
+          wasConnected: checkWasConnectedRef.current.get(name) ?? false,
+        });
+    });
+    // Another request (Extract cases, tools, export) found a sign-in gone.
+    const stopLostSignIn = subscribeLostSignInSync({
+      dispatch,
+      serversRef: appStateServersRef,
+      remoteServersRef: activeProjectServersFlatRef,
+    });
+    return () => {
+      stopCancel();
+      stopLostSignIn();
+    };
+  }, [dispatch]);
   const nextOpToken = (name: string) => {
     const current = opTokenRef.current.get(name) ?? 0;
     const next = current + 1;

@@ -621,7 +621,10 @@ export type ConvexBatchAuthorizeFailure = {
  * dispatch is a silent regression.
  */
 export type ConvexOAuthUnavailableReason =
+  /** The token expired and the authorization server issued no refresh token. */
   | "refresh_token_unavailable"
+  /** The authorization server rejected the refresh, so the backend cleared the credential. */
+  | "refresh_token_invalid"
   /** The credential is fine; only this machine can reach its authorization server. */
   | "private_authorization_server"
   /** The credential is fine; the authorization server never answered usably. */
@@ -2269,6 +2272,22 @@ export async function createAuthorizedManager(
               ? error
               : error.withHeaders({ "Retry-After": String(retryAfterSeconds) });
           }
+          // The sign-in is gone and only the user can get a new one. Say which
+          // way it went so the user knows whether to talk to the server's admin.
+          case "refresh_token_unavailable":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `Your sign-in to "${displayServerName}" expired, and its server doesn't let MCPJam renew it. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
+          case "refresh_token_invalid":
+            throw new WebRouteError(
+              401,
+              ErrorCode.UNAUTHORIZED,
+              `The server for "${displayServerName}" rejected MCPJam's saved sign-in. Reconnect "${displayServerName}" to continue.`,
+              { oauthRequired: true, ...errorDetails },
+            );
           default:
             throw new WebRouteError(
               401,

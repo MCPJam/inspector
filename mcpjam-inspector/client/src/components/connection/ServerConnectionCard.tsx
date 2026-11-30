@@ -189,16 +189,17 @@ export function ServerConnectionCard({
     : undefined;
 
   /**
-   * A consent-required state is one click from resolved, so the card offers
-   * that click directly instead of telling the user to go find Reconnect in
-   * the overflow menu.
+   * A consent-required state, or a sign-in that expired or was rejected, is
+   * one click from resolved, so the card offers that click directly instead
+   * of telling the user to go find Reconnect in the overflow menu.
    *
    * `allowInteractiveOAuthFlow: true` is the exact inverse of the condition
    * that produced the state — the orchestrator returns `reauth_required`
    * only when a caller asked it NOT to open the consent window.
    */
   const needsConsent =
-    server.lastNormalizedError?.slug === "auth/consent_required";
+    server.lastNormalizedError?.slug === "auth/consent_required" ||
+    server.lastNormalizedError?.slug === "auth/oauth_refresh_failed";
 
   const { getAccessToken } = useAuth();
   const { isAuthenticated } = useConvexAuth();

@@ -2071,7 +2071,7 @@ describe("web auth manager batching", () => {
       status: 401,
       code: "UNAUTHORIZED",
       message:
-        '"Asana" needs you to sign in. Sign in from the Servers page, then try again.',
+        '"Asana" needs you to sign in. Sign in from the Connect tab, then try again.',
       details: {
         oauthRequired: true,
         serverId: "server-1",
@@ -2257,6 +2257,37 @@ describe("web auth manager batching", () => {
     expect(error.headers).toBeUndefined();
   });
 
+  it.each([
+    [
+      "refresh_token_unavailable",
+      'Your sign-in to "Asana" expired, and its server doesn\'t let MCPJam renew it. Reconnect "Asana" to continue.',
+    ],
+    [
+      "refresh_token_invalid",
+      'The server for "Asana" rejected MCPJam\'s saved sign-in. Reconnect "Asana" to continue.',
+    ],
+    [
+      "some_future_reason",
+      'Server "Asana" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.',
+    ],
+  ])("says why the %s sign-in is gone and asks for a reconnect", async (reason, message) => {
+    global.fetch = batchWithOAuthUnavailableReason(reason);
+
+    const error = await captureConnectError();
+
+    expect(error).toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message,
+      details: {
+        oauthRequired: true,
+        oauthUnavailableReason: reason,
+        serverId: "server-1",
+        serverName: "Asana",
+      },
+    });
+  });
+
   // A token in the request body is the caller's, not the saved credential the
   // backend withheld. Were it allowed to skip the refusal, every reason above
   // would be only as strong as a request that leaves the token out.
@@ -2265,6 +2296,8 @@ describe("web auth manager batching", () => {
     ["credential_export_denied", 403],
     ["authorization_server_unreachable", 503],
     ["refresh_in_progress", 429],
+    ["refresh_token_unavailable", 401],
+    ["refresh_token_invalid", 401],
   ])(
     "keeps the %s refusal when the request carries its own token",
     async (reason, status) => {
