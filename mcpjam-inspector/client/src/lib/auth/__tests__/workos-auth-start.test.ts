@@ -15,14 +15,17 @@ it("starts sign-in in a normal browser", async () => {
     startWorkosAuth(start, "https://app.mcpjam.com", SAFARI_IOS),
   ).resolves.toBe("started");
   expect(start).toHaveBeenCalledOnce();
-  expect(useInAppBrowserSignInStore.getState().appName).toBeNull();
+  expect(useInAppBrowserSignInStore.getState().open).toBe(false);
 });
 
 it("holds sign-in inside an in-app browser and starts it on Continue here", async () => {
   const start = vi.fn();
   const result = startWorkosAuth(start, "https://caniuse.dev", X_IOS);
   await vi.waitFor(() =>
-    expect(useInAppBrowserSignInStore.getState().appName).toBe("X"),
+    expect(useInAppBrowserSignInStore.getState()).toMatchObject({
+      open: true,
+      appName: "X",
+    }),
   );
   expect(start).not.toHaveBeenCalled();
   useInAppBrowserSignInStore.getState().answer(true);
@@ -34,7 +37,10 @@ it("reports blocked when the in-app prompt is closed", async () => {
   const start = vi.fn();
   const result = startWorkosAuth(start, "https://caniuse.dev", X_IOS);
   await vi.waitFor(() =>
-    expect(useInAppBrowserSignInStore.getState().appName).toBe("X"),
+    expect(useInAppBrowserSignInStore.getState()).toMatchObject({
+      open: true,
+      appName: "X",
+    }),
   );
   useInAppBrowserSignInStore.getState().answer(false);
   await expect(result).resolves.toBe("blocked");

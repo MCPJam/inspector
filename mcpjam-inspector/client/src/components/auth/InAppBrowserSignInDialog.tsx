@@ -21,6 +21,7 @@ function MenuChip({ children }: { children: React.ReactNode }) {
 }
 
 export function InAppBrowserSignInDialog() {
+  const open = useInAppBrowserSignInStore((state) => state.open);
   const appName = useInAppBrowserSignInStore((state) => state.appName);
   const answer = useInAppBrowserSignInStore((state) => state.answer);
   const [copied, setCopied] = useState(false);
@@ -30,7 +31,7 @@ export function InAppBrowserSignInDialog() {
 
   return (
     <Dialog
-      open={appName !== null}
+      open={open}
       onOpenChange={(next) => {
         if (!next) {
           answer(false);
