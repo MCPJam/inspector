@@ -462,6 +462,24 @@ function compileApprovals(
     else named.unnamed += 1;
     approved.set(rule, named);
   }
+  // A tool the person only denied still ran the calls made before Tool
+  // Approval was on. On replay those calls ask too, so they get an approve
+  // rule ahead of the deny rule.
+  const ordered: ToolApproval[] = [];
+  for (const rule of rules.values()) {
+    const approveKey = JSON.stringify([rule.server, rule.tool, "approve"]);
+    if (rule.action === "deny" && !rules.has(approveKey)) {
+      const earlier: ToolApproval = {
+        ...(rule.server && { server: rule.server }),
+        tool: rule.tool,
+        action: "approve",
+        times: 0,
+      };
+      approved.set(earlier, { ids: new Set<string>(), unnamed: 0 });
+      ordered.push(earlier);
+    }
+    ordered.push(rule);
+  }
   for (const [rule, named] of approved) {
     const unasked = calls.filter(
       (call) =>
@@ -476,10 +494,11 @@ function compileApprovals(
     if (!before) continue;
     rule.times = Math.min((rule.times ?? 0) + before, MAX_TOOL_APPROVAL_TIMES);
     notes.push(
-      `${before} ${rule.tool} ${before === 1 ? "call" : "calls"} ran before Tool Approval was on, so its approval rule allows ${rule.times} calls.`
+      `${before} ${rule.tool} ${before === 1 ? "call" : "calls"} ran before Tool Approval was on, so its approval rule allows ${rule.times} ${rule.times === 1 ? "call" : "calls"}.`
     );
   }
-  return [...rules.values()].slice(0, MAX_TOOL_APPROVALS).map((rule) => ({
+  const kept = ordered.filter((rule) => (rule.times ?? 1) > 0);
+  return kept.slice(0, MAX_TOOL_APPROVALS).map((rule) => ({
     ...rule,
     times: Math.min(rule.times ?? 1, MAX_TOOL_APPROVAL_TIMES),
   }));

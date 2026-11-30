@@ -273,6 +273,25 @@ describe("an approve rule's cap", () => {
     ]);
   });
 
+  it("gives a tool the person only denied an approve rule for the calls that ran first", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: bookings([
+        { id: "call-1" },
+        { id: "call-2", result: { type: "execution-denied", reason: "no" } },
+      ]),
+      receipts: [approval(1, "call-2", "denied")],
+      soleServer: "flights",
+    });
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+      { server: "flights", tool: "book_flight", action: "deny", times: 1 },
+    ]);
+    expect(result.notes).toEqual([
+      "1 book_flight call ran before Tool Approval was on, so its approval rule allows 1 call.",
+    ]);
+  });
+
   it("stops at the most calls a rule may allow", () => {
     const calls = Array.from(
       { length: MAX_TOOL_APPROVAL_TIMES + 5 },
