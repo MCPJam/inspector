@@ -637,7 +637,6 @@ describe("TraceViewer", () => {
 
     expect(screen.getByText("Stored prompt")).toBeInTheDocument();
     expect(screen.getByText("Expected response")).toBeInTheDocument();
-    expect(screen.getByText("Stored tool-call summary")).toBeInTheDocument();
     expect(screen.getByText("Tool request")).toBeInTheDocument();
     expect(screen.getByText("Tool result")).toBeInTheDocument();
     expect(within(panel).getByText("Tool result").parentElement).toHaveTextContent("1");

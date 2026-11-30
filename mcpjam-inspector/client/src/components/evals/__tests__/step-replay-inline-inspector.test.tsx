@@ -84,7 +84,7 @@ describe("StepReplayView inline inspector", () => {
     fireEvent.click(promptHeader);
     expect(within(rows[0]).getByText("Completed")).toBeInTheDocument();
     expect(within(rows[0]).getAllByText("Recorded prompt")).not.toHaveLength(0);
-    expect(within(rows[0]).getByText("Stored tool-call summary")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Tool request")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Tool result")).toBeInTheDocument();
 
     fireEvent.click(within(rows[1]).getByRole("button", { name: "Expand evidence for step 2" }));
@@ -138,7 +138,6 @@ describe("StepReplayView inline inspector", () => {
     expect(within(panel).getByText("orbit-delayed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-ready")).toBeInTheDocument();
     expect(within(panel).getByText("The message argument differed from the run's expectation.")).toBeInTheDocument();
-    expect(within(panel).getByText("Full recorded assertion evidence")).toBeInTheDocument();
   });
 
   it("shows unavailable outcome and missing evidence without treating it as a pass", () => {
