@@ -114,7 +114,10 @@ describe("subscription checks against a conforming listen stream", () => {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
     expect(result.readiness).toEqual([]);
-    expect(result.passedAdvice ?? []).toEqual([]);
+    expect(result.passedAdvice).toMatchObject([
+      { id: CLOSE_ADVICE, specStrength: "SHOULD" },
+    ]);
+    expect(scoreFromProtocolResult(result).applicable).toBe(2);
     expect(result.passed).toBe(true);
   });
 });

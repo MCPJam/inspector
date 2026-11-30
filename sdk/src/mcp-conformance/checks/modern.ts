@@ -41,7 +41,7 @@ import {
 } from "../../conformance-timeout.js";
 import { READINESS_CATALOG } from "../../conformance-catalog.js";
 import type {
-  MCPReadinessWarning,
+  MCPReadinessOutcome,
   MCPCheckSkipReason,
   MCPCheckId,
   MCPCheckResult,
@@ -2616,7 +2616,7 @@ async function runSubscriptionFilterAndTaggingCheck(
 export async function subscriptionCloseAdvice(
   ctx: RawHttpCheckContext,
   state: ModernRunState
-): Promise<MCPReadinessWarning | undefined> {
+): Promise<MCPReadinessOutcome | undefined> {
   let probe: SubscriptionProbe;
   try {
     probe = await subscriptionOnce(ctx, state);
@@ -2628,12 +2628,15 @@ export async function subscriptionCloseAdvice(
   if (
     probe.kind !== "observed" ||
     probe.observation.status < 200 ||
-    probe.observation.status >= 300 ||
-    probe.observation.outcome !== "stream-ended"
+    probe.observation.status >= 300
   ) {
     return undefined;
   }
   const id = "readiness-subscription-graceful-close";
+  if (probe.observation.outcome === "completed") {
+    return { id, title: READINESS_CATALOG[id].title, specStrength: "SHOULD" };
+  }
+  if (probe.observation.outcome !== "stream-ended") return undefined;
   return {
     id,
     title: READINESS_CATALOG[id].title,

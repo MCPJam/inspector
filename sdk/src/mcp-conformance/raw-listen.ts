@@ -365,7 +365,7 @@ export async function observeListenStream(
       if (!message) continue;
       messages.push(message);
       const result = asRecord(message.result);
-      if (message.id === options.id && result) {
+      if (message.id === options.id && result?.resultType === "complete") {
         completionResult = result;
         outcome = "completed";
       }
