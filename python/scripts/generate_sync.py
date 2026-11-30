@@ -142,8 +142,11 @@ class Emitter:
                 value = f"{unwrap}({parameter.name})"
                 if unwrap == "unwrap":
                     self.sync_helpers.add("unwrap")
-            elif "Remote" in annotation:
-                raise SystemExit(f"{fn.__qualname__}: only a bare Remote parameter can be unwrapped.")
+            elif self.names_api(annotation):
+                raise SystemExit(
+                    f"{fn.__qualname__}: parameter {parameter.name} is typed {annotation}; "
+                    "only a bare Remote parameter can be unwrapped."
+                )
             arguments.append(f"{parameter.name}={value}" if keyword_only else value)
         return ", ".join(signature), ", ".join(arguments)
 
@@ -151,16 +154,25 @@ class Emitter:
         annotation = inspect.signature(fn).return_annotation
         return "Any" if annotation is inspect.Signature.empty else str(annotation)
 
-    def result(self, expression: str, annotation: str, driver: str = "self._driver") -> str:
+    def names_api(self, annotation: str) -> bool:
+        """Whether ``annotation`` mentions ``Remote`` or an API class."""
+        return any(name in self.names | {"Remote"} for name in IDENTIFIER.findall(annotation))
+
+    def result(self, expression: str, annotation: str, fn: Callable[..., Any]) -> str:
         """Wraps results that are API objects: ``X``, ``X | None`` or ``list[X]``."""
         if annotation in self.names:
-            return f"{annotation}._wrap({expression}, {driver})"
+            return f"{annotation}._wrap({expression}, self._driver)"
         optional = re.fullmatch(r"(\w+) \| None", annotation)
         if optional and optional.group(1) in self.names:
             return f"self._wrap_optional({optional.group(1)}, {expression})"
         listed = re.fullmatch(r"list\[(\w+)\]", annotation)
         if listed and listed.group(1) in self.names:
             return f"self._wrap_list({listed.group(1)}, {expression})"
+        if self.names_api(annotation):
+            raise SystemExit(
+                f"{fn.__qualname__} returns {annotation}; only X, X | None and list[X] of an API class "
+                "come back as sync twins."
+            )
         return expression
 
     def classmethod(self, owner: str, name: str, fn: Callable[..., Any]) -> list[str]:
@@ -185,13 +197,16 @@ class Emitter:
         doc = inspect.getdoc(fn)
         if doc:
             lines.append(f'    """{doc}"""')
+        # block_on refuses a caller with a running loop and keeps its context (call_timeout).
         call = f"_async_{name}({arguments})"
-        if returns not in self.names:
-            lines.append(f"    return default_driver_sync().run_coroutine({call}).result()")
-            return lines
-        self.sync_helpers.add("wrap")
-        result = f"driver.run_coroutine({call}).result()"
-        return [*lines, "    driver = default_driver_sync()", f"    return wrap({returns}, {result}, driver)"]
+        if returns in self.names:
+            self.sync_helpers.add("wrap")
+            result = f"driver.block_on({call})"
+            return [*lines, "    driver = default_driver_sync()", f"    return wrap({returns}, {result}, driver)"]
+        if self.names_api(returns):
+            raise SystemExit(f"{fn.__qualname__} returns {returns}; a module function returns only X of an API class.")
+        lines.append(f"    return default_driver_sync().block_on({call})")
+        return lines
 
     def method(self, name: str, fn: Callable[..., Any]) -> list[str]:
         signature, arguments = self.parameters(fn, drop_private=False)
@@ -204,7 +219,7 @@ class Emitter:
         call = f"self._mcpjam_async.{name}({arguments})"
         if inspect.iscoroutinefunction(fn):
             call = f"self._run({call})"
-        lines.append(f"        return {self.result(call, returns)}")
+        lines.append(f"        return {self.result(call, returns, fn)}")
         return lines
 
     def klass(self, cls: type[Remote]) -> list[str]:
