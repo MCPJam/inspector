@@ -4504,12 +4504,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
-    "functions.allGatingScorersPassed": {
+    "functions.allGatingEvaluatorsPassed": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "scores": {
+          "results": {
             "type": "array",
             "items": {
               "type": "object",
@@ -4528,7 +4528,7 @@
           }
         },
         "required": [
-          "scores",
+          "results",
           "config"
         ],
         "additionalProperties": false
@@ -6818,38 +6818,6 @@
             "additionalProperties": {}
           }
         }
-      }
-    },
-    "HostRunner.getHostSnapshot": {
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "self": {
-            "$ref": "#/$defs/HandleRef"
-          }
-        },
-        "required": [
-          "self"
-        ],
-        "additionalProperties": false,
-        "$defs": {
-          "HandleRef": {
-            "type": "object",
-            "properties": {
-              "$handle": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "$handle"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "HostRunner.getReasoningEffort": {

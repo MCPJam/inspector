@@ -33,6 +33,10 @@ export const runSuiteFileOptions = z
      */
     inference: z
       .object({
+        /**
+         * `mcpjam` (MCPJam-hosted inference) needs a resolver for the MCPJam
+         * connection; without one the run fails with `CREDENTIALS_MISSING`.
+         */
         mode: z.enum(["auto", "byok", "mcpjam"]).optional(),
         providerKeys: z.record(z.string(), z.string()).optional(),
         baseUrls: z.record(z.string(), z.string()).optional(),
@@ -54,8 +58,10 @@ export const runSuiteFileOptions = z
   .meta({ id: "RunSuiteFileOptions" });
 
 /**
- * Not carried: `signal` can't cross a process boundary; `surface` and
- * `clientVersion` label the caller for telemetry, and the driver sets them.
+ * Not carried: `signal` can't cross a process boundary. `surface` and
+ * `clientVersion` label the caller for telemetry: the driver sets `surface`
+ * to `"sdk"` and leaves `clientVersion` unset, as a TypeScript SDK caller
+ * that passes none does.
  */
 type _RunSuiteFileKeys = Expect<
   KeysCovered<
@@ -106,12 +112,14 @@ export const suiteFileMethods = {
     params: z.object({ part: z.unknown() }).strict(),
     result: z.boolean(),
   },
-  /** Validated against the engine's own score and snapshot schemas. */
-  "functions.allGatingScorersPassed": {
-    params: z.object({ scores: z.array(record), config: record }).strict(),
+  /**
+   * Validated against the engine's own schemas. A row may be an
+   * `EvaluatorResult` or a legacy `ScoreResult`, as in TypeScript.
+   */
+  "functions.allGatingEvaluatorsPassed": {
+    params: z.object({ results: z.array(record), config: record }).strict(),
     result: z.unknown(),
   },
-  "HostRunner.getHostSnapshot": query,
   "HostRunner.getServerReplayConfigs": query,
   "MCPClientManager.getServerReplayConfigs": query,
   /** Runs the suite with a saved client's settings, fetched from MCPJam. */

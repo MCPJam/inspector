@@ -50,7 +50,7 @@ from .._generated.protocol import (
     ToolCall,
     UploadEvalArtifactInput,
 )
-from .._generated.protocol import all_gating_scorers_passed as _async_all_gating_scorers_passed
+from .._generated.protocol import all_gating_evaluators_passed as _async_all_gating_evaluators_passed
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
@@ -309,10 +309,6 @@ class HostRunner(SyncObject[AsyncHostRunner]):
     def __init__(self, config: HostRunnerConfig | Mapping[str, Any]) -> None:
         driver = default_driver_sync()
         super().__init__(AsyncHostRunner(config, driver=driver), driver)
-
-    def get_host_snapshot(self) -> Any:
-        """Calls ``HostRunner.getHostSnapshot`` on the driver."""
-        return self._run(self._mcpjam_async.get_host_snapshot())
 
     def get_reasoning_effort(self) -> Any:
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
@@ -578,9 +574,9 @@ class ToolList(SyncObject[AsyncToolList]):
         return self._mcpjam_async.names()
 
 
-def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[str, Any]) -> Any:
-    """Calls ``functions.allGatingScorersPassed`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_all_gating_scorers_passed(scores, config)).result()
+def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
+    return default_driver_sync().run_coroutine(_async_all_gating_evaluators_passed(results, config)).result()
 
 
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
@@ -671,7 +667,7 @@ __all__ = [
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
-    "all_gating_scorers_passed",
+    "all_gating_evaluators_passed",
     "create_custom_provider",
     "evaluate_tool_calls",
     "parse_llm_string",

@@ -447,8 +447,8 @@
 .:aiCatalogCardEntries	not-applicable undocumented
 .:aiRefusalClass	app-internal
 .:aiRequestHeaders	app-internal
-.:allGatingEvaluatorsPassed	not-applicable undocumented
-.:allGatingScorersPassed	python
+.:allGatingEvaluatorsPassed	python
+.:allGatingScorersPassed	not-applicable legacy scorer spelling; Python exposes allGatingEvaluatorsPassed
 .:annotatedToolNames	not-applicable undocumented
 .:anthropicNativeModelId	not-applicable undocumented
 .:applyGateWaiver	app-internal
