@@ -349,17 +349,12 @@ import {
 } from "../utils/run-bearer.js";
 import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 
-/**
- * Max render-check (`widget_probe`) cases that may execute at once. Each one
- * launches a headless Chromium (~hundreds of MB), so a monitoring suite full
- * of render checks would otherwise spawn one browser PER case in parallel and
- * exhaust the worker's memory. LLM-only cases are network-bound and run
- * unbounded. Override with MCPJAM_MAX_CONCURRENT_RENDER_CHECKS.
- */
-const MAX_CONCURRENT_RENDER_CHECKS = (() => {
-  const raw = Number(process.env.MCPJAM_MAX_CONCURRENT_RENDER_CHECKS);
-  return Number.isInteger(raw) && raw >= 1 ? raw : 4;
-})();
+import {
+  createConcurrencyLimiter,
+  MAX_CONCURRENT_RENDER_CHECKS,
+} from "./evals/run-concurrency.js";
+
+export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
 /**
  * Narrow the run-level benchmark write guard to ONE case's iteration.
@@ -436,39 +431,6 @@ export function resolveEnforcementGate(args: {
     ...(args.warnings ? { warnings: args.warnings } : {}),
     ...(sideEffectGate ? { sideEffectGate } : {}),
   });
-}
-
-/**
- * Minimal async concurrency limiter: returns a function that runs at most
- * `max` thunks concurrently and queues the rest. A slot is released when its
- * thunk SETTLES (resolve or reject), so a slot can never leak even if the work
- * throws — unlike tying the cap to a browser's dispose() call.
- */
-export function createConcurrencyLimiter(max: number) {
-  const limit = Math.max(1, max);
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const pump = () => {
-    while (active < limit && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return <T>(thunk: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const run = async () => {
-        try {
-          resolve(await thunk());
-        } catch (err) {
-          reject(err);
-        } finally {
-          active--;
-          pump();
-        }
-      };
-      queue.push(run);
-      pump();
-    });
 }
 
 export type EvalTestCase = {
