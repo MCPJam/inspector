@@ -1,7 +1,8 @@
 import { build } from "esbuild";
+import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { isChromiumInstalled } from "../../../utils/mcp-app-browser-harness.js";
-import { WidgetNetworkObservation } from "../../../utils/browser-harness/reviewer-rehearsal.js";
+import { rehearseVisibleResult, WidgetNetworkObservation } from "../../../utils/browser-harness/reviewer-rehearsal.js";
 import {
   runEmulatorReviewerCase,
   reviewerScope,
@@ -13,6 +14,20 @@ import {
 const browserAvailable = await isChromiumInstalled();
 
 describe("reviewer emulator checks", () => {
+  it.skipIf(!browserAvailable)("labels the recorded reviewer frame and redacts its result", async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const marker = "private-marker-641";
+      const state = await rehearseVisibleResult(page, "read_fixture", marker, async () => ({ text: marker, successful: true }));
+      expect(state).toBe("passed");
+      expect(await page.getByRole("heading").innerText()).toBe("MCPJam emulator · Reviewer rehearsal");
+      expect(await page.locator("body").innerText()).not.toContain(marker);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("validates only structuredContent against a declared output schema", () => {
     const schema = {
       type: "object",
