@@ -1955,6 +1955,8 @@ contract:DECISION_LABEL_VOCABULARIES	app-internal
 contract:DECISION_SUMMARY_FALLBACK_NEXT_ACTION	app-internal
 contract:DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
 contract:DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
+contract:DEFAULT_AGENT_STEP_MAX_ACTIONS	app-internal
+contract:DEFAULT_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT	app-internal
 contract:DESCRIPTION_EXPERIMENT_ARMS	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_ASSIGNMENT_METHODS	not-applicable undocumented
@@ -2069,6 +2071,9 @@ contract:LATENCY_UNIT	not-applicable undocumented
 contract:LEGACY_SUITE_WIDE_THRESHOLD_PERCENT	not-applicable undocumented
 contract:LEGACY_TEST_SCORER_ID	not-applicable undocumented
 contract:LEGACY_TEST_VERSION	not-applicable undocumented
+contract:MAX_AGENT_STEP_ACTIONS	app-internal
+contract:MAX_AGENT_STEP_INSTRUCTION_CHARS	app-internal
+contract:MAX_AGENT_STEP_TIMEOUT_MS	app-internal
 contract:MAX_ANALYTICS_SLICES	not-applicable undocumented
 contract:MAX_BATCH_CREATE_CASES	app-internal
 contract:MAX_CASE_ASSERTIONS	not-applicable undocumented
@@ -2105,6 +2110,7 @@ contract:MAX_PROBE_ARGS_CHARS	app-internal
 contract:MAX_PROBE_RENDER_TIMEOUT_MS	app-internal
 contract:MAX_RATIONALE_LENGTH	not-applicable undocumented
 contract:MAX_RECORDED_APP_BROWSER_STEPS	app-internal
+contract:MAX_RECORDED_TOOL_CALLS	app-internal
 contract:MAX_REPEAT_CALL_INDEXES	not-applicable undocumented
 contract:MAX_REPETITIONS	not-applicable undocumented
 contract:MAX_ROUTES_PER_CASE	not-applicable undocumented
@@ -2121,6 +2127,9 @@ contract:MAX_SUITE_FILE_TITLE_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_FIELD_PATH_CHARS	not-applicable undocumented
 contract:MAX_SUSPECTED_CONDITION_REMEDIATION_CHARS	not-applicable undocumented
 contract:MAX_TEST_STEPS	app-internal
+contract:MAX_TOOL_APPROVALS	app-internal
+contract:MAX_TOOL_APPROVAL_ARGUMENTS_CHARS	app-internal
+contract:MAX_TOOL_APPROVAL_TIMES	app-internal
 contract:MINTED_ID_ENTROPY_CHARS	not-applicable undocumented
 contract:MIN_IDENTIFIER_LENGTH	not-applicable undocumented
 contract:NEXT_ACTION_BY_FAILURE_CATEGORY	not-applicable undocumented
@@ -2228,6 +2237,7 @@ contract:USER_VALUE_STAGE_OUTCOMES	app-internal
 contract:USER_VALUE_STAGE_QUESTIONS	app-internal
 contract:UnmatchedToolPolicyNameError	app-internal
 contract:WIDGET_CHECK_SCORER_ID	app-internal
+contract:agentStepSchema	app-internal
 contract:aggregateEvalCaseVerdict	not-applicable undocumented
 contract:aggregateEvalRunVerdict	not-applicable undocumented
 contract:aggregateEvaluationConfigHash	not-applicable undocumented
@@ -2278,6 +2288,7 @@ contract:collectInlineJudgeArtifacts	not-applicable undocumented
 contract:compileRecordedAppCase	app-internal
 contract:composeSuiteGateWithBaseReport	app-internal
 contract:countableOf	not-applicable undocumented
+contract:createToolApprovalLedger	app-internal
 contract:decideToolPolicy	app-internal
 contract:decideToolPolicyFromSnapshot	app-internal
 contract:decisionDiagnosticFailureCategory	app-internal
@@ -2439,6 +2450,7 @@ contract:intentSliceKey	not-applicable undocumented
 contract:interactActionSchema	app-internal
 contract:interactStepSchema	app-internal
 contract:interpretGoalJudgeOutput	not-applicable undocumented
+contract:isAgentStep	app-internal
 contract:isAssertStep	app-internal
 contract:isDescriptionExperimentArm	not-applicable undocumented
 contract:isDescriptionExperimentEvidenceLabel	not-applicable undocumented
@@ -2475,6 +2487,7 @@ contract:isToolCallStep	app-internal
 contract:isToolPolicyBlockResult	app-internal
 contract:isToolPolicyDecisionReason	app-internal
 contract:isWidgetAssertion	app-internal
+contract:iterationEffortSchema	app-internal
 contract:iterationErrorScoreDefinition	app-internal
 contract:iterationErrorScoreResult	app-internal
 contract:iterationStatusSchema	not-applicable undocumented
@@ -2505,6 +2518,7 @@ contract:opaqueIdSchema	app-internal
 contract:parseEvalRunServerFacts	not-applicable undocumented
 contract:parseSuiteGatePolicyForAuthoring	app-internal
 contract:parseSuiteGatePolicyForRead	not-applicable undocumented
+contract:partialArgumentsMatch	app-internal
 contract:passRateOf	not-applicable undocumented
 contract:planEvalGradingPolicyEdit	not-applicable undocumented
 contract:platformExecutionBudgetCeilings	app-internal
@@ -2520,6 +2534,7 @@ contract:reachIsConsistentWithState	not-applicable undocumented
 contract:reachRate	app-internal
 contract:readToolName	not-applicable undocumented
 contract:recordedAppTraceSchema	not-applicable undocumented
+contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
 contract:resolveEvalGradingIterations	not-applicable undocumented
@@ -2642,6 +2657,8 @@ contract:swarmVerdictValueLabel	app-internal
 contract:testStepSchema	app-internal
 contract:toEvaluatorResult	app-internal
 contract:toScoreRawOutcome	not-applicable undocumented
+contract:toolApprovalSchema	app-internal
+contract:toolApprovalsSchema	app-internal
 contract:toolCallStepSchema	app-internal
 contract:toolExecutionScoreDefinition	app-internal
 contract:toolExecutionScoreResult	app-internal
@@ -3618,6 +3635,7 @@ plugin-bundle:pluginDirectoryIconPath	not-applicable undocumented
 plugin-bundle:renderPluginApiKeyHeader	not-applicable undocumented
 plugin-bundle:selectPluginMcpServerMap	app-internal
 predicates:CHECK_POLICY_KEYS	not-applicable legacy predicates; Python exposes evaluators
+predicates:CLIENT_DECISION_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:DECLARED_OUTPUT_SCHEMA	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATH_PATTERN	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATTERN_FLAGS	not-applicable legacy predicates; Python exposes evaluators
