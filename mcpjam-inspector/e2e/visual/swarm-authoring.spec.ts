@@ -41,17 +41,18 @@ for (const theme of ["light", "dark"] as const) {
         `/p/${PROJECT_ID}/swarms${screen === "swarm-create" ? "/new" : ""}`,
       );
       if (screen === "swarm-create") {
-        await expect(
-          page.getByRole("heading", { name: "Create a swarm of your users" }),
-        ).toBeVisible();
-        await page
+        const describeStep = page.getByTestId("new-swarm-describe-step");
+        const heading = describeStep.getByRole("heading", {
+          name: "Create a swarm",
+          exact: true,
+        });
+        await expect(heading).toBeVisible();
+        await describeStep
           .getByTestId("new-swarm-describe-input")
           .fill(
             "Travelers planning weekend walks need clear weather advice, including what to do when a city cannot be found.",
           );
-        await page
-          .getByRole("heading", { name: "Create a swarm of your users" })
-          .click();
+        await heading.click();
       } else {
         await expect(
           page.getByRole("heading", { name: "Create your first swarm" }),

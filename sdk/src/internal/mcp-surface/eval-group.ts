@@ -1,4 +1,7 @@
-import { HELD_OPERATION_NAMES } from "./hold.js";
+import {
+  isOperationAvailable,
+  type FeatureAvailability,
+} from "../../platform/features.js";
 
 /**
  * The tools `mcpjam mcp --evals` serves: every eval tool the hosted MCP server
@@ -7,8 +10,8 @@ import { HELD_OPERATION_NAMES } from "./hold.js";
  * when a new tool with "eval" in its name is in neither this list nor
  * `NOT_EVAL_TOOL_NAMES`.
  *
- * Held betas are listed too, so they reach local MCP the day the hosted
- * server releases them.
+ * Gated betas are listed too; `localEvalToolNames` drops the ones the
+ * caller's organization doesn't have.
  */
 export const EVAL_TOOL_NAMES = [
   // Suites and cases.
@@ -77,7 +80,12 @@ export const NOT_EVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   "set_directory_submission_evals",
 ]);
 
-/** The eval tools local MCP lists: the group, with held betas still held. */
-export function localEvalToolNames(): EvalToolName[] {
-  return EVAL_TOOL_NAMES.filter((name) => !HELD_OPERATION_NAMES.has(name));
+/**
+ * The eval tools local MCP lists: the group, minus the betas `features` leaves
+ * off. No report means released tools only.
+ */
+export function localEvalToolNames(
+  features: FeatureAvailability = {}
+): EvalToolName[] {
+  return EVAL_TOOL_NAMES.filter((name) => isOperationAvailable(name, features));
 }

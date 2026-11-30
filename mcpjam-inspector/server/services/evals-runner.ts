@@ -1,3 +1,4 @@
+import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -348,17 +349,12 @@ import {
 } from "../utils/run-bearer.js";
 import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 
-/**
- * Max render-check (`widget_probe`) cases that may execute at once. Each one
- * launches a headless Chromium (~hundreds of MB), so a monitoring suite full
- * of render checks would otherwise spawn one browser PER case in parallel and
- * exhaust the worker's memory. LLM-only cases are network-bound and run
- * unbounded. Override with MCPJAM_MAX_CONCURRENT_RENDER_CHECKS.
- */
-const MAX_CONCURRENT_RENDER_CHECKS = (() => {
-  const raw = Number(process.env.MCPJAM_MAX_CONCURRENT_RENDER_CHECKS);
-  return Number.isInteger(raw) && raw >= 1 ? raw : 4;
-})();
+import {
+  createConcurrencyLimiter,
+  MAX_CONCURRENT_RENDER_CHECKS,
+} from "./evals/run-concurrency.js";
+
+export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
 /**
  * Narrow the run-level benchmark write guard to ONE case's iteration.
@@ -435,39 +431,6 @@ export function resolveEnforcementGate(args: {
     ...(args.warnings ? { warnings: args.warnings } : {}),
     ...(sideEffectGate ? { sideEffectGate } : {}),
   });
-}
-
-/**
- * Minimal async concurrency limiter: returns a function that runs at most
- * `max` thunks concurrently and queues the rest. A slot is released when its
- * thunk SETTLES (resolve or reject), so a slot can never leak even if the work
- * throws — unlike tying the cap to a browser's dispose() call.
- */
-export function createConcurrencyLimiter(max: number) {
-  const limit = Math.max(1, max);
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const pump = () => {
-    while (active < limit && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return <T>(thunk: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const run = async () => {
-        try {
-          resolve(await thunk());
-        } catch (err) {
-          reject(err);
-        } finally {
-          active--;
-          pump();
-        }
-      };
-      queue.push(run);
-      pump();
-    });
 }
 
 export type EvalTestCase = {
@@ -5876,7 +5839,7 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
-    const stepOutcome = await executeSteps({
+    const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -5898,6 +5861,15 @@ const runLocalIteration = async ({
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = stepState.skippedSteps;
@@ -7787,7 +7759,7 @@ const runHostedIterationWithBrowser = async (
   const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   try {
-    result = await executeSteps({
+    result = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -7808,6 +7780,15 @@ const runHostedIterationWithBrowser = async (
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.

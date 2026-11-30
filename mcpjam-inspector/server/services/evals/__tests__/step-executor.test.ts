@@ -8,6 +8,7 @@ import {
   type StepEngineOutcome,
   type StepExecutorHandlers,
 } from "../step-executor";
+import { McpAppBrowserHarness, isChromiumInstalled } from "../../../utils/mcp-app-browser-harness";
 import type { BrowserSessionContext } from "../../browser-session-context";
 
 type BrowserMock = Pick<
@@ -54,6 +55,8 @@ function makeHandlers(
   };
 }
 
+const chromiumAvailable = await isChromiumInstalled();
+
 describe("step-executor", () => {
   it("records a saved denial without calling the tool and resumes at the next step", async () => {
     const denied: TestStep = {
@@ -92,6 +95,93 @@ describe("step-executor", () => {
     expect(onClientDecision).toHaveBeenCalledExactlyOnceWith(state.spans[0]);
     expect(state.toolCalls.map(({ toolName }) => toolName)).toEqual(["create_view"]);
   });
+
+  it.runIf(chromiumAvailable)(
+    "runs one write only after the real approval card approves it",
+    async () => {
+      const harness = new McpAppBrowserHarness({
+        callTool: vi.fn(),
+        readResource: vi.fn(),
+      });
+      const pressed: boolean[] = [];
+      const writes: string[] = [];
+      const base = {
+        kind: "toolCall" as const,
+        serverName: "inventory",
+        toolName: "update_count",
+        arguments: { count: 1 },
+      };
+      const handlers = makeHandlers({
+        onToolCall: async ({ step }) => {
+          writes.push(step.id);
+          return { messages: [], toolCalls: [] };
+        },
+      });
+      try {
+        const outcome = await executeSteps({
+          steps: [
+            { ...base, id: "denied", approval: "deny" },
+            { ...base, id: "approved", approval: "approve" },
+          ],
+          state: createStepExecutionState({
+            toolDeclarations: [{ serverKey: "inventory", name: "update_count" }],
+          }),
+          browser: makeBrowser(),
+          handlers,
+          resolveDeniedToolServer: () => "inventory",
+          onScriptedApproval: async (step, expected) => {
+            expect(writes).toEqual([]);
+            await harness.performClientAction({
+              control: {
+                kind: "approval",
+                requestId: step.id,
+                toolName: step.toolName,
+                input: step.arguments,
+              },
+              expected,
+            });
+            pressed.push(expected);
+          },
+        });
+        expect(outcome.iterationError).toBeUndefined();
+        expect(pressed).toEqual([false, true]);
+        expect(writes).toEqual(["approved"]);
+      } finally {
+        await harness.dispose();
+      }
+    },
+    30_000,
+  );
+
+  it.each(["approve", "deny"] as const)(
+    "finishes the iteration when presenting a saved %s fails",
+    async (approval) => {
+      const handlers = makeHandlers();
+      const result = await executeSteps({
+        steps: [
+          {
+            id: "decision",
+            kind: "toolCall",
+            serverName: "viewer",
+            toolName: "create_view",
+            arguments: {},
+            approval,
+          },
+          { id: "next", kind: "prompt", prompt: "Continue" },
+        ],
+        state: createStepExecutionState({
+          toolDeclarations: [{ serverKey: "viewer", name: "create_view" }],
+        }),
+        browser: makeBrowser(),
+        handlers,
+        resolveDeniedToolServer: () => "viewer",
+        onScriptedApproval: vi.fn().mockRejectedValue(new Error("Browser closed")),
+      });
+      expect(result.iterationError).toBe('Could not present the saved approval for "create_view".');
+      expect(handlers.onToolCall).not.toHaveBeenCalled();
+      expect(handlers.onPrompt).not.toHaveBeenCalled();
+    },
+  );
 
   it("fails a saved denial for an undeclared tool without invoking it", async () => {
     const handlers = makeHandlers();

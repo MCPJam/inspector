@@ -34,6 +34,7 @@ export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
  */
 export const MCP_APPS_READINESS_IDS = [
   "apps-readiness-deprecated-resource-uri",
+  "apps-readiness-listed-ui-mime-type",
 ] as const;
 
 export type MCPAppsReadinessId = (typeof MCP_APPS_READINESS_IDS)[number];

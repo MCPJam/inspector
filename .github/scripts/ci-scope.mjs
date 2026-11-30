@@ -19,6 +19,8 @@
  *   inspector_shards  6 | 3 | 1 | 0    how many Inspector Tests shards run
  *   rest       full | checks    the other workspaces' suites, or only the
  *                                repo guards when nothing else changed
+ *   python     true | false      the Python SDK job: python/ or what it
+ *                                depends on (the SDK and evaluators) moved
  *   code       true | false      false when every file is documentation
  *   build      true | false      lint.yml's typecheck and build
  */
@@ -71,6 +73,7 @@ const FULL = {
   inspector: "full",
   inspector_shards: ALL_SHARDS,
   rest: "full",
+  python: true,
   code: true,
   build: true,
 };
@@ -111,6 +114,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
       inspector: "docs",
       inspector_shards: 1,
       rest: "full",
+      python: false,
       code: false,
       build: buildCheckedDocs,
     };
@@ -137,6 +141,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
     inspector,
     inspector_shards,
     rest,
+    python: dirs.has("python") && affects("python"),
     code: true,
     build: true,
   };
