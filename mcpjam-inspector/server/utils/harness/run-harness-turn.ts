@@ -3023,7 +3023,7 @@ export async function runHarnessTurn(
           signal: effectiveAbortSignal,
         });
       }
-      approvalPolicyStamp = warmAgentPilot
+      approvalPolicyStamp = warmAgentPilot || options.harnessApiApproval
         ? nativePolicyDigest(harnessToolPolicy, [approvalConfiguration, warmApprovalBindings(mcpClientManager), nativeForwarding?.policyDigest ?? null])
         : nativeForwarding?.policyDigest;
       if (approvalPolicyStamp && nativeMcpDelivery && !nativeForwarding && forwardingRuntime) {
@@ -3476,7 +3476,7 @@ export async function runHarnessTurn(
         if (cleanupSandbox) await forceDestroySessionBridge(session.sessionId, cleanupSandbox);
       };
       if (resumeFromApproval && resumable) {
-        if (warmAgentPilot && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
+        if ((warmAgentPilot || options.harnessApiApproval) && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
         // No fresh fallback here: if the paused continuation is stale (computer
         // moved / schema drift) the decision can't be applied — fail closed via
         // the throw so the user retries rather than silently losing the call.
