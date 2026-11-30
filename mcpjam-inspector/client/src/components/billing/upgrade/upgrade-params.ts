@@ -40,7 +40,10 @@ export function buildUpgradeSearch(
 /** Where "Go back" lands after paying: an in-app path, never another origin. */
 export function readReturnTo(search: URLSearchParams): string | null {
   const value = search.get("return");
-  return value && value.startsWith("/") && !value.startsWith("//")
+  return value &&
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !value.includes("\\")
     ? value
     : null;
 }

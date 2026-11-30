@@ -22,7 +22,6 @@ vi.mock("@/hooks/use-upgrade-checkout", () => ({
       ...upgradeState,
       organizationName: "Acme Robotics",
       teamName: "Pro",
-      isStarting: false,
       isLoadingPrices: false,
     };
   },
@@ -146,50 +145,16 @@ describe("NativeHarnessLimitDialog", () => {
     expect(trackMock).not.toHaveBeenCalled();
   });
 
-  it("starts checkout for a billing manager and closes once it is on its way", async () => {
-    upgradeState.start.mockResolvedValue({
-      redirected: false,
-      shouldDismiss: true,
-    });
+  it("starts checkout for a billing manager", async () => {
+    upgradeState.start.mockResolvedValue({ redirected: true });
     useNativeHarnessLimitDialogStore.getState().open({});
     render(<NativeHarnessLimitDialog />);
 
     await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
 
     expect(upgradeState.start).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(useNativeHarnessLimitDialogStore.getState().notice).toBeNull(),
-    );
   });
 
-  it("leaves a newer notice open when an earlier checkout finishes", async () => {
-    let finishCheckout!: (result: {
-      redirected: boolean;
-      shouldDismiss: boolean;
-    }) => void;
-    upgradeState.start.mockReturnValue(
-      new Promise((resolve) => {
-        finishCheckout = resolve;
-      }),
-    );
-    useNativeHarnessLimitDialogStore.getState().open({}, ["run:run_a"]);
-    render(<NativeHarnessLimitDialog />);
-    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
-
-    act(() => {
-      useNativeHarnessLimitDialogStore.getState().close();
-      useNativeHarnessLimitDialogStore
-        .getState()
-        .open({ organizationId: "org_b" }, ["run:run_b"]);
-    });
-    await act(async () =>
-      finishCheckout({ redirected: false, shouldDismiss: true }),
-    );
-
-    expect(useNativeHarnessLimitDialogStore.getState().notice).toEqual({
-      organizationId: "org_b",
-    });
-  });
 
   it("gives a member the request to the owners", () => {
     upgradeState.canManageBilling = false;

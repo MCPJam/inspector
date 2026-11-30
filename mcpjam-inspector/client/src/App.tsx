@@ -6931,7 +6931,8 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <LauncherProjectChoiceDialog />

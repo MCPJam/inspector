@@ -113,11 +113,7 @@ function NativeHarnessUpgradeDialog({
     });
   };
   const startUpgrade = async () => {
-    // Checkout can outlast its notice: one that replaced it stays open.
-    const { noticeSerial } = useNativeHarnessLimitDialogStore.getState();
-    const result = await upgrade.start();
-    if (result.shouldDismiss)
-      useNativeHarnessLimitDialogStore.getState().closeNotice(noticeSerial);
+    await upgrade.start();
   };
   const switchClients = async () => {
     if (!switchProjectId) return;
@@ -143,7 +139,7 @@ function NativeHarnessUpgradeDialog({
       organizationId={organizationId}
       organizationName={upgrade.organizationName}
       teamName={upgrade.teamName}
-      isUpgrading={upgrade.isStarting || upgrade.isLoadingPrices}
+      isUpgrading={upgrade.isLoadingPrices}
       switchCount={harnessSwitch.switchCount}
       isSwitching={harnessSwitch.isSwitching}
       onUpgrade={() => void startUpgrade()}

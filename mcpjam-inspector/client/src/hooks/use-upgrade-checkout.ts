@@ -59,18 +59,21 @@ export interface UpgradeReturnTicket {
   /** We already reported one settlement wait for this checkout. Survives a
    * reload so a slow webhook is still recorded as "late", not "immediate". */
   waited: boolean;
+  /** The plan when checkout started; only a different plan is an upgrade. */
+  fromPlan: string;
 }
 
 export function stashUpgradeReturnToken(
   organizationId: string,
   origin: UpgradeOrigin,
   userId: string,
+  fromPlan: string,
 ): void {
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.setItem(
       upgradeReturnTokenKey(userId),
-      JSON.stringify({ organizationId, origin, issuedAt: Date.now() }),
+      JSON.stringify({ organizationId, origin, fromPlan, issuedAt: Date.now() }),
     );
   } catch {
     // Storage can be unavailable (private mode, blocked cookies). Checkout
@@ -104,6 +107,7 @@ export function readUpgradeReturnToken(
     const parsed = JSON.parse(raw) as {
       organizationId?: string;
       origin?: string;
+      fromPlan?: string;
       issuedAt?: number;
       waited?: boolean;
     };
@@ -125,6 +129,7 @@ export function readUpgradeReturnToken(
           ? parsed.origin
           : "evals",
       userId: currentUserId,
+      fromPlan: parsed.fromPlan ?? "free",
       waited: parsed.waited === true,
     };
   } catch {
@@ -195,13 +200,9 @@ interface UseUpgradeCheckoutParams {
   limitKind: string;
 }
 
-/**
- * Every `start()` path reports the same two facts: whether the browser is on
- * its way to /upgrade, and whether the caller should close its dialog.
- */
+/** Whether the browser is on its way to /upgrade. */
 export interface UpgradeStartResult {
   redirected: boolean;
-  shouldDismiss: boolean;
 }
 
 export function resolveUpgradeInterval(
@@ -229,7 +230,6 @@ export function useUpgradeCheckout({
   const {
     billingStatus,
     planCatalog,
-    isStartingPlanChange,
     isLoadingBilling,
     isLoadingPlanCatalog,
   } = useOrganizationBilling(organizationId);
@@ -323,12 +323,12 @@ export function useUpgradeCheckout({
   );
 
   const start = useCallback(async (): Promise<UpgradeStartResult> => {
-    if (!organizationId) return { redirected: false, shouldDismiss: false };
+    if (!organizationId) return { redirected: false };
     // The catalog is a separate query from billingStatus, so the CTA can be
     // live while prices and interval support are still unknown. Never send
     // anyone to checkout on a price we haven't shown them.
     if (isLoadingPlanCatalog || !teamEntry) {
-      return { redirected: false, shouldDismiss: false };
+      return { redirected: false };
     }
     const checkoutInterval = resolveUpgradeInterval(
       interval,
@@ -349,7 +349,7 @@ export function useUpgradeCheckout({
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
-      return { redirected: false, shouldDismiss: false };
+      return { redirected: false };
     }
 
     const back = new URL(window.location.href);
@@ -374,7 +374,8 @@ export function useUpgradeCheckout({
     // reuses its wave). It is this organization's waves only.
     useMCPJamLimitDialogStore.getState().forgetNotifiedWaves(organizationId);
     // The token is what makes the way back from /upgrade trustworthy.
-    if (userId) stashUpgradeReturnToken(organizationId, origin, userId);
+    if (userId)
+      stashUpgradeReturnToken(organizationId, origin, userId, currentPlan);
     openUpgradePage(
       buildUpgradeHref({
         tier: targetPlan,
@@ -384,7 +385,7 @@ export function useUpgradeCheckout({
         returnTo: `${back.pathname}${back.search}${back.hash}`,
       }),
     );
-    return { redirected: true, shouldDismiss: false };
+    return { redirected: true };
   }, [
     annualSupported,
     canManageBilling,
@@ -438,7 +439,6 @@ export function useUpgradeCheckout({
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */
     isLoadingPrices: isLoadingPlanCatalog,
-    isStarting: isStartingPlanChange,
     start,
   };
 }

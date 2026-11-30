@@ -34,7 +34,6 @@ vi.mock("@/hooks/useOrganizationBilling", () => ({
       canManageBilling: true,
     },
     planCatalog: billingState.planCatalog,
-    isStartingPlanChange: false,
     isLoadingBilling: false,
     isLoadingPlanCatalog: billingState.isLoadingPlanCatalog,
   }),
@@ -233,7 +232,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
+    expect(outcome!).toEqual({ redirected: false });
     expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
@@ -255,7 +254,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
+    expect(outcome!).toEqual({ redirected: false });
     expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
@@ -274,7 +273,7 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: true, shouldDismiss: false });
+    expect(outcome!).toEqual({ redirected: true });
     expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/upgrade\?plan=team&interval=annual&source=credits/,
