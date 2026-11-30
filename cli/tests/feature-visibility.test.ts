@@ -150,8 +150,12 @@ describe("commands hidden by the features report", () => {
     const ensureAdhocHelp = child(
       environments,
       "ensure-adhoc",
-    ).helpInformation();
-    const restoreHelp = child(environments, "restore").helpInformation();
+    )
+      .helpInformation()
+      .replace(/\s+/g, " ");
+    const restoreHelp = child(environments, "restore")
+      .helpInformation()
+      .replace(/\s+/g, " ");
 
     assert.match(ensureAdhocHelp, /mcpjam cloud secrets list/);
     assert.doesNotMatch(ensureAdhocHelp, /mcpjam secrets list/);
