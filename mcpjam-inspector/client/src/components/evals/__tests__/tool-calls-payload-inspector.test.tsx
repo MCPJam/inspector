@@ -62,6 +62,8 @@ describe("ToolCallsPayloadInspector", () => {
     const cards = screen.getAllByTestId("tool-call-payload-card");
     expect(cards).toHaveLength(2);
 
+    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expectation" }));
+    expect(within(cards[0]).getByText("Expectation · read")).toBeInTheDocument();
     fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Output" }));
     expect(within(cards[0]).getByTestId("json-editor")).toHaveTextContent(
       "first output",
@@ -132,9 +134,9 @@ describe("ToolCallsPayloadInspector", () => {
       within(card).getByText("No output recorded for this call."),
     ).toBeInTheDocument();
     expect(within(card).queryByTestId("json-editor")).toBeNull();
-    expect(
-      within(card).getByTestId("tool-call-payload-status"),
-    ).toHaveTextContent("Output not recorded");
+    expect(within(card).getByTestId("tool-call-payload-summary")).toHaveTextContent(
+      "Execution status unavailable",
+    );
   });
 
   it("keeps error and failed result payloads visible", () => {
@@ -179,12 +181,63 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    expect(
-      within(card).getByTestId("tool-call-payload-status"),
-    ).toHaveTextContent("Failed");
+    expect(within(card).getByTestId("tool-call-payload-summary")).toHaveTextContent(
+      "Execution failed",
+    );
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Output" }));
     const payloads = within(card).getAllByTestId("json-editor");
     expect(payloads[0]).toHaveTextContent("stored failure payload");
     expect(payloads[1]).toHaveTextContent("stored server error");
+  });
+
+  it("shows expected and actual names and makes an unrecorded expected call explicit", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[
+          { toolName: "expected-search", arguments: { query: "one" } },
+          { toolName: "expected-repeat", arguments: { query: "two" } },
+        ]}
+        actual={[{ toolName: "actual-search", arguments: { query: "wrong" }, toolCallId: "actual-1" }]}
+        traceMessages={[
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "actual-1", toolName: "actual-search", input: { query: "wrong" } }] },
+          { role: "tool", content: [{ type: "tool-result", toolCallId: "actual-1", output: { ok: true } }] },
+        ]}
+        argumentCheckPassed={false}
+      />,
+    );
+
+    const cards = screen.getAllByTestId("tool-call-payload-card");
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]).getByText("expected-search → actual-search")).toBeInTheDocument();
+    expect(within(cards[0]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Execution succeeded");
+    expect(within(cards[0]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Mismatch");
+    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expectation" }));
+    expect(within(cards[0]).getByText("Expectation · expected-search")).toBeInTheDocument();
+    expect(within(cards[1]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Missing expected call");
+    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expectation" }));
+    expect(within(cards[1]).getByText("Expectation · expected-repeat")).toBeInTheDocument();
+  });
+
+  it("shows extra actual calls without an expectation", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
+        actual={[
+          { toolName: "echo", arguments: { message: "expected" }, toolCallId: "call-1" },
+          { toolName: "search", arguments: { query: "extra" }, toolCallId: "call-2" },
+        ]}
+        traceMessages={[
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "call-1", toolName: "echo", input: { message: "expected" } }] },
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "call-2", toolName: "search", input: { query: "extra" } }] },
+        ]}
+      />,
+    );
+
+    const cards = screen.getAllByTestId("tool-call-payload-card");
+    expect(cards).toHaveLength(2);
+    expect(within(cards[1]).getByText("No expectation → search")).toBeInTheDocument();
+    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expectation" }));
+    expect(within(cards[1]).getByText("Expectation · No expectation")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("No expectation recorded for this call.")).toBeInTheDocument();
   });
 });

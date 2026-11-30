@@ -645,7 +645,7 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Call not recorded")).toBeInTheDocument();
+    expect(screen.getByText("Missing expected call")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
@@ -716,8 +716,8 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("read_me").length).toBeGreaterThan(0);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Request" }));
+    expect(screen.getByText("Request · read_me")).toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
@@ -1646,7 +1646,7 @@ describe("TraceViewer", () => {
         height: "100%",
         viewOnly: true,
         collapsible: true,
-        collapseStringsAfterLength: 100,
+        collapseStringsAfterLength: undefined,
         value: simpleTextTrace,
       }),
     );

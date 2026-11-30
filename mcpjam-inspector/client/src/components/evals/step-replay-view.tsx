@@ -226,6 +226,7 @@ export function StepReplayView({
   presentation = "legacy",
   stepResults,
   verdictWord,
+  inlineInspector = false,
 }: {
   steps: TestStep[];
   renderObservations?: EvalTraceWidgetRenderObservationView[];
@@ -256,6 +257,8 @@ export function StepReplayView({
    * disagree on the same screen.
    */
   verdictWord?: string;
+  /** Adds the selected prototype's expandable, inline evidence inspector. */
+  inlineInspector?: boolean;
 }) {
   const obsByStep = bucketBy(renderObservations);
   const reasonByStep = new Map(
@@ -391,6 +394,30 @@ export function StepReplayView({
               >
                 {reasonByStep.get(step.id)}
               </p>
+            ) : null}
+
+            {inlineInspector ? (
+              <details
+                className="mx-3 mb-2 rounded-md border border-border/40 bg-background/50"
+                data-testid="step-inline-inspector"
+              >
+                <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  Inspect step
+                </summary>
+                <div className="border-t border-border/40 px-3 py-2">
+                  <div className="mb-2 text-xs text-muted-foreground">
+                    Outcome: {tone === "unknown" ? "Unavailable" : sMeta.label}
+                  </div>
+                  {obs.length === 0 && ints.length === 0 ? (
+                    <div className="mb-2 text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
+                      No recorded evidence for this step.
+                    </div>
+                  ) : null}
+                  <pre className="max-h-72 overflow-auto rounded bg-muted/30 p-2 font-mono text-[11px] leading-relaxed text-foreground">
+                    {JSON.stringify(step, null, 2)}
+                  </pre>
+                </div>
+              </details>
             ) : null}
 
             {(obs.length > 0 || ints.length > 0) && (

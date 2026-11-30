@@ -63,10 +63,8 @@ import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import { TraceToolCallAccounts } from "./run-accounts-context";
-import {
-  TraceRawView,
-  type TraceRawRequestPayloadHistory,
-} from "./trace-raw-view";
+import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
+import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
 import type { IterationCostContext } from "./trace-cost/iteration-model-calls";
@@ -153,6 +151,8 @@ interface TraceViewerProps {
   expectedToolCalls?: TraceViewerEvalToolCall[];
   /** Tool calls observed for this iteration; enables the Tools tab. */
   actualToolCalls?: TraceViewerEvalToolCall[];
+  /** Existing expected-vs-actual argument check result for this iteration. */
+  argumentCheckPassed?: boolean | null;
   /** Authored step list (the run's testCaseSnapshot). When present, enables the
    *  step-aligned "Steps" tab — one row per step, mirroring the left pane. */
   steps?: TestStep[];
@@ -410,6 +410,7 @@ export function TraceViewer({
   chromeDensity = "default",
   expectedToolCalls = [],
   actualToolCalls = [],
+  argumentCheckPassed,
   steps,
   stepStatusById,
   iterationResult = null,
@@ -949,7 +950,7 @@ export function TraceViewer({
             )}
             data-testid="trace-viewer-raw-json"
           >
-            <TraceRawView
+            <EvalRawPayloadInspector
               trace={trace}
               requestPayloadHistory={
                 rawRequestPayloadHistory ??
@@ -1011,6 +1012,7 @@ export function TraceViewer({
               presentation={stepPresentation}
               stepResults={stepResults}
               verdictWord={verdictWord}
+              inlineInspector
             />
           </div>
         )}
@@ -1183,6 +1185,7 @@ export function TraceViewer({
               traceMessages={traceMessages}
               excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
               isLoading={isLoading}
+              argumentCheckPassed={argumentCheckPassed}
             />
             <RefusedToolCalls
               calls={refusedToolCalls}
