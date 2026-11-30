@@ -1,5 +1,14 @@
 import { type ReactNode, useCallback, useId, useState } from "react";
 import {
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  CircleStop,
+  LoaderCircle,
+  type LucideIcon,
+} from "lucide-react";
+import {
   Tabs,
   TabsContent,
   TabsList,
@@ -21,17 +30,28 @@ const GRID_GAP = 16;
 type LaneStatus = MultiModelCardStatus | "loading" | "unavailable";
 
 const laneStatus = {
-  idle: { label: "Idle", color: "bg-muted-foreground" },
-  ready: { label: "Complete", color: "bg-success" },
+  idle: { label: "Idle", icon: Circle, color: "text-muted-foreground" },
+  ready: { label: "Complete", icon: CircleCheck, color: "text-success" },
   running: {
     label: "Running",
-    color: "bg-pending animate-pulse motion-reduce:animate-none",
+    icon: LoaderCircle,
+    color: "text-pending motion-safe:animate-spin",
   },
-  error: { label: "Failed", color: "bg-destructive" },
-  cancelled: { label: "Stopped", color: "bg-warning" },
-  loading: { label: "Loading", color: "bg-pending" },
-  unavailable: { label: "Unavailable", color: "bg-warning" },
-} satisfies Record<LaneStatus, { label: string; color: string }>;
+  error: { label: "Failed", icon: CircleAlert, color: "text-destructive" },
+  cancelled: { label: "Stopped", icon: CircleStop, color: "text-warning" },
+  loading: {
+    label: "Loading",
+    icon: LoaderCircle,
+    color: "text-pending motion-safe:animate-spin",
+  },
+  unavailable: { label: "Unavailable", icon: CircleHelp, color: "text-warning" },
+} satisfies Record<
+  LaneStatus,
+  { label: string; icon: LucideIcon; color: string }
+>;
+
+// Radix derives DOM IDs from tab values; model aliases can contain spaces.
+const tabValue = (laneId: string) => laneId.replace(/[%\s]/g, encodeURIComponent);
 
 type CompareLane = {
   id: string;
@@ -105,8 +125,8 @@ export function PlaygroundCompareLayout({
 
   return (
     <Tabs
-      value={activeLaneId}
-      onValueChange={onSelectLane}
+      value={tabValue(activeLaneId)}
+      onValueChange={(value) => onSelectLane(decodeURIComponent(value))}
       className="min-h-64 min-w-0 flex-1 overflow-hidden px-4 py-4"
     >
       {tabbed && (
@@ -115,13 +135,18 @@ export function PlaygroundCompareLayout({
           className="w-full shrink-0 justify-start gap-1 overflow-x-auto border border-border"
         >
           {lanes.map((lane) => {
-            const status = laneStatus[lane.status ?? "idle"];
-            const descriptionId = `${statusId}-${lane.id}`;
+            const {
+              label,
+              icon: StatusIcon,
+              color,
+            } = laneStatus[lane.status ?? "idle"];
+            const value = tabValue(lane.id);
+            const descriptionId = `${statusId}-${value}`;
             return (
               <TabsTrigger
                 key={lane.id}
-                value={lane.id}
-                title={`${lane.label}: ${status.label}`}
+                value={value}
+                title={`${lane.label}: ${label}`}
                 aria-label={lane.label}
                 aria-describedby={descriptionId}
                 className="@container min-w-[5.25rem] justify-start text-xs"
@@ -133,16 +158,16 @@ export function PlaygroundCompareLayout({
                     className="size-4 shrink-0 object-contain"
                   />
                 )}
-                <span
+                <StatusIcon
                   aria-hidden
-                  className={cn("size-1.5 shrink-0 rounded-full", status.color)}
+                  className={cn("size-3", color)}
                 />
                 <span className="truncate">{lane.label}</span>
                 <span
                   id={descriptionId}
                   className="sr-only @min-[10rem]:not-sr-only @min-[10rem]:ml-auto"
                 >
-                  {status.label}
+                  {label}
                 </span>
               </TabsTrigger>
             );
@@ -167,7 +192,7 @@ export function PlaygroundCompareLayout({
           return (
             <TabsContent
               key={laneId}
-              value={laneId}
+              value={tabValue(laneId)}
               forceMount
               hidden={!active}
               {...(!tabbed && {
