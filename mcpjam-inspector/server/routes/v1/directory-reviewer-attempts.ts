@@ -147,7 +147,7 @@ function gradedPackage(row: Submission) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      "This ChatGPT plugin submission has no plugin version saved, so its run has nothing to grade. Choose the plugin version on the submission, then start the sign-in again.",
+      "This ChatGPT plugin submission has no plugin version saved, so its run has nothing to grade. Open the submission’s publishing pack in Inspector and start reviewer sign-in there to bind its exact ZIP. You can then resume by submission ID, or select an existing imported plugin version.",
     );
   }
   return {

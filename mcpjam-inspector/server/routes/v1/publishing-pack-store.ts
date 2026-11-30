@@ -18,6 +18,20 @@ type StoredDraft = {
   draft: PublishingPackDraft;
   updatedAt: number;
 };
+// Convex reserves property names beginning with "$"; JSON Schema, imported files and
+// extensions are publisher-owned JSON. Keep those keys intact across the storage wire.
+type WireDraft =
+  | PublishingPackDraft
+  | { directory: PublishingPackDraft["directory"]; json: string };
+function unpack<T extends { draft: WireDraft }>(
+  row: T,
+): Omit<T, "draft"> & { draft: PublishingPackDraft } {
+  return {
+    ...row,
+    draft: "json" in row.draft ? JSON.parse(row.draft.json) : row.draft,
+  };
+}
+type StoredWireDraft = Omit<StoredDraft, "draft"> & { draft: WireDraft };
 type Receipt = { grantId: string; sha256: string };
 export const packConflict = (message: string) =>
   new WebRouteError(409, ErrorCode.CONFLICT, message);
@@ -139,8 +153,9 @@ export class PublishingPackStore {
       throw translateConvexWriteError(e, { resource: "Publishing pack" });
     }
   }
-  draft() {
-    return this.read<StoredDraft | null>("getDraft");
+  async draft() {
+    const row = await this.read<StoredWireDraft | null>("getDraft");
+    return row ? unpack(row) : null;
   }
   async current(expected?: number) {
     const state = await this.draft();
@@ -151,16 +166,18 @@ export class PublishingPackStore {
     if (!state) throw packConflict("Generate a publishing pack first.");
     return state;
   }
-  put(
+  async put(
     expectedRevision: number,
     draft: PublishingPackDraft,
     iconGrantId?: string,
   ) {
-    return this.write<StoredDraft>("putDraft", {
-      expectedRevision,
-      draft,
-      ...(iconGrantId && { iconGrantId }),
-    });
+    return unpack(
+      await this.write<StoredWireDraft>("putDraft", {
+        expectedRevision,
+        draft: { directory: draft.directory, json: JSON.stringify(draft) },
+        ...(iconGrantId && { iconGrantId }),
+      }),
+    );
   }
   history(before?: number, limit?: number) {
     return this.read<PlatformPublishingPackHistory>("listRevisions", {
@@ -168,13 +185,15 @@ export class PublishingPackStore {
       ...(limit && { limit }),
     });
   }
-  get(number: number) {
-    return this.read<
-      PlatformPublishingPackRevision & {
-        draft: PublishingPackDraft;
-        baseline?: PublishingPackBaseline;
-      }
-    >("getRevision", { number });
+  async get(number: number) {
+    return unpack(
+      await this.read<
+        PlatformPublishingPackRevision & {
+          draft: WireDraft;
+          baseline?: PublishingPackBaseline;
+        }
+      >("getRevision", { number }),
+    );
   }
   find(idempotencyKey: string, expectedRevision: number) {
     return this.read<PlatformPublishingPackRevision | null>(

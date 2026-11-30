@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { convexToJson } from "convex/values";
 import { getFunctionName } from "convex/server";
 import JSZip from "jszip";
 import { generatePublishingDraft } from "@mcpjam/sdk";
@@ -42,7 +43,10 @@ describe("publishing pack API", () => {
           {
             name: "get_workspace",
             description: "Read the current workspace.",
-            inputSchema: { type: "object" },
+            inputSchema: {
+              type: "object",
+              $defs: { value: { type: "string" } },
+            },
             annotations: { readOnlyHint: true },
           },
         ],
@@ -92,6 +96,8 @@ describe("publishing pack API", () => {
       const op = getFunctionName(ref).split(":")[1];
       verifyCall(op, args);
       if (op === "putDraft") {
+        // This is the same conversion the actual Convex transport applies.
+        expect(() => convexToJson(args.draft)).not.toThrow();
         current = args.draft;
         return { draft: current, revision: ++draftRevision };
       }
@@ -114,7 +120,7 @@ describe("publishing pack API", () => {
       }
       throw new Error("Unexpected write " + op);
     });
-    client.action.mockImplementation(async (ref, args) => {
+    client.action.mockImplementation(async (_ref, args) => {
       verifyCall("sealUpload", args);
       const bytes = stored.get(args.storageId)!;
       return { grantId: args.grantId, sha256: sha256(bytes) };

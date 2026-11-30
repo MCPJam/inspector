@@ -68,6 +68,8 @@ Generate the first upload ZIP from a saved server
   mcpjam readiness submission pack save <submission> --expected-revision <draft-revision> --idempotency-key <key>
   mcpjam readiness submission pack download <submission> --number <saved-revision> --kind plugin --out plugin.zip
 
+Sign in to an organization with Directory Readiness enabled to see the pack commands.
+To rehearse the saved ChatGPT ZIP, open the same submission in Inspector and start reviewer sign-in. Resume by submission ID.
 For a Claude connector, create with --flow claude-connector and download --kind pack.
 Use --kind pack for the team handoff, including its gap report and approved evidence.
 Regenerate against the current draft revision, then compare to see which reviewer cases need another run.`,

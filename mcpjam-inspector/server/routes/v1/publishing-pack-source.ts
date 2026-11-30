@@ -24,7 +24,6 @@ import { refuseMockServer } from "../../utils/mock-servers.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import {
   artifactBytes,
-  packConflict,
   packInvalid,
   sha256,
   PublishingPackStore,
@@ -164,7 +163,7 @@ export async function discoverPublishingDraft(
       ? "oauth"
       : config.authMethod === "bearer" || config.hasHeaders
         ? "bearer"
-        : (config.authMethod ?? "unknown");
+        : (config.authMethod ?? "auto");
   const selected = account ?? auth.oauthCredentialId;
   const [{ evidence, update }, plugin] = await Promise.all([
     packEvidence(c, previous, attempts?.[0]),
