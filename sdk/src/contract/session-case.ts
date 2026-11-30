@@ -267,8 +267,12 @@ function receiptInScope(
   callTool: ReadonlyMap<string, string>,
   only: number | undefined
 ): boolean {
-  // A single-prompt save keeps only decisions on that prompt's calls.
-  return only === undefined || (receipt.invocationId !== undefined && callTool.has(receipt.invocationId));
+  if (only === undefined) return true;
+  // A single-prompt save keeps only decisions on that prompt's calls: by the
+  // call's id or, for a receipt that names no call (a multi-round question
+  // names only its tool), by that tool being called in the prompt.
+  if (receipt.invocationId !== undefined) return callTool.has(receipt.invocationId);
+  return receipt.toolName !== undefined && [...callTool.values()].includes(receipt.toolName);
 }
 
 /** Interact steps for each prompt's recorded clicks and typing, in the order they happened. */
