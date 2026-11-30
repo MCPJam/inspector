@@ -146,6 +146,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -2466,16 +2467,17 @@ export function PlaygroundMain({
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
+  const decisionRecording = useDecisionRecording(isConvexAuthenticated);
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
     playgroundSession.update({
       sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
       profile: previewedHost?.config, messages, status, pendingElicitations,
-      respondToElicitation, addToolApprovalResponse,
+      respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
     });
-  }, [addToolApprovalResponse, chatSessionId, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status]);
+  }, [addToolApprovalResponse, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
