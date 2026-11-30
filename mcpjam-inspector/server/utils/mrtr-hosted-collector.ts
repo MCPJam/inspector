@@ -43,6 +43,7 @@ import {
   MRTR_TEARDOWN_TIMEOUT_MS,
 } from "../config.js";
 import { logger } from "./logger.js";
+import { bearerAt, type BearerSource } from "./run-bearer.js";
 import {
   claimContinuation,
   createContinuation,
@@ -591,7 +592,8 @@ function makeInputRequiredEvent(args: {
 // ── Suspending collector ──────────────────────────────────────────────────
 
 export interface HostedMrtrCollectorDeps {
-  bearer: string;
+  /** Resolved when a round suspends, which can be long after construction. */
+  bearer: BearerSource;
   projectId: string;
   serverId: string;
   serverName?: string;
@@ -660,7 +662,7 @@ export function createHostedMrtrCollector(
         ? deps.negotiatedEra()
         : deps.negotiatedEra;
 
-    const created = await create(deps.bearer, {
+    const created = await create(await bearerAt(deps.bearer), {
       continuationId,
       projectId: deps.projectId,
       ...(deps.chatSessionId ? { chatSessionId: deps.chatSessionId } : {}),
@@ -747,7 +749,8 @@ export type ResumeMrtrOutcome =
     };
 
 export interface ResumeMrtrDeps {
-  bearer: string;
+  /** Resolved at each store call: the leg can outlast the token it began with. */
+  bearer: BearerSource;
   submission: MrtrResumePayload;
   bindingFingerprint: string;
   /**
@@ -894,6 +897,7 @@ export async function resumeMrtrContinuationLeg(
   const decode = deps.decode ?? decodeResumeState;
   const encode = deps.encode ?? encodeResumeState;
   const leaseId = (deps.mintLeaseId ?? (() => randomUUID()))();
+  const bearer = () => bearerAt(deps.bearer);
   const { continuationId, round } = deps.submission;
   let responses =
     "responses" in deps.submission ? deps.submission.responses : undefined;
@@ -904,7 +908,7 @@ export async function resumeMrtrContinuationLeg(
     status: e.status,
   });
 
-  const claimed = await claim(deps.bearer, {
+  const claimed = await claim(await bearer(), {
     continuationId,
     bindingFingerprint: deps.bindingFingerprint,
     leaseId,
@@ -934,7 +938,7 @@ export async function resumeMrtrContinuationLeg(
     result?: unknown,
   ): Promise<ResumeMrtrOutcome> => {
     if (!cs.sideEffecting) return mapError(e);
-    await cancel(deps.bearer, {
+    await cancel(await bearer(), {
       continuationId,
       reason: "post_wire_store_error_indeterminate",
     });
@@ -962,7 +966,7 @@ export async function resumeMrtrContinuationLeg(
     terminalReason: string,
   ): Promise<ResumeMrtrOutcome> => {
     if (cs.sideEffecting) {
-      await cancel(deps.bearer, {
+      await cancel(await bearer(), {
         continuationId,
         reason: "post_wire_local_error_indeterminate",
       });
@@ -972,7 +976,7 @@ export async function resumeMrtrContinuationLeg(
         reason: `MCP leg left the wire but the continuation could not be carried forward: ${reason}`,
       };
     }
-    await finalize(deps.bearer, {
+    await finalize(await bearer(), {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -994,10 +998,10 @@ export async function resumeMrtrContinuationLeg(
     // what `resuspend` already durably recorded.
     if (round === cs.round - 1 && cs.resumeState) {
       const replay = replayCurrentRound(cs, decode, deps, continuationId);
-      await release(deps.bearer, { continuationId, leaseId });
+      await release(await bearer(), { continuationId, leaseId });
       if (replay) return replay;
     } else {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release(await bearer(), { continuationId, leaseId });
     }
     return {
       outcome: "failed",
@@ -1007,7 +1011,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (!cs.resumeState) {
-    await release(deps.bearer, { continuationId, leaseId });
+    await release(await bearer(), { continuationId, leaseId });
     return {
       outcome: "failed",
       reason: "continuation carries no resumable state",
@@ -1018,7 +1022,7 @@ export async function resumeMrtrContinuationLeg(
   try {
     state = decode(cs.resumeState);
   } catch (err) {
-    await finalize(deps.bearer, {
+    await finalize(await bearer(), {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1033,7 +1037,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   // Idempotent, round-keyed durable submit (a duplicate returns the same row).
-  const submit = await submitResponse(deps.bearer, {
+  const submit = await submitResponse(await bearer(), {
     continuationId,
     round,
     leaseId,
@@ -1042,7 +1046,7 @@ export async function resumeMrtrContinuationLeg(
       : { responses: deps.submission.responses }),
   });
   if (!submit.ok) {
-    await release(deps.bearer, { continuationId, leaseId });
+    await release(await bearer(), { continuationId, leaseId });
     return mapError(submit);
   }
   if (submit.stateVersion !== undefined) stateVersion = submit.stateVersion;
@@ -1053,7 +1057,7 @@ export async function resumeMrtrContinuationLeg(
     // the store hydrates private bytes and rechecks authority after its waits.
     // A receipt is never forwarded as an MCP response or resolved as a URL.
     try {
-      const hydrated = await claim(deps.bearer, {
+      const hydrated = await claim(await bearer(), {
         continuationId,
         bindingFingerprint: deps.bindingFingerprint,
         leaseId,
@@ -1061,7 +1065,7 @@ export async function resumeMrtrContinuationLeg(
         requireLivePreWireLease: true,
       });
       if (!hydrated.ok) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release(await bearer(), { continuationId, leaseId });
         return mapError(hydrated);
       }
       const current = hydrated.state;
@@ -1083,7 +1087,7 @@ export async function resumeMrtrContinuationLeg(
         current.resumeState !== cs.resumeState ||
         !isMrtrResumeSubmission(candidate)
       ) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release(await bearer(), { continuationId, leaseId });
         return {
           outcome: "failed",
           reason: "Private form answer is unavailable.",
@@ -1092,7 +1096,7 @@ export async function resumeMrtrContinuationLeg(
       responses = candidate.responses;
       stateVersion = hydrated.stateVersion;
     } catch {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release(await bearer(), { continuationId, leaseId });
       return {
         outcome: "failed",
         reason: "Private form answer is unavailable.",
@@ -1108,7 +1112,7 @@ export async function resumeMrtrContinuationLeg(
       prepared = await deps.prepareLeg(state, responses as InputResponses);
       // Owned private-state claim refuses missing/expired/replaced/post-wire leases,
       // rechecks after storage reads, and requires the exact submitted state version.
-      const verified = await claim(deps.bearer, {
+      const verified = await claim(await bearer(), {
         continuationId,
         bindingFingerprint: deps.bindingFingerprint,
         leaseId,
@@ -1116,7 +1120,7 @@ export async function resumeMrtrContinuationLeg(
         requireLivePreWireLease: true,
       });
       if (!verified.ok) {
-        await release(deps.bearer, { continuationId, leaseId });
+        await release(await bearer(), { continuationId, leaseId });
         return mapError(verified);
       }
       const now = verified.state;
@@ -1133,7 +1137,7 @@ export async function resumeMrtrContinuationLeg(
       )
         throw new Error("Continuation input changed during admission");
     } catch {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release(await bearer(), { continuationId, leaseId });
       return {
         outcome: "failed",
         reason: "Continuation input admission refused",
@@ -1143,12 +1147,12 @@ export async function resumeMrtrContinuationLeg(
 
   // Exactly-once fence: persist BEFORE a side-effecting wire leaves.
   if (cs.sideEffecting) {
-    const marked = await markWireStarted(deps.bearer, {
+    const marked = await markWireStarted(await bearer(), {
       continuationId,
       leaseId,
     });
     if (!marked.ok) {
-      await release(deps.bearer, { continuationId, leaseId });
+      await release(await bearer(), { continuationId, leaseId });
       return mapError(marked);
     }
   }
@@ -1158,7 +1162,7 @@ export async function resumeMrtrContinuationLeg(
   } catch (error) {
     // The durable fence precedes admission's final check, but no leg was sent.
     // Close this attempt as a known refusal instead of claiming a lost result.
-    const finalized = await finalize(deps.bearer, {
+    const finalized = await finalize(await bearer(), {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1186,14 +1190,14 @@ export async function resumeMrtrContinuationLeg(
       // A side-effecting wire went out; we cannot prove it did not execute.
       // Transition to indeterminate (backend maps cancel-in-flight) — never a
       // silent replay. The UI surfaces an explicit user retry decision.
-      await cancel(deps.bearer, {
+      await cancel(await bearer(), {
         continuationId,
         reason: "resume_error_indeterminate",
       });
       emitResolved(deps, continuationId, "failed", true);
       return { outcome: "indeterminate", reason };
     }
-    await finalize(deps.bearer, {
+    await finalize(await bearer(), {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1205,7 +1209,7 @@ export async function resumeMrtrContinuationLeg(
   }
 
   if (leg.status === "complete") {
-    const fin = await finalize(deps.bearer, {
+    const fin = await finalize(await bearer(), {
       continuationId,
       leaseId,
       expectedStateVersion: stateVersion,
@@ -1245,7 +1249,7 @@ export async function resumeMrtrContinuationLeg(
     );
   }
 
-  const rs = await resuspend(deps.bearer, {
+  const rs = await resuspend(await bearer(), {
     continuationId,
     leaseId,
     expectedStateVersion: stateVersion,

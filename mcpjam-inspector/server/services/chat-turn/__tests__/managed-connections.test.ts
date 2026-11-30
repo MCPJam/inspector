@@ -7,6 +7,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_HARNESS_INPUT_VERSION } from "../../../../shared/hosted-elicitation";
+import { setRequestLocal } from "../../../middleware/request-local.js";
 const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}) }));
 vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
   ...(await original<
@@ -260,6 +261,45 @@ describe("managed connection ownership", () => {
       const response = await app.request("/", { method: "POST" });
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ownedInput: expected });
+      await resources.dispose();
+    },
+  );
+
+  it.each([true, false])(
+    "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",
+    async (exchanged) => {
+      const resources = new TurnResources((error) => {
+        throw error;
+      });
+      const app = new Hono();
+      app.post("/", async (c) => {
+        if (exchanged) {
+          c.set("authMethod", "workos_api_key");
+          c.set("workosUserId", "workos|turn");
+          c.set("mcpjamOrganizationId", "org-1");
+          setRequestLocal(c, "exchangedConvexBearer", {
+            token: "exchanged-jwt",
+            expiresAt: Date.now() + 600_000,
+          });
+        }
+        await prepareManagedConnections({
+          c,
+          rawBody: {},
+          bearerToken: "bearer",
+          rpcCollector: createHostedRpcLogCollector({}),
+          resources,
+          setup,
+          onOAuthServerUrls: () => {},
+        });
+        return c.json({});
+      });
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      // The request's bearer was "convex-bearer" (mocked); an exchanged
+      // token is read again from the request instead of reused.
+      const refreshBearer = m.authorize.mock.calls[0][7].refreshBearer;
+      expect(await refreshBearer()).toBe(
+        exchanged ? "exchanged-jwt" : "convex-bearer",
+      );
       await resources.dispose();
     },
   );

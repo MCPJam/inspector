@@ -36,6 +36,17 @@ export function bearerNow(bearer: RunBearer): string {
 }
 
 /**
+ * A bearer, or a function that resolves one at each use, for work kept past
+ * the request whose token can run out first (`utils/exchanged-bearer.ts`).
+ */
+export type BearerSource = RunBearer | (() => Promise<string>);
+
+/** The token to send now, resolving it if need be. */
+export async function bearerAt(source: BearerSource): Promise<string> {
+  return typeof source === "function" ? source() : bearerNow(source);
+}
+
+/**
  * The token for the writes that end a run, which must land after a refused
  * renewal so the run's end is recorded with the reason it stopped. See
  * {@link RenewingBearer.last}.

@@ -72,6 +72,7 @@ import {
   parseScopeStepUpResumeRequest,
 } from "@/shared/scope-step-up";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { bearerForLater } from "../../utils/exchanged-bearer.js";
 import {
   validateAppToolEntries,
   validatePageToolEntries,
@@ -283,15 +284,11 @@ export async function prepareManagedConnections(args: {
     typeof hostedBody.chatSessionId === "string" &&
     hostedBody.chatSessionId.length > 0;
 
-  // Resolve the Convex-valid bearer once for both bridges (NOT the raw
-  // Authorization header: WorkOS API-key callers send an `sk_…` key Convex
-  // cannot verify; this resolves the delegated JWT and passes JWTs through).
-  // `tasksSeam` is in the condition because the hosted task registry needs
-  // the same bearer: the backend derives the row's owner from it. Without
-  // this, a host with Tasks on but elicitation and MRTR off would resolve no
-  // bearer, silently skip the registry consumer, and lose the cross-device
-  // recovery index for exactly the ordinary task-only turns it is meant to
-  // cover.
+  // The Convex-valid bearer (not the raw header: an `sk_…` key is no JWT),
+  // and `later`, which writes made later in the turn resolve it with.
+  // `tasksSeam` is in the condition because the task registry needs it too:
+  // the backend derives the row's owner from it, and without it a Tasks-only
+  // turn would skip the registry and lose its cross-device recovery index.
   const convexBearer =
     elicitationEnabled ||
     mrtrEnabled ||
@@ -303,6 +300,7 @@ export async function prepareManagedConnections(args: {
     (HOSTED_MODE && !!hostRuntimeConfig?.computer)
       ? await getConvexBearerForRequest(c)
       : undefined;
+  const later = convexBearer ? bearerForLater(c, convexBearer) : undefined;
   const mrtrAuthPrincipal = resolveMrtrAuthPrincipal(c);
 
   // Cleanup runs in reverse, so the disconnect is owned BEFORE the bridge:
@@ -315,6 +313,7 @@ export async function prepareManagedConnections(args: {
   const elicitationBridge = elicitationEnabled
     ? new HostedElicitationBridge({
         convexBearer: convexBearer!,
+        getConvexBearer: later,
         projectId: hostedBody.projectId,
         chatSessionId: hostedBody.chatSessionId,
         serverNamesById:
@@ -345,9 +344,9 @@ export async function prepareManagedConnections(args: {
       : undefined;
 
   const mrtrBridge =
-    mrtrEnabled && convexBearer
+    mrtrEnabled && later
       ? new HostedMrtrBridge({
-          bearer: convexBearer,
+          bearer: later,
           projectId: hostedBody.projectId,
           ...(hostedBody.chatSessionId
             ? { chatSessionId: hostedBody.chatSessionId }
@@ -392,7 +391,7 @@ export async function prepareManagedConnections(args: {
       handle: taskCreatedBridge.handle,
     });
   }
-  if (tasksSeam && convexBearer) {
+  if (tasksSeam && later) {
     // Best-effort, and registered AFTER the bridge so the durable local
     // handle always lands first — a slow registry write can never cost the
     // user the thing they need to find the task again.
@@ -404,9 +403,9 @@ export async function prepareManagedConnections(args: {
     tasksSink.register({
       name: "hosted-task-registry",
       bestEffort: true,
-      handle: (event) =>
+      handle: async (event) =>
         recordHostedTask(event, {
-          bearer: convexBearer,
+          bearer: await later(),
           projectId: hostedBody.projectId,
         }).then(() => undefined),
     });
@@ -602,6 +601,7 @@ export async function prepareManagedConnections(args: {
         ? { extensionRequestHandlers: modelFormDispatch.handlers }
         : {}),
       ...(turnMode === "recorded" ? { accessScope: "chat_v2" } : {}),
+      refreshBearer: later,
       scenarioId,
       accessVersion,
       rpcLogger: rpcCollector.rpcLogger,
@@ -700,13 +700,13 @@ export async function prepareManagedConnections(args: {
             );
           },
         }
-      : mrtrResumeRequest && convexBearer
+      : mrtrResumeRequest && later
         ? {
             toolCallId: mrtrResumeRequest.toolCallId,
             resolve: (emit) =>
               resolveMrtrChatResume({
                 manager,
-                bearer: convexBearer,
+                bearer: later,
                 serverId: mrtrResumeRequest.serverId,
                 ...(resumeServerName ? { serverName: resumeServerName } : {}),
                 toolCallId: mrtrResumeRequest.toolCallId,

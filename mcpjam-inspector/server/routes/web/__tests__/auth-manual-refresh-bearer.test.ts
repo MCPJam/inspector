@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { UnauthorizedRefreshHandler } from "@mcpjam/sdk";
+import { setRequestLocal } from "../../../middleware/request-local.js";
+
+type RecordedConfig = { onUnauthorized?: UnauthorizedRefreshHandler };
+
+const managers = vi.hoisted(
+  () => [] as Array<{ configs: Record<string, RecordedConfig> }>,
+);
+
+vi.mock("../../../config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../config.js")>()),
+  HOSTED_MODE: true,
+}));
+
+vi.mock("@mcpjam/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mcpjam/sdk")>();
+  class RecordingManager {
+    configs: Record<string, RecordedConfig>;
+    disconnectServer = vi.fn(async () => undefined);
+    disconnectAllServers = vi.fn(async () => undefined);
+    constructor(configs: Record<string, RecordedConfig>) {
+      this.configs = configs;
+      managers.push(this);
+    }
+  }
+  return { ...actual, MCPClientManager: RecordingManager };
+});
+
+import { createManualHostedConnection } from "../auth.js";
+
+const CONVEX = "https://convex.test";
+const T0 = Date.UTC(2026, 10, 30, 12);
+
+let requests: Array<{ route: string; headers: Record<string, string> }>;
+
+function routeOf(input: string | URL | Request) {
+  return String(input).slice(CONVEX.length);
+}
+
+/**
+ * A manager kept past its request (a v1 eval run, a detached op) refreshes a
+ * server's OAuth token on a 401. For an `sk_` key the backend exchanged
+ * (`MCPJAM_TOKEN_EXCHANGE`), the request's bearer is a token of at most 10
+ * minutes that can't be renewed, so the refresh must not send it after it
+ * has run out.
+ */
+describe("createManualHostedConnection's 401 refresh, for an exchanged API key", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    managers.length = 0;
+    requests = [];
+    vi.stubEnv("CONVEX_HTTP_URL", CONVEX);
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "svc");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const route = routeOf(input);
+        requests.push({
+          route,
+          headers: { ...(init?.headers as Record<string, string>) },
+        });
+        if (route === "/web/delegated-token") {
+          return Response.json({
+            ok: true,
+            token: "delegated-jwt",
+            expiresAt: Date.now() + 2 * 60 * 60 * 1000,
+          });
+        }
+        if (route === "/web/oauth/force-refresh") {
+          return Response.json({ accessToken: "refreshed-token" });
+        }
+        if (route !== "/web/authorize-batch") {
+          throw new Error(`Unexpected fetch ${route}`);
+        }
+        return Response.json({
+          results: {
+            srv_1: {
+              ok: true,
+              role: "member",
+              accessLevel: "project_member",
+              permissions: { chatOnly: false },
+              serverConfig: {
+                transportType: "http",
+                url: "https://mcp.example.test/mcp",
+                useOAuth: true,
+                name: "Example",
+              },
+              oauthAccessToken: "old-token",
+            },
+          },
+        });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends a bearer that is valid when the refresh runs, for the same user and organization", async () => {
+    const app = new Hono().post("/", async (c) => {
+      c.set("authMethod", "workos_api_key");
+      c.set("workosUserId", "workos|manual-refresh");
+      c.set("mcpjamOrganizationId", "org_1");
+      setRequestLocal(c, "exchangedConvexBearer", {
+        token: "exchanged-jwt",
+        expiresAt: Date.now() + 60_000,
+      });
+      await createManualHostedConnection(
+        c,
+        { projectId: "project-1", serverId: "srv_1" },
+        z.object({ projectId: z.string(), serverId: z.string() }),
+      );
+      return c.text("ok");
+    });
+    expect((await app.request("/", { method: "POST" })).status).toBe(200);
+    expect(requests[0]).toMatchObject({
+      route: "/web/authorize-batch",
+      headers: { Authorization: "Bearer exchanged-jwt" },
+    });
+    const handler = managers[0]?.configs.srv_1?.onUnauthorized;
+    if (!handler) throw new Error("No 401 handler for srv_1");
+
+    // The request is long gone and its token has 15 s left.
+    vi.setSystemTime(T0 + 45_000);
+    await expect(
+      handler({
+        serverId: "srv_1",
+        error: Object.assign(new Error("HTTP 401"), { statusCode: 401 }),
+      }),
+    ).resolves.toMatchObject({ accessToken: "refreshed-token" });
+
+    const refresh = requests.find(
+      (r) => r.route === "/web/oauth/force-refresh",
+    );
+    expect(refresh?.headers.Authorization).toBe("Bearer delegated-jwt");
+    const mint = requests.find((r) => r.route === "/web/delegated-token");
+    expect(mint?.headers).toMatchObject({
+      "x-mcpjam-acting-as": "workos|manual-refresh",
+      "x-mcpjam-acting-in-org": "org_1",
+    });
+  });
+});
