@@ -1,6 +1,8 @@
 """The synchronous API: the same classes as ``mcpjam``, with blocking methods.
 
-Each call runs on the driver's private loop while the calling thread waits.
+Each call runs on the driver's private loop while the calling thread waits,
+so it can't come from a thread whose event loop is running (it raises
+``SyncCallInLoopError``; await the async API there instead).
 Callbacks you pass (``execute``, an MRTR collector) are plain functions; each
 runs on a thread of its own, so one may call back into this API while other
 calls wait, at any concurrency.
@@ -46,7 +48,7 @@ class _Sync:
         driver: Driver = object.__getattribute__(self, "_mcpjam_driver")
 
         def blocking(*args: Any, **kwargs: Any) -> Any:
-            return _wrap(driver.run_coroutine(attribute(*args, **kwargs)).result(), driver)
+            return _wrap(driver.block_on(attribute(*args, **kwargs)), driver)
 
         return blocking
 

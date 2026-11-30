@@ -41,6 +41,7 @@ from ._runtime.errors import (
     MCPJamError,
     NodeVersionError,
     ProtocolMismatchError,
+    SyncCallInLoopError,
 )
 from ._runtime.remote import close_default_driver as close
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
@@ -82,6 +83,7 @@ __all__ = [
     "PromptResult",
     "ProtocolMismatchError",
     "StdioServerConfig",
+    "SyncCallInLoopError",
     "ToolList",
     "__version__",
     "close",

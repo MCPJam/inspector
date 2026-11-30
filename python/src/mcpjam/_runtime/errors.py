@@ -122,3 +122,10 @@ class NodeVersionError(MCPJamError):
 
 class CallbackPlacementError(MCPJamError):
     """An ``async def`` callback had no running event loop to run on."""
+
+
+class SyncCallInLoopError(MCPJamError, RuntimeError):
+    """A ``mcpjam.sync_api`` call came from a thread whose event loop is
+    running. Blocking would stall that loop, and with it any in-process
+    server or async callback that lives on it, so the call is refused, as
+    ``asyncio.run`` refuses to start inside a running loop."""

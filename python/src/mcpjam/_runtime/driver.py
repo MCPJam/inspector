@@ -21,7 +21,13 @@ from importlib import metadata
 from typing import Any, TypeVar
 
 from .callbacks import CallbackRegistry, Origin
-from .errors import ConnectionClosedError, DriverExitedError, DriverTimeoutError, error_from_rpc
+from .errors import (
+    ConnectionClosedError,
+    DriverExitedError,
+    DriverTimeoutError,
+    SyncCallInLoopError,
+    error_from_rpc,
+)
 from .locate import driver_path, node_path
 from .redaction import redact
 
@@ -29,8 +35,10 @@ _T = TypeVar("_T")
 
 PROTOCOL_VERSION = "1"
 
-#: Checks run on the caller's thread before every call; each raises to stop
-#: a call that can't succeed (see ``mcpjam.in_process``).
+#: Checks run before every call; each raises to stop a call that can't succeed
+#: (see ``mcpjam.in_process``). They run on the thread that awaits the call:
+#: the caller's for the async API, the driver's loop thread for the sync API,
+#: whose caller has no running loop (``Driver.block_on`` refuses one).
 preflight_checks: list[Callable[[], None]] = []
 STDERR_TAIL_BYTES = 2048
 DEFAULT_CALL_TIMEOUT = 300.0
@@ -119,6 +127,23 @@ class Driver:
     def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""
         return asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+
+    def block_on(self, coroutine: Coroutine[Any, Any, _T]) -> _T:
+        """Runs ``coroutine`` on the driver's loop and waits for its result.
+
+        Refused on a thread whose event loop is running: waiting would block
+        that loop, so a server or callback living on it could never answer.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return self.run_coroutine(coroutine).result()
+        coroutine.close()
+        raise SyncCallInLoopError(
+            "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
+            "block that loop, and an in-process server or async callback on it could never answer. "
+            "In async code use mcpjam (the async API) and await the call."
+        )
 
     async def call(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
         """Calls a driver method from any event loop."""
