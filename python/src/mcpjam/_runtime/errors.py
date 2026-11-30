@@ -201,6 +201,11 @@ class DriverNotFoundError(MCPJamError):
     """No driver bundle or Node runtime could be found."""
 
 
+class NodeStartError(DriverNotFoundError):
+    """The bundled Node couldn't start because this system is older than the
+    oldest one it runs on (glibc 2.28, macOS 13.5)."""
+
+
 class NodeVersionError(MCPJamError):
     """The Node named by ``MCPJAM_NODE_PATH`` is older than the driver needs."""
 
