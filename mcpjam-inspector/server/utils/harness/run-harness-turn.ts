@@ -3062,9 +3062,9 @@ export async function runHarnessTurn(
       // Nobody answers this turn (`turnApprovalPolicy`): whatever the runtime
       // still asks gets the engine's denial, and the model carries on.
       const nobodyAnswers = approvalAnswerOf(approvalMode) === "deny";
-      const driver = nobodyAnswers ? nativeMcpApprovalDriver() : undefined;
+      const savedApprovalDriver = nobodyAnswers ? nativeMcpApprovalDriver() : undefined;
       if (nobodyAnswers) {
-        harnessRuntime = driver
+        harnessRuntime = savedApprovalDriver
           ? withNativeRequestDecisions(harnessRuntime, async (call, request) => {
               if (!call) return DENY_UNANSWERED;
               const hostToolName = (harnessAdapter.attributeToolCall && hostChannelToolName(call.input)) || call.name;
@@ -3090,7 +3090,7 @@ export async function runHarnessTurn(
                 "providerIdentifier" in call.input && "toolName" in call.input && "args" in call.input
                 ? call.input.args
                 : call.input;
-              return await driver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
+              return await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
                 ? APPROVE_NATIVE_REQUEST
                 : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
@@ -3147,11 +3147,11 @@ export async function runHarnessTurn(
           // On a turn nobody answers, a host tool that asks is denied where it
           // runs rather than pausing for an answer that never comes.
           nobodyAnswers
-            ? withDeniedGatedHostTools(ownHostTools, driver && (async (name, input, execution) => {
+            ? withDeniedGatedHostTools(ownHostTools, savedApprovalDriver && (async (name, input, execution) => {
                 const identity = hostExecutedMcp.toolRegistry.get(name);
                 if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
                     !selectedServers?.includes(identity.serverId)) return false;
-                return driver({
+                return savedApprovalDriver({
                   ...identity,
                   input,
                   invocationId: execution.toolCallId,
