@@ -7,7 +7,7 @@ import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js"
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
-import { readAppControls, type PersonaAppControl } from "../utils/browser-harness/app-controls";
+import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -380,6 +380,8 @@ export interface BrowserSessionContext {
   clickPersonaAppControl(control: PersonaAppControl): Promise<WidgetStepOutcome>;
   /** An agent step's view of `toolName`'s app (the mounted one when omitted), with its fields; `null` when not showing. */
   listAppControls(toolName?: string): Promise<PersonaAppControl[] | null>;
+  /** The text of the same app, without its fields' values; `null` when not showing. */
+  readAppText(toolName?: string): Promise<string | null>;
   /** Types `text`; the record keeps `shownText`, so a substituted secret stays out of the trace. */
   typeInAppControl(control: PersonaAppControl, text: string, shownText: string): Promise<WidgetStepOutcome>;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
@@ -1267,6 +1269,11 @@ export async function createBrowserSessionContext(
       const harness = widgetHarnessRef.current;
       const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
       return harness && toolCallId ? readAppControls(harness, toolCallId, true) : null;
+    },
+    async readAppText(toolName) {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
+      return harness && toolCallId ? readAppScreenText(harness, toolCallId) : null;
     },
     typeInAppControl({ toolCallId, role, name }, text, shownText) {
       const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };

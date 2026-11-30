@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from "vitest";
+import { MAX_APP_TEXT_CHARS, readAppScreenText } from "../app-controls";
+
+const harnessShowing = (tree: string) => ({
+  captureSnapshot: vi.fn(async () => ({ mode: "a11y" as const, tree, elements: [], capturedAt: 0 })),
+});
+
+describe("readAppScreenText", () => {
+  it("keeps the app's text and drops every field's value", async () => {
+    // As Playwright's ARIA snapshot shows a filled form, password included.
+    const tree = [
+      '- heading "Flights to Lima" [level=2]',
+      "- list:",
+      "  - listitem:",
+      "    - text: LA2045 · $412",
+      '    - button "Select LA2045"',
+      '- textbox "Loyalty PIN": s3cr3t-pin',
+      '- textbox "Name": "Ana: Torres"',
+      "- textbox: unnamed-value",
+      '- spinbutton "Bags": "2"',
+      '- combobox "Seat":',
+      '  - option "12A" [selected]',
+      '- searchbox "Find \\"x\\": y" [disabled]: typed query',
+    ].join("\n");
+
+    const text = await readAppScreenText(harnessShowing(tree), "tc-1");
+
+    expect(text).toBe([
+      '- heading "Flights to Lima" [level=2]',
+      "- list:",
+      "  - listitem:",
+      "    - text: LA2045 · $412",
+      '    - button "Select LA2045"',
+      '- textbox "Loyalty PIN"',
+      '- textbox "Name"',
+      "- textbox",
+      '- spinbutton "Bags"',
+      '- combobox "Seat"',
+      '  - option "12A" [selected]',
+      '- searchbox "Find \\"x\\": y" [disabled]',
+    ].join("\n"));
+    for (const value of ["s3cr3t-pin", "Torres", "unnamed-value", "typed query"]) {
+      expect(text).not.toContain(value);
+    }
+  });
+
+  it("cuts long text and says so", async () => {
+    const text = await readAppScreenText(harnessShowing(`- text: ${"a".repeat(MAX_APP_TEXT_CHARS * 2)}`), "tc-1");
+    expect(text.length).toBeLessThan(MAX_APP_TEXT_CHARS + 20);
+    expect(text.endsWith("… [cut]")).toBe(true);
+  });
+});

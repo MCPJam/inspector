@@ -1073,6 +1073,7 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     const harness = harnessInstances[0]!;
     harness.getMountedWidgetId.mockReturnValue("tc-1");
     harness.captureSnapshot.mockResolvedValue({
+      tree: '- text: Your account\n- button "Sign in"\n- textbox "Password": hunter2-value',
       elements: [
         { role: { role: "button", name: "Sign in" } },
         { role: { role: "textbox", name: "Password" } },
@@ -1080,6 +1081,9 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     });
 
     expect(await ctx.listAppControls("another_tool")).toBeNull();
+    expect(await ctx.readAppText("another_tool")).toBeNull();
+    // A field's value, even a password's, stays out of the text the agent reads.
+    expect(await ctx.readAppText("create_view")).toBe('- text: Your account\n- button "Sign in"\n- textbox "Password"');
     const controls = await ctx.listAppControls("create_view");
     expect(controls).toEqual([
       { toolCallId: "tc-1", role: "button", name: "Sign in" },
