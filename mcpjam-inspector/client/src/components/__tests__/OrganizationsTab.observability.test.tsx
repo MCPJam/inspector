@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useCreditBalance", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/hooks/useCreditBalance")>(),
+  ...(await importOriginal<typeof import("@/hooks/useCreditBalance")>()),
   useUnlimitedCredits: vi.fn(() => false),
 }));
 
@@ -34,8 +34,9 @@ vi.mock("@workos-inc/authkit-react", () => ({
 
 vi.mock("convex/react", () => ({
   useConvexAuth: (...args: unknown[]) => mockUseConvexAuth(...args),
-  // Members & sharing reads and answers join requests.
+  // Members & sharing reads join requests softly and answers them.
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => vi.fn(),
 }));
 

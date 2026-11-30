@@ -6,7 +6,7 @@ import { OrganizationsTab } from "../OrganizationsTab";
 import { ImageUploadError } from "@/lib/image-upload";
 
 vi.mock("@/hooks/useCreditBalance", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/hooks/useCreditBalance")>(),
+  ...(await importOriginal<typeof import("@/hooks/useCreditBalance")>()),
   useUnlimitedCredits: vi.fn(() => false),
 }));
 
@@ -43,6 +43,15 @@ vi.mock("convex/react", async () => {
     // Without this the mock is missing an export the tree now needs.
     useQuery: (ref: unknown, args: unknown) =>
       mockConvexQuery(nameOf(ref), args),
+    // Soft reads (join requests): each query through the same mock. A skipped
+    // read sends nothing.
+    useQueries: (queries: Record<string, { query: unknown; args: unknown }>) =>
+      Object.fromEntries(
+        Object.entries(queries).map(([key, { query, args }]) => [
+          key,
+          mockConvexQuery(nameOf(query), args),
+        ]),
+      ),
     useMutation: (ref: unknown) =>
       nameOf(ref) === "projectAccessRequests:decideProjectAccessRequest"
         ? mockDecideRequest
@@ -1066,7 +1075,6 @@ describe("OrganizationsTab member management", () => {
     it("never lists requests for a member", () => {
       currentUserEmail = "member@example.com";
       render(<OrganizationsTab organizationId="org-1" section="members" />);
-      expect(mockConvexQuery).toHaveBeenCalledWith(listName, "skip");
       expect(mockConvexQuery).not.toHaveBeenCalledWith(
         listName,
         expect.objectContaining({ organizationId: "org-1" }),
