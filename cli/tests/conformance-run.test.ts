@@ -581,8 +581,14 @@ test("conformance run gives the tasks suite the same tools as tasks conformance"
 
   assert.deepEqual(
     runInput(flags).tasks,
-    buildTasksConformanceConfig(options as TasksConformanceOptions),
+    buildTasksConformanceConfig(options as TasksConformanceOptions, { url: TARGET }),
   );
+});
+
+test("the Tasks suite takes credentials from the run after login", () => {
+  const input = runInput(["--access-token", "original"]);
+  assert.ok(input.tasks);
+  assert.equal("accessToken" in input.tasks, false);
 });
 
 test("conformance run pins --protocol-version for the whole run", () => {
@@ -609,14 +615,8 @@ test("conformance run without the new flags sends what it sent before", () => {
   assert.deepEqual(input.protocol, {});
   assert.equal(input.apps, undefined);
   assert.equal(input.oauthReadinessIds, undefined);
-  // The target again, plus a poll timeout equal to the SDK's own default.
-  const { options } = parseCommand(
-    registerTasksCommands,
-    ["tasks", "conformance"],
-    ["--url", TARGET],
-  );
   assert.deepEqual(input.tasks, {
-    ...parseServerConfig(options as TasksConformanceOptions),
+    url: TARGET,
     pollTimeoutMs: 30_000,
   });
 });

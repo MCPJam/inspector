@@ -391,6 +391,22 @@ describe("shared login for CLI runs", () => {
     }
   );
 
+  it("uses the fresh grant on every suite request after an explicit credential is rejected", async () => {
+    const { calls, ...server } = fixture("fresh");
+    const login = vi.fn(async () => "fresh");
+    const run = await runConformance({
+      server: { ...server, requestInit: { headers: { Authorization: "Bearer expired" } } },
+      login,
+      ...options(),
+    });
+    expect(login).toHaveBeenCalledTimes(1);
+    const firstFresh = calls.findIndex(call => call.authorization === "Bearer fresh");
+    expect(firstFresh).toBeGreaterThan(0);
+    expect(calls[0].authorization).toBe("Bearer expired");
+    expect(calls.slice(firstFresh).every(call => call.authorization === "Bearer fresh")).toBe(true);
+    expect(run.reports.apps?.outcome).toBe("passed");
+  });
+
   it("keeps the OAuth token on the resource that issued the challenge", async () => {
     const { calls, ...server } = fixture("resource-b-token");
     const login = vi.fn();

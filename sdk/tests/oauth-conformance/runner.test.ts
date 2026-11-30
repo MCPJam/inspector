@@ -399,12 +399,13 @@ describe("OAuthConformanceTest", () => {
     ]);
   });
 
-  it("marks PKCE and authorization steps as skipped for client_credentials", async () => {
+  it.each([false, true])("verifies a client_credentials grant on its MCP wire (negotiate modern after login: %s)", async (negotiateModern) => {
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
     const initializeRequests: Array<Record<string, any>> = [];
+    const resolveAuthenticatedVersion = jest.fn(async () => "2026-07-28" as const);
 
     const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
@@ -464,6 +465,11 @@ describe("OAuthConformanceTest", () => {
         url === serverUrl &&
         headers.get("Authorization") === "Bearer client-credentials-token"
       ) {
+        if (negotiateModern) {
+          expect(headers.get("mcp-protocol-version")).toBe("2026-07-28");
+          expect(JSON.parse(String(init?.body)).method).toBe("tools/list");
+          return jsonResponse({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
+        }
         return createMcpInitializeResponse("2024-11-05");
       }
 
@@ -480,7 +486,7 @@ describe("OAuthConformanceTest", () => {
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    });
+    }, negotiateModern ? { resolveAuthenticatedVersion } : {});
 
     const result = await test.run();
 
@@ -504,7 +510,12 @@ describe("OAuthConformanceTest", () => {
     // decide whether this server requires authorization at all. It carries the
     // same client_credentials capability as the rest, asserted below.
     expect(initializeRequests).toHaveLength(3);
-    for (const requestBody of initializeRequests) {
+    if (negotiateModern) {
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledTimes(1);
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledWith("client-credentials-token");
+      expect(initializeRequests.at(-1)?.method).toBe("tools/list");
+    }
+    for (const requestBody of negotiateModern ? initializeRequests.slice(0, -1) : initializeRequests) {
       expect(requestBody).toMatchObject({
         method: "initialize",
         params: {
