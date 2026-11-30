@@ -38,7 +38,7 @@ export function InAppBrowserSignInDialog() {
         }
       }}
     >
-      <DialogContent className="gap-5 sm:max-w-sm">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-sm">
         <DialogHeader className="items-start gap-3 text-left">
           <span className="flex size-10 items-center justify-center rounded-lg border bg-muted text-foreground">
             <Globe className="size-5" aria-hidden="true" />
