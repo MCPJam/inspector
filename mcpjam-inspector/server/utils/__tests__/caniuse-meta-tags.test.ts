@@ -37,9 +37,9 @@ describe("caniuse-meta-tags", () => {
 
   it("uses an absolute HTTPS URL for the OG/Twitter image", () => {
     const html = getCaniuseMetaTagsHtml();
-    expect(html).toContain(
-      'content="https://caniuse.dev/caniuse-og-dark-1200x630.png"'
-    );
+    const image = "https://caniuse.dev/caniuse-social-preview-1200x630.png";
+    expect(html).toContain(`property="og:image" content="${image}"`);
+    expect(html).toContain(`name="twitter:image" content="${image}"`);
   });
 
   // If client/index.html's default <title> tag is ever edited, the

@@ -153,6 +153,36 @@ describe("step-executor", () => {
     30_000,
   );
 
+  it.each(["approve", "deny"] as const)(
+    "finishes the iteration when presenting a saved %s fails",
+    async (approval) => {
+      const handlers = makeHandlers();
+      const result = await executeSteps({
+        steps: [
+          {
+            id: "decision",
+            kind: "toolCall",
+            serverName: "viewer",
+            toolName: "create_view",
+            arguments: {},
+            approval,
+          },
+          { id: "next", kind: "prompt", prompt: "Continue" },
+        ],
+        state: createStepExecutionState({
+          toolDeclarations: [{ serverKey: "viewer", name: "create_view" }],
+        }),
+        browser: makeBrowser(),
+        handlers,
+        resolveDeniedToolServer: () => "viewer",
+        onScriptedApproval: vi.fn().mockRejectedValue(new Error("Browser closed")),
+      });
+      expect(result.iterationError).toBe('Could not present the saved approval for "create_view".');
+      expect(handlers.onToolCall).not.toHaveBeenCalled();
+      expect(handlers.onPrompt).not.toHaveBeenCalled();
+    },
+  );
+
   it("fails a saved denial for an undeclared tool without invoking it", async () => {
     const handlers = makeHandlers();
     const result = await executeSteps({

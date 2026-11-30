@@ -1,4 +1,7 @@
-import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
+import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
+import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
+import type { RunAppCatalogHost } from "../run-app-catalog";
+import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { buildServerNamesById } from "../../routes/web/auth.js";
@@ -325,6 +328,7 @@ interface SessionResult {
 
 /** Pinned host runtime a synthetic session executes against. */
 export interface SyntheticHostRuntime {
+  clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
   modelDefinition: ModelDefinition;
@@ -668,8 +672,9 @@ export async function runSyntheticHostSession(
     };
   }
 
-  const presentClientDecisions =
-    !!nextPersonaClientAction && !harness && await sharedInterfaceEnabled(authHeader);
+  const sharedWorkspaceEnabled = Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
+    await sharedInterfaceEnabled(authHeader);
+  const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
   // stop signal, composed with cancel and the spend cap). `withDeadline`
@@ -1141,6 +1146,13 @@ export async function runSyntheticHostSession(
     // below — the scenario runtime config doesn't carry the flag.
     browser = await createBrowserSessionContext({
       model: String(modelDefinition.id),
+      ...(sharedWorkspaceEnabled && {
+        getWorkspacePresentation: () => projectWorkspaceTranscript(
+          lastTranscript,
+          runtime.clientWorkspaceHost?.hostContext,
+          runtime.clientWorkspaceHost,
+        ),
+      }),
       // Session simulation is the ONE surface that opts into Computer Use: its
       // agentic personas drive rendered widgets by screenshots. Evals stay
       // deterministic and never enable it.
@@ -1174,6 +1186,15 @@ export async function runSyntheticHostSession(
           }
         : {}),
     });
+    if (sharedWorkspaceEnabled) {
+      await browser.startWorkspace({
+        host: runtime.clientWorkspaceHost,
+        servers: selectedServerIds.map((id) => ({ id, name: serverNames?.[id] ?? id })),
+        discoverApps: !harness && await sharedInterfaceAppsEnabled(authHeader),
+        hasClientDecisions: presentClientDecisions,
+        signal: sessionSignal,
+      });
+    }
 
     // Harness MCP-proxy plane. A synthetic run builds an ephemeral authorized
     // manager (like `/api/web/chat-v2`), so it's a WEB-authorized plane request:
@@ -1307,8 +1328,12 @@ export async function runSyntheticHostSession(
         modelSource: turnModelSource,
         harnessSessionCommit,
       } = await withAdmissionRetry(
-        () =>
-          drainAssistantTurn({
+        () => withNativeMcpApprovalDriver(
+          harness && presentClientDecisions && clientDriver
+            ? ({ serverId, toolName, invocationId, signal, input }) =>
+                clientDriver.approve(toolName, serverId, invocationId, signal, input)
+            : undefined,
+          () => drainAssistantTurn({
             messages: messageHistory,
             modelId: String(modelDefinition.id),
             modelDefinition,
@@ -1474,6 +1499,7 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
+        ),
         admissionOptions,
       ).catch((error: unknown) => {
         if (!(error instanceof RecordedAssistantTurnError)) throw error;
