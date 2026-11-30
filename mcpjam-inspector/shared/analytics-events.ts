@@ -75,6 +75,15 @@ export const ANALYTICS_EVENTS = {
   // --- Public API agent surface (server-authoritative; no client twin) ---
   api_agent_turn_completed: { source: "server" },
   /**
+   * One Platform API request answered, hosted only
+   * (`server/utils/v1-usage-event.ts`). Route pattern, status, error code,
+   * latency, auth method and the client's declared surface and name. Never
+   * paths, bodies, query strings, error messages or raw user agents. A request
+   * with no identity (a refused credential, a public route) sends nothing, so
+   * failure rates cover authenticated callers; auth failures stay in Axiom.
+   */
+  api_v1_request_completed: { source: "server" },
+  /**
    * One agent Playground turn finished (`POST /v1/chat-sessions/messages`).
    * Outcome/count/duration only — the messages and tool payloads on that
    * route are customer conversation content and never ride an event.
@@ -539,6 +548,13 @@ export const ANALYTICS_EVENTS = {
   reconnect_server_clicked: { source: "client" },
   refresh_tools_clicked: { source: "client" },
   remove_server_clicked: { source: "client" },
+  // A hosted guest back on a new calendar day (`client/src/lib/returning-guest.ts`).
+  // visit_number, days_since_last_visit. The prompt events add prompt
+  // ("dialog"), copy_variant and page; sign-up clicks reuse
+  // `sign_up_button_clicked` with location "returning_guest_dialog".
+  returning_guest_detected: { source: "client" },
+  returning_guest_prompt_dismissed: { source: "client" },
+  returning_guest_prompt_shown: { source: "client" },
   run_all_cases_button_clicked: { source: "client" },
   run_selected_case_button_clicked: { source: "client" },
   save_api_key: { source: "client" },

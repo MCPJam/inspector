@@ -66,7 +66,11 @@
  */
 
 import { z } from "zod";
-import { predicateSchema, type Predicate } from "../predicates/types.js";
+import {
+  predicateSchema,
+  storedPredicateSchema,
+  type Predicate,
+} from "../predicates/types.js";
 
 // ── caps (relocated with the schemas that enforce them) ──────────────────────
 /** Max chars for a step's free text (`type` text, assertion text/value). */
@@ -96,6 +100,7 @@ export const MAX_PROBE_ARGS_CHARS = 100_000;
  */
 export const elementLocatorSchema = z
   .object({
+    scope: z.literal("host").optional(),
     // ARIA role + optional accessible name — getByRole(role, { name, exact }).
     // `role` is the ARIA role string ("button"); `name` is separate.
     role: z
@@ -163,6 +168,10 @@ export const toolCallStepSchema = z
     // NOT closed, and never should be: this is the tool's OWN argument object,
     // whose keys belong to the server's input schema rather than to ours.
     arguments: toolCallArgumentsSchema,
+    /** An explicit saved client decision for this call. A denial never sends it. */
+    approval: z.enum(["approve", "deny"]).optional(),
+    /** Require this many form questions, answered in the case's reply order. */
+    expectedQuestions: z.number().int().min(1).max(20).optional(),
     /** Per-call render budget override (ms); harness default applies when absent. */
     renderTimeoutMs: z
       .number()
@@ -340,10 +349,13 @@ export const assertStepSchema = z
 export type AssertStep = z.infer<typeof assertStepSchema>;
 
 // ── the union ────────────────────────────────────────────────────────────────
-export const testStepSchema = z.discriminatedUnion("kind", [
+const actionStepSchemas = [
   promptStepSchema,
   toolCallStepSchema,
   interactStepSchema,
+] as const;
+export const testStepSchema = z.discriminatedUnion("kind", [
+  ...actionStepSchemas,
   assertStepSchema,
 ]);
 export type TestStep = z.infer<typeof testStepSchema>;
@@ -351,6 +363,16 @@ export type TestStep = z.infer<typeof testStepSchema>;
 /** Max steps per case — keeps snapshotted rows bounded. */
 export const MAX_TEST_STEPS = 200;
 export const stepsSchema = z.array(testStepSchema).max(MAX_TEST_STEPS);
+/** Suite-file reads allow legacy schema roots so those assertions stay repairable. */
+export const storedStepsSchema = z.array(z.discriminatedUnion("kind", [
+  ...actionStepSchemas,
+  assertStepSchema.extend({
+    assertion: z.union([
+      widgetAssertionSchema,
+      z.intersection(storedPredicateSchema, notAWidgetAssertion),
+    ]),
+  }),
+])).max(MAX_TEST_STEPS);
 
 // ── narrowing helpers ────────────────────────────────────────────────────────
 export const isPromptStep = (s: TestStep): s is PromptStep =>

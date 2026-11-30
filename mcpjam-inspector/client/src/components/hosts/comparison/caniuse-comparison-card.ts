@@ -1,0 +1,140 @@
+import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
+import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
+import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
+import { CARD_INSET, CARD_RIGHT, prepareShareCanvas } from "./caniuse-share-canvas";
+import { isSupportField } from "./support-level";
+
+const MAX_CLIENTS = 4;
+const MAX_ROWS = 5;
+
+function scalarCell(value: unknown, field: HostConfigFieldDef) {
+  if (value === undefined || value === NOT_SUPPORTED) {
+    const status = value === undefined ? "unknown" : "unsupported";
+    return { status, label: getCaniuseSupportLabel(status, field.id) };
+  }
+  if (field.kind.kind === "style-variable" && value && typeof value === "object") {
+    const label = "same" in value
+      ? String(value.same)
+      : `Light ${"light" in value ? value.light ?? "—" : "—"}\nDark ${"dark" in value ? value.dark ?? "—" : "—"}`;
+    return { status: "value" as const, label };
+  }
+  return { status: "value" as const, label: value === "" ? '""' : String(value) };
+}
+
+function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string) {
+  const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
+    ? clients.map(({ config }) => {
+        const value = field.read(config);
+        if (value === undefined) return "unknown";
+        return value === true ? "supported" : "unsupported";
+      })
+    : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
+  return values.map((status) => ({ status, label: getCaniuseSupportLabel(status, field.id) }));
+}
+
+export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clients: readonly HostComparisonSubject[]) {
+  const rows = fields.flatMap((field) => {
+    const support = isSupportField(field);
+    const slices = field.kind.kind === "mode-set" ? field.kind.modes : [undefined];
+    return slices.map((slice) => {
+      const cells = support
+        ? supportCells(field, clients, slice)
+        : clients.map(({ config }) => scalarCell(field.read(config), field));
+      const published = cells.filter(({ status }) => status !== "unknown");
+      const known = new Set(published.map(({ label, status }) => `${status}:${label}`));
+      const difference = known.size > 1 ? 2 : known.size && published.length < cells.length ? 1 : 0;
+      const label = slice ? `${field.label} · ${slice[0].toUpperCase()}${slice.slice(1)}` : field.label;
+      return { label, support, difference, known: known.size > 0, cells };
+    });
+  });
+  const differences = rows.filter((row) => row.difference > 0);
+  return differences.length
+    ? differences.sort((a, b) => b.difference - a.difference || Number(b.support) - Number(a.support))
+    : rows.filter((row) => row.known);
+}
+
+export function measuredDifferenceOffset(line: string, peers: readonly string[]) {
+  // Keep the first difference from the closest match when the value is clipped.
+  let offset = 0;
+  for (const peer of peers) {
+    if (peer === line) continue;
+    let index = 0;
+    while (index < line.length && line[index] === peer[index]) index++;
+    offset = Math.max(offset, index);
+  }
+  return offset;
+}
+
+export async function drawCaniuseComparisonCard(
+  canvas: HTMLCanvasElement,
+  selected: readonly HostComparisonSubject[],
+  fields: readonly HostConfigFieldDef[],
+  query: string,
+  signal: AbortSignal,
+) {
+  const clients = selected.slice(0, MAX_CLIENTS);
+  const rows = comparisonImageRows(fields, clients);
+  const card = await prepareShareCanvas(canvas, clients, signal);
+  if (!card) return;
+  const { text, fit, rect, divider, clientImage } = card;
+  const muted = "--muted-foreground";
+  text("MCP capability comparison", CARD_INSET, 155, 52, 700);
+  const difference = rows.some((row) => row.difference === 2);
+  const subtitle = difference
+    ? "Where the clients differ"
+    : rows.length && clients.length > 1
+      ? rows.every((row) => row.support && !row.difference)
+        ? "Matching support across these clients"
+        : "Matching results across these clients"
+      : "Capability support";
+  text(subtitle, CARD_INSET, 193, 26, 600, "--primary");
+  // `q` comes from the URL; capping it keeps fit's per-character trim short.
+  if (query) fit(`Search: ${query.slice(0, 120)}`, 593, 193, 559, 23, 500, muted);
+  const fieldWidth = 326;
+  const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
+  const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;
+  clients.forEach((client, i) => {
+    const x = clientX(i);
+    const { family, surface, mode } = publicClientIdentity(client);
+    const name = family === "chatgpt" ? "ChatGPT" : client.hostName;
+    const label = family === "chatgpt" ? `${surface} · ${mode}` : surface;
+    clientImage(client, x, 219, 39);
+    fit(name, x + 49, 236, clientWidth - 56, 21, 700);
+    fit(label, x + 49, 260, clientWidth - 56, 18, 500, muted);
+  });
+  divider(275);
+
+  if (!rows.length) text("No published results match this comparison.", CARD_INSET, 340, 29, 600, muted);
+  rows.slice(0, MAX_ROWS).forEach((row, i) => {
+    const y = 280 + i * 50;
+    if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
+    fit(row.label, CARD_INSET + 15, y + 30, fieldWidth - 25, 23, 650);
+    const measuredLines = row.cells.filter(({ status }) => status === "value").map(({ label }) => label.split("\n", 2));
+    row.cells.forEach(({ label, status }, index) => {
+      const x = clientX(index);
+      const color = status === "supported" ? "--success"
+        : status === "partial" ? "--warning"
+          : status === "value" ? "--foreground"
+            : status === "unknown" ? muted : "--destructive";
+      const width = status === "value" ? clientWidth - 30 : Math.min(143, clientWidth - 30);
+      rect(x, y + 7, width + 20, 34, 8, "--card", "--border");
+      const lines = label.split("\n", 2);
+      lines.forEach((line, i) => {
+        const offset = status === "value"
+          ? measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []))
+          : 0;
+        const twoLines = lines.length === 2;
+        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, color, offset);
+      });
+    });
+    divider(y + 49);
+  });
+
+  const shownRows = Math.min(rows.length, MAX_ROWS);
+  const shown = [
+    selected.length > clients.length ? `${clients.length} of ${selected.length} clients` : "",
+    rows.length > shownRows ? `${shownRows} of ${rows.length} ${difference ? "differences" : "results"} shown` : "",
+  ].filter(Boolean).join(" · ");
+  text("caniuse.dev/compare", CARD_INSET, 589, 22, 650, muted);
+  if (shown) fit(shown, 325, 589, 635, 22, 500, muted);
+}

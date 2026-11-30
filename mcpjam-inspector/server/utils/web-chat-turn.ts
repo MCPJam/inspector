@@ -23,6 +23,7 @@ import {
 import { modelWorkloadFor } from "./model-workload.js";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { ResumeExecutionTarget } from "@/shared/execution-target";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { MintedPageToolRecord } from "@/shared/declared-tools";
 import { withoutLegacyWebmcpVerbs } from "./built-in-tools/browser.js";
 import { withoutServerVerifiedApprovalTools } from "./built-in-tools/mcpjam.js";
@@ -161,6 +162,7 @@ import {
 } from "@/shared/scope-step-up";
 import type { ChatMultiModelColumn, ChatRewind } from "@/shared/chat-v2";
 import { buildServerNamesById } from "./../routes/web/auth.js";
+import { withoutLegacyServerInstructions } from "../services/environments/turn-instructions.js";
 import type { CustomProviderConfig } from "./chat-helpers.js";
 import { getSpendClientIp } from "./client-ip.js";
 import { convertToMcpjamModelMessages } from "./mcp-tool-result-model-output.js";
@@ -430,6 +432,12 @@ export interface WebChatTurnPersistContext {
    * last steps used.
    */
   pageToolsAtTurn?: () => MintedPageToolRecord[] | undefined;
+  /**
+   * The MCP event that started this turn, already checked at the route
+   * boundary (`eventAtTurnFromBody`). Written on the turn trace and echoed on
+   * the live `turn_start`; like `turnProvenance`, it never reaches the model.
+   */
+  eventAtTurn?: EventAtTurn;
 }
 
 /**
@@ -852,7 +860,7 @@ export async function streamChatTurn(
   // Convert UI messages to ModelMessage[] up front so prepareChatV2 can
   // replay prior `load_mcp_tools` calls into discovery state.
   let modelMessages = await convertToMcpjamModelMessages(
-    uiMessagesForTurn as never,
+    withoutLegacyServerInstructions(uiMessagesForTurn) as never,
     {
       modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
       // Browser-sent history can replay already-resolved media, but must not
@@ -867,12 +875,18 @@ export async function streamChatTurn(
     prepare.pluginContext,
   );
 
+  // Hosted servers are keyed by document ids; the model reads the names.
+  const serverNames = buildServerNamesById(
+    persist.selectedServerIds,
+    persist.selectedServerNames,
+  );
   let prepared;
   try {
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
       selectedServers: prepare.selectedServerIds,
+      ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,
       modelDefinition: prepare.modelDefinition,
       systemPrompt: prepare.systemPrompt,
@@ -946,6 +960,7 @@ export async function streamChatTurn(
   const {
     allTools: preparedTools,
     enhancedSystemPrompt,
+    serverInstructions,
     resolvedTemperature,
     scrubMessages,
     progressivePlan,
@@ -1508,12 +1523,19 @@ export async function streamChatTurn(
             ),
             // The verified copy when there is one: it is the same list, with a
             // system message now a user message, so user ordinals line up.
-            (provenanceReport && persist.originalMessages === prepare.uiMessages
-              ? provenanceReport.messages
-              : persist.originalMessages) as unknown[],
+            // Without the old instruction messages, as the history above is:
+            // both are paired by user-message position.
+            withoutLegacyServerInstructions(
+              (provenanceReport &&
+              persist.originalMessages === prepare.uiMessages
+                ? provenanceReport.messages
+                : persist.originalMessages) as unknown[],
+            ),
             { authenticatedUserId: persist.authenticatedUserId },
           ),
-          persist.originalMessages as unknown[],
+          withoutLegacyServerInstructions(
+            persist.originalMessages as unknown[],
+          ),
         ),
         startedAt: sessionStartedAt,
         lastActivityAt: Date.now(),
@@ -1598,6 +1620,7 @@ export async function streamChatTurn(
             // no page tools" is a different fact from "we do not know", and the
             // pane says something different about each.
             ...(pageToolsAtTurn ? { pageToolsAtTurn } : {}),
+            ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
           };
         })(),
         ...(persist.expectedVersion !== undefined
@@ -1684,6 +1707,7 @@ export async function streamChatTurn(
       shouldPauseAfterStep: () => suspendedScopeStepUpToolCallIds.size > 0,
       suspendedToolCallIds: () => suspendedScopeStepUpToolCallIds,
       onStreamComplete: cleanupStream,
+      ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
       onStreamWriterReady: (writer) => {
         scopeChallengeWriter = writer;
         emitTurnNotices(writer);
@@ -1828,6 +1852,7 @@ export async function streamChatTurn(
         requireToolApproval: persist.requireToolApproval,
         onConversationComplete,
         onStreamComplete: cleanupStream,
+        ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
         onStreamWriterReady: (writer) => {
           scopeChallengeWriter = writer;
           emitSandboxNotices(
@@ -1869,6 +1894,7 @@ export async function streamChatTurn(
       sourceType: persist.sourceType,
       messages: scrubbedMessages,
       systemPrompt: effectiveEnhancedSystemPrompt,
+      serverInstructions,
       temperature: resolvedTemperature,
       ...(prepare.reasoningEffort !== undefined
         ? { reasoningEffort: prepare.reasoningEffort }
@@ -1894,6 +1920,7 @@ export async function streamChatTurn(
       ...(refreshTools ? { refreshTools } : {}),
       onConversationComplete,
       onStreamComplete: cleanupStream,
+      ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
       onStreamWriterReady: (writer) => {
         scopeChallengeWriter = writer;
         emitSandboxNotices(
@@ -1981,6 +2008,7 @@ export async function streamChatTurn(
     ...(persist.hostId ? { hostId: persist.hostId } : {}),
     sourceType: persist.sourceType,
     systemPrompt: executionSystemPrompt,
+    serverInstructions,
     temperature: resolvedTemperature,
     // Hosted `/stream`: the top-level body field. Harness: the typed field its
     // adapter's declared efforts gate (refused, never dropped).
@@ -2112,6 +2140,7 @@ export async function streamChatTurn(
       stopCrossInstanceRpcLogPoll = undefined;
       await cleanupStream();
     },
+    ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
     onStreamWriterReady: (writer) => {
       scopeChallengeWriter = writer;
       emitSandboxNotices(

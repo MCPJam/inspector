@@ -855,6 +855,11 @@ export function buildSuiteFileFromPlatform(
             },
           }
         : {}),
+      ...(detail.settings.codeEvaluators?.length
+        ? { codeEvaluators: detail.settings.codeEvaluators }
+        : {}),
+      ...(detail.settings.scripts ? { scripts: detail.settings.scripts } : {}),
+      ...(detail.settings.grading ? { grading: detail.settings.grading } : {}),
       model: suiteModel,
       ...(hoistedProvider === undefined ? {} : { provider: hoistedProvider }),
       ...(executionConfig.systemPrompt === undefined
@@ -916,6 +921,11 @@ export function buildSuiteFileFromPlatform(
             suppressedSuiteStandardCheckIds:
               evalCase.suppressedSuiteStandardCheckIds,
           }
+        : {}),
+      // Exporting without them would hand back a file whose re-sync clears
+      // the hosted replies.
+      ...(evalCase.inputAnswers?.length
+        ? { inputAnswers: evalCase.inputAnswers }
         : {}),
     })),
   };
