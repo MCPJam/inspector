@@ -60,6 +60,8 @@ function setup(
     receipts?: readonly unknown[];
     turns?: readonly unknown[];
     appRecording?: unknown;
+    /** Messages per page of the session read; all of them when left out. */
+    pageSize?: number;
   } = {}
 ) {
   // The first prompt, as another session might have typed it.
@@ -95,6 +97,13 @@ function setup(
         }),
       });
     }
+    // The route's window starts AT `afterMessageIndex`.
+    const after = Number(url.searchParams.get("afterMessageIndex") ?? 0);
+    const page = transcript.slice(
+      after,
+      after + (recorded.pageSize ?? transcript.length)
+    );
+    const next = after + page.length;
     return Response.json({
       sessionId: "session-1",
       projectId: "project-1",
@@ -106,7 +115,8 @@ function setup(
       toolMode: null,
       environmentId: null,
       messageCount: transcript.length,
-      messages: transcript,
+      messages: page,
+      ...(next < transcript.length && { nextMessageIndex: next }),
     });
   });
   return {
@@ -266,6 +276,90 @@ describe("propose_eval_case", () => {
       { server: "flights", tool: "book_flight", action: "approve", times: 1 },
     ]);
     expect(proposed.notes).toEqual([]);
+  });
+
+  it("reads each message of a paged transcript once", async () => {
+    const { client, requests } = setup(undefined, { pageSize: 2 });
+    const result = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
+    expect(result.case.steps.filter((step) => step.kind === "prompt")).toEqual([
+      {
+        id: "prompt-1",
+        kind: "prompt",
+        prompt: "Book me a flight to Lima",
+        recordedToolCalls: [
+          {
+            serverName: "flights",
+            toolName: "book_flight",
+            arguments: { city: "Lima" },
+          },
+        ],
+      },
+    ]);
+    const windows = requests.mock.calls
+      .map(([target]) => new URL(String(target)))
+      .filter((url) => url.pathname.endsWith("/chat-sessions/session-1"))
+      .map((url) => url.searchParams.get("afterMessageIndex"));
+    expect(windows).toEqual([null, "2"]);
+  });
+
+  it("says when the transcript was too long to read to its end", async () => {
+    const transcript = [
+      ...messages,
+      ...Array.from({ length: 20 }, (_, n) => ({
+        index: messages.length + n,
+        role: "assistant",
+        content: [{ type: "text", text: `Reply ${n}` }],
+      })),
+    ];
+    const { client } = setup(undefined, { transcript, pageSize: 1 });
+    const result = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
+    expect(result.notes).toContain(
+      "Only the first 20 of 23 messages were read, so later prompts are left out of this case."
+    );
+  });
+
+  it("leaves a call nothing names without a server, even when the other calls used one", async () => {
+    const { client } = setup(undefined, {
+      transcript: [
+        ...messages.slice(0, 2),
+        {
+          index: 2,
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-plan",
+              toolName: "plan_trip",
+              input: {},
+            },
+          ],
+        },
+      ],
+      receipts: [],
+    });
+    const result = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
+    expect(result.case.steps[0]).toMatchObject({
+      recordedToolCalls: [
+        {
+          serverName: "flights",
+          toolName: "book_flight",
+          arguments: { city: "Lima" },
+        },
+      ],
+    });
+    expect(result.notes).toEqual([
+      "The server behind the plan_trip call isn't recorded, so a frozen run can't replay it.",
+      "Servers were read from the last 2 of 3 turns. Name the server of any earlier call before running the case frozen.",
+    ]);
   });
 
   it.each([

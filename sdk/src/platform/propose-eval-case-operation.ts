@@ -52,11 +52,12 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
     const projectId = input.project
       ? (await resolveProjectOrThrow(context, input.project)).project.id
       : undefined;
-    const messages = await readMessages(context, input.session, projectId);
+    const transcript = await readMessages(context, input.session, projectId);
+    const { messages } = transcript;
     const trace = await readTrace(context, input.session, projectId);
     const sessionProjectId = trace.projectId ?? projectId ?? null;
     const serverNames = sessionProjectId ? await readServerNames(context, sessionProjectId) : new Map<string, string>();
-    const { toolCallServers, servers, unnamedCalls } = callServers(
+    const { toolCallServers, unnamedCalls } = callServers(
       trace,
       messages,
       serverNames
@@ -66,8 +67,10 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       messages,
       receipts: trace.clientActions ?? [],
       interactions: interactionsFrom(trace),
+      // No sole server: the reads don't say which servers the session could
+      // reach, and the servers its named calls used don't prove a call that
+      // names none went to one of them.
       toolCallServers,
-      ...(servers.size === 1 && { soleServer: [...servers][0] }),
       ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
     });
     if (!input.title) {
@@ -83,6 +86,12 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
         `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`
       );
     }
+    if (transcript.unread) {
+      const of = transcript.total === null ? "" : ` of ${transcript.total}`;
+      compiled.notes.push(
+        `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`
+      );
+    }
     return { sessionId: trace.sessionId, projectId: sessionProjectId, ...compiled };
   },
 };
@@ -91,19 +100,29 @@ async function readMessages(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined
-): Promise<SessionCaseMessage[]> {
+): Promise<{
+  messages: SessionCaseMessage[];
+  /** True when the page limit stopped the read before the transcript's end. */
+  unread: boolean;
+  total: number | null;
+}> {
   const messages: SessionCaseMessage[] = [];
   let afterMessageIndex: number | undefined;
+  let total: number | null = null;
   for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
     const detail = await context.client.getChatSession(
       { sessionId, projectId, ...(afterMessageIndex !== undefined && { afterMessageIndex }) },
       { signal: context.signal }
     );
     messages.push(...detail.messages.map(({ role, content }) => ({ role, content })));
-    if (detail.nextMessageIndex === undefined) break;
-    afterMessageIndex = detail.nextMessageIndex - 1;
+    total = detail.messageCount;
+    if (detail.nextMessageIndex === undefined) {
+      return { messages, unread: false, total };
+    }
+    // The route's window starts AT this index: it is the first unread message.
+    afterMessageIndex = detail.nextMessageIndex;
   }
-  return messages;
+  return { messages, unread: true, total };
 }
 
 /** The latest turns' spans, with the session's receipts and app recording. */
@@ -124,11 +143,11 @@ async function readServerNames(context: PlatformOperationContext, projectId: str
 }
 
 /**
- * The server each tool call went to, by name, the set of servers the session
- * used, and how many of the transcript's calls nothing names. A span names a
- * call's server, but a call that ran once the person approved it has none, so
- * the transcript's own record of the call, the app it opened and the person's
- * receipt for it name the server too. Earlier sources win.
+ * The server each tool call went to, by name, and how many of the
+ * transcript's calls nothing names. A span names a call's server, but a call
+ * that ran once the person approved it has none, so the transcript's own
+ * record of the call, the app it opened and the person's receipt for it name
+ * the server too. Earlier sources win.
  */
 function callServers(
   trace: PlatformChatSessionTrace,
@@ -182,7 +201,6 @@ function callServers(
     name(receipt.invocationId, receipt.serverName);
   return {
     toolCallServers: Object.fromEntries(byCall),
-    servers: new Set(byCall.values()),
     unnamedCalls: [...calls].filter((id) => !byCall.has(id)).length,
   };
 }
