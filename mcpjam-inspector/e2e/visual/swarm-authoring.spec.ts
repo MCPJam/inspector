@@ -21,6 +21,7 @@ for (const theme of ["light", "dark"] as const) {
             "personas:listPersonas": [],
             "journeyRuns:getSwarmOverview": {
               runs: [],
+              swarmRuns: [],
               runsConsidered: 0,
               goalCompletion: {
                 gradedCount: 0,

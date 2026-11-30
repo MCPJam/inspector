@@ -107,8 +107,6 @@ class Driver:
         self._release_queue: list[str] = []
         self._release_scheduled = False
 
-    # ------------------------------------------------------------------ setup
-
     @classmethod
     async def start(cls, **kwargs: Any) -> Driver:
         driver = cls(**kwargs)
@@ -158,8 +156,6 @@ class Driver:
             _START_TIMEOUT,
         )
 
-    # ------------------------------------------------------------------ calls
-
     def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""
         return asyncio.run_coroutine_threadsafe(coroutine, self._loop)
@@ -208,19 +204,8 @@ class Driver:
         )
         return await asyncio.wrap_future(future)
 
-    def call_sync(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
-        """Calls a driver method from a thread with no running event loop."""
-        for check in preflight_checks:
-            check()
-        future = asyncio.run_coroutine_threadsafe(
-            self._request(method, params, Origin(None), self._timeout(timeout)), self._loop
-        )
-        return future.result()
-
     def _timeout(self, timeout: float | None | object) -> float | None:
-        if timeout is ...:
-            return self.call_timeout
-        return timeout if isinstance(timeout, (int, float)) or timeout is None else self.call_timeout
+        return timeout if timeout is None or isinstance(timeout, (int, float)) else self.call_timeout
 
     async def _request(self, method: str, params: dict[str, Any], origin: Origin, timeout: float | None) -> Any:
         if self._exit is not None:
@@ -248,8 +233,6 @@ class Driver:
     def _keep(self, task: asyncio.Task[None]) -> None:
         self._background.add(task)
         task.add_done_callback(self._background.discard)
-
-    # ---------------------------------------------------------------- handles
 
     def retain(self, handle: str) -> None:
         with self._refs_lock:
@@ -286,8 +269,6 @@ class Driver:
             return  # The driver is gone, and its handles with it.
         except DriverError as error:
             _log.warning("Couldn't release %d driver handles: %s", len(handles), error)
-
-    # ---------------------------------------------------------------- readers
 
     async def _read_stdout(self) -> None:
         assert self._process is not None and self._process.stdout is not None
@@ -392,8 +373,6 @@ class Driver:
         if callable(value):
             return self.callbacks.register(value)
         return value
-
-    # ---------------------------------------------------------------- closing
 
     def stderr_tail(self) -> str:
         """The last stderr output, redacted. A cut first line goes too: redaction
