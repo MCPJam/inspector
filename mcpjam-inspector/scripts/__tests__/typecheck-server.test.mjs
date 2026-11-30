@@ -4,8 +4,6 @@ import {
   compare,
   countErrors,
   globalErrors,
-  TSC_HEAP_MB,
-  tscArgs,
   unusableResult,
 } from "../typecheck-server.mjs";
 
@@ -112,20 +110,5 @@ test("project-level errors are reported, not read as zero file errors", () => {
   assert.deepEqual(globalErrors(OUTPUT), []);
   assert.deepEqual(globalErrors(output.replaceAll("\n", "\r\n")), [
     "error TS5058: The specified path does not exist: 'nope.json'.",
-  ]);
-});
-
-test("tsc runs with a heap above node's default so a large server project finishes", () => {
-  const args = tscArgs("/x/typescript/bin/tsc");
-  assert.equal(args[0], `--max-old-space-size=${TSC_HEAP_MB}`);
-  assert.ok(TSC_HEAP_MB > 4096);
-  // Node flags come before the script path; tsc's own arguments after it.
-  assert.equal(args[1], "/x/typescript/bin/tsc");
-  assert.deepEqual(args.slice(2), [
-    "--noEmit",
-    "--pretty",
-    "false",
-    "-p",
-    "server/tsconfig.json",
   ]);
 });

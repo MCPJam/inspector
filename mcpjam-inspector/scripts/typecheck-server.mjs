@@ -114,27 +114,6 @@ function writeTelemetryCatalogs() {
 }
 
 /**
- * Heap for the server `tsc`, in MB. The server project holds about 4.5 GB when
- * it finishes, which is past node's default old-space limit of about 4 GB, so
- * tsc died with "heap out of memory" and no diagnostics. The other heavy
- * scripts in package.json pass 6144 for the same reason.
- */
-export const TSC_HEAP_MB = 6144;
-
-/** The node arguments that run `tsc` over the server project. */
-export function tscArgs(tscPath) {
-  return [
-    `--max-old-space-size=${TSC_HEAP_MB}`,
-    tscPath,
-    "--noEmit",
-    "--pretty",
-    "false",
-    "-p",
-    "server/tsconfig.json",
-  ];
-}
-
-/**
  * Runs tsc's JS entry with this Node rather than through `npx`: on Windows
  * `npx` is a `.cmd` shim that cannot be spawned without a shell. Resolved from
  * the inspector package, as `npx tsc` would.
@@ -143,11 +122,22 @@ function runTsc() {
   const tsc = createRequire(join(INSPECTOR, "package.json")).resolve(
     "typescript/bin/tsc",
   );
-  const result = spawnSync(process.execPath, tscArgs(tsc), {
-    cwd: INSPECTOR,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  // The server program outgrew Node's default ~4 GB heap on 16 GB CI runners
+  // (tsc aborts "heap out of memory"); 8 GB still fits beside the rest of the
+  // job.
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--max-old-space-size=8192",
+      tsc,
+      "--noEmit",
+      "--pretty",
+      "false",
+      "-p",
+      "server/tsconfig.json",
+    ],
+    { cwd: INSPECTOR, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
   if (result.error) throw result.error;
   // tsc exits non-zero whenever it reports errors; the output is the result.
   return {
