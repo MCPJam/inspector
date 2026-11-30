@@ -211,4 +211,18 @@ describe("a turn nobody can answer", () => {
     expect(decides.execute).not.toHaveBeenCalled();
     expect(tools.reads).toBe(reads);
   });
+
+  it("runs a gated host tool only when its execution is authorized", async () => {
+    const execute = vi.fn(async (_input: unknown, _options: unknown) => "wrote");
+    const authorize = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const tools = withDeniedGatedHostTools({ write: { needsApproval: true, execute } }, authorize);
+    const input = { count: 1 };
+    const options = { toolCallId: "call", messages: [] };
+    await expect(tools.write.execute(input, options)).resolves.toEqual({
+      error: "approval-denied (synthetic session)",
+    });
+    expect(execute).not.toHaveBeenCalled();
+    await expect(tools.write.execute(input, options)).resolves.toBe("wrote");
+    expect(execute).toHaveBeenCalledExactlyOnceWith(input, options);
+  });
 });

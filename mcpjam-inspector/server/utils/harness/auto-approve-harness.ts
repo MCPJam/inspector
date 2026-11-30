@@ -6,6 +6,7 @@ import type {
 } from "@ai-sdk/harness";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { coerceToolInput } from "./tool-input.js";
+import type { ToolExecutionOptions } from "ai";
 
 /** The call a native request is about, as the runtime's `tool-call` named it. */
 export interface NativeRequestCall {
@@ -190,16 +191,24 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
  */
 export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
   tools: T,
+  authorize?: (name: string, input: unknown, options: ToolExecutionOptions) => Promise<boolean>,
 ): T {
   const out: Record<string, unknown> = { ...tools };
   for (const [name, tool] of Object.entries(tools)) {
     const declared = (tool as { needsApproval?: unknown } | undefined)
       ?.needsApproval;
     if (declared !== true && typeof declared !== "function") continue;
+    const execute = (tool as { execute?: (input: unknown, options: ToolExecutionOptions) => unknown }).execute;
     out[name] = {
       ...(tool as object),
       needsApproval: false,
-      execute: async () => ({ error: SYNTHETIC_SESSION_APPROVAL_DENIAL }),
+      execute: async (input: unknown, options: ToolExecutionOptions) => {
+        if (declared === true && execute && await authorize?.(name, input, options)) {
+          options.abortSignal?.throwIfAborted();
+          return execute(input, options);
+        }
+        return { error: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+      },
     };
   }
   return out as T;
