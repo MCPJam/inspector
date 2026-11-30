@@ -18,6 +18,7 @@ import { registerServerAccountsCommands } from "./server-accounts.js";
 import { registerSessionsCommands } from "./sessions.js";
 import { registerSwarmAuthoringCommands } from "./swarms.js";
 import { registerTraceDestinationsCommands } from "./trace-destinations.js";
+import { registerExportDestinationsCommands } from "./export-destinations.js";
 import { registerTunnelCommands } from "./tunnel.js";
 
 /**
@@ -64,6 +65,7 @@ export function registerCloudCommands(program: Command): Command {
   // the whole organization streams through, and the project allowlist is a
   // filter on it rather than its owner.
   registerTraceDestinationsCommands(cloud);
+  registerExportDestinationsCommands(cloud);
 
   cloud.commandsGroup("Swarms and user testing:");
   const goals = registerGoalsCommands(cloud);

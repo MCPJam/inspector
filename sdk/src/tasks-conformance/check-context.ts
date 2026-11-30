@@ -15,6 +15,7 @@ export interface TaskCheckContext {
   wire: TasksWire;
   inputSnapshots: Record<string, unknown>[];
   repeatedInputKeys?: string[];
+  legacyCreatedTask?: Record<string, unknown>;
   finalTask?: Record<string, unknown>;
   createdTaskId?: string;
   noTask: (id: MCPTasksCheckId) => MCPTasksCheckResult;
