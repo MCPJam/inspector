@@ -60,9 +60,12 @@ import {
   HandoffCallError,
   isTransientCallFailure,
   isUsedLinkError,
+  readRegistrationRefusal,
   type HandoffState,
+  type RegistrationRefusalDetails,
 } from "./handoff-api";
 import { Shell, Spinner } from "./HandoffShell";
+import { RegistrationRefused } from "./RegistrationRefused";
 
 /** Slow enough to be polite to a shared backend, fast enough that a discovery
  * finishing feels immediate. Only ever runs while a step belongs to someone
@@ -82,6 +85,10 @@ export function ServerConnectionHandoff() {
   const [usedLink, setUsedLink] = useState(false);
   const [refusal, setRefusal] = useState<ClaimRefusalDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when the target refused client registration: permanent, so it
+  // replaces the Authorize button rather than sitting above it.
+  const [registrationRefusal, setRegistrationRefusal] =
+    useState<RegistrationRefusalDetails | null>(null);
   // A completion that failed, kept for an in-page retry. The authorization
   // answer lives in memory only (`oauth-callback-inbox.ts`), so a reload
   // cannot retry it; this button can.
@@ -381,7 +388,9 @@ export function ServerConnectionHandoff() {
         rememberPendingAuthorization(state.requestId, authorizationUrl);
       window.location.assign(authorizationUrl);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const refusal = readRegistrationRefusal(cause);
+      if (refusal) setRegistrationRefusal(refusal);
+      else setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);
     }
   }, [state]);
@@ -589,7 +598,11 @@ export function ServerConnectionHandoff() {
         </div>
       )}
 
-      {state.status === "awaiting_authorization" && (
+      {state.status === "awaiting_authorization" && registrationRefusal && (
+        <RegistrationRefused refusal={registrationRefusal} />
+      )}
+
+      {state.status === "awaiting_authorization" && !registrationRefusal && (
         <div className="space-y-3">
           <p className="text-sm">
             This server needs your permission before MCPJam can use it. You will

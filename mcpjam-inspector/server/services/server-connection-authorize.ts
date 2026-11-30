@@ -33,6 +33,11 @@ import {
 import { isLoopbackOAuthUrl } from "@mcpjam/sdk/oauth/node";
 import { createPinnedFetch } from "../utils/pinned-fetch.js";
 import { BlockedEgressTargetError } from "../utils/hosted-egress-guard.js";
+import {
+  readRegistrationRefusal,
+  registrationRefusalMessage,
+  type RegistrationRefusal,
+} from "./server-connection-registration-refusal.js";
 
 /** One authorization attempt costs at most this long end to end. Discovery and
  * registration are separate requests against a third party, and a target that
@@ -48,7 +53,10 @@ export class AuthorizationPrepareError extends Error {
       | "NO_AUTHORIZATION_SERVER"
       | "UNTRUSTWORTHY_METADATA"
       | "REGISTRATION_FAILED"
-      | "UNREACHABLE"
+      | "REGISTRATION_REFUSED"
+      | "UNREACHABLE",
+    /** Set with `REGISTRATION_REFUSED`: the server's own error, for the page. */
+    readonly refusal?: RegistrationRefusal
   ) {
     super(message);
     this.name = "AuthorizationPrepareError";
@@ -366,6 +374,17 @@ async function prepare(
 
   let clientId: string;
   let clientSecret: string | undefined;
+  // The SDK drops the status of a failed registration, and the status is half
+  // of telling a refusal from an outage (see `readRegistrationRefusal`).
+  let registrationStatus: number | undefined;
+  const recordingFetch = async (
+    request: URL | RequestInfo,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const response = await fetchFn(request, init);
+    registrationStatus = response.status;
+    return response;
+  };
   try {
     const registered = await registerClient(info.authorizationServerUrl, {
       metadata,
@@ -378,13 +397,21 @@ async function prepare(
         response_types: ["code"],
         ...(authMethod ? { token_endpoint_auth_method: authMethod } : {}),
       },
-      fetchFn,
+      fetchFn: recordingFetch,
     });
     clientId = registered.client_id;
     clientSecret = registered.client_secret;
   } catch (error) {
     if (error instanceof BlockedEgressTargetError) {
       throw new AuthorizationPrepareError(error.message, "URL_NOT_ALLOWED");
+    }
+    const refusal = readRegistrationRefusal(error, registrationStatus);
+    if (refusal) {
+      throw new AuthorizationPrepareError(
+        registrationRefusalMessage(refusal),
+        "REGISTRATION_REFUSED",
+        refusal
+      );
     }
     throw new AuthorizationPrepareError(
       `That server's authorization endpoint refused a client registration${

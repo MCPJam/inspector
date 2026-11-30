@@ -155,6 +155,13 @@ export const ErrorCode = {
   // "stdio_command_approval_required"` to open the approval dialog, then
   // retries.
   STDIO_COMMAND_APPROVAL_REQUIRED: "STDIO_COMMAND_APPROVAL_REQUIRED",
+  // The target's authorization server refused dynamic client registration
+  // with an RFC 7591 error (Dropbox's `registration_not_supported` for a
+  // non-loopback redirect, `invalid_redirect_uri`, ...). 424 from the
+  // server-connection handoff: the request was fine, the dependency said no,
+  // and a retry gets the same answer. `details` carries the server's `error`
+  // and `errorDescription` for the page.
+  OAUTH_REGISTRATION_REFUSED: "OAUTH_REGISTRATION_REFUSED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
