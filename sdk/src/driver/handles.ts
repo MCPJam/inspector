@@ -35,15 +35,7 @@ export class HandleTable {
     return entry.value as T;
   }
 
-  kindOf(id: string): string | undefined {
-    return this.entries.get(id)?.kind;
-  }
-
   release(id: string): boolean {
     return this.entries.delete(id);
-  }
-
-  get size(): number {
-    return this.entries.size;
   }
 }
