@@ -14,6 +14,7 @@ import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import {
   clearUpgradeReturnTicket,
   readUpgradeReturnTicket,
+  type UpgradeReturnTicket,
   saveUpgradeReturnTicket,
 } from "./upgrade-storage";
 import {
@@ -78,7 +79,11 @@ export function UpgradePage() {
     isLoadingOrganizations ||
     sortedOrganizations.some((org) => org._id === organizationId);
   // `done=1` only counts when this tab started the payment for this org/plan.
-  const stored = returned ? readUpgradeReturnTicket() : null;
+  // Kept after the success view clears storage, so later renders stay on it.
+  const [spentTicket, setSpentTicket] = useState<UpgradeReturnTicket | null>(
+    null,
+  );
+  const stored = returned ? (readUpgradeReturnTicket() ?? spentTicket) : null;
   const ticket =
     stored && stored.organizationId === organizationId && stored.tier === tier
       ? stored
@@ -261,6 +266,7 @@ export function UpgradePage() {
             <TrackImpression
               onShow={() => {
                 completedRef.current = true;
+                setSpentTicket(ticket);
                 clearUpgradeReturnTicket();
                 track("upgrade_completed");
               }}

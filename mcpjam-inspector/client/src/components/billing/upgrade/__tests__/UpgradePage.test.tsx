@@ -210,6 +210,16 @@ describe("UpgradePage", () => {
       "upgrade_completed",
       expect.anything(),
     );
+
+    // Showing success spends the stored ticket; later renders keep the view.
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/upgrade?plan=pro&interval=annual&done=1"]}
+      >
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("You're on Pro")).toBeInTheDocument();
   });
 
   it("explains when the plan can't be bought self-serve", () => {
