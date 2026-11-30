@@ -44,6 +44,7 @@ import { EVAL_WARN_BADGE_STRONG_CLASS } from "./constants";
 import { ArtifactImage } from "@/components/ui/artifact-image";
 import {
   StepPromptEvidence,
+  StepAssertionEvidence,
   StepToolEvidence,
 } from "./step-evidence-content";
 
@@ -219,6 +220,19 @@ function describeAssert(
   return p.toolName ? `${p.type}: ${p.toolName}` : p.type;
 }
 
+function inlineStepTitle(step: TestStep, presentation: StepPresentation): string {
+  if (isPromptStep(step)) return "Prompt";
+  if (isToolCallStep(step)) return step.toolName;
+  if (
+    isAssertStep(step) &&
+    !isWidgetAssertion(step.assertion) &&
+    step.assertion.type === "toolCalledWith"
+  ) {
+    return "Exact argument match";
+  }
+  return stepSummary(step, presentation);
+}
+
 export function StepReplayView({
   steps,
   renderObservations = [],
@@ -327,6 +341,10 @@ export function StepReplayView({
           warned={warned}
         />
       ) : null}
+      <div
+        className={cn(inlineInspector ? "flex flex-col gap-[6px] pl-5" : "contents")}
+        data-testid={inlineInspector ? "step-replay-timeline" : undefined}
+      >
       {steps.map((step, i) => {
         const meta = KIND_META[step.kind];
         const status = resolveStatus(
@@ -352,7 +370,7 @@ export function StepReplayView({
           selectedStepId === step.id || hoveredStepId === step.id;
         const expanded = inlineInspector && expandedStepId === step.id;
         const artifacts = obs.length > 0 || ints.length > 0 ? (
-          <div className="flex flex-col gap-2 px-3 pb-3">
+          <div className={cn("flex flex-col gap-2", !inlineInspector && "px-3 pb-3")}>
             {isPromptStep(step) ? (
               groupArtifactsByToolCall(obs, ints).map((g) => (
                 <ToolCallArtifactGroup key={g.toolCallId} group={g} />
@@ -375,21 +393,28 @@ export function StepReplayView({
             )}
           </div>
         ) : null;
-        return (
-          <div
-            key={step.id}
-            data-testid="step-replay-row"
-            data-step-id={step.id}
-            onMouseEnter={() => onHoverStep?.(step.id)}
-            onMouseLeave={() => onHoverStep?.(null)}
-            onClick={inlineInspector ? undefined : () => onSelectStep?.(step.id)}
-            className={cn(
-              "rounded-lg border bg-background/40 transition-colors",
-              active ? "border-primary/50 bg-primary/5" : "border-border/50",
-              onSelectStep && "cursor-pointer"
-            )}
-          >
-            {inlineInspector ? (
+        if (inlineInspector) {
+          const inlineStatusLabel = tone === "ok"
+            ? isAssertStep(step) ? "Passed" : "Completed"
+            : tone === "skipped" ? "Not reached"
+              : tone === "unknown" ? "Unavailable"
+                : sMeta.label;
+          return (
+            <div
+              key={step.id}
+              data-testid="step-replay-row"
+              data-step-id={step.id}
+              onMouseEnter={() => onHoverStep?.(step.id)}
+              onMouseLeave={() => onHoverStep?.(null)}
+              className={cn(
+                "relative min-w-0 rounded-md border transition-colors",
+                active ? "border-border bg-muted/40" : "border-border/40 bg-background/40",
+              )}
+            >
+              {i < steps.length - 1 ? (
+                <span aria-hidden="true" className="pointer-events-none absolute -left-3 top-[19px] bottom-[-25px] w-px bg-border/60" />
+              ) : null}
+              <span aria-hidden="true" className="absolute -left-4 top-[15px] h-2 w-2 rounded-full border border-muted-foreground/50 bg-background" />
               <button
                 type="button"
                 aria-label={`${expanded ? "Collapse" : "Expand"} evidence for step ${i + 1}`}
@@ -399,136 +424,98 @@ export function StepReplayView({
                   setExpandedStepId(expanded ? null : step.id);
                   onSelectStep?.(step.id);
                 }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-[39px] w-full items-center gap-2 px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-              <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">
-                {i + 1}
-              </span>
-              <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
-              <span className="shrink-0 text-xs font-medium text-foreground">
-                {meta.label}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                {stepSummary(step, presentation)}
-              </span>
-              {tone !== "unknown" ? (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center gap-1 text-[11px]",
-                    sMeta.cls
-                  )}
-                  title={statusLabel}
-                >
-                  <sMeta.Icon className="h-3.5 w-3.5" />
-                </span>
-              ) : (
-                <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />
-              )}
-              <ChevronDown
-                className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
-                aria-hidden
-              />
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 px-3 py-2">
                 <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                 <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
-                <span className="shrink-0 text-xs font-medium text-foreground">{meta.label}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{stepSummary(step, presentation)}</span>
-                {tone !== "unknown" ? (
-                <span className={cn("flex shrink-0 items-center gap-1 text-[11px]", sMeta.cls)} title={statusLabel}>
-                    <sMeta.Icon className="h-3.5 w-3.5" />
-                  </span>
-                ) : <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />}
-              </div>
-            )}
-
-            {presentation === "scorecard" && isAdvisoryAssert(step) ? (
-              <div className="px-3 pb-1 pl-9">
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                  {inlineStepTitle(step, presentation)}
+                </span>
                 <span
                   className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-semibold",
-                    EVAL_WARN_BADGE_STRONG_CLASS,
+                    "flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium",
+                    tone === "fail" ? "border-destructive/40 text-destructive"
+                      : tone === "ok" ? "border-success/40 text-success"
+                        : "border-border/50 text-muted-foreground",
                   )}
+                  title={inlineStatusLabel}
                 >
-                  Advisory
+                  <sMeta.Icon className="h-3 w-3" />
+                  {inlineStatusLabel}
                 </span>
-              </div>
-            ) : null}
-
-            {/*
-              Why a failed step said nothing until now: `parseStepStatusById`
-              keeps only `{stepId → status}` and drops the runner's own reason,
-              so a red mark was the whole message. `assembleStepResults` has
-              carried it all along.
-            */}
-            {!inlineInspector && presentation === "scorecard" &&
-            (tone === "fail" || tone === "skipped") &&
-            reasonByStep.get(step.id) ? (
-              <p
-                data-testid="step-replay-reason"
-                className="px-3 pb-2 pl-9 text-[11px] text-muted-foreground"
-              >
-                {reasonByStep.get(step.id)}
-              </p>
-            ) : null}
-
-            {inlineInspector ? (
-              expanded ? (
+                <ChevronDown
+                  className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
+                  aria-hidden
+                />
+              </button>
+              {expanded ? (
                 <div
                   id={`step-evidence-${i}`}
-                  className="mx-3 mb-2 rounded-md border border-border/40 bg-background/50"
+                  className="space-y-2 border-t border-border/30 px-3 py-2"
                   data-testid="step-inline-inspector"
                 >
-                  <div className="border-b border-border/40 px-3 py-2 text-xs font-medium text-foreground">
-                    Outcome: {tone === "unknown" ? "Unavailable" : statusLabel}
-                  </div>
-                  {presentation === "scorecard" &&
-                  !isAssertStep(step) &&
-                  (tone === "fail" || tone === "skipped") &&
-                  reasonByStep.get(step.id) ? (
-                    <p className="px-3 pt-2 text-[11px] text-muted-foreground">
+                  {isAssertStep(step) ? (
+                    <StepAssertionEvidence step={step} evidence={runEvidence} result={stepResult} />
+                  ) : null}
+                  {!isAssertStep(step) && reasonByStep.get(step.id) ? (
+                    <p className="line-clamp-1 text-[11px] text-muted-foreground">
                       {reasonByStep.get(step.id)}
                     </p>
                   ) : null}
-                  {isPromptStep(step) ? (
-                    <StepPromptEvidence step={step} evidence={runEvidence} />
-                  ) : null}
-                  {isToolCallStep(step) ? (
-                    <StepToolEvidence step={step} evidence={runEvidence} />
-                  ) : null}
-                  {isAssertStep(step) ? (
-                    <div className="space-y-2 border-t border-border/30 px-3 py-3 text-xs">
-                      <div>
-                        <div className="font-medium text-foreground">Expected assertion</div>
-                        <div className="mt-1 text-muted-foreground">{describeAssert(step, presentation)}</div>
-                        <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{JSON.stringify(step.assertion, null, 2)}</pre>
-                      </div>
-                      <div>
-                        <div className="font-medium text-foreground">Observed outcome</div>
-                        <div className="mt-1 text-muted-foreground">
-                          {stepResult && stepResult.status !== "pending"
-                            ? STATUS_META[statusTone(stepResult.status)].label
-                            : "Unavailable"}
-                        </div>
-                        {stepResult?.reason ? <p className="mt-1 text-muted-foreground">{stepResult.reason}</p> : null}
-                      </div>
-                    </div>
-                  ) : null}
+                  {isPromptStep(step) ? <StepPromptEvidence step={step} evidence={runEvidence} /> : null}
+                  {isToolCallStep(step) ? <StepToolEvidence step={step} evidence={runEvidence} /> : null}
                   {obs.length === 0 && ints.length === 0 && !runEvidence && !hasStepResult ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
+                    <div className="text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
                       No recorded evidence for this step.
                     </div>
                   ) : null}
                   {artifacts}
                 </div>
-              ) : null
-            ) : null}
+              ) : null}
+            </div>
+          );
+        }
 
-            {!inlineInspector ? artifacts : null}
+        return (
+          <div
+            key={step.id}
+            data-testid="step-replay-row"
+            data-step-id={step.id}
+            onMouseEnter={() => onHoverStep?.(step.id)}
+            onMouseLeave={() => onHoverStep?.(null)}
+            onClick={() => onSelectStep?.(step.id)}
+            className={cn(
+              "rounded-lg border bg-background/40 transition-colors",
+              active ? "border-primary/50 bg-primary/5" : "border-border/50",
+              onSelectStep && "cursor-pointer",
+            )}
+          >
+            <div className="flex items-center gap-2 px-3 py-2">
+              <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+              <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
+              <span className="shrink-0 text-xs font-medium text-foreground">{meta.label}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{stepSummary(step, presentation)}</span>
+              {tone !== "unknown" ? (
+                <span className={cn("flex shrink-0 items-center gap-1 text-[11px]", sMeta.cls)} title={statusLabel}>
+                  <sMeta.Icon className="h-3.5 w-3.5" />
+                </span>
+              ) : <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />}
+            </div>
+            {presentation === "scorecard" && isAdvisoryAssert(step) ? (
+              <div className="px-3 pb-1 pl-9">
+                <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", EVAL_WARN_BADGE_STRONG_CLASS)}>Advisory</span>
+              </div>
+            ) : null}
+            {presentation === "scorecard" && (tone === "fail" || tone === "skipped") && reasonByStep.get(step.id) ? (
+              <p data-testid="step-replay-reason" className="px-3 pb-2 pl-9 text-[11px] text-muted-foreground">
+                {reasonByStep.get(step.id)}
+              </p>
+            ) : null}
+            {artifacts}
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

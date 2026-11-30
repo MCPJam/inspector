@@ -17,8 +17,13 @@ export {
 } from "./tool-call-payload-data";
 
 function PayloadEditor({ value }: { value: unknown }) {
+  const lines = (JSON.stringify(value, null, 2) ?? "null").split("\n").length;
+  const height = Math.min(Math.max(lines * 18 + 16, 64), 224);
   return (
-    <div className="h-72 min-w-0 overflow-hidden rounded-md border border-border/30 bg-background/80">
+    <div
+      className="min-w-0 overflow-hidden rounded-md border border-border/40 bg-background/80"
+      style={{ height: `${height}px` }}
+    >
       <JsonEditor
         value={value}
         viewOnly
@@ -104,39 +109,53 @@ export function ToolCallsPayloadInspector({
       : argumentCheckPassed === false
         ? "Failed"
         : "Unavailable";
+  const argumentBadge =
+    argumentSummary === "Passed"
+      ? "Matched"
+      : argumentSummary === "Failed"
+        ? "Mismatch"
+        : "Unavailable";
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
       <div
-        className="sticky top-0 z-10 grid grid-cols-1 gap-2 bg-background/95 pb-1 backdrop-blur sm:grid-cols-2"
+        className="sticky top-0 z-10 flex min-h-8 items-center gap-2 bg-background pb-2"
         data-testid="tool-call-payload-summary"
       >
-        <div className="rounded-md border border-border/40 bg-background/80 px-3 py-2">
-          <div className="text-[10px] text-muted-foreground">Execution</div>
-          <div
-            className={
-              executionSummary === "Execution failed"
-                ? "text-xs font-medium text-destructive"
-                : "text-xs font-medium text-foreground"
-            }
-          >
-            {executionSummary}
-          </div>
-        </div>
-        <div className="rounded-md border border-border/40 bg-background/80 px-3 py-2">
-          <div className="text-[10px] text-muted-foreground">
-            Argument check (overall)
-          </div>
-          <div
-            className={
-              argumentSummary === "Failed"
-                ? "text-xs font-medium text-destructive"
-                : "text-xs font-medium text-foreground"
-            }
-          >
-            {argumentSummary}
-          </div>
-        </div>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {calls.length === 1
+            ? (() => {
+                const call = calls[0]!;
+                return call.expectedToolName && call.actualToolName && call.expectedToolName !== call.actualToolName
+                  ? `${call.expectedToolName} → ${call.actualToolName}`
+                  : call.actualToolName ?? call.expectedToolName ?? call.toolName;
+              })()
+            : `${calls.length} tool calls`}
+        </span>
+        <span
+          className={
+            executionSummary === "Execution failed"
+              ? "shrink-0 rounded-md border border-destructive/40 px-2 py-1 text-[11px] font-medium text-destructive"
+              : executionSummary === "Execution succeeded"
+                ? "shrink-0 rounded-md border border-success/40 px-2 py-1 text-[11px] font-medium text-success"
+                : "shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] text-muted-foreground"
+          }
+        >
+          {executionSummary}
+        </span>
+        <span
+          aria-label={`Argument check overall: ${argumentSummary}`}
+          title={`Overall argument check: ${argumentSummary}`}
+          className={
+            argumentSummary === "Failed"
+              ? "shrink-0 rounded-md border border-destructive/40 px-2 py-1 text-[11px] font-medium text-destructive"
+              : argumentSummary === "Passed"
+                ? "shrink-0 rounded-md border border-success/40 px-2 py-1 text-[11px] font-medium text-success"
+                : "shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] text-muted-foreground"
+          }
+        >
+          {argumentBadge}
+        </span>
       </div>
       {calls.map((call) => {
         const execution = call.failed
@@ -148,38 +167,32 @@ export function ToolCallsPayloadInspector({
               : "Execution status unavailable";
         const actualName = call.actualToolName ?? "Not recorded";
         const expectedName = call.expectedToolName ?? "No expectation";
+        const callTitle =
+          call.expectedToolName &&
+          call.actualToolName &&
+          call.expectedToolName !== call.actualToolName
+            ? `${call.expectedToolName} → ${call.actualToolName}`
+            : call.actualToolName ?? call.expectedToolName ?? call.toolName;
 
         return (
           <section
             key={call.key}
             aria-label={`Call ${call.ordinal + 1}: expected ${expectedName}, actual ${actualName}`}
-            className="min-w-0 rounded-md border border-border/40 bg-muted/10 p-3"
+            className="min-w-0"
             data-testid="tool-call-payload-card"
           >
-            <div className="mb-3 flex min-w-0 flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Call {call.ordinal + 1}
-                </div>
-                <div className="truncate text-sm font-medium">
-                  {expectedName} → {actualName}
-                </div>
-                {!call.hasCall && call.hasExpectation ? (
-                  <div className="mt-1 text-xs text-destructive">
-                    Expected call was not recorded.
-                  </div>
-                ) : null}
+            {calls.length > 1 ? (
+              <div className="mb-2 flex min-w-0 items-center gap-2">
+                <span className="shrink-0 text-[11px] text-muted-foreground">Call {call.ordinal + 1}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{callTitle}</span>
+                <span className={call.failed ? "shrink-0 text-[11px] text-destructive" : "shrink-0 text-[11px] text-muted-foreground"}>
+                  {execution}
+                </span>
               </div>
-              <span
-                className={
-                  call.failed
-                    ? "shrink-0 rounded border border-destructive/40 px-2 py-1 text-[10px] font-medium text-destructive"
-                    : "shrink-0 rounded border border-border/50 px-2 py-1 text-[10px] text-muted-foreground"
-                }
-              >
-                {execution}
-              </span>
-            </div>
+            ) : null}
+            {!call.hasCall && call.hasExpectation ? (
+              <div className="mb-2 text-xs text-destructive">Expected call was not recorded.</div>
+            ) : null}
             <Tabs
               defaultValue="request"
               orientation="vertical"
@@ -187,37 +200,37 @@ export function ToolCallsPayloadInspector({
             >
               <TabsList
                 aria-label={`Evidence for call ${call.ordinal + 1}`}
-                className="flex h-auto w-full shrink-0 flex-row sm:w-32 sm:flex-col"
+                className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-56 sm:flex-col sm:items-stretch sm:self-start sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
               >
-                <TabsTrigger className="w-full justify-start" value="request">
-                  Request
+                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="expectation">
+                  Expected
                 </TabsTrigger>
-                <TabsTrigger className="w-full justify-start" value="expectation">
-                  Expectation
+                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="request">
+                  Actual
                 </TabsTrigger>
-                <TabsTrigger className="w-full justify-start" value="output">
-                  Output
+                <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="output">
+                  Tool output
                 </TabsTrigger>
               </TabsList>
-              <TabsContent value="request" className="mt-0 min-w-0 flex-1">
-                <PayloadPane
-                  title={`Request · ${actualName}`}
-                  value={call.request}
-                  hasValue={call.hasRequest}
-                  empty="No request recorded."
-                />
-              </TabsContent>
               <TabsContent value="expectation" className="mt-0 min-w-0 flex-1">
                 <PayloadPane
-                  title={`Expectation · ${expectedName}`}
+                  title={`Expected arguments · ${expectedName}`}
                   value={call.expectation}
                   hasValue={call.hasExpectation}
                   empty={call.hasCall ? "No expectation recorded for this call." : "Expected call was not recorded."}
                 />
               </TabsContent>
+              <TabsContent value="request" className="mt-0 min-w-0 flex-1">
+                <PayloadPane
+                  title={`Actual arguments · ${actualName}`}
+                  value={call.request}
+                  hasValue={call.hasRequest}
+                  empty="No request recorded."
+                />
+              </TabsContent>
               <TabsContent value="output" className="mt-0 min-w-0 flex-1">
-                <div className="mb-2 text-xs font-medium text-foreground">
-                  Output · {actualName}
+                <div className="mb-2 text-sm font-medium text-foreground">
+                  Tool output
                 </div>
                 {call.outputSections.length ? (
                   <div className="flex min-w-0 flex-col gap-2">

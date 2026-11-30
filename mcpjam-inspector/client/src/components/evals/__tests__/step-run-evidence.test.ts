@@ -36,6 +36,14 @@ describe("buildStepRunEvidence", () => {
         { label: "Tool result", value: expect.objectContaining({ toolCallId: "call-1" }) },
       ],
     });
+    expect(evidence.get("assert-1")).toMatchObject({
+      prompt: "Recorded count prompt",
+      actualToolCalls: [{ toolName: "count", arguments: { key: "a" } }],
+      toolMessages: [
+        { label: "Tool request", value: expect.objectContaining({ toolCallId: "call-1" }) },
+        { label: "Tool result", value: expect.objectContaining({ toolCallId: "call-1" }) },
+      ],
+    });
     expect(evidence.has("prompt-2")).toBe(false);
   });
 

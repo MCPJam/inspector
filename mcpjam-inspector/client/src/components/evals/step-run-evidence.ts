@@ -28,7 +28,7 @@ export function buildStepRunEvidence(
   const evidence = new Map<string, StepRunEvidence>();
 
   steps.forEach((step, stepIndex) => {
-    if (step.kind !== "prompt" && step.kind !== "toolCall") return;
+    if (step.kind === "interact") return;
     const promptIndex = turnIndices[stepIndex];
     const summary = prompts
       .map(asRecord)

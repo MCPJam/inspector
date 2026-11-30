@@ -43,10 +43,12 @@ describe("StepReplayView inline inspector", () => {
     ]);
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Expand evidence for step 1" }));
     const panel = within(rows[0]).getByTestId("step-inline-inspector");
-    expect(within(panel).getByText("Outcome: Unavailable")).toBeInTheDocument();
+    expect(screen.getByTestId("step-replay-timeline")).toHaveClass("gap-[6px]");
+    expect(within(rows[0]).getByRole("button", { name: "Collapse evidence for step 1" })).toHaveClass("min-h-[39px]");
     expect(within(panel).queryByTestId("step-inline-missing")).toBeNull();
     expect(within(panel).getAllByText("search")).not.toHaveLength(0);
-    expect(within(panel).getByText("Inspect the stored run")).toBeInTheDocument();
+    expect(within(panel).getByText("No stored prompt evidence is available.")).toBeInTheDocument();
+    expect(within(panel).queryByText("Inspect the stored run")).toBeNull();
 
     fireEvent.click(within(rows[1]).getByRole("button", { name: "Expand evidence for step 2" }));
     expect(within(rows[0]).queryByTestId("step-inline-inspector")).toBeNull();
@@ -80,22 +82,70 @@ describe("StepReplayView inline inspector", () => {
     const rows = screen.getAllByTestId("step-replay-row");
     const promptHeader = within(rows[0]).getByRole("button", { name: "Expand evidence for step 1" });
     fireEvent.click(promptHeader);
-    expect(within(rows[0]).getByText("Outcome: Executed")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Recorded prompt")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/recorded tool calls/i)).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Completed")).toBeInTheDocument();
+    expect(within(rows[0]).getAllByText("Recorded prompt")).not.toHaveLength(0);
+    expect(within(rows[0]).getByText("Stored tool-call summary")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Tool result")).toBeInTheDocument();
 
     fireEvent.click(within(rows[1]).getByRole("button", { name: "Expand evidence for step 2" }));
-    expect(within(rows[1]).getByText("Expected assertion")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Observed outcome")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Expected")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Observed")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Expected a widget render; none was recorded.")).toBeInTheDocument();
+  });
+
+  it("shows stored expected and observed tool arguments on an expanded assertion row", () => {
+    const assertionSteps: TestStep[] = [
+      { id: "prompt-1", kind: "prompt", prompt: "Ask for a message" },
+      {
+        id: "assert-1",
+        kind: "assert",
+        assertion: {
+          type: "toolCalledWith",
+          toolName: "echo",
+          args: { args: { message: "orbit-delayed" } },
+        },
+      },
+    ];
+    const runEvidence = {
+      prompt: "Recorded message prompt",
+      expectedToolCalls: [{ toolName: "echo", arguments: { message: "orbit-delayed" } }],
+      actualToolCalls: [{ toolName: "echo", arguments: { message: "orbit-ready" } }],
+      toolMessages: [
+        { label: "Tool request", value: { type: "tool-call", input: { message: "orbit-ready" } } },
+        { label: "Tool result", value: { type: "tool-result", output: { echoed: "orbit-ready" } } },
+      ],
+    };
+    render(
+      <StepReplayView
+        steps={assertionSteps}
+        inlineInspector
+        stepEvidenceById={new Map([["prompt-1", runEvidence], ["assert-1", runEvidence]])}
+        stepResults={[
+          { stepId: "prompt-1", stepIndex: 0, kind: "prompt" as const, status: "ok" as const },
+          { stepId: "assert-1", stepIndex: 1, kind: "assert" as const, status: "fail" as const, reason: "The message argument differed from the run's expectation." },
+        ]}
+        stepResultsAuthoritative
+      />,
+    );
+
+    const rows = screen.getAllByTestId("step-replay-row");
+    expect(within(rows[1]).getByText("Failed")).toBeInTheDocument();
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Expand evidence for step 2" }));
+    const panel = within(rows[1]).getByTestId("step-inline-inspector");
+    expect(within(rows[1]).getByText("Exact argument match")).toBeInTheDocument();
+    expect(within(panel).getByText("Expected")).toBeInTheDocument();
+    expect(within(panel).getByText("Observed")).toBeInTheDocument();
+    expect(within(panel).getByText("orbit-delayed")).toBeInTheDocument();
+    expect(within(panel).getByText("orbit-ready")).toBeInTheDocument();
+    expect(within(panel).getByText("The message argument differed from the run's expectation.")).toBeInTheDocument();
+    expect(within(panel).getByText("Full recorded assertion evidence")).toBeInTheDocument();
   });
 
   it("shows unavailable outcome and missing evidence without treating it as a pass", () => {
     render(<StepReplayView steps={steps} inlineInspector />);
     const row = screen.getAllByTestId("step-replay-row")[1];
     fireEvent.click(within(row).getByRole("button", { name: "Expand evidence for step 2" }));
-    expect(within(row).getByText("Outcome: Unavailable")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Collapse evidence for step 2" })).toHaveTextContent("Unavailable");
     expect(within(row).getByTestId("step-inline-missing")).toHaveTextContent(
       "No recorded evidence for this step.",
     );
@@ -126,7 +176,7 @@ describe("StepReplayView inline inspector", () => {
 
     const row = screen.getByTestId("step-replay-row");
     fireEvent.click(within(row).getByRole("button", { name: "Expand evidence for step 1" }));
-    expect(within(row).getByText("Outcome: Unavailable")).toBeInTheDocument();
-    expect(within(row).getByText("Observed outcome")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Collapse evidence for step 1" })).toHaveTextContent("Unavailable");
+    expect(within(row).getByText("Observed")).toBeInTheDocument();
   });
 });

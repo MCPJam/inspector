@@ -12,15 +12,18 @@ vi.mock("@/components/ui/json-editor", () => ({
     value,
     showLineNumbers,
     collapsible,
+    defaultExpandDepth,
   }: {
     value: unknown;
     showLineNumbers?: boolean;
     collapsible?: boolean;
+    defaultExpandDepth?: number;
   }) => (
     <pre
       data-testid="key-value-editor"
       data-line-numbers={String(showLineNumbers)}
       data-collapsible={String(collapsible)}
+      data-expand-depth={String(defaultExpandDepth)}
     >
       {JSON.stringify(value)}
     </pre>
@@ -40,17 +43,25 @@ describe("EvalRawPayloadInspector", () => {
       "aria-selected",
       "true",
     );
+    expect(screen.getAllByRole("tab").slice(0, 2).map((tab) => tab.textContent)).toEqual([
+      "Key inspector",
+      "Full payload",
+    ]);
     expect(screen.queryByRole("textbox", { name: "Search full payload" })).toBeNull();
     expect(screen.getByRole("heading", { name: "needle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy value for needle" })).toBeInTheDocument();
     expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
       "data-line-numbers",
-      "true",
+      "false",
     );
     expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
       "data-collapsible",
-      "false",
+      "true",
     );
+    expect(screen.getByTestId("key-value-editor")).toHaveAttribute("data-expand-depth", "3");
+    const keyRail = screen.getByRole("tablist", { name: "Top-level payload keys" });
+    expect(keyRail).toHaveClass("gap-[3px]");
+    expect(screen.getByRole("tab", { name: "needle" })).toHaveClass("h-8", "flex-none");
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "nested" }));
     expect(screen.getByRole("heading", { name: "nested" })).toBeInTheDocument();
@@ -70,6 +81,7 @@ describe("EvalRawPayloadInspector", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
 
     const search = screen.getByRole("textbox", { name: "Search full payload" });
+    expect(search).toHaveClass("h-9");
     scrollIntoView.mockClear();
     fireEvent.change(search, { target: { value: "needle" } });
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
@@ -87,7 +99,7 @@ describe("EvalRawPayloadInspector", () => {
     fireEvent.keyDown(search, { key: "Enter" });
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
     expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Copy full payload" }));

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Tabs,
@@ -13,6 +14,8 @@ import { resolveTraceRawPayloadValue, type TraceRawView } from "./trace-raw-view
 
 type Props = Parameters<typeof TraceRawView>[0];
 type Match = { lineNumber: number; start: number; end: number };
+const compactRailTriggerClass =
+  "h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full";
 
 function findMatches(source: string, query: string): Match[] {
   if (!query) return [];
@@ -70,8 +73,8 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
       data-testid="eval-raw-payload-inspector"
     >
       <TabsList aria-label="Raw payload views" className="w-fit">
-        <TabsTrigger value="full">Full payload</TabsTrigger>
         <TabsTrigger value="keys">Key inspector</TabsTrigger>
+        <TabsTrigger value="full">Full payload</TabsTrigger>
       </TabsList>
       <TabsContent value="keys" className="flex min-h-0 min-w-0 flex-1 data-[state=inactive]:hidden">
         {entries.length ? (
@@ -81,9 +84,16 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
             onValueChange={(value) => setSelectedKey({ source, value })}
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:flex-row"
           >
-            <TabsList aria-label="Top-level payload keys" className="flex h-auto w-full shrink-0 flex-row overflow-x-auto sm:w-40 sm:flex-col sm:overflow-x-visible">
+            <TabsList
+              aria-label="Top-level payload keys"
+              className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-52 sm:flex-col sm:items-stretch sm:self-start sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
+            >
               {entries.map(([key], index) => (
-                <TabsTrigger key={`${key}-${index}`} value={`key-${index}`} className="w-full justify-start">
+                <TabsTrigger
+                  key={`${key}-${index}`}
+                  value={`key-${index}`}
+                  className={compactRailTriggerClass}
+                >
                   {key}
                 </TabsTrigger>
               ))}
@@ -96,7 +106,14 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
                     <CopyValueButton value={jsonText(value)} subject={`value for ${key}`} />
                   </header>
                   <div className="min-h-0 min-w-0 flex-1">
-                    <JsonEditor value={value} viewOnly showLineNumbers collapsible={false} height="100%" />
+                    <JsonEditor
+                      value={value}
+                      viewOnly
+                      showLineNumbers={false}
+                      collapsible
+                      defaultExpandDepth={3}
+                      height="100%"
+                    />
                   </div>
                 </section>
               </TabsContent>
@@ -176,30 +193,46 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
 
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <input
-          aria-label="Search full payload"
-          placeholder="Search full payload…"
-          value={query}
-          onChange={(event) => {
-            const next = event.target.value;
-            flushSync(() => setSearch({ source, query: next, index: 0 }));
-            if (next.trim()) {
-              documentRef.current
-                ?.querySelector<HTMLElement>('[data-match-index="0"]')
-                ?.scrollIntoView({ block: "nearest" });
-            }
-          }}
-          onKeyDown={handleSearchKey}
-          className="h-8 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          data-testid="raw-payload-search"
-        />
+      <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+        <div className="relative flex min-w-[12rem] flex-1 items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <input
+            aria-label="Search full payload"
+            placeholder="Search keys or values"
+            value={query}
+            onChange={(event) => {
+              const next = event.target.value;
+              flushSync(() => setSearch({ source, query: next, index: 0 }));
+              if (next.trim()) {
+                documentRef.current
+                  ?.querySelector<HTMLElement>('[data-match-index="0"]')
+                  ?.scrollIntoView({ block: "nearest" });
+              }
+            }}
+            onKeyDown={handleSearchKey}
+            className="h-9 min-w-0 w-full rounded-md border border-input bg-background pl-8 pr-9 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-testid="raw-payload-search"
+          />
+          {query ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch({ source, query: "", index: 0 })}
+              className="absolute right-1 inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
         <span className="min-w-14 text-center text-xs text-muted-foreground" aria-live="polite">
           {matches.length ? `${activeIndex + 1} of ${matches.length}` : query.trim() ? "0 matches" : ""}
         </span>
-        <Button variant="outline" size="sm" disabled={!matches.length} onClick={() => move(-1)} aria-label="Previous match">Previous</Button>
-        <Button variant="outline" size="sm" disabled={!matches.length} onClick={() => move(1)} aria-label="Next match">Next</Button>
-        <Button variant="outline" size="sm" disabled={!query} onClick={() => setSearch({ source, query: "", index: 0 })}>Clear</Button>
+        <Button variant="outline" size="sm" className="h-9 w-9 p-0" disabled={!matches.length} onClick={() => move(-1)} aria-label="Previous match" title="Previous match">
+          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+        </Button>
+        <Button variant="outline" size="sm" className="h-9 w-9 p-0" disabled={!matches.length} onClick={() => move(1)} aria-label="Next match" title="Next match">
+          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+        </Button>
         {hasPayload ? <CopyValueButton value={source} subject="full payload" /> : null}
       </div>
       {hasPayload ? (

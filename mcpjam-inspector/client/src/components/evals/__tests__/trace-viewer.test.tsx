@@ -573,7 +573,7 @@ describe("TraceViewer", () => {
       />,
     );
     expect(screen.getByTestId("trace-viewer-tools-tab")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Request" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Actual" })).toBeInTheDocument();
 
     rerender(
       <TraceViewer
@@ -633,14 +633,14 @@ describe("TraceViewer", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Expand evidence for step 1" }));
+    const panel = screen.getByTestId("step-inline-inspector");
 
     expect(screen.getByText("Stored prompt")).toBeInTheDocument();
     expect(screen.getByText("Expected response")).toBeInTheDocument();
-    expect(screen.getByText("Expected tool calls")).toBeInTheDocument();
-    expect(screen.getByText("Recorded tool calls")).toBeInTheDocument();
+    expect(screen.getByText("Stored tool-call summary")).toBeInTheDocument();
     expect(screen.getByText("Tool request")).toBeInTheDocument();
     expect(screen.getByText("Tool result")).toBeInTheDocument();
-    expect(screen.getByText(/"count": 1/)).toBeInTheDocument();
+    expect(within(panel).getByText("Tool result").parentElement).toHaveTextContent("1");
   });
 
   it.each(["inset", "none"] as const)("keeps static replay unclipped with frame %s", (frame) => {
@@ -721,9 +721,9 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Request" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Expectation" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Output" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Actual" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Expected" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Tool output" })).toBeInTheDocument();
   });
 
   it("keeps missing call/output evidence explicit while loading", () => {
@@ -741,9 +741,9 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expectation" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expected" }));
     expect(screen.getByText("Expected call was not recorded.")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
@@ -785,7 +785,7 @@ describe("TraceViewer", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Output" }));
+    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
     expect(within(card).getByTestId("json-editor")).toHaveTextContent(
       "stored output",
     );
@@ -794,7 +794,7 @@ describe("TraceViewer", () => {
     );
   });
 
-  it("uses actual-call arguments only for the Request tab", () => {
+  it("uses actual-call arguments only for the Actual tab", () => {
     const argsFirstEntry = JSON.parse(
       '{"arguments": {"path": "/x"}, "toolName": "read_me"}',
     ) as { toolName: string; arguments: Record<string, unknown> };
@@ -815,10 +815,10 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Request" }));
-    expect(screen.getByText("Request · read_me")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Actual" }));
+    expect(screen.getByText("Actual arguments · read_me")).toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
 
@@ -899,7 +899,7 @@ describe("TraceViewer", () => {
       expect(within(refused).getByText(reason)).toBeInTheDocument();
 
       const retry = screen.getByTestId("tool-call-payload-card");
-      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Output" }));
+      fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Tool output" }));
       expect(within(retry).getByTestId("json-editor")).toHaveTextContent("shipped");
       expect(screen.getByTestId("refused-tool-calls")).toBeInTheDocument();
     });
@@ -1747,7 +1747,7 @@ describe("TraceViewer", () => {
     expect(screen.getByTestId("raw-payload-document").textContent).toContain("Hello");
   });
 
-  it("Raw Key inspector uses the full-height line-numbered JsonEditor", () => {
+  it("Raw Key inspector uses a full-height tree excerpt without line numbers", () => {
     render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
@@ -1756,8 +1756,9 @@ describe("TraceViewer", () => {
       expect.objectContaining({
         height: "100%",
         viewOnly: true,
-        collapsible: false,
-        showLineNumbers: true,
+        collapsible: true,
+        defaultExpandDepth: 3,
+        showLineNumbers: false,
       }),
     );
   });
