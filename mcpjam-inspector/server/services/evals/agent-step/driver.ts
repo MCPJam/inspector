@@ -37,7 +37,12 @@ import { resolveAgentSecrets, type AgentStepSecrets } from "./secrets";
 
 export type AgentStepBrowser = Pick<
   BrowserSessionContext,
-  "listAppControls" | "readAppText" | "clickPersonaAppControl" | "typeInAppControl" | "runAppToolCallsIn"
+  | "listAppControls"
+  | "readAppText"
+  | "clickPersonaAppControl"
+  | "typeInAppControl"
+  | "protectSecrets"
+  | "runAppToolCallsIn"
 >;
 
 export interface AgentStepRun {
@@ -96,6 +101,11 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
   }
   const secrets = await resolveAgentSecrets(step.instruction, run.secrets);
   if ("failure" in secrets) return { ...result, failure: secrets.failure };
+  // What the app does with a typed value (its tool calls, screenshots) is
+  // recorded too, so the session keeps the values out of those as well.
+  if (secrets.values.size) {
+    browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })));
+  }
 
   const maxActions = step.maxActions ?? DEFAULT_AGENT_STEP_MAX_ACTIONS;
   const timeoutMs = step.timeoutMs ?? DEFAULT_AGENT_STEP_TIMEOUT_MS;
