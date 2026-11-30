@@ -56,7 +56,7 @@ def _declared_license(data: dict[str, Any]) -> str:
 def bundled_packages(metafile: Path, base: Path) -> list[Package]:
     """The npm packages with code in the bundle, by name and version. Paths in
     the metafile are relative to ``base``, the directory tsup ran in."""
-    meta = json.loads(metafile.read_text())
+    meta = json.loads(metafile.read_text(encoding="utf-8"))
     [output] = [value for key, value in meta["outputs"].items() if key.endswith(".mjs")]
     roots: dict[Path, str] = {}
     for path, contribution in output["inputs"].items():
@@ -65,7 +65,7 @@ def bundled_packages(metafile: Path, base: Path) -> list[Package]:
             roots.setdefault(base / (match.group(1) + match.group(2)), match.group(2))
     packages: dict[tuple[str, str], Package] = {}
     for root, name in roots.items():
-        data = json.loads((root / "package.json").read_text())
+        data = json.loads((root / "package.json").read_text(encoding="utf-8"))
         version = str(data.get("version", ""))
         packages.setdefault((name, version), Package(name, version, _declared_license(data), root))
     return sorted(packages.values(), key=lambda package: (package.name, package.version))
@@ -96,7 +96,7 @@ def _license_text(root: Path) -> str | None:
     for name in _LICENSE_FILES:
         candidate = root / name
         if candidate.is_file():
-            return candidate.read_text(errors="replace").strip()
+            return candidate.read_text(encoding="utf-8", errors="replace").strip()
     return None
 
 
@@ -129,7 +129,7 @@ def notices(packages: list[Package], node_version: str, node_license: str) -> st
 def python_dependencies(lock: Path, root: str = "mcpjam") -> list[tuple[str, str]]:
     """mcpjam's runtime dependencies from ``uv.lock``, transitively, as
     (name, version). Dev dependencies are left out."""
-    packages = {entry["name"]: entry for entry in tomllib.loads(lock.read_text())["package"]}
+    packages = {entry["name"]: entry for entry in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]}
     seen: dict[str, str] = {}
     pending = [dep["name"] for dep in packages[root].get("dependencies", [])]
     while pending:

@@ -42,9 +42,9 @@ def engine_version() -> str:
     """The ``@mcpjam/sdk`` version the driver was built from."""
     for candidate in (_BUNDLED / "ENGINE_VERSION", _PACKAGE.parent.parent.parent / "sdk" / "package.json"):
         if candidate.name == "ENGINE_VERSION" and candidate.is_file():
-            return candidate.read_text().strip()
+            return candidate.read_text(encoding="utf-8").strip()
         if candidate.is_file():
-            return str(json.loads(candidate.read_text())["version"])
+            return str(json.loads(candidate.read_text(encoding="utf-8"))["version"])
     return "0.0.0"
 
 
@@ -52,7 +52,7 @@ def required_node_major() -> int:
     """The Node major the driver was built and tested with."""
     for candidate in (_BUNDLED / "NODE_VERSION", _PACKAGE.parent.parent / ".node-version"):
         if candidate.is_file():
-            return int(candidate.read_text().strip().lstrip("v").split(".")[0])
+            return int(candidate.read_text(encoding="utf-8").strip().lstrip("v").split(".")[0])
     return 24
 
 

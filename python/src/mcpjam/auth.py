@@ -133,8 +133,14 @@ def refresh_handler(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 def prepare_server_config(config: Any) -> Any:
     """Turns a config's provider object and refresh hook into their wire form."""
-    if isinstance(config, BaseModel) or not isinstance(config, Mapping):
-        return cast(Any, config)
+    if isinstance(config, BaseModel):
+        # A typed config's provider is already wire-shaped; its hook still answers in snake_case.
+        hook = getattr(config, "on_unauthorized", None)
+        if callable(hook):
+            return config.model_copy(update={"on_unauthorized": refresh_handler(cast(Callable[..., Any], hook))})
+        return config
+    if not isinstance(config, Mapping):
+        return config
     prepared = dict(cast(Mapping[str, Any], config))
     for key in ("auth_provider", "authProvider"):
         provider = prepared.get(key)
