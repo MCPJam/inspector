@@ -18,7 +18,7 @@ MCP Events let a server tell a client that something happened, such as a new com
 
 ## Discover events
 
-The official client drops capability keys it does not know, so it never shows Events. Read them through the manager, which captures the raw handshake:
+The official client drops the top-level `capabilities.events` key that the draft and ChatGPT use. Read Events through the manager, which captures the raw handshake and reports both forms:
 
 ```typescript
 import { MCPClientManager } from "@mcpjam/sdk";
@@ -102,11 +102,14 @@ For **push**, `EventsPushRuntime` holds `events/stream` requests open. It demuxe
 import { EventsPushRuntime, createManagerPushPort } from "@mcpjam/sdk/events";
 
 const push = new EventsPushRuntime({ port: createManagerPushPort(manager, "docs"), inbox });
-const stream = push.start({ ...subscription, mode: "push" }, {
-  onCursor: (cursor) => { /* store the cursor so a restart resumes from it */ },
+const savedCursor = await loadCursor(); // your storage; null on the first run
+const stream = push.start({ ...subscription, mode: "push", lastCursor: savedCursor }, {
+  onCursor: (cursor) => saveCursor(cursor),
 });
 // later: stream.stop()
 ```
+
+The stream resumes from `lastCursor`, so pass the saved value back in on restart. This only recovers events if the inbox also survives a restart: the cursor moves past an event once the inbox accepts it. `MemoryEventInbox` loses its entries when the process exits, so with it a restart skips events that were accepted but not yet processed. Persist the cursor only together with an `InboxPort` that keeps accepted entries across restarts.
 
 ## Webhook secrets never reach your logs
 
