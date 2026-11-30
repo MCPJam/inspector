@@ -20,6 +20,7 @@ function makeBrowser(overrides: Record<string, unknown> = {}) {
     widgetRenderObservations: [],
     drainFollowUps: vi.fn((): string[] => []),
     listAppControls: vi.fn(async () => [{ toolCallId: "tc-1", role: "button", name: "Book" }]),
+    readAppText: vi.fn(async () => "- text: LA2045"),
     clickPersonaAppControl: vi.fn(async () => ({
       ok: true,
       widgetToolCalls: [{ name: "book_flight", args: { id: "LA2045" }, ok: true, elapsedMs: 1 }],

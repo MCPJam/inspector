@@ -49,7 +49,7 @@ export function agentRole(instruction: string): string {
 export function agentActionSystemPrompt(instruction: string): string {
   return [
     agentRole(instruction),
-    "Each turn lists the app's controls and text fields by number. Reply with exactly one JSON object and nothing else:",
+    "Each turn shows the app's text, then lists its controls and text fields by number. Reply with exactly one JSON object and nothing else:",
     '{"action":"click","target":N} to click item N.',
     '{"action":"type","target":N,"text":"..."} to replace the text in field N.',
     '{"action":"finish","summary":"..."} once the instruction is done.',
@@ -63,6 +63,8 @@ export function describeControl(control: PersonaAppControl): string {
 }
 
 export function agentObservation(args: {
+  /** The app's text, without its fields' values. */
+  text: string;
   controls: readonly PersonaAppControl[];
   history: readonly string[];
   actionsLeft: number;
@@ -75,6 +77,7 @@ export function agentObservation(args: {
       ? `Your actions so far:\n${args.history.map((entry, i) => `${i + 1}. ${entry}`).join("\n")}`
       : "You have not acted yet.",
     `Actions left: ${args.actionsLeft}.`,
-    `The app shows:\n${items}`,
+    `The app's text:\n${args.text || "(none)"}`,
+    `Its controls and text fields:\n${items}`,
   ].join("\n\n");
 }

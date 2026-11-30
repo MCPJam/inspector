@@ -16,6 +16,7 @@ const PASSWORD = control("textbox", "Password");
 function browserWith(overrides: Partial<AgentStepBrowser> = {}) {
   return {
     listAppControls: vi.fn<AgentStepBrowser["listAppControls"]>().mockResolvedValue([SELECT, PASSWORD]),
+    readAppText: vi.fn<AgentStepBrowser["readAppText"]>().mockResolvedValue("- text: LA2045 · $412"),
     clickPersonaAppControl: vi.fn<AgentStepBrowser["clickPersonaAppControl"]>().mockResolvedValue({ ok: true }),
     typeInAppControl: vi.fn<AgentStepBrowser["typeInAppControl"]>().mockResolvedValue({ ok: true }),
     runAppToolCallsIn: vi.fn<AgentStepBrowser["runAppToolCallsIn"]>(),
@@ -134,6 +135,17 @@ describe("agent step driver", () => {
     expect(await runAgentStep(run({ model }).args)).toMatchObject({ modelError: "provider returned 529" });
   });
 
+  it("shows the model the app's text with its controls, so it can read what it picks between", async () => {
+    const { model, requests } = scriptedModel(['{"action":"finish","summary":"Picked LA2045"}']);
+    const { args, browser } = run({ model, step: step({ toolName: "search_flights" }) });
+
+    expect((await runAgentStep(args)).failure).toBeUndefined();
+
+    expect(browser.readAppText).toHaveBeenCalledWith("search_flights");
+    expect(requests[0]!.prompt).toContain("The app's text:\n- text: LA2045 · $412");
+    expect(requests[0]!.prompt).toContain('1. button "Select LA2045 $120"');
+  });
+
   describe("secrets", () => {
     const VALUE = "hunter2-correct-horse";
     const instruction = "Sign in with password {{secret:APP_PASSWORD}}";
@@ -153,6 +165,7 @@ describe("agent step driver", () => {
       browser.listAppControls
         .mockResolvedValueOnce([SELECT, PASSWORD])
         .mockResolvedValue([control("button", `Signed in with ${VALUE}`), PASSWORD]);
+      browser.readAppText.mockResolvedValueOnce("").mockResolvedValue(`- text: Welcome back, ${VALUE}`);
 
       expect((await runAgentStep(args)).failure).toBeUndefined();
 
@@ -160,6 +173,7 @@ describe("agent step driver", () => {
       const seen = JSON.stringify(requests.map(({ system, prompt }) => ({ system, prompt })));
       expect(seen).not.toContain(VALUE);
       expect(seen).toContain("Signed in with {{secret:APP_PASSWORD}}");
+      expect(seen).toContain("Welcome back, {{secret:APP_PASSWORD}}");
       expect(seen).toContain("failed (it names a secret your instruction does not)");
       expect(JSON.stringify(spans)).not.toContain(VALUE);
     });
