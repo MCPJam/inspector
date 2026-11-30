@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Keep approval controls available while a tool request is pending.
+Let local Codex pause for tool approval and continue after an approval or denial.

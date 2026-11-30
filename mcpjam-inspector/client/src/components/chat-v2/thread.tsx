@@ -82,7 +82,6 @@ interface ThreadProps {
   fullscreenChatSendBlocked?: boolean;
   onFullscreenChatStop?: () => void;
   onToolApprovalResponse?: (options: { id: string; approved: boolean }) => void;
-  toolApprovalResponseMode?: "after-stream" | "while-streaming";
   toolRenderOverrides?: Record<string, ToolRenderOverride>;
   showInlineEdit?: boolean;
   minimalMode?: boolean;
@@ -181,7 +180,6 @@ export function Thread({
   fullscreenChatSendBlocked = isLoading,
   onFullscreenChatStop,
   onToolApprovalResponse,
-  toolApprovalResponseMode = "after-stream",
   toolRenderOverrides,
   showInlineEdit = true,
   minimalMode = false,
@@ -204,9 +202,6 @@ export function Thread({
   recorder,
   appToolInvocationsOverride,
 }: ThreadProps) {
-  const shouldForwardToolApprovalResponse = isLoading
-    ? toolApprovalResponseMode === "while-streaming"
-    : toolApprovalResponseMode === "after-stream";
   const [pipWidgetId, setPipWidgetId] = useState<string | null>(null);
   const [fullscreenWidgetId, setFullscreenWidgetId] = useState<string | null>(
     null
@@ -418,9 +413,7 @@ export function Thread({
           displayMode={displayMode}
           onDisplayModeChange={onDisplayModeChange}
           onToolApprovalResponse={
-            shouldForwardToolApprovalResponse
-              ? onToolApprovalResponse
-              : undefined
+            isLoading ? undefined : onToolApprovalResponse
           }
           onForwardingToolApprovalResponse={onToolApprovalResponse}
           toolRenderOverrides={toolRenderOverrides}
