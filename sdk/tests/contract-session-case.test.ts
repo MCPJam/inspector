@@ -148,6 +148,22 @@ describe("compileSessionCase", () => {
   });
 });
 
+describe("a single-prompt save", () => {
+  it("keeps a multi-round question, which names only its tool, on the prompt that called the tool", () => {
+    // A multi-round round names the tool that asked, not the call.
+    const round = receipt(3, {
+      serverName: "flights", toolName: "search_flights",
+      asked: { message: "Which city?", fields: ["city"] }, reply: { content: { city: "Lima" } },
+    });
+    const first = compileSessionCase({ title: "t", messages, receipts: [round], soleServer: "flights", promptIndex: 0 });
+    expect(first.case.inputAnswers).toEqual([
+      expect.objectContaining({ tool: "search_flights", content: { city: "Lima" } }),
+    ]);
+    const second = compileSessionCase({ title: "t", messages, receipts: [round], soleServer: "flights", promptIndex: 1 });
+    expect(second.case.inputAnswers).toBeUndefined();
+  });
+});
+
 describe("typing recorded as a secret", () => {
   it("keeps the placeholder in the step and asks the author to name the secret", () => {
     const result = compileSessionCase({
