@@ -46,6 +46,8 @@ PROTOCOL_VERSION = "1"
 #: whose caller has no running loop (``Driver.block_on`` refuses one).
 preflight_checks: list[Callable[[], None]] = []
 STDERR_TAIL_BYTES = 2048
+#: A line of driver stderr longer than this is forwarded unfinished.
+_FORWARD_LIMIT = 64 * 1024
 DEFAULT_CALL_TIMEOUT = 300.0
 _START_TIMEOUT = 60.0
 # One JSON message per line; results such as a suite run can be large.
@@ -82,6 +84,19 @@ def _start_failure(error: Exception, detail: str) -> Exception:
     )
 
 
+def refuse_running_loop() -> None:
+    """Raises ``SyncCallInLoopError`` on a thread whose event loop is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    raise SyncCallInLoopError(
+        "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
+        "block that loop, and an in-process server or async callback on it could never answer. "
+        "In async code use mcpjam (the async API) and await the call."
+    )
+
+
 class Driver:
     """A running driver. Use ``await Driver.start()``, then ``call``."""
 
@@ -97,6 +112,7 @@ class Driver:
         self._process: asyncio.subprocess.Process | None = None
         self._tail = bytearray()
         self._tail_cut = False
+        self._forward = bytearray()  # stderr not yet forwarded: the start of a line
         self._exit: DriverExitedError | None = None
         self._readers: list[asyncio.Task[None]] = []
         self._background: set[asyncio.Task[None]] = set()  # asyncio only holds tasks weakly
@@ -175,15 +191,11 @@ class Driver:
         that loop, so a server or callback living on it could never answer.
         """
         try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return self._run_in_caller_context(coroutine).result()
-        coroutine.close()
-        raise SyncCallInLoopError(
-            "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
-            "block that loop, and an in-process server or async callback on it could never answer. "
-            "In async code use mcpjam (the async API) and await the call."
-        )
+            refuse_running_loop()
+        except SyncCallInLoopError:
+            coroutine.close()
+            raise
+        return self._run_in_caller_context(coroutine).result()
 
     def _run_in_caller_context(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
         """``run_coroutine``, with the calling thread's context variables, so a
@@ -314,7 +326,8 @@ class Driver:
     def _dispatch(self, line: bytes) -> None:
         message: object = json.loads(line)
         if not isinstance(message, dict):
-            raise ValueError(f"expected a JSON-RPC object, got {line[:120]!r}")
+            # The line's text stays out: it may carry a credential.
+            raise ValueError(f"expected a JSON-RPC object, got a JSON {type(message).__name__} of {len(line)} bytes")
         body = cast(dict[str, Any], message)
         if "method" in body:
             self._keep(self._loop.create_task(self._answer(body)))
@@ -347,8 +360,20 @@ class Driver:
             if len(self._tail) > STDERR_TAIL_BYTES:
                 del self._tail[:-STDERR_TAIL_BYTES]
                 self._tail_cut = True
-            with contextlib.suppress(OSError, ValueError):
-                sys.stderr.write(chunk.decode(errors="replace"))
+            self._forward_stderr(chunk)
+        self._forward_stderr(b"", flush=True)
+
+    def _forward_stderr(self, chunk: bytes, *, flush: bool = False) -> None:
+        """Copies the driver's stderr to ours, redacted a whole line at a time,
+        so a token split across reads is still caught."""
+        self._forward.extend(chunk)
+        end = len(self._forward) if flush or len(self._forward) > _FORWARD_LIMIT else self._forward.rfind(b"\n") + 1
+        if end <= 0:
+            return
+        text = self._forward[:end].decode(errors="replace")
+        del self._forward[:end]
+        with contextlib.suppress(OSError, ValueError):
+            sys.stderr.write(redact(text))
 
     async def _answer(self, message: dict[str, Any]) -> None:
         request_id = message.get("id")
@@ -361,6 +386,12 @@ class Driver:
             args: list[Any] = params.get("args") or []
             result = await self.callbacks.invoke(str(params["callbackId"]), args, cause)
             reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "result": await self._refs(result)}
+        except asyncio.CancelledError:
+            # The driver still waits for an answer; without one its call never ends.
+            cancelled = {"code": -32012, "message": "The callback was cancelled.", "data": {"name": "CancelledError"}}
+            with contextlib.suppress(ConnectionClosedError, OSError, RuntimeError):
+                self._send({"jsonrpc": "2.0", "id": request_id, "error": cancelled})
+            raise
         except Exception as error:  # noqa: BLE001 - every failure goes back to the driver as an RPC error
             name = type(error).__name__
             reply = {

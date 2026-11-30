@@ -32,7 +32,7 @@ def pep440(version: str) -> str:
 
 class CustomMetadataHook(MetadataHookInterface):
     def update(self, metadata: dict[str, Any]) -> None:
-        package = json.loads((Path(self.root) / "package.json").read_text())
+        package = json.loads((Path(self.root) / "package.json").read_text(encoding="utf-8"))
         metadata["version"] = pep440(package["version"])
 
 
