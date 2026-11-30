@@ -4,7 +4,7 @@ import { redactSensitiveValue } from "@mcpjam/sdk";
 import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
 import type { ToolSet } from "ai";
 import { z } from "zod";
-import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { CLIENT_DENIAL_MARKER, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import type { ClientDecisionLog } from "./client-decisions";
@@ -21,8 +21,16 @@ type ApprovalDriver = {
     input: unknown;
     signal?: AbortSignal;
     promptIndex: number;
-  }): Promise<boolean>;
+  }): Promise<ApprovalAnswer>;
 };
+
+/**
+ * The client's answer to one call. `denied` is a denial the case decided, a
+ * deny rule within its cap, so the run did what the recording did. `refused`
+ * is any other denial: no rule fits, the rule's cap is used up, or the
+ * decision couldn't be shown.
+ */
+type ApprovalAnswer = "approved" | ClientDenial;
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
 
@@ -65,7 +73,7 @@ export function withModelToolApprovals<T>(options: {
         rule.tool === toolName && (rule.server === undefined || rule.server === options.serverName(serverId))),
     async ask({ serverId, toolName, invocationId, input, signal, promptIndex }) {
       signal?.throwIfAborted();
-      if (!invocationId || requests.has(invocationId) || requests.size >= 120) return false;
+      if (!invocationId || requests.has(invocationId) || requests.size >= 120) return "refused";
       requests.add(invocationId);
       const server = options.serverName(serverId);
       const decision = ledger.decide({
@@ -114,7 +122,8 @@ export function withModelToolApprovals<T>(options: {
         approved,
         offRecording: "reason" in decision,
       }, Date.now() - askedAt);
-      return approved;
+      if (approved) return "approved";
+      return decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
     },
   };
   return driverScope.run(driver, run);
@@ -136,22 +145,30 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
     if (!serverId || !toolName || !driver.serverIds.has(serverId) || !execute ||
         typeof tool.needsApproval === "function" ||
         (!driver.asks(serverId, toolName) && tool.needsApproval !== true)) return [name, tool];
-    const deniedCalls = new Set<string>();
+    const denials = new Map<string, ClientDenial>();
     const project = tool.toModelOutput;
     return [name, {
       ...tool,
       needsApproval: false,
       ...(project && {
-        toModelOutput: (options: Parameters<typeof project>[0]) =>
-          deniedCalls.has(options.toolCallId)
-            ? { type: "text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL }
-            : project(options),
+        toModelOutput: (options: Parameters<typeof project>[0]) => {
+          const denial = denials.get(options.toolCallId);
+          // The case's own denial reads as the Playground's: a call that
+          // never ran.
+          if (denial === "denied") return { type: "execution-denied" as const, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+          if (denial === "refused") return { type: "text" as const, value: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+          return project(options);
+        },
       }),
       execute: async (input: unknown, execution: Parameters<typeof execute>[1]) => {
         const signal = execution.abortSignal;
-        if (!await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex })) {
-          deniedCalls.add(execution.toolCallId);
-          return { isError: true, content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }] };
+        const answer = await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex });
+        if (answer !== "approved") {
+          denials.set(execution.toolCallId, answer);
+          const content = [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }];
+          // A denial the case decided is what the recording did, so it is not
+          // a tool error. Any other denial still fails the call.
+          return { ...(answer === "refused" && { isError: true }), content, [CLIENT_DENIAL_MARKER]: answer };
         }
         signal?.throwIfAborted();
         return execute(input, execution);
@@ -162,8 +179,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
 
 export function withEvalNativeModelApprovals<T>(promptIndex: number, run: () => T): T {
   const driver = driverScope.getStore();
-  return withNativeMcpApprovalDriver(driver && ((request) =>
-    driver.serverIds.has(request.serverId)
-      ? driver.ask({ ...request, promptIndex })
-      : Promise.resolve(false)), run);
+  return withNativeMcpApprovalDriver(driver && (async (request) =>
+    driver.serverIds.has(request.serverId) &&
+      await driver.ask({ ...request, promptIndex }) === "approved"), run);
 }
