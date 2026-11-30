@@ -15,7 +15,6 @@ import {
 } from "../../shared/plugin-model-context.js";
 import { createHash } from "node:crypto";
 import { cspSourceMatchesUrl, injectCspMeta, pushBoundedDiagnostic, retainedAppHostPolicy } from "./browser-harness/view-policy";
-import type { RailAppTab } from "../../client/src/components/host-workspace/use-extension-rail";
 import {
   parseSnapshotElements, SNAPSHOT_ATTRIBUTE_TIMEOUT_MS, SNAPSHOT_MAX_CHARS, type WidgetSnapshot,
 } from "./browser-harness/widget-snapshot";
@@ -24,7 +23,7 @@ export {
   MAX_DIAGNOSTIC_ENTRIES, MAX_DIAGNOSTIC_ENTRY_CHARS,
 } from "./browser-harness/view-policy";
 export { parseSnapshotElements, type SnapshotElement, type WidgetSnapshot } from "./browser-harness/widget-snapshot";
-import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppTab, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 /**
  * mcp-app-browser-harness.ts — headless-Chromium host harness for MCP App evals.
  *
@@ -524,7 +523,7 @@ export class McpAppBrowserHarness {
     const catalog = this.opts.getWorkspacePresentation?.().appCatalog?.servers;
     const titles = new Map<string, number>();
     for (const { title } of this.mounted.values()) titles.set(title, (titles.get(title) ?? 0) + 1);
-    const tabs: RailAppTab[] = [...this.mounted].map(([id, { title, serverId }]) => ({
+    const tabs: RunAppTab[] = [...this.mounted].map(([id, { title, serverId }]) => ({
       id, title, serverId, kind: "app", loading: false, failed: false,
       serverName: catalog?.find((server) => server.serverId === serverId)?.name ?? serverId,
       ambiguous: (titles.get(title) ?? 0) > 1,
@@ -2054,7 +2053,7 @@ interface HarnessPageRenderResult {
 // cast inside `page.evaluate` callbacks — those run in the browser, where
 // `globalThis === window`, but are typechecked here in the Node context.
 interface HarnessPageApi {
-  setAppTabs: (tabs: readonly RailAppTab[], activeId: string | null) => void;
+  setAppTabs: (tabs: readonly RunAppTab[], activeId: string | null) => void;
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
   selectWidget: (widgetId: string) => boolean;
