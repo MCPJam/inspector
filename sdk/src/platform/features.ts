@@ -63,6 +63,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "mock-servers",
   "github-checks",
   "scheduled-evals",
+  "export-destinations",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -98,6 +99,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "mock-servers": "Mock servers",
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
+  "export-destinations": "Export destinations",
 };
 
 /**
@@ -371,6 +373,18 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_chat_message: null,
   get_chat_session: null,
   get_chat_session_trace: null,
+  request_session_export: null,
+  get_session_export: null,
+  // The backend checks the feature when a destination is written to or tested.
+  // Everything a caller lists, reads or removes here goes with the feature, as
+  // the other betas do. `update` stays open: switching a destination off must
+  // keep working for an organization that loses the feature.
+  create_export_destination: "export-destinations",
+  test_export_destination: "export-destinations",
+  list_export_destinations: "export-destinations",
+  get_export_destination: "export-destinations",
+  update_export_destination: null,
+  delete_export_destination: "export-destinations",
   compile_recorded_app_case: null,
   summarize_recorded_app_actions: null,
   list_clients: null,

@@ -3137,6 +3137,27 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // honest options here are all-or-nothing.
   search_sessions:
     "Other people's conversations are not the agent's to read. Available on REST/CLI/MCP.",
+  // Session exports: whole transcripts in bulk. The session listings above and
+  // the visitor transcripts are already out for privacy, and a ready export's
+  // answer carries bearer links, which would then sit in the chat transcript.
+  request_session_export:
+    "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat turn.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and the turn transcript before any approval could run. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination on or off decides where exports can go. Available on REST/SDK/CLI.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials; an admin's decision, not a turn's. Available on REST/SDK/CLI.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials. Bucket control is an admin task. Available on REST/SDK/CLI.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a turn concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Same as list_export_destinations: bucket configuration for an admin. Available on REST/SDK/CLI.",
   uninstall_registry_server:
     "Agent proposes authoring, never destruction — same rule as delete_project_server.",
   // Platform feedback ships to MCP, the CLI and the app first. The Slack and
