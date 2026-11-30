@@ -616,7 +616,7 @@ export function ServerConnectionHandoff() {
                   </label>
                 ))}
               </RadioGroup>
-              <p className="text-sm text-foreground/80">
+              <p className="break-words text-sm text-foreground/80">
                 If authorization is needed, you’ll review what MCPJam is asking
                 to access on {serverName} and decide whether to allow it.
               </p>
@@ -648,7 +648,7 @@ export function ServerConnectionHandoff() {
               <p>
                 You don’t have a project yet. Create one for this connection.
               </p>
-              <p>
+              <p className="break-words">
                 If authorization is needed, you’ll review what MCPJam is asking
                 to access on {serverName} and decide whether to allow it.
               </p>
@@ -682,15 +682,20 @@ export function ServerConnectionHandoff() {
         <div className="space-y-4">
           {selectedProjectName && (
             <div className="flex items-start gap-2 text-sm">
-              <Folder className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
+              <Folder
+                className="mt-0.5 shrink-0"
+                size={16}
+                aria-hidden="true"
+              />
               <p className="min-w-0 break-words">
-                Save to <span className="font-medium">{selectedProjectName}</span>
+                Save to{" "}
+                <span className="font-medium">{selectedProjectName}</span>
               </p>
             </div>
           )}
           <p className="text-sm text-foreground/80">
-            Review and approve access on the server’s authorization page.
-            You’ll return to MCPJam when you finish.
+            Review and approve access on the server’s authorization page. You’ll
+            return to MCPJam when you finish.
           </p>
           <HandoffPrimaryButton
             type="button"
