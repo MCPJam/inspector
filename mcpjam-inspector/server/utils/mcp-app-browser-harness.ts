@@ -578,7 +578,11 @@ export class McpAppBrowserHarness {
   }
 
   private clientControlReady = false;
-  private clientDecisionPending = false;
+  private clientDecisionPending: Promise<void> | undefined;
+
+  private async waitForClientDecision(): Promise<void> {
+    while (this.clientDecisionPending) await this.clientDecisionPending;
+  }
 
   async showWorkspace(controlsOnly = false): Promise<void> {
     await this.ensureLaunched();
@@ -591,7 +595,8 @@ export class McpAppBrowserHarness {
 
   async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
     if (this.clientDecisionPending) throw new Error("A client decision is already pending.");
-    this.clientDecisionPending = true;
+    const done = Promise.withResolvers<void>();
+    this.clientDecisionPending = done.promise;
     try {
       await this.ensureLaunched(signal);
       const sharedWorkspace = this.retainsWidgets;
@@ -607,7 +612,8 @@ export class McpAppBrowserHarness {
       await this.showWorkspace(!sharedWorkspace);
       await driveClientControl(this.page, action, signal);
     } finally {
-      this.clientDecisionPending = false;
+      this.clientDecisionPending = undefined;
+      done.resolve();
     }
   }
 
@@ -805,7 +811,7 @@ export class McpAppBrowserHarness {
         // Fail closed: a tools/call from a widget that isn't (or is no longer)
         // mounted Node-side has no server to route to. Dispatching with an empty
         // serverId would misroute to whatever resolves "" — refuse instead.
-        if (!widget || this.closing || this.clientDecisionPending || payload.widgetId !== this.activeWidgetId) {
+        if (!widget || this.closing || payload.widgetId !== this.activeWidgetId) {
           return { error: "widget not mounted" };
         }
         const capabilities =
@@ -827,7 +833,8 @@ export class McpAppBrowserHarness {
             });
             return { error: "Tool declaration could not be verified" };
           }
-          if (this.closing || this.clientDecisionPending || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
+          await this.waitForClientDecision();
+          if (this.closing || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
             return { error: "widget not mounted" };
           }
           if (!(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).serverTools) {
@@ -1007,6 +1014,7 @@ export class McpAppBrowserHarness {
           consoleErrors: ["Original App render binding changed"],
         });
       const replay = this.renderTail.then(async () => {
+        await this.waitForClientDecision();
         const { followUps: _followUps, ...observed } = await existing.result;
         if (!this.page || !this.mounted.has(input.toolCallId)) return observed;
         await this.selectMountedWidget(input.toolCallId);
@@ -1052,6 +1060,7 @@ export class McpAppBrowserHarness {
   private async renderWidgetSerial(
     input: RenderWidgetInput,
   ): Promise<WidgetRenderObservation> {
+    await this.waitForClientDecision();
     const ts = Date.now();
     const started = ts;
     const base = {
