@@ -112,6 +112,7 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
                       viewOnly
                       showLineNumbers={false}
                       collapsible={false}
+                      wrapLongLinesInView
                       height="100%"
                     />
                   </div>
@@ -245,9 +246,9 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
           data-testid="raw-payload-document"
         >
           {lines.map((line, index) => (
-            <div key={index} className="grid min-w-max grid-cols-[3.5rem_minmax(0,1fr)]" data-line-number={index + 1}>
+            <div key={index} className="grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)]" data-line-number={index + 1}>
               <span aria-hidden="true" className="select-none pr-3 text-right text-muted-foreground/70">{index + 1}</span>
-              <code className="whitespace-pre">{renderLine(line, index + 1)}</code>
+              <code className="min-w-0 whitespace-pre-wrap break-words">{renderLine(line, index + 1)}</code>
             </div>
           ))}
         </div>

@@ -13,17 +13,20 @@ vi.mock("@/components/ui/json-editor", () => ({
     showLineNumbers,
     collapsible,
     defaultExpandDepth,
+    wrapLongLinesInView,
   }: {
     value: unknown;
     showLineNumbers?: boolean;
     collapsible?: boolean;
     defaultExpandDepth?: number;
+    wrapLongLinesInView?: boolean;
   }) => (
     <pre
       data-testid="key-value-editor"
       data-line-numbers={String(showLineNumbers)}
       data-collapsible={String(collapsible)}
       data-expand-depth={String(defaultExpandDepth)}
+      data-wrap-long-lines={String(wrapLongLinesInView)}
     >
       {JSON.stringify(value)}
     </pre>
@@ -57,6 +60,10 @@ describe("EvalRawPayloadInspector", () => {
     expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
       "data-collapsible",
       "false",
+    );
+    expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
+      "data-wrap-long-lines",
+      "true",
     );
     const keyRail = screen.getByRole("tablist", { name: "Top-level payload keys" });
     expect(keyRail).toHaveClass("gap-[3px]");
@@ -112,6 +119,21 @@ describe("EvalRawPayloadInspector", () => {
     rerender(<EvalRawPayloadInspector trace={{ value: "needle" }} />);
     expect(screen.getByRole("textbox", { name: "Search full payload" })).toHaveValue("");
     expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
+  });
+
+  it("wraps long full-payload lines while preserving line numbers", () => {
+    const longValue = "long-value-".repeat(20);
+    render(<EvalRawPayloadInspector trace={{ message: longValue }} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
+
+    const line = screen
+      .getByTestId("raw-payload-document")
+      .querySelector<HTMLElement>('[data-line-number="2"]');
+    const code = line?.querySelector("code");
+    expect(line).toHaveClass("min-w-0");
+    expect(line?.firstElementChild).toHaveTextContent("2");
+    expect(code).toHaveClass("min-w-0", "whitespace-pre-wrap", "break-words");
+    expect(code).toHaveTextContent(longValue);
   });
 
   it("resets key selection when the stored payload changes", () => {

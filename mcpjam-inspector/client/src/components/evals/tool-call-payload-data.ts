@@ -56,11 +56,27 @@ function getTraceParts(
 
 function resultSections(result: TracePart | undefined): PayloadSection[] {
   if (!result) return [];
+  const output = asRecord(result.output);
+  const isWrappedJson = output?.type === "json" && hasOwn(output, "value");
+  const primary = hasOwn(result, "result")
+    ? "result"
+    : isWrappedJson
+      ? "value"
+      : hasOwn(result, "output")
+        ? "output"
+        : hasOwn(result, "error")
+          ? "error"
+          : "errorText";
   const sections: PayloadSection[] = [];
-  if (hasOwn(result, "output")) sections.push({ label: "Output", value: result.output });
-  if (hasOwn(result, "result")) sections.push({ label: "Raw result", value: result.result });
-  if (hasOwn(result, "error")) sections.push({ label: "Error", value: result.error });
-  if (hasOwn(result, "errorText")) sections.push({ label: "Error", value: result.errorText });
+  if (primary === "result") sections.push({ label: "Raw result", value: result.result });
+  else if (primary === "value") sections.push({ label: "Output", value: output?.value });
+  else if (primary === "output") sections.push({ label: "Output", value: result.output });
+  else if (primary === "error") sections.push({ label: "Error", value: result.error });
+  else if (hasOwn(result, "errorText")) sections.push({ label: "Error", value: result.errorText });
+  if (hasOwn(result, "output") && primary !== "output") sections.push({ label: "Output", value: result.output });
+  if (hasOwn(result, "result") && primary !== "result") sections.push({ label: "Raw result", value: result.result });
+  if (hasOwn(result, "error") && primary !== "error") sections.push({ label: "Error", value: result.error });
+  if (hasOwn(result, "errorText") && primary !== "errorText") sections.push({ label: "Error", value: result.errorText });
   return sections;
 }
 

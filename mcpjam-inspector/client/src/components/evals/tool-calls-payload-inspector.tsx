@@ -168,6 +168,7 @@ export function ToolCallsPayloadInspector({
           call.expectedToolName !== call.actualToolName
             ? `${call.expectedToolName} → ${call.actualToolName}`
             : call.actualToolName ?? call.expectedToolName ?? call.toolName;
+        const primaryOutput = call.outputSections[0];
 
         return (
           <section
@@ -227,22 +228,16 @@ export function ToolCallsPayloadInspector({
                 <div className="mb-2 text-xs font-medium text-foreground">
                   Tool output
                 </div>
-                {call.outputSections.length ? (
-                  <div className="flex min-w-0 flex-col gap-2">
-                    {call.outputSections.map((section, index) => (
-                      <div
-                        key={`${section.label}-${index}`}
-                        className="flex min-w-0 flex-col gap-1"
-                      >
-                        {call.outputSections.length > 1 ? (
-                          <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                            {section.label}
-                          </div>
-                        ) : null}
-                        <PayloadEditor value={section.value} />
-                      </div>
+                {primaryOutput ? (
+                  <>
+                    <div data-testid="tool-call-primary-output"><PayloadEditor value={primaryOutput.value} /></div>
+                    {call.outputSections.slice(1).map((section, index) => (
+                      <details key={`${section.label}-${index}`} className="mt-2 min-w-0 rounded-md border border-border/40 px-2 py-1">
+                        <summary className="cursor-pointer text-xs text-muted-foreground">{section.label}</summary>
+                        <div className="pt-2"><PayloadEditor value={section.value} /></div>
+                      </details>
                     ))}
-                  </div>
+                  </>
                 ) : (
                   <NoPayload>
                     {isLoading && call.hasCall
