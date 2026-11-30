@@ -1416,6 +1416,30 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(cards[0].getAttribute("data-compare-kind")).toBe("host");
   });
 
+  it("keeps a single chat to one pane and one client, leaving the saved lineup alone", () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+
+    render(<PlaygroundMain {...defaultProps} singleChat />);
+
+    expect(screen.queryByTestId("playground-multi-host-grid")).toBeNull();
+    expect(screen.queryAllByTestId("multi-host-card")).toHaveLength(0);
+    const clientSelector = mockChatInput.mock.calls.at(-1)![0].clientSelector;
+    expect(clientSelector.enableMultiHost).toBe(false);
+    expect(clientSelector.environmentPanes).toEqual([]);
+    expect(mockSetSelectedHostIds).not.toHaveBeenCalled();
+    expect(mockSetMultiHostEnabled).not.toHaveBeenCalled();
+    expect(mockRestorePanes).not.toHaveBeenCalled();
+  });
+
   it("shows one client at a time on a phone, with a switcher between them", () => {
     mobileFixture.isMobile = true;
     multiHostFixture.hostList = [
