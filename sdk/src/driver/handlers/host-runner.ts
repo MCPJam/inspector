@@ -1,4 +1,4 @@
-import { hasToolCall } from "ai";
+import { hasToolCall, stepCountIs } from "ai";
 
 import type { HostExecutor } from "../../HostExecutor.js";
 import { HostRunner } from "../../HostRunner.js";
@@ -71,8 +71,10 @@ export const hostRunnerHandlers: MethodHandlers<
         )
       : undefined;
     const conditions = stopWhen
-      ? (Array.isArray(stopWhen) ? stopWhen : [stopWhen]).map(({ toolName }) =>
-          hasToolCall(toolName)
+      ? (Array.isArray(stopWhen) ? stopWhen : [stopWhen]).map((condition) =>
+          condition.kind === "stepCountIs"
+            ? stepCountIs(condition.stepCount ?? 1)
+            : hasToolCall(condition.toolName ?? "")
         )
       : undefined;
     const result = await executor.run(message, {
