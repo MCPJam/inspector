@@ -877,6 +877,24 @@ describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
     expect(entry.details).toMatchObject({ httpStatus: 400 });
   });
 
+  it("names the status too when the T4 refusal is also missing the required extension", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: {
+        refuseUndeclaredCall: true,
+        missingCapabilityStatus: 200,
+        missingCapabilityData: { requiredCapabilities: {} },
+      },
+    });
+    const entry = check(await run(fixture, [T4]), T4);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("does not name");
+    expect(entry.error?.message).toContain(
+      "It also came on HTTP 200; on HTTP it must come with 400 Bad Request",
+    );
+    expect(entry.details).toMatchObject({ httpStatus: 200 });
+  });
+
   it("fails T4 when that refusal comes on HTTP 200", async () => {
     const fixture = await serve(quickPhases(), {
       misbehave: { refuseUndeclaredCall: true, missingCapabilityStatus: 200 },

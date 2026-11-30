@@ -516,12 +516,21 @@ export class TaskGroupRunner extends TaskOperations {
                   failed(
                     "tasks-undeclared-creation-refused",
                     stepDurationMs,
-                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)`,
+                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)${
+                      // Both are wrong at once: say so, or the status would
+                      // only surface after this is fixed.
+                      rejectedOnWrongStatus(creation)
+                        ? `. It also came on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`
+                        : ""
+                    }`,
                     {
                       tool: probeTool.name,
                       outcome: creation.outcome,
                       undeclaredCreationCode: creation.code,
                       requiredCapabilities: creation.requiredCapabilities,
+                      ...(creation.httpStatus !== undefined
+                        ? { httpStatus: creation.httpStatus }
+                        : {}),
                     }
                   )
                 );

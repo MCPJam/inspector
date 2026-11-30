@@ -220,6 +220,11 @@ export interface ExtensionTasksMisbehavior {
    */
   refuseUndeclaredCall?: boolean;
   /**
+   * The `error.data` of every `-32021` this fixture sends, in place of one
+   * naming the tasks extension under `requiredCapabilities.extensions`.
+   */
+  missingCapabilityData?: Record<string, unknown>;
+  /**
    * Merge these members into the `tasks/update` acknowledgement — violates
    * tasks.md:377, which requires an empty result.
    */
@@ -538,11 +543,16 @@ class JsonRpcFailure extends Error {
   }
 }
 
-function missingCapabilityFailure(httpStatus = 400): JsonRpcFailure {
+function missingCapabilityFailure(
+  httpStatus = 400,
+  data: Record<string, unknown> = {
+    requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } },
+  }
+): JsonRpcFailure {
   return new JsonRpcFailure(
     MISSING_REQUIRED_CLIENT_CAPABILITY,
     "Missing required client capability",
-    { requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } } },
+    data,
     httpStatus
   );
 }
@@ -750,7 +760,10 @@ export async function serveExtensionTasksFixture(
   function requireDeclaration(params: Record<string, unknown> | undefined) {
     if (misbehavior.answerUndeclaredTaskRequests) return;
     if (!declaresTasksExtension(params)) {
-      throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
+      throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
     }
   }
 
@@ -823,7 +836,10 @@ export async function serveExtensionTasksFixture(
           behavior.mode === "task" &&
           misbehavior.refuseUndeclaredCall
         ) {
-          throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
+          throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
         }
         const wantsTask =
           behavior.mode === "task" &&
@@ -918,7 +934,10 @@ export async function serveExtensionTasksFixture(
           !declaresTasksExtension(params)
         ) {
           // tasks.md:457, :798.
-          throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
+          throw missingCapabilityFailure(
+            misbehavior.missingCapabilityStatus,
+            misbehavior.missingCapabilityData
+          );
         }
         // This fixture never opens an SSE stream, so it acknowledges the
         // subscription without agreeing to any task ids.
