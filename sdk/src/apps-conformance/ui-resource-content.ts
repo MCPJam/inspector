@@ -220,16 +220,11 @@ export function clientRejectedContent(error: unknown): ContentRefusal | undefine
   }
   const message = error instanceof Error ? error.message : String(error);
   const issues = parseIssues(message.slice(message.indexOf("[")));
-  // Without the schema's issue list nothing says the content is at fault.
-  if (
-    !issues ||
-    issues.length === 0 ||
-    !issues.every((issue) => issue.path?.[0] === "contents")
-  ) {
-    return undefined;
-  }
+  const contentIssues = issues?.filter((issue) => issue.path?.[0] === "contents");
+  if (!contentIssues?.length) return undefined;
+
   const refusal: ContentRefusal = { mimeType: [], payload: [] };
-  for (const issue of issues) sortIssue(issue, refusal);
+  for (const issue of contentIssues) sortIssue(issue, refusal);
   return refusal;
 }
 

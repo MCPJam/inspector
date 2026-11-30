@@ -344,6 +344,16 @@ describe("ui-resource-contents-valid when no read came back usable (catalog A6.F
     );
   });
 
+  it("fails a bad blob even when the read is also missing cacheScope", () => {
+    const check = grade([{ error: clientRejection([
+      { code: "invalid_value", path: ["cacheScope"], message: "Invalid option" },
+      { code: "custom", path: ["contents", 0, "blob"], message: "Invalid Base64 string" },
+    ]) }]);
+
+    expect(check?.status).toBe("failed");
+    expect(JSON.stringify(check?.details)).toContain("Invalid Base64 string");
+  });
+
   it("could not run when every read failed for another reason (A6.W1)", () => {
     const check = grade([
       { error: Object.assign(new Error("Internal error"), { code: -32603 }) },
