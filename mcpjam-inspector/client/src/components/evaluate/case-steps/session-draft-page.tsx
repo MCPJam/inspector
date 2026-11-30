@@ -224,7 +224,7 @@ function SessionDraftEditor({
               </p>
             }
           >
-            <ShareUsageThreadDetail threadId={session.sessionId} hideHeader />
+            <ShareUsageThreadDetail threadId={session.sessionId} hideHeader fallbackHostStyle="mcpjam" />
           </ErrorBoundary>
         }
       />
