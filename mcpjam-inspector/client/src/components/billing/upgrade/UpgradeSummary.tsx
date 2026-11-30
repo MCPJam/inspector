@@ -8,23 +8,21 @@ import type {
   BillingInterval,
   PlanCatalogEntry,
 } from "@/hooks/useOrganizationBilling";
+import type { UpgradeBenefit } from "./upgrade-benefits";
 
-export function UpgradeChecklist(props: { entry: PlanCatalogEntry }) {
-  const features = (props.entry.display?.features ?? []).filter(
-    (feature) => feature.included,
-  );
+export function UpgradeChecklist(props: { items: UpgradeBenefit[] }) {
   return (
-    <ul className="grid gap-3" data-testid="upgrade-checklist">
-      {features.map((feature) => (
-        <li key={feature.key} className="flex gap-3 text-sm">
+    <ul className="grid gap-4" data-testid="upgrade-checklist">
+      {props.items.map((item) => (
+        <li key={item.key} className="flex gap-3 text-sm">
           <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success/15 text-success">
             <Check className="size-3" strokeWidth={3} aria-hidden />
           </span>
           <span>
-            {feature.label}
-            {feature.detail ? (
-              <span className="block text-xs text-foreground/80">
-                {feature.detail}
+            <span className="font-medium">{item.title}</span>
+            {item.body ? (
+              <span className="mt-0.5 block text-foreground/80">
+                {item.body}
               </span>
             ) : null}
           </span>

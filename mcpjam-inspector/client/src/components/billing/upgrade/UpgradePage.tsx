@@ -37,6 +37,8 @@ import {
 } from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
+import { buildUpgradeBenefits, upgradeBase } from "./upgrade-benefits";
+import { UpgradeSuccess } from "./UpgradeSuccess";
 
 function Notice(props: {
   title: string;
@@ -176,6 +178,10 @@ export function UpgradePage() {
   const dueToday =
     totals?.total ?? (price != null ? formatMinorAmount(price, currency) : "");
   const returnTo = readReturnTo(search) ?? "/";
+  const base = planCatalog
+    ? upgradeBase(planCatalog, tier, ticket?.fromPlan ?? billingStatus?.plan)
+    : undefined;
+  const benefits = entry ? buildUpgradeBenefits(entry, base) : [];
   const backToApp = (
     <Button variant="outline" onClick={() => navigate(returnTo)}>
       Back to MCPJam
@@ -191,10 +197,12 @@ export function UpgradePage() {
           Upgrade to {entry.displayName}
         </h1>
         <p className="text-sm text-foreground/80">
-          Everything in your current plan, plus:
+          {base
+            ? `Everything in ${base.displayName}, plus:`
+            : "Everything you get:"}
         </p>
       </header>
-      <UpgradeChecklist entry={entry} />
+      <UpgradeChecklist items={benefits} />
       <section className="space-y-3" aria-labelledby="upgrade-billing-heading">
         <h2 id="upgrade-billing-heading" className="text-sm font-medium">
           Billing
@@ -257,23 +265,20 @@ export function UpgradePage() {
     );
   } else if (completed) {
     payment = (
-      <Notice
-        title={`You're on ${entry.displayName}`}
-        body="Your new plan is active and its features are ready to use."
-        action={
-          <>
-            <Button onClick={() => navigate(returnTo)}>Go to MCPJam</Button>
-            <TrackImpression
-              onShow={() => {
-                completedRef.current = true;
-                setSpentTicket(ticket);
-                clearUpgradeReturnTicket();
-                track("upgrade_completed");
-              }}
-            />
-          </>
-        }
-      />
+      <UpgradeSuccess
+        planName={entry.displayName}
+        items={benefits}
+        onContinue={() => navigate(returnTo)}
+      >
+        <TrackImpression
+          onShow={() => {
+            completedRef.current = true;
+            setSpentTicket(ticket);
+            clearUpgradeReturnTicket();
+            track("upgrade_completed");
+          }}
+        />
+      </UpgradeSuccess>
     );
   } else if (ticket) {
     payment = (
