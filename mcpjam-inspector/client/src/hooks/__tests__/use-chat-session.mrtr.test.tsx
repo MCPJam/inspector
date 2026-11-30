@@ -14,6 +14,7 @@ import { HOSTED_MRTR_DATA_PART_TYPE } from "@/shared/mrtr-continuation";
 const mockState = vi.hoisted(() => ({
   policyBlocked: false,
   prepareAnswer: vi.fn(async (_value: unknown) => "blob-1"),
+  uiFulfillment: null as (() => Promise<boolean>) | null,
   chatOnData: null as ((part: unknown) => void) | null,
   chatBody: null as (() => Record<string, unknown>) | null,
   chatOnFinish: null as ((data: { isAbort: boolean; message: { id: string }; finishReason: string }) => void) | null,
@@ -180,6 +181,18 @@ vi.mock("../org-policy-chat", async (importOriginal) => ({
   orgPolicyBlocksChatSend: () => mockState.policyBlocked,
 }));
 
+vi.mock("@/lib/webmcp/ui-tool-approval", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/webmcp/ui-tool-approval")>();
+  return {
+    ...actual,
+    createUiAwareApprovalResponseHandler: (deps: Parameters<typeof actual.createUiAwareApprovalResponseHandler>[0]) => {
+      const respond = actual.createUiAwareApprovalResponseHandler(deps);
+      return (response: Parameters<typeof respond>[0]) =>
+        mockState.uiFulfillment ? mockState.uiFulfillment() : respond(response);
+    },
+  };
+});
+
 vi.mock("@/lib/apis/private-form-answer", () => ({
   createPrivateFormAnswer: () => ({ prepare: mockState.prepareAnswer, dispose: vi.fn() }),
 }));
@@ -253,6 +266,7 @@ describe("useChatSession hosted MRTR", () => {
     mockState.chatOnData = null;
     mockState.chatStatus = "ready";
     mockState.policyBlocked = false;
+    mockState.uiFulfillment = null;
     mockState.idCounter = 0;
     mockState.messages = [openToolCallMessage];
     mockState.sendMessage.mockResolvedValue(undefined as never);
@@ -492,6 +506,25 @@ it("reports an approval no pending call takes, or one the SDK refuses, as not ap
   await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(false);
   mockState.addToolApprovalResponse.mockResolvedValueOnce(undefined);
   await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(true);
+});
+
+it("reports an approved browser tool as applied only when its call was taken", async () => {
+  mockState.messages = [{
+    id: "a1", role: "assistant",
+    parts: [{ type: "dynamic-tool", toolName: "ui_navigate", toolCallId: "c1", state: "approval-requested", input: {}, approval: { id: "ap-1" } }],
+  }];
+  const { result } = renderHook(() => useChatSession({ selectedServers: ["server-1"] }));
+  try {
+    mockState.uiFulfillment = () => Promise.resolve(false);
+    await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(false);
+    mockState.uiFulfillment = () => Promise.reject(new Error("tool failed to start"));
+    await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(false);
+    mockState.uiFulfillment = () => Promise.resolve(true);
+    await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(true);
+    expect(mockState.addToolApprovalResponse).not.toHaveBeenCalled();
+  } finally {
+    mockState.uiFulfillment = null;
+  }
 });
 
 it("recovers only persistence from a failed receipt, deduplicates chunks and preserves the chat turn", async () => {
