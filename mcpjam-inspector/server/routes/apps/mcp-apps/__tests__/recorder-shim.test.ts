@@ -270,6 +270,19 @@ describe("clickedText", () => {
     expect(clickedText(document.querySelector("p")!, 9)).toBe("word word");
     expect(clickedText(document.querySelector("input")!, 100)).toBe("");
   });
+
+  it("keeps the text of a field named as a secret in the app, clicked or inside what was clicked", () => {
+    mount(
+      `<textarea id="key" name="api_key">abcd</textarea>` +
+        `<div id="form"><label>Access token <textarea>wxyz</textarea></label></div>` +
+        `<textarea id="notes" name="notes">Window seat</textarea>`
+    );
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES);
+    expect(text("key")).toBe("");
+    expect(text("form")).toBe("");
+    expect(text("notes")).toBe("Window seat");
+  });
 });
 
 describe("resolveLocator (inverse of generateLocator)", () => {
@@ -550,6 +563,31 @@ describe("RECORDER_SHIM_JS", () => {
         step: { kind: "click", target: { testId: "key" } },
       });
       expect(JSON.stringify(posted)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts no text for a click on a field named as a secret, only its locator", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<textarea name="api_key" data-testid="key">abcd</textarea>`);
+      new Function(RECORDER_SHIM_JS)();
+      document
+        .querySelector("textarea")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "key" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("abcd");
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();

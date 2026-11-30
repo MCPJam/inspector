@@ -172,15 +172,56 @@ export function generateLocator(
 }
 
 /**
+ * Whether a field holds a secret by what it is called: it is a password, or
+ * any of these reads as a secret by the log scrubber's key rules (`secrets`):
+ * the field's name, id, autocomplete, aria-label or placeholder, the text of a
+ * `<label for>` naming its id or of a `<label>` wrapping it, or the text of
+ * the elements its `aria-labelledby` names. Self-contained for `.toString()`
+ * serialization.
+ */
+export function readsAsSecretField(
+  field: Element,
+  secrets?: SecretShapeRules
+): boolean {
+  const readsAsSecretKey = (raw: string): boolean => {
+    const key = raw.slice(0, 200).toLowerCase().replace(/[-_\s]/g, "");
+    return (
+      !!key &&
+      !!secrets &&
+      !secrets.allowedKeys.includes(key) &&
+      (secrets.keySuffixes.some((word) => key.endsWith(word)) ||
+        secrets.keySubstrings.some((word) => key.includes(word)))
+    );
+  };
+  const doc = field.ownerDocument;
+  const id = field.getAttribute("id");
+  const labels = [
+    ...(id
+      ? Array.from(doc.querySelectorAll("label")).filter(
+          (label) => label.getAttribute("for") === id
+        )
+      : []),
+    ...(field.closest("label") ? [field.closest("label")!] : []),
+    ...(field.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((ref) => doc.getElementById(ref)),
+  ].map((node) => node?.textContent || "");
+  return (
+    (field.getAttribute("type") || "").toLowerCase() === "password" ||
+    ["name", "id", "autocomplete", "aria-label", "placeholder"].some((attr) =>
+      readsAsSecretKey(field.getAttribute(attr) || "")
+    ) ||
+    labels.some(readsAsSecretKey)
+  );
+}
+
+/**
  * Map a DOM event to a scripted step, or null if it's not a recordable action.
  *
- * Typing becomes `{{secret:?}}` when the field is a password, or the value is
- * shaped like a secret, or any of these reads as a secret by the log
- * scrubber's key rules (`secrets`): the field's name, id, autocomplete,
- * aria-label or placeholder, the text of a `<label for>` naming its id or of a
- * `<label>` wrapping it, or the text of the elements its `aria-labelledby`
- * names. The check runs here, in the app's iframe, so the value itself is
- * never posted out.
+ * Typing becomes `{{secret:?}}` when the field reads as a secret
+ * (`readsAsSecretField`) or the value is shaped like one. The check runs
+ * here, in the app's iframe, so the value itself is never posted out.
  *
  * A locator never carries a secret either: a role name or visible text shaped
  * like one, or holding a value this recording already kept back (`keptBack`,
@@ -215,37 +256,7 @@ export function eventToStep(
   ].includes(inputType);
   if (tag !== "textarea" && (tag !== "input" || untyped)) return null;
   const value = (target as HTMLInputElement | HTMLTextAreaElement).value;
-  const readsAsSecretKey = (raw: string): boolean => {
-    const key = raw.slice(0, 200).toLowerCase().replace(/[-_\s]/g, "");
-    return (
-      !!key &&
-      !!secrets &&
-      !secrets.allowedKeys.includes(key) &&
-      (secrets.keySuffixes.some((word) => key.endsWith(word)) ||
-        secrets.keySubstrings.some((word) => key.includes(word)))
-    );
-  };
-  const doc = target.ownerDocument;
-  const id = target.getAttribute("id");
-  const labels = [
-    ...(id
-      ? Array.from(doc.querySelectorAll("label")).filter(
-          (label) => label.getAttribute("for") === id
-        )
-      : []),
-    ...(target.closest("label") ? [target.closest("label")!] : []),
-    ...(target.getAttribute("aria-labelledby") || "")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((ref) => doc.getElementById(ref)),
-  ].map((node) => node?.textContent || "");
-  const secret =
-    inputType === "password" ||
-    ["name", "id", "autocomplete", "aria-label", "placeholder"].some((attr) =>
-      readsAsSecretKey(target.getAttribute(attr) || "")
-    ) ||
-    labels.some(readsAsSecretKey) ||
-    shaped(value);
+  const secret = readsAsSecretField(target, secrets) || shaped(value);
   if (secret && value) keptBack.push(value);
   return {
     kind: "type",
@@ -262,7 +273,9 @@ export function eventToStep(
  * breaks between blocks that the check would then fail to find. Capped at the
  * check's text limit, which also bounds a click on a large container. Text
  * with a secret's shape (`secrets`), or holding a value this recording kept
- * back (`keptBack`), stays in the app, as typed secrets do.
+ * back (`keptBack`), stays in the app, as typed secrets do. So does the text
+ * of a field that reads as a secret (`readsAsSecretField`), clicked or inside
+ * what was clicked: a textarea's text is its pre-filled value.
  * Self-contained for `.toString()` serialization.
  */
 export function clickedText(
@@ -271,6 +284,10 @@ export function clickedText(
   secrets?: SecretShapeRules,
   keptBack: readonly string[] = []
 ): string {
+  const fields = el.matches("textarea")
+    ? [el]
+    : Array.from(el.querySelectorAll("textarea"));
+  if (fields.some((field) => readsAsSecretField(field, secrets))) return "";
   const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
   const secret =
     (secrets?.valueShapes ?? []).some(({ source, flags }) =>
@@ -668,6 +685,7 @@ export const RECORDER_SHIM_JS: string = [
   // but not in the browser guest iframe where this IIFE runs.
   "var __name = function(target) { return target; };",
   generateLocator.toString(),
+  readsAsSecretField.toString(),
   eventToStep.toString(),
   clickedText.toString(),
   resolveLocator.toString(),
