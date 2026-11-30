@@ -362,10 +362,13 @@ export function IterationDetails({
     "testSuites:getTestIterationBlob" as any,
   ) as unknown as (args: { iterationId: string }) => Promise<any>;
 
+  // A hosted run keeps its session ID stable while writing the transcript.
+  // Refresh the trace when the iteration reaches its terminal status.
   const traceIdentity = JSON.stringify([
     iteration._id,
     iteration.blob,
     iteration.chatSessionId,
+    iteration.status,
   ]);
   const [loadedBlob, setLoadedBlob] = useState<{
     identity: string;
@@ -441,9 +444,6 @@ export function IterationDetails({
   }, [iteration.testCaseSnapshot]);
   const hasSteps = snapshotSteps.length > 0;
 
-  // Source-aware trace identity. New iterations carry `chatSessionId`
-  // (unified path); legacy iterations carry `blob`. The hook gates on
-  // either being present and re-runs when either changes.
   const traceSourceKey = iteration.blob ?? iteration.chatSessionId;
 
   useEffect(() => {
