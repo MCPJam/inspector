@@ -63,7 +63,11 @@ import {
 } from "@modelcontextprotocol/client";
 
 import type { ManagedMcpClient } from "./managed-mcp-client.js";
-import { isPromiseLike, resolveFormSchemas } from "./mrtr-form-schema.js";
+import {
+  acceptedForms,
+  isPromiseLike,
+  type AcceptedForm,
+} from "./mrtr-form-schema.js";
 
 // Re-export the upstream primitives through the sdk so consumers do not need a
 // direct dependency on `@modelcontextprotocol/client` for the common path.
@@ -446,51 +450,67 @@ export function checkResponseKeys(
   }
 }
 
-/** The schema an accepted form answer under `key` is validated against. */
-export type FormSchemaForKey = (
-  key: string,
-  params: Record<string, unknown> | undefined
-) => unknown;
+/** The core default: validate against the request's own `requestedSchema`. */
+const requestedSchemaOf: ElicitationFormSchemaSelector = (params) =>
+  params?.requestedSchema;
+
+/** Checks one accepted answer's content against the schema it was shown. */
+function checkFormContent(
+  form: AcceptedForm,
+  requestedSchema: unknown,
+  validateContent: ElicitationContentValidator | undefined
+): void {
+  // URL-mode consent carries no content schema.
+  if (requestedSchema === undefined || validateContent === undefined) {
+    return;
+  }
+  const result = validateContent(requestedSchema, form.content);
+  if (!result.valid) {
+    throw new MrtrInputValidationError(
+      `Accepted elicitation content for "${form.key}" failed schema validation: ${
+        result.error ?? "invalid"
+      }`
+    );
+  }
+}
 
 /**
- * Validates every accepted form elicitation's content against the schema
- * `schemaFor` names. Call `checkResponseKeys` first.
+ * Validates each accepted form's content, in request order, against the schema
+ * `selectFormSchema` picks; refuses a promise. Call `checkResponseKeys` first.
  */
 export function validateResponseContent(
   state: MrtrOperationState,
   responses: InputResponses,
   validateContent: ElicitationContentValidator | undefined,
-  schemaFor: FormSchemaForKey
+  selectFormSchema: ElicitationFormSchemaSelector = requestedSchemaOf
 ): void {
-  const pending = state.pendingInputRequests;
-  for (const key of Object.keys(pending)) {
-    const req = pending[key] as { method?: string; params?: Record<string, unknown> };
-    const res = responses[key] as InputResponse & { action?: string; content?: unknown };
-    if (req?.method !== "elicitation/create") {
-      continue;
-    }
-    // Decline / cancel are RESPONSES, not errors — no content to validate.
-    if (res?.action !== "accept") {
-      continue;
-    }
-    const requestedSchema = schemaFor(key, req.params);
+  for (const form of acceptedForms(state, responses)) {
+    const requestedSchema = selectFormSchema(form.params);
     if (isPromiseLike(requestedSchema)) {
       throw new MrtrInputValidationError(
-        `The form-schema selector returned a promise for "${key}"; validateRoundResponses is synchronous, so resolve the schema first (executeInputRequiredLeg does).`
+        `The form-schema selector returned a promise for "${form.key}"; validateRoundResponses is synchronous, so resolve the schema first (executeInputRequiredLeg does).`
       );
     }
-    // URL-mode consent carries no content schema.
-    if (requestedSchema === undefined || validateContent === undefined) {
-      continue;
-    }
-    const result = validateContent(requestedSchema, (res.content ?? {}) as unknown);
-    if (!result.valid) {
-      throw new MrtrInputValidationError(
-        `Accepted elicitation content for "${key}" failed schema validation: ${
-          result.error ?? "invalid"
-        }`
-      );
-    }
+    checkFormContent(form, requestedSchema, validateContent);
+  }
+}
+
+/**
+ * `validateResponseContent` for a selector that may be async: checks each
+ * answer before calling the next selector, so the first failure rejects.
+ */
+async function awaitResponseContent(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent: ElicitationContentValidator | undefined,
+  selectFormSchema: ElicitationFormSchemaSelector = requestedSchemaOf
+): Promise<void> {
+  for (const form of acceptedForms(state, responses)) {
+    checkFormContent(
+      form,
+      await selectFormSchema(form.params),
+      validateContent
+    );
   }
 }
 
@@ -506,9 +526,7 @@ export function validateRoundResponses(
   selectFormSchema?: ElicitationFormSchemaSelector
 ): void {
   checkResponseKeys(state, responses);
-  validateResponseContent(state, responses, validateContent, (_key, params) =>
-    selectFormSchema ? selectFormSchema(params) : params?.requestedSchema
-  );
+  validateResponseContent(state, responses, validateContent, selectFormSchema);
 }
 
 // ---------------------------------------------------------------------------
@@ -568,17 +586,11 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
   if (currentRoundResponses !== undefined) {
     // Keys first, so a bad map is refused before any selector is awaited.
     checkResponseKeys(state, currentRoundResponses);
-    validateResponseContent(
+    await awaitResponseContent(
       state,
       currentRoundResponses,
       validateContent,
-      selectFormSchema === undefined
-        ? (_key, params) => params?.requestedSchema
-        : await resolveFormSchemas(
-            state,
-            currentRoundResponses,
-            selectFormSchema
-          )
+      selectFormSchema
     );
   } else if (Object.keys(state.pendingInputRequests).length > 0) {
     throw new MrtrInputValidationError(
