@@ -1,7 +1,7 @@
 import type { BrowserSessionContext } from "../browser-session-context";
 import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
 import { withQuestionPresenter } from "./input-answers";
-import { withModelToolApprovals } from "./model-tool-approvals";
+import { InvalidModelToolApprovalsError, withModelToolApprovals } from "./model-tool-approvals";
 import { executeSteps } from "./step-executor";
 
 export async function executeStepsWithClientControls(
@@ -49,23 +49,36 @@ export async function executeStepsWithClientControls(
           control: { kind: "question", request }, expected,
         }, options.signal)
       : undefined,
-    () => withModelToolApprovals({
-      rules: options.modelToolApprovals,
-      selectedServerIds: options.servers.map(({ id }) => id),
-      requireToolApproval: options.requireToolApproval,
-      browser,
-      onDecision: params.onClientDecision,
-    }, () => executeSteps({
-      ...params,
-      ...(options.eligible && { onScriptedApproval: (step, approved) => browser.performClientAction({
-        control: {
-          kind: "approval",
-          requestId: step.id,
-          toolName: step.toolName,
-          input: step.arguments,
-        },
-        expected: approved,
-      }, options.signal) }),
-    })),
+    () => {
+      try {
+        return withModelToolApprovals({
+          rules: options.modelToolApprovals,
+          selectedServerIds: options.servers.map(({ id }) => id),
+          requireToolApproval: options.requireToolApproval,
+          browser,
+          onDecision: params.onClientDecision,
+        }, () => executeSteps({
+          ...params,
+          ...(options.eligible && {
+            onScriptedApproval: (step, approved) => browser.performClientAction({
+              control: {
+                kind: "approval",
+                requestId: step.id,
+                toolName: step.toolName,
+                input: step.arguments,
+              },
+              expected: approved,
+            }, options.signal),
+          }),
+        }));
+      } catch (error) {
+        if (!(error instanceof InvalidModelToolApprovalsError)) throw error;
+        return Promise.resolve({
+          state: params.state,
+          iterationError: error.message,
+          setupFailure: false,
+        });
+      }
+    },
   );
 }
