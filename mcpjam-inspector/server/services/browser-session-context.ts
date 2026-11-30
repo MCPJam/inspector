@@ -58,6 +58,7 @@ import {
   ChromiumNotInstalledError,
   DEFAULT_VIEWPORT,
   McpAppBrowserHarness,
+  type ScriptedStepResult,
   type WidgetToolCall,
   type McpAppBrowserHarnessOptions,
 } from "../utils/mcp-app-browser-harness";
@@ -157,6 +158,17 @@ function describeLocator(t: ElementLocator): string {
   return "";
 }
 
+/**
+ * A click the app made no tool call for, and how long the step waited for
+ * one: informational, so a call that never came shows in the step's trace.
+ */
+function clickWithoutAppCall(step: ScriptedStep, res: ScriptedStepResult): string | undefined {
+  if (step.kind !== "click" || step.target.scope === "host" || !res.ok || res.widgetToolCalls.length) return undefined;
+  const target = step.target.role?.name ? JSON.stringify(step.target.role.name) : describeLocator(step.target);
+  const wait = res.appCallWaitMs === undefined ? "" : ` within ${res.appCallWaitMs} ms`;
+  return `The click on ${target} made no app tool call${wait}`;
+}
+
 function describeScriptedStep(step: ScriptedStep): string | undefined {
   if (step.kind === "click" || step.kind === "type")
     return describeLocator(step.target);
@@ -240,6 +252,8 @@ export interface WidgetStepOutcome {
    * calls. Absent/empty ⇒ the action invoked no host tools.
    */
   widgetToolCalls?: WidgetToolCall[];
+  /** For the step's trace, never its verdict: a click the app made no tool call for. */
+  traceNote?: string;
 }
 
 export interface CreateBrowserSessionContextParams {
@@ -974,6 +988,7 @@ export async function createBrowserSessionContext(
     if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secrets.noteTyped();
     const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
     const reason = secrets.scrub(res.reason);
+    const traceNote = secrets.scrub(clickWithoutAppCall(step, res));
     const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
     stepIndexByToolCallId.set(toolCallId, stepIndex);
     let note: RunnerBrowserInteractionStep["note"];
@@ -1023,6 +1038,7 @@ export async function createBrowserSessionContext(
       ok: res.ok,
       ...(reason ? { reason } : {}),
       ...(widgetToolCalls.length ? { widgetToolCalls } : {}),
+      ...(traceNote ? { traceNote } : {}),
     };
   };
 

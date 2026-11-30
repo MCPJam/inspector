@@ -222,6 +222,8 @@ export interface ScriptedStepResult {
   /** `ui/message` follow-up text the widget emitted DURING this step, in order. */
   followUps: string[];
   elapsedMs: number;
+  /** How long the step waited, after its action, for the app's tool calls. */
+  appCallWaitMs?: number;
   /** `"no_rendered_widget"` when no widget is mounted. */
   note?: string;
 }
@@ -1630,8 +1632,10 @@ export class McpAppBrowserHarness {
       reason = err instanceof Error ? err.message : String(err);
     }
 
+    const actedAt = Date.now();
     await this.settle();
     const stepCalls = await this.drainAfterAction();
+    const appCallWaitMs = Date.now() - actedAt;
     // `ui/message` follow-ups land via a fire-and-forget binding; settle() +
     // drainAfterAction give them time to arrive, then we splice this step's.
     const followUps = this.followUpBuffer.splice(0);
@@ -1650,6 +1654,7 @@ export class McpAppBrowserHarness {
       widgetToolCalls: stepCalls,
       followUps,
       elapsedMs: Date.now() - started,
+      appCallWaitMs,
     };
   }
 

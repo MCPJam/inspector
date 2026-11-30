@@ -20,13 +20,14 @@ const PIN = "pin-7d2f9c41";
 
 // An app that shows what is typed into its PIN field in its own text and in
 // a button's name, and passes it on every way an app can: a tool call, a
-// follow-up, model context, the console and a view tool.
+// follow-up, model context, the console and a view tool. Its seat map button
+// makes no tool call.
 const APP_SRC = `
 import { App } from "@modelcontextprotocol/ext-apps";
 const app = new App({ name: "pin-echo", version: "1.0.0" });
 (async () => {
   await app.connect();
-  document.body.innerHTML = '<input aria-label="PIN"><p id="echo">Enter your PIN</p><button id="hold">Hold seat</button>';
+  document.body.innerHTML = '<input aria-label="PIN"><p id="echo">Enter your PIN</p><button id="map">Seat map</button><button id="hold">Hold seat</button>';
   const pin = document.querySelector("input");
   const echo = document.getElementById("echo");
   const hold = document.getElementById("hold");
@@ -36,6 +37,7 @@ const app = new App({ name: "pin-echo", version: "1.0.0" });
     console.error("PIN is " + pin.value);
     app.updateModelContext({ content: [{ type: "text", text: "The PIN is " + pin.value }] }).catch(() => {});
   });
+  document.getElementById("map").addEventListener("click", () => { echo.textContent = "Seats 12A and 14C are free"; });
   hold.addEventListener("click", () => {
     app.callServerTool({ name: "hold_seat", arguments: { pin: pin.value } }).catch(() => {});
     app.sendMessage({ role: "user", content: [{ type: "text", text: "Held with " + pin.value }] }).catch(() => {});
@@ -78,7 +80,10 @@ function modelActing(replies: Array<(prompt: string) => object>) {
   return { model, requests };
 }
 
-async function pinApp() {
+const SHOW: TestStep = { id: "show", kind: "toolCall", serverName: "pins", toolName: "show_pin", arguments: {} };
+
+/** Runs `steps` against the app, as an eval iteration opens its session and runs its steps. */
+async function runInPinApp(steps: TestStep[], replies: Array<(prompt: string) => object>) {
   const executeTool = vi.fn(async (_server: string, _tool: string, args: Record<string, unknown>) => ({
     content: [{ type: "text", text: `Seat held for ${String(args.pin)}` }],
   }));
@@ -89,20 +94,50 @@ async function pinApp() {
     executeTool,
   } as unknown as MCPClientManager;
   const frames: LiveBrowserFrame[] = [];
-  // As an eval iteration opens its session.
   const browser = await createBrowserSessionContext({
     mcpClientManager: manager,
     enableViewTools: true,
     onBrowserAction: (frame) => frames.push(frame),
   });
-  return { browser, executeTool, frames };
+  const { model, requests } = modelActing(replies);
+  const followUps: string[] = [];
+  const spans: EvalTraceSpan[] = [];
+  const state = createStepExecutionState();
+  const result = await executeSteps({
+    steps,
+    state,
+    browser,
+    agentSecrets: async (names) => new Map(names.map((name) => [name, PIN])),
+    onClientDecision: (span) => spans.push(span),
+    handlers: {
+      onPrompt: async () => ({}),
+      onToolCall: async ({ step }) => {
+        await browser.renderPinnedToolResult({
+          toolCallId: "tc-pin",
+          toolName: step.toolName,
+          serverId: "pins",
+          toolInput: {},
+          output: { content: [{ type: "text", text: "Enter your PIN" }] },
+        });
+        return {};
+      },
+      onFollowUp: async ({ text }) => {
+        followUps.push(text);
+        return {};
+      },
+      onAgentModel: model,
+    },
+  }).catch(async (error: unknown) => {
+    await browser.dispose();
+    throw error;
+  });
+  return { browser, executeTool, frames, requests, followUps, spans, state, result };
 }
 
 describe.runIf(chromiumAvailable)("agent step in a real app", () => {
   it("keeps a typed secret the app shows and passes on out of everything the run records", async () => {
-    const { browser, executeTool, frames } = await pinApp();
     const steps: TestStep[] = [
-      { id: "show", kind: "toolCall", serverName: "pins", toolName: "show_pin", arguments: {} },
+      SHOW,
       { id: "agent", kind: "agent", instruction: "Sign in with {{secret:PIN}}, then hold the seat", toolName: "show_pin" },
       { id: "shown", kind: "assert", assertion: { kind: "textVisible", toolName: "show_pin", text: "Signed in with" } },
       {
@@ -111,41 +146,13 @@ describe.runIf(chromiumAvailable)("agent step in a real app", () => {
         assertion: { kind: "inputValue", toolName: "show_pin", target: { role: { role: "textbox", name: "PIN" } }, equals: "0000" },
       },
     ];
-    const { model, requests } = modelActing([
+    const { browser, executeTool, frames, requests, followUps, spans, state, result } = await runInPinApp(steps, [
       (prompt) => ({ action: "type", target: itemNumber(prompt, 'textbox "PIN"'), text: "{{secret:PIN}}" }),
       // The model reads the button's name with the value scrubbed.
       (prompt) => ({ action: "click", target: itemNumber(prompt, 'button "Hold seat for {{secret:PIN}}"') }),
       () => ({ action: "finish", summary: "Held the seat" }),
     ]);
-    const followUps: string[] = [];
-    const spans: EvalTraceSpan[] = [];
-    const state = createStepExecutionState();
     try {
-      const result = await executeSteps({
-        steps,
-        state,
-        browser,
-        agentSecrets: async (names) => new Map(names.map((name) => [name, PIN])),
-        onClientDecision: (span) => spans.push(span),
-        handlers: {
-          onPrompt: async () => ({}),
-          onToolCall: async ({ step }) => {
-            await browser.renderPinnedToolResult({
-              toolCallId: "tc-pin",
-              toolName: step.toolName,
-              serverId: "pins",
-              toolInput: {},
-              output: { content: [{ type: "text", text: "Enter your PIN" }] },
-            });
-            return {};
-          },
-          onFollowUp: async ({ text }) => {
-            followUps.push(text);
-            return {};
-          },
-          onAgentModel: model,
-        },
-      });
       expect(result.iterationError).toBeUndefined();
       const options = { toolCallId: "view-1", messages: [] } as ToolExecutionOptions;
       const listed = await browser.viewTools.widget_tools!.execute!({}, options);
@@ -187,6 +194,30 @@ describe.runIf(chromiumAvailable)("agent step in a real app", () => {
       expect(browser.browserInteractionSteps.map((step) => step.screenshotBase64)).toEqual([undefined, undefined, undefined, undefined]);
       expect(frames.every((frame) => frame.thumbnailBase64 === undefined)).toBe(true);
       expect(await browser.collectVideo()).toBeNull();
+    } finally {
+      await browser.dispose();
+    }
+  }, 60_000);
+
+  it("traces a click the app made no tool call for, and not one it made a call for", async () => {
+    const steps: TestStep[] = [
+      SHOW,
+      { id: "agent", kind: "agent", instruction: "Look at the seat map, then hold the seat", toolName: "show_pin" },
+    ];
+    const { browser, executeTool, spans, result } = await runInPinApp(steps, [
+      (prompt) => ({ action: "click", target: itemNumber(prompt, 'button "Seat map"') }),
+      (prompt) => ({ action: "click", target: itemNumber(prompt, 'button "Hold seat"') }),
+      () => ({ action: "finish", summary: "Held the seat" }),
+    ]);
+    try {
+      expect(result.iterationError).toBeUndefined();
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(spans.map((span) => [span.name, span.status, span.authoredStepId])).toEqual([
+        ['Agent step clicked button "Seat map"', "ok", "agent"],
+        [expect.stringMatching(/^The click on "Seat map" made no app tool call within \d+ ms$/), "ok", "agent"],
+        ['Agent step clicked button "Hold seat"', "ok", "agent"],
+        ["Agent step finished: Held the seat", "ok", "agent"],
+      ]);
     } finally {
       await browser.dispose();
     }
