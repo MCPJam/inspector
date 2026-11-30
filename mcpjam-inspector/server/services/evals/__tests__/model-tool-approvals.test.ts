@@ -199,6 +199,22 @@ describe("approval rules by tool", () => {
       expect(bindEvalModelToolApprovals(f.tools, 0)).toBe(f.tools);
     });
   });
+  it("asks on the card for a case with no rules when an agent step of its can approve, and only there", async () => {
+    const f = fixture();
+    const run = (browser: typeof f | undefined) => withModelToolApprovals({
+      rules: undefined,
+      selectedServerIds: ["srv-1"],
+      serverName: () => "parts",
+      requireToolApproval: true,
+      browser,
+      agentCanApprove: true,
+    }, async () => bindEvalModelToolApprovals(f.tools, 0));
+    // No rule fits, so the running agent step is asked; with none running, the call is refused.
+    expect(await (await run(f)).save.execute!({ item: "bolt" }, { toolCallId: "call-0", messages: [] })).toEqual(DENIED);
+    expect(f.execute).not.toHaveBeenCalled();
+    // Without a card the agent can't decide, so the tools are left as they were.
+    expect(await run(undefined)).toBe(f.tools);
+  });
   it("asks for a tool a rule names even when the client doesn't ask, and leaves other tools alone", async () => {
     const f = fixture();
     const run = (rules: unknown) => withModelToolApprovals({
