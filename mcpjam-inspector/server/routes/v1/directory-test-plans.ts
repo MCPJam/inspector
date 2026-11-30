@@ -78,9 +78,9 @@ async function serverTools(c: Context, row: Submission, convex: SubmissionClient
     return "This submission has no saved server, so there are no tools to plan for. Create a submission for a saved server.";
   }
   return readServerTools(c, row.projectId, row.serverId, async () => {
-    // URL-first packs can discover tools before Inspector captures a project
-    // server revision. Reuse the pack's connection selection, including its
-    // reviewer account, and validate saves against what it lists now.
+    // A project revision may belong to another account. Draft and validate a
+    // publishing pack's plan against its current reviewer connection. Legacy
+    // submissions continue using the stored project revision.
     const store = new PublishingPackStore(convex, { projectId: row.projectId, submissionId: row.id });
     if (!(await store.draft())) return null;
     const connection = await resolvePublishingConnection(c, store, row);

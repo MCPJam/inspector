@@ -11,9 +11,26 @@ function changes<T>(before: T[], after: T[], key: (item: T) => string) {
   return { added, removed, changed };
 }
 
+// Report schema and annotation paths without copying publisher data into the summary.
+function changedPaths(a: unknown, b: unknown, path = ""): string[] {
+  if (Object.is(a, b)) return [];
+  const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (object(a) && object(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap(
+      key => changedPaths(a[key], b[key], path ? `${path}.${key}` : key),
+    );
+  }
+  return stableStringifyJson(a) === stableStringifyJson(b) ? [] : [path];
+}
+
 export function comparePublishingDrafts(before: PublishingPackDraft, after: PublishingPackDraft): PublishingPackComparison {
   if (before.directory !== after.directory) throw new Error("Choose revisions from the same directory.");
   const tools = changes(before.server.tools, after.server.tools, t => t.name);
+  const oldTools = new Map(before.server.tools.map(tool => [tool.name, tool]));
+  const newTools = new Map(after.server.tools.map(tool => [tool.name, tool]));
+  const toolFields = tools.changed.map(name => ({
+    name, paths: changedPaths(oldTools.get(name), newTools.get(name)),
+  }));
   const caseChanges = changes(before.cases, after.cases, c => c.id);
   const changedCases = [...caseChanges.added, ...caseChanges.changed, ...caseChanges.removed];
   const changedTools = new Set([...tools.added, ...tools.removed, ...tools.changed]);
@@ -30,7 +47,7 @@ export function comparePublishingDrafts(before: PublishingPackDraft, after: Publ
     changedCases.includes(c.id) || c.tools.some(tool => changedTools.has(tool))).map(c => c.id);
   const proofTool = before.evidence.reviewer?.toolName;
   return {
-    tools, authenticationChanged, endpointChanged, listingFields, changedCases, rerunCases,
+    tools, toolFields, authenticationChanged, endpointChanged, listingFields, changedCases, rerunCases,
     skills: paths.filter(path => path.startsWith("skills/")),
     assets: paths.filter(path => path.startsWith("assets/")),
     rerunReviewer: authenticationChanged || endpointChanged || Boolean(proofTool && changedTools.has(proofTool)),

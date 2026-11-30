@@ -6,7 +6,7 @@ Directory Readiness beta organizations can generate ChatGPT and Claude publishin
 
 ### Hand off a ChatGPT rehearsal
 
-From the CLI or MCP, save a revision and give the tester the submission ID and revision number. Open the submission’s publishing pack in Inspector and start reviewer sign-in. Inspector imports the exact frozen ZIP without activating it and binds the stored plugin version to the submission. Use the same submission ID to resume in the CLI or MCP. Reading the submission returns the bound `pluginVersionId`; supply it when starting a separate ChatGPT run. The Claude remote connector can run against its saved server directly.
+From the CLI or MCP, save a revision and give the tester the submission ID and revision number. Open `/readiness?project=<project-id>&submission=<submission-id>&view=pack` in Inspector and start reviewer sign-in from **Rehearsal & evidence**. Inspector imports the exact frozen ZIP without activating it and binds the stored plugin version to the submission. Use the same submission ID to resume in the CLI or MCP. Reading the submission returns the bound `pluginVersionId`; supply it when starting a separate ChatGPT run. A project admin performs the initial plugin import. Members reuse a matching bound ZIP for subsequent rehearsals. The Claude remote connector can run against its saved server directly.
 
 ## First release
 

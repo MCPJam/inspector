@@ -44,7 +44,7 @@ const receipt = z.object({
     .optional(),
 });
 /** A case can run in the sign-in job or later with the hosted account that job created. */
-export function matchesSignedInReviewer(
+export function reviewerSignInMethod(
   proof: { reviewerAccountId?: string; reviewerAttemptId?: string },
   attempt: PlatformReviewerAttempt | undefined,
   serverId: string | undefined,
@@ -58,20 +58,23 @@ export function matchesSignedInReviewer(
     !attempt.reviewerAccountId ||
     attempt.reviewerAccountId !== proof.reviewerAccountId
   )
-    return false;
+    return undefined;
+  const signInAt = attempt.testedAt ?? attempt.humanSignInCompletedAt;
   const fromThisAttempt = proof.reviewerAttemptId
     ? proof.reviewerAttemptId === attempt.id
     : typeof startedAt === "number" &&
-      typeof attempt.testedAt === "number" &&
-      startedAt >= attempt.testedAt;
-  return (
-    fromThisAttempt &&
+      typeof signInAt === "number" &&
+      startedAt >= signInAt;
+  if (!fromThisAttempt) return undefined;
+  if (
     ["sign-in", "connected"].every((name) =>
-      attempt.stages.some(
-        (stage) => stage.stage === name && stage.status === "passed",
-      ),
+      attempt.stages.some((s) => s.stage === name && s.status === "passed"),
     )
-  );
+  )
+    return "automatic" as const;
+  return attempt.humanSignInCompletedAt
+    ? ("human-assisted" as const)
+    : undefined;
 }
 export async function packEvidence(
   c: Context,
@@ -189,19 +192,22 @@ export async function packEvidence(
     if (parsed.success) {
       const proof = parsed.data;
       const attempted = proof.evidenceSource === "emulator-case";
+      const signIn =
+        proof.scope === "anonymous"
+          ? undefined
+          : reviewerSignInMethod(
+              proof,
+              attempt,
+              input.submission.serverId,
+              input.latestRun?.createdAt,
+            );
       const verifiedAccess =
-        attempted &&
-        (proof.scope === "anonymous" ||
-          matchesSignedInReviewer(
-            proof,
-            latestAttempt,
-            input.submission.serverId,
-            input.latestRun?.createdAt,
-          ));
+        attempted && (proof.scope === "anonymous" || !!signIn);
       if (!verifiedAccess) delete evidence.reviewer;
       if (proof.scope !== "unverified" && verifiedAccess) {
         evidence.reviewer = {
           evidenceSource: "emulator-case",
+          ...(signIn && { signIn }),
           ...(proof.redactedResult && { redactedResult: proof.redactedResult }),
           ...(attempt &&
             proof.scope !== "anonymous" && { reviewerAttemptId: attempt.id }),
@@ -260,6 +266,17 @@ export async function packEvidence(
         }));
     }
   }
+  if (evidence.reviewer?.signIn === "human-assisted")
+    evidence.checks.push({
+      id: "reviewer.unassisted-sign-in",
+      title: "Reviewer sign-in without assistance",
+      status: "unverified",
+      runId: evidence.reviewer.runId,
+      observation:
+        "The account and tool result were verified after a person completed sign-in. Unassisted sign-in still needs a clean run.",
+      nextAction:
+        "Start a fresh reviewer attempt with the credentials intended for the directory.",
+    });
   const update = input.events.some(
     (e) =>
       e.kind === "status" &&

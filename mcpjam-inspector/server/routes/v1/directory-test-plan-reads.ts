@@ -121,8 +121,10 @@ export async function readServerTools(
   // Not found: a server deleted since, which has no tool list to read.
   if (page.status === 404) return none;
   if (page.status !== 200) throw catalogUnreadable();
+  const currentConnection = await discover?.();
+  if (currentConnection !== undefined && currentConnection !== null) return currentConnection;
   const newest = (page.body as { items?: PlatformServerRevisionSummary[] }).items?.[0];
-  if (!newest) return (await discover?.()) ?? none;
+  if (!newest) return none;
   const read = await fetchConvexV1Read(
     c,
     "/v1/project-server-revision",

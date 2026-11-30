@@ -225,8 +225,8 @@ describe("v1 directory submission test plans", () => {
       expect((await json(res)).message).toMatch(message);
     });
 
-    it("drafts and validates URL-first packs on the current reviewer connection", async () => {
-      revisions = { status: 200, body: { items: [] } };
+    it.each([false, true])("uses the reviewer connection when a project catalog exists: %s", async (hasProjectCatalog) => {
+      if (!hasProjectCatalog) revisions = { status: 200, body: { items: [] } };
       const packReads = vi.fn(() => ({ revision: 1, draft: { directory: "claude", json: "{}" } }));
       queries["directoryPublishingPacks:getDraft"] = packReads;
       queries["directoryReviewerAttempts:listDirectoryReviewerAttempts"] = () => [{ reviewerAccountId: "reviewer-1" }];
@@ -237,6 +237,7 @@ describe("v1 directory submission test plans", () => {
       expect(mocks.listConnection.mock.calls[0][1]).toEqual({ projectId: PROJECT, serverId: SERVER, connectionId: "reviewer-1" });
       expect(draft.catalog).toMatchObject({ source: "live-connection", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
       expect(draft.plan.tools.map((tool: { tool: string }) => tool.tool)).toEqual(["search_docs"]);
+      expect(mocks.listConnection).toHaveBeenCalledOnce();
 
       // This submission now uses a different reviewer. A saved plan must expose
       // the mismatch, even if an earlier pack included the original tool.
