@@ -300,7 +300,7 @@ export async function prepareManagedConnections(args: {
     (HOSTED_MODE && !!hostRuntimeConfig?.computer)
       ? await getConvexBearerForRequest(c)
       : undefined;
-  const later = convexBearer ? bearerForLater(c, convexBearer) : undefined;
+  const later = bearerForLater(c, convexBearer);
   const mrtrAuthPrincipal = resolveMrtrAuthPrincipal(c);
 
   // Cleanup runs in reverse, so the disconnect is owned BEFORE the bridge:

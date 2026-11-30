@@ -2705,8 +2705,13 @@ export async function createAuthorizedManager(
             }
             reMinted = true;
             try {
+              // An exchanged token can have run out since the first mint.
+              const fresh = await options?.refreshBearer?.();
+              const args = fresh
+                ? { ...mintArgs, bearerToken: fresh }
+                : mintArgs;
               return {
-                accessToken: (await mintXaaAccessToken(mintArgs)).accessToken,
+                accessToken: (await mintXaaAccessToken(args)).accessToken,
               };
             } catch (error) {
               throw toXaaConnectFailure(error, xaaFailureTarget);

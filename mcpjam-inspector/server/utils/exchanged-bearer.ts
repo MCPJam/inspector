@@ -43,12 +43,15 @@ export function exchangedBearerResolver(
 
 /**
  * The Convex bearer for writes made later in this request, read at each use:
- * {@link exchangedBearerResolver} when the bearer is an exchanged token, else
- * `bearer`, the one `getConvexBearerForRequest` gave, as it is.
+ * {@link exchangedBearerResolver} when the bearer is an exchanged token, even
+ * if the request fetched none yet, else `bearer`, the one
+ * `getConvexBearerForRequest` gave, as it is. `undefined` when there's
+ * neither, so callers keep the bearer they were handed.
  */
 export function bearerForLater(
   c: Context,
-  bearer: string,
-): () => Promise<string> {
-  return exchangedBearerResolver(c) ?? (async () => bearer);
+  bearer: string | undefined,
+): (() => Promise<string>) | undefined {
+  const resolve = exchangedBearerResolver(c);
+  return resolve ?? (bearer ? async () => bearer : undefined);
 }
