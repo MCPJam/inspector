@@ -256,7 +256,7 @@ export function TraceViewModeTabs({
       aria-label={resultTabs ? "Iteration result views" : undefined}
       className={cn(
         "flex items-center",
-        resultTabs ? "gap-2 overflow-x-auto" : "p-0.5",
+        resultTabs ? "gap-2 overflow-x-auto shrink-0" : "p-0.5",
         !resultTabs &&
           (segment
             ? "rounded-lg border border-border/50 bg-muted/30"

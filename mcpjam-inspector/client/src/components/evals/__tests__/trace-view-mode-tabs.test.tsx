@@ -178,7 +178,7 @@ describe("TraceViewModeTabs — the Scorecard tab", () => {
     const scorecard = within(group).getByRole("button", { name: "Scorecard" });
     const chat = within(group).getByRole("button", { name: "Chat" });
 
-    expect(group).toHaveClass("overflow-x-auto");
+    expect(group).toHaveClass("overflow-x-auto", "shrink-0");
     expect(scorecard).toHaveAttribute("aria-pressed", "true");
     for (const button of within(group).getAllByRole("button")) {
       expect(button).toHaveClass("shrink-0");
