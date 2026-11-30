@@ -129,6 +129,7 @@ export interface PublishingPackGap {
 
 export interface PublishingPackComparison {
   tools: { added: string[]; removed: string[]; changed: string[] };
+  toolFields?: { name: string; paths: string[] }[];
   authenticationChanged: boolean;
   endpointChanged: boolean;
   listingFields: string[];

@@ -20,6 +20,8 @@ function Changes({
   const lists: [string, string[]][] = [
     ["Tools added", comparison.tools.added],
     ["Tools changed", comparison.tools.changed],
+    ["Tool definition changes", (comparison.toolFields ?? []).flatMap(tool =>
+      tool.paths.map(path => `${tool.name} · ${path}`))],
     ["Tools removed", comparison.tools.removed],
     ["Changed listing fields", comparison.listingFields],
     ["Changed skills", comparison.skills],

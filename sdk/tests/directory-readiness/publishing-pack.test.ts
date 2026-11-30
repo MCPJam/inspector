@@ -93,7 +93,7 @@ describe("publishing pack artifacts", () => {
   });
 
   it("derives proof reuse from changed inputs, with org proof explicitly labelled and demo playback bound to the URL", () => {
-    const observed = generatePublishingDraft({ ...source, evidence: { checks: [], media: [], reviewer: {
+    const observed = generatePublishingDraft({ ...source, evidence: { checks: [], media: [{id:"m1",filename:"run.webm",kind:"recording",approved:true,runId:"run-1"}], reviewer: {
       runId:"run-1",status:"passed",scope:"organization",observation:"Review org marker returned.",toolName:"read_note",
     }, caseResults:[{caseId:"positive:read_note",status:"passed",runId:"run-1",observation:"fixture"}] } });
     const iconEdit = editPublishingDraft(observed,{listing:{iconPath:"assets/logo.svg"}});
@@ -103,6 +103,8 @@ describe("publishing pack artifacts", () => {
     expect(comparePublishingDrafts(observed, changed)).toMatchObject({ rerunReviewer:true,rerunCases:["positive:read_note"],packageChanged:false });
     expect(changed.evidence.reviewer).toBeUndefined();
     expect(changed.evidence.caseResults).toEqual([]);
+    expect(changed.evidence.media).toEqual([]);
+    expect(comparePublishingDrafts(observed,changed).toolFields?.[0]?.paths.some(path => path.startsWith("inputSchema"))).toBe(true);
     const refreshed = generatePublishingDraft({ ...source, server:changed.server, evidence:observed.evidence }, changed);
     expect(refreshed.evidence.reviewer).toBeUndefined();
     expect(refreshed.evidence.caseResults).toEqual([]);

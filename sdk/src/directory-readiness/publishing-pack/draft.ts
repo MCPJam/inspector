@@ -63,6 +63,8 @@ function withCurrentProof(
     }
     evidence.caseResults = evidence.caseResults.filter(result => staleRuns[`case:${result.caseId}`] !== result.runId);
   }
+  const retiredEvidence = new Set(Object.entries(staleRuns).filter(([k]) => k === "reviewer" || k.startsWith("case:")).map(([,runId]) => runId));
+  evidence.media = evidence.media.filter(m => !m.runId || !retiredEvidence.has(m.runId));
   const changed = new Set([...diff.tools.changed, ...diff.tools.removed, ...diff.tools.added]);
   evidence.checks = evidence.checks.map(check => {
     const old = before.evidence.checks.find(c => c.id === check.id);
