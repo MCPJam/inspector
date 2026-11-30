@@ -48,7 +48,9 @@ function initialListing(source: PublishingPackSource): PublishingPackListing {
   };
 }
 
-function withCurrentProof(before: PublishingPackDraft, next: PublishingPackDraft): PublishingPackDraft {
+function withCurrentProof(
+  before: PublishingPackDraft, next: PublishingPackDraft, currentChecks: ReadonlySet<string> = new Set(),
+): PublishingPackDraft {
   const diff = comparePublishingDrafts(before, next);
   const evidence = { ...next.evidence };
   const staleRuns = { ...before.staleRuns };
@@ -61,6 +63,8 @@ function withCurrentProof(before: PublishingPackDraft, next: PublishingPackDraft
     }
     evidence.caseResults = evidence.caseResults.filter(result => staleRuns[`case:${result.caseId}`] !== result.runId);
   }
+  const retiredEvidence = new Set(Object.entries(staleRuns).filter(([k]) => k === "reviewer" || k.startsWith("case:")).map(([,runId]) => runId));
+  evidence.media = evidence.media.filter(m => !m.runId || !retiredEvidence.has(m.runId));
   const changed = new Set([...diff.tools.changed, ...diff.tools.removed, ...diff.tools.added]);
   evidence.checks = evidence.checks.map(check => {
     const old = before.evidence.checks.find(c => c.id === check.id);
@@ -68,12 +72,18 @@ function withCurrentProof(before: PublishingPackDraft, next: PublishingPackDraft
       check.toolNames?.some(name => changed.has(name)) ||
       (check.id === "directory.requirements" && (diff.packageChanged || changed.size > 0));
     const key = `check:${check.id}`;
+    // Live observations such as tool discovery have no worker run ID. An
+    // explicit observation from this generation supersedes the old capture.
+    if (!check.runId && currentChecks.has(check.id)) {
+      delete staleRuns[key];
+      return check;
+    }
     if (affected && old) staleRuns[key] = old.runId ?? "";
     return Object.hasOwn(staleRuns, key) && staleRuns[key] === (check.runId ?? "")
       ? { ...check, status: "unverified", observation: "The inputs changed since this check ran.", nextAction: "Rerun this check for the current draft." }
       : check;
   });
-  return { ...next, evidence, ...(Object.keys(staleRuns).length && { staleRuns }) };
+  return { ...next, evidence, staleRuns: Object.keys(staleRuns).length ? staleRuns : undefined };
 }
 
 export function generatePublishingDraft(source: PublishingPackSource, previous?: PublishingPackDraft): PublishingPackDraft {
@@ -91,11 +101,12 @@ export function generatePublishingDraft(source: PublishingPackSource, previous?:
     }
     if (previous.editedFields.includes("cases")) draft.cases = previous.cases;
     // Keep proposed cases stable across a hosted-tool-only update. Cases can be changed deliberately.
-    if (!source.plugin && !previous.plugin && previous.server.url === source.server.url) {
-      draft.cases = previous.cases;
-      draft.listing.description = previous.listing.description;
+    if (!source.plugin && !previous.plugin && previous.server.url === source.server.url &&
+      previous.server.connectionFingerprint === source.server.connectionFingerprint) {
+      if (previous.cases.length) draft.cases = previous.cases;
+      if (previous.listing.description) draft.listing.description = previous.listing.description;
     }
-    return withCurrentProof(previous, draft);
+    return withCurrentProof(previous, draft, new Set(source.evidence?.checks.map(check => check.id)));
   }
   return draft;
 }
