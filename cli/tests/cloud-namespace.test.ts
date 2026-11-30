@@ -236,6 +236,40 @@ test("environment commands dispatch for the selected enabled organization", asyn
   }
 });
 
+test("environment writes reject malformed revisions before making requests", async () => {
+  const fixture = await startEnvironmentFixture();
+  try {
+    for (const revision of ["", "0x10", "1e3", "9007199254740992"]) {
+      const run = await runCli([
+        "--format",
+        "json",
+        "--quiet",
+        "cloud",
+        "environments",
+        "archive",
+        "--environment",
+        "env-1",
+        "--expected-revision",
+        revision,
+        "--project",
+        "proj-enabled",
+        "--api-key",
+        "sk_test",
+        "--api-url",
+        fixture.baseUrl,
+      ]);
+      assert.equal(run.exitCode, 2, run.stderr);
+      assert.match(
+        run.stderr,
+        /--expected-revision must be a non-negative integer/,
+      );
+    }
+    assert.deepEqual(fixture.requestUrls, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("root help groups local testing, Cloud, and CLI commands", async () => {
   const run = await runCli(["--help"]);
   assert.equal(run.exitCode, 0, run.stderr);

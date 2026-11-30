@@ -158,8 +158,9 @@ function suppliesSecretSelection(body: Record<string, unknown>): boolean {
  * than letting `NaN` reach the API as a silently-failing check.
  */
 function parseRevision(raw: string): number {
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) {
+  const trimmed = raw.trim();
+  const value = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isSafeInteger(value)) {
     throw usageError(
       "--expected-revision must be a non-negative integer (read it from `mcpjam cloud environments get`).",
     );
