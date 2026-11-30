@@ -144,6 +144,24 @@ describe("commands hidden by the features report", () => {
     assert.ok(child(cloud, "mocks"));
   });
 
+  test("environment help names existing Cloud commands", () => {
+    const program = buildProgram();
+    const environments = child(child(program, "cloud"), "environments");
+    const ensureAdhocHelp = child(
+      environments,
+      "ensure-adhoc",
+    ).helpInformation();
+    const restoreHelp = child(environments, "restore").helpInformation();
+
+    assert.match(ensureAdhocHelp, /mcpjam cloud secrets list/);
+    assert.doesNotMatch(ensureAdhocHelp, /mcpjam secrets list/);
+    assert.match(
+      restoreHelp,
+      /mcpjam cloud environments list --include-archived/,
+    );
+    assert.doesNotMatch(restoreHelp, /environments get --include-archived/);
+  });
+
   test("Environments help follows the selected project's organization", () => {
     const helpFor = (args: string[]): string => {
       const program = buildProgram();

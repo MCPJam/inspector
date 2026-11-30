@@ -418,7 +418,7 @@ export function registerEnvironmentsCommands(program: Command): void {
     )
     .option(
       "--secret <id...>",
-      "Project SECRET IDs the composed stack grants to its runs. Without one a composed stack carries no credential — list them with `mcpjam secrets list`.",
+      "Project SECRET IDs the composed stack grants to its runs. Without one a composed stack carries no credential — list them with `mcpjam cloud secrets list`.",
     )
     .action(
       async (
@@ -736,7 +736,7 @@ export function registerEnvironmentsCommands(program: Command): void {
     .requiredOption("--environment <id-or-name>", "Environment name or ID")
     .requiredOption(
       "--expected-revision <n>",
-      "The revision you last read (from `environments get --include-archived` via list)",
+      "The revision you last read (from `mcpjam cloud environments list --include-archived`)",
     )
     .option("--project <id-or-name>", "Project name or ID")
     .action(
