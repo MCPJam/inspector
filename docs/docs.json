@@ -190,7 +190,6 @@
                 "icon": "plug",
                 "pages": [
                   "inspector/use-mcpjam-in-chatgpt",
-                  "hosted/mcp-server",
                   "inspector/docs-server",
                   "inspector/launch-from-code"
                 ]
@@ -292,6 +291,16 @@
               "sdk/reference/host-compat",
               "sdk/reference/muse-readiness"
             ]
+          }
+        ]
+      },
+      {
+        "tab": "MCP",
+        "groups": [
+          {
+            "group": "MCPJam MCP server",
+            "icon": "plug",
+            "pages": ["hosted/mcp-server"]
           }
         ]
       },
