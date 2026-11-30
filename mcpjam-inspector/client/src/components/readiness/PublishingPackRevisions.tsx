@@ -10,7 +10,13 @@ export type PackComparison = Awaited<
   ReturnType<Client["comparePublishingPack"]>
 >;
 
-function Changes({ comparison }: { comparison: PublishingPackComparison }) {
+function Changes({
+  comparison,
+  openai,
+}: {
+  comparison: PublishingPackComparison;
+  openai: boolean;
+}) {
   const lists: [string, string[]][] = [
     ["Tools added", comparison.tools.added],
     ["Tools changed", comparison.tools.changed],
@@ -23,11 +29,13 @@ function Changes({ comparison }: { comparison: PublishingPackComparison }) {
   ];
   return (
     <div className="space-y-2 text-sm">
-      <p>
-        {comparison.packageChanged
-          ? "Package contents changed."
-          : "Package contents are unchanged."}
-      </p>
+      {openai && (
+        <p>
+          {comparison.packageChanged
+            ? "The ChatGPT upload ZIP changed."
+            : "No changes to the ChatGPT upload ZIP were detected."}
+        </p>
+      )}
       {comparison.authenticationChanged && <p>Authentication changed.</p>}
       {comparison.endpointChanged && <p>Server endpoint changed.</p>}
       {comparison.rerunReviewer && <p>Run the reviewer sign-in check again.</p>}
@@ -100,7 +108,7 @@ export function PackRevisions({
             </p>
           )}
           {comparison?.comparison && (
-            <Changes comparison={comparison.comparison} />
+            <Changes comparison={comparison.comparison} openai={openai} />
           )}
           <ul className="divide-y divide-border">
             {history.revisions.map((revision) => (
