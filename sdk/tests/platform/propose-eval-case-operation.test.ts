@@ -24,39 +24,98 @@ const clientActions = [
   },
 ];
 
-function setup(prompt?: string) {
+const turns = [
+  {
+    turnId: "t0",
+    promptIndex: 0,
+    startedAt: 0,
+    endedAt: 1,
+    spanCount: 1,
+    spans: [
+      {
+        id: "s",
+        name: "book_flight",
+        category: "tool",
+        toolCallId: "call-book",
+        serverId: "srv_1",
+        startMs: 0,
+        endMs: 1,
+      },
+    ],
+  },
+  {
+    turnId: "t1",
+    promptIndex: 1,
+    startedAt: 1,
+    endedAt: 2,
+    spanCount: 0,
+    spans: [],
+  },
+];
+
+function setup(
+  prompt?: string,
+  recorded: {
+    transcript?: readonly unknown[];
+    receipts?: readonly unknown[];
+    turns?: readonly unknown[];
+    appRecording?: unknown;
+  } = {}
+) {
   // The first prompt, as another session might have typed it.
-  const transcript = messages.map((message) =>
-    prompt && message.index === 0
-      ? { ...message, content: [{ type: "text", text: prompt }] }
-      : message
-  );
+  const transcript =
+    recorded.transcript ??
+    messages.map((message) =>
+      prompt && message.index === 0
+        ? { ...message, content: [{ type: "text", text: prompt }] }
+        : message
+    );
   const requests = vi.fn(async (target: unknown) => {
     const url = new URL(String(target));
     if (url.pathname.endsWith("/servers")) {
-      return Response.json({ items: [{ id: "srv_1", projectId: "project-1", name: "flights" }] });
-    }
-    if (url.pathname.endsWith("/trace")) {
       return Response.json({
-        sessionId: "session-1", projectId: "project-1", origin: "playground", traceVersion: 1,
-        turnCount: Number(url.searchParams.get("limit")) >= 20 ? 3 : 1,
-        latestPromptIndex: 1,
-        clientActions,
-        turns: [
-          { turnId: "t0", promptIndex: 0, startedAt: 0, endedAt: 1, spanCount: 1,
-            spans: [{ id: "s", name: "book_flight", category: "tool", toolCallId: "call-book", serverId: "srv_1", startMs: 0, endMs: 1 }] },
-          { turnId: "t1", promptIndex: 1, startedAt: 1, endedAt: 2, spanCount: 0, spans: [] },
+        items: [
+          { id: "srv_1", projectId: "project-1", name: "flights" },
+          { id: "srv_2", projectId: "project-1", name: "trips" },
         ],
       });
     }
+    if (url.pathname.endsWith("/trace")) {
+      return Response.json({
+        sessionId: "session-1",
+        projectId: "project-1",
+        origin: "playground",
+        traceVersion: 1,
+        turnCount: Number(url.searchParams.get("limit")) >= 20 ? 3 : 1,
+        latestPromptIndex: 1,
+        clientActions: recorded.receipts ?? clientActions,
+        turns: recorded.turns ?? turns,
+        ...(recorded.appRecording !== undefined && {
+          appRecording: recorded.appRecording,
+        }),
+      });
+    }
     return Response.json({
-      sessionId: "session-1", projectId: "project-1", origin: "playground", modelId: null, version: 1,
-      startedAt: 0, lastActivityAt: 1, toolMode: null, environmentId: null, messageCount: transcript.length, messages: transcript,
+      sessionId: "session-1",
+      projectId: "project-1",
+      origin: "playground",
+      modelId: null,
+      version: 1,
+      startedAt: 0,
+      lastActivityAt: 1,
+      toolMode: null,
+      environmentId: null,
+      messageCount: transcript.length,
+      messages: transcript,
     });
   });
   return {
     requests,
-    client: new PlatformApiClient({ baseUrl: "https://fixture.example/api/v1", getAuth: () => "test", fetch: requests }),
+    client: new PlatformApiClient({
+      baseUrl: "https://fixture.example/api/v1",
+      getAuth: () => "test",
+      fetch: requests,
+    }),
   };
 }
 
@@ -82,10 +141,131 @@ describe("propose_eval_case", () => {
     expect(traceCalls[0]!.searchParams.get("afterPromptIndex")).toBeNull();
     expect(traceCalls[0]!.searchParams.get("limit")).toBe("20");
     expect(traceCalls[0]!.searchParams.get("includeAppRecording")).toBe("true");
-    // Three turns, two read: the note says the earlier calls may need a server.
+    // Three turns, two read, but every call is named: no note.
+    expect(result.notes).toEqual([]);
+  });
+
+  it("says a call nothing names may be in a turn that wasn't read", async () => {
+    const { client } = setup(undefined, { turns: [turns[1]], receipts: [] });
+    const result = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
     expect(result.notes).toEqual([
-      "Servers were read from the last 2 of 3 turns. Name the server of any earlier call before running the case frozen.",
+      "The server behind the book_flight call isn't recorded, so a frozen run can't replay it.",
+      "Servers were read from the last 1 of 3 turns. Name the server of any earlier call before running the case frozen.",
     ]);
+  });
+
+  it("names the server of an approved call, which has no span, from the transcript, its app or its receipt", async () => {
+    // Two servers, Tool Approval on: the approved calls ran with no span.
+    const call = (toolCallId: string, toolName: string, serverId?: string) => ({
+      type: "tool-call",
+      toolCallId,
+      toolName,
+      input: {},
+      ...(serverId && { providerOptions: { mcpjam: { serverId } } }),
+    });
+    const result = (toolCallId: string, toolName: string) => ({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          output: { type: "json", value: {} },
+        },
+      ],
+    });
+    const approved = (
+      n: number,
+      invocationId: string,
+      toolName: string,
+      serverName?: string
+    ) => ({
+      id: `12345678-1234-4234-a234-00000000001${n}`,
+      order: n,
+      actor: "person",
+      surface: "client",
+      kind: "approval",
+      outcome: "approved",
+      startedAt: n,
+      elapsedMs: 5,
+      toolName,
+      invocationId,
+      ...(serverName && { serverName }),
+    });
+    const { client } = setup(undefined, {
+      transcript: [
+        {
+          index: 0,
+          role: "user",
+          content: [{ type: "text", text: "Plan a trip to Lima and book it" }],
+        },
+        {
+          index: 1,
+          role: "assistant",
+          content: [call("call-plan", "plan_trip", "srv_2")],
+        },
+        result("call-plan", "plan_trip"),
+        {
+          index: 3,
+          role: "assistant",
+          content: [call("call-map", "show_itinerary")],
+        },
+        result("call-map", "show_itinerary"),
+        {
+          index: 5,
+          role: "assistant",
+          content: [call("call-book", "book_flight")],
+        },
+        result("call-book", "book_flight"),
+      ],
+      receipts: [
+        approved(1, "call-plan", "plan_trip"),
+        approved(2, "call-map", "show_itinerary"),
+        approved(3, "call-book", "book_flight", "flights"),
+      ],
+      turns: [
+        {
+          turnId: "t0",
+          promptIndex: 0,
+          startedAt: 0,
+          endedAt: 1,
+          spanCount: 0,
+          spans: [],
+        },
+      ],
+      appRecording: {
+        apps: [
+          {
+            toolCallId: "call-map",
+            toolName: "show_itinerary",
+            serverId: "srv_2",
+          },
+        ],
+        actions: [],
+        summary: { attempted: 0, succeeded: 0, elapsedMs: 0 },
+        truncated: false,
+      },
+    });
+    const proposed = await proposeEvalCaseOperation.execute(
+      { session: "session-1" },
+      { client }
+    );
+    expect(proposed.case.steps[0]).toMatchObject({
+      recordedToolCalls: [
+        { serverName: "trips", toolName: "plan_trip", arguments: {} },
+        { serverName: "trips", toolName: "show_itinerary", arguments: {} },
+        { serverName: "flights", toolName: "book_flight", arguments: {} },
+      ],
+    });
+    expect(proposed.case.toolApprovals).toEqual([
+      { server: "trips", tool: "plan_trip", action: "approve", times: 1 },
+      { server: "trips", tool: "show_itinerary", action: "approve", times: 1 },
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ]);
+    expect(proposed.notes).toEqual([]);
   });
 
   it.each([
