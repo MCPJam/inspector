@@ -11,10 +11,10 @@ Most projects upgrade without code changes. This guide upgrades from SDK 2.
 ## Before you start
 
 - Your suite runs on SDK 2 and you know which tests pass.
-- Find the tests that declare `expectedToolCalls` or call `precision()`, `recall()`, `truePositiveRate()` or `falsePositiveRate()`. Only those can change:
+- Find the tests that declare `expectedToolCalls` or `predicates`, and the code that calls `precision()`, `recall()`, `truePositiveRate()` or `falsePositiveRate()`. Only those can change:
 
   ```bash
-  grep -rn "expectedToolCalls\|precision()\|recall()\|truePositiveRate()\|falsePositiveRate()" .
+  grep -rn "expectedToolCalls\|predicates\|precision()\|recall()\|truePositiveRate()\|falsePositiveRate()" .
   ```
 
 ## What changes
@@ -22,7 +22,7 @@ Most projects upgrade without code changes. This guide upgrades from SDK 2.
 | Area | SDK 2 | SDK 3 |
 | --- | --- | --- |
 | `expectedToolCalls` | Uploaded as metadata; not checked locally. | Matched during the run. A mismatch fails the iteration. |
-| `precision()`, `recall()`, `truePositiveRate()` | Returned `accuracy()`. | Return real values computed from tool-call matches. Throw if no test in the run declares `expectedToolCalls`. |
+| `precision()`, `recall()`, `truePositiveRate()` | Returned `accuracy()`. | Return real values computed from tool-call matches. Throw if the run recorded no tool-call match. |
 | `falsePositiveRate()` | Returned the failure rate. | Deprecated. Use `unexpectedToolCallRate()`. |
 | Predicates | Hosted runs only. | Also run in your test file. |
 
@@ -41,7 +41,7 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     </Check>
   </Step>
   <Step title="Run your suite" id="run-your-suite">
-    Run the suite and compare the results with SDK 2. A test that now fails declares an expected tool call that the model doesn't make:
+    Run the suite and compare the results with SDK 2. A test that now fails usually declares an expected tool call that doesn't match what the model did. For each one, read the iteration's tool-match details and predicate results to see which check failed:
 
     ```typescript
     const test = new EvalTest({
@@ -82,7 +82,7 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     | If you call | And you wanted | Call instead |
     | --- | --- | --- |
     | `precision()`, `recall()` or `truePositiveRate()` | The pass rate | [`accuracy()`](/sdk/reference/eval-test#accuracy) |
-    | `precision()`, `recall()` or `truePositiveRate()` | Tool-call precision or recall | Keep the call. It needs at least one test with `expectedToolCalls`, or it throws. |
+    | `precision()`, `recall()` or `truePositiveRate()` | Tool-call precision or recall | Keep the call. It needs at least one recorded tool-call match, so the test must declare `expectedToolCalls`, or it throws. |
     | `falsePositiveRate()` | The share of iterations with a tool call nobody asked for | [`unexpectedToolCallRate()`](/sdk/reference/eval-test#unexpectedtoolcallrate) |
 
     `falsePositiveRate()` still returns the old value for runs without expectations, so existing dashboards don't move.
@@ -124,4 +124,4 @@ Connecting servers, `HostRunner` and `HostRuntime`, running prompts and multi-tu
 
 ## Next
 
-SDK 4 to 8 have no migration guide; their changes are in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md). The next guide is [Migrating to SDK 9](/sdk/migrating-to-v9). To jump several versions at once, install the version you want and make each guide's code changes in order: 3, 9, then 10.
+SDK 4 to 8 have no migration guide; their changes are in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md). The next guide is [Migrating to SDK 9](/sdk/migrating-to-v9). To jump several versions at once, install the version you want and make each guide's code changes in order: 3, 9, then 10. Between 3 and 9, also review the changelog: for example, SDK 5 made `id` required on every `EvalTest`, so give each test a stable `id` (see the [`EvalTest` reference](/sdk/reference/eval-test)).

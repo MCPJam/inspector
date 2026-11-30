@@ -75,22 +75,27 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     { type: "media", ... }
     ```
 
-    Replace code that checks `part.type === "media"` or `part.type === "image-data"` with `readModelOutputImage()`. It reads all three shapes and returns `null` for parts that aren't images:
+    Replace code that checks `part.type === "media"` or `part.type === "image-data"` with `readModelOutputImage()`. Images sit inside tool results, so read them from `result.getToolMessages()`. The helper reads all three shapes and returns `undefined` for parts that aren't images:
 
     ```typescript
     import { readModelOutputImage } from "@mcpjam/sdk";
 
-    for (const part of result.messages.flatMap((m) => m.content ?? [])) {
-      const img = readModelOutputImage(part);
-      if (img) {
-        console.log(img.mediaType); // for example, "image/png"
-        // img.data is the base64 string
+    for (const message of result.getToolMessages()) {
+      for (const item of message.content) {
+        if (item.type !== "tool-result" || item.output.type !== "content") continue;
+        for (const part of item.output.value) {
+          const img = readModelOutputImage(part);
+          if (img) {
+            console.log(img.mediaType); // for example, "image/png"
+            // img.data is the base64 string
+          }
+        }
       }
     }
     ```
 
     <Check>
-      Searching your code for `"media"` and `"image-data"` finds no checks on message parts.
+      Run a prompt that calls a tool returning an image: the loop logs the expected media type, and `img.data` is not empty.
     </Check>
   </Step>
   <Step title="Update @mcpjam/chat-ui" id="update-chat-ui">
@@ -118,4 +123,4 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
 - `HostRunner`, `HostRuntime`, `Host`, `MCPClientManager`, `EvalTest`, `EvalSuite` and the conformance suites.
 - The model string format (`provider/model-id`).
 - Reporting, result upload and CI.
-- `@mcpjam/vitest` and `@mcpjam/widget-react` only raise their `@mcpjam/sdk` peer to `^9.0.0`.
+- `@mcpjam/vitest` and `@mcpjam/widget-react` now depend on `@mcpjam/sdk@^9.0.0`.

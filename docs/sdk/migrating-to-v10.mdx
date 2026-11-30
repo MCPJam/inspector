@@ -32,11 +32,11 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     npm install @mcpjam/sdk@^10
     ```
 
-    If you use them, update the CLI and the Vitest integration in the same change:
+    If you use them, pin the CLI and the Vitest integration to the releases built on SDK 10, wherever CI installs them. Later releases run on SDK 11 or 12, so a version range would test a newer SDK than the one you're upgrading to. Commit the updated lockfile.
 
     ```bash
-    npm install -g @mcpjam/cli@^6
-    npm install -D @mcpjam/vitest@^0.3
+    npm install -g @mcpjam/cli@6.0.0
+    npm install -D @mcpjam/vitest@0.3.0
     ```
 
     <Check>
@@ -50,10 +50,11 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     mcpjam cloud login
     ```
 
-    In CI, set the API key as a secret named `MCPJAM_API_KEY`:
+    In CI, store the key as a secret and expose it as `MCPJAM_API_KEY` in the job that runs evals. In GitHub Actions:
 
-    ```bash
-    export MCPJAM_API_KEY=sk_...
+    ```yaml
+    env:
+      MCPJAM_API_KEY: ${{ secrets.MCPJAM_API_KEY }}
     ```
 
     You can also pass a key in code with the `mcpjam.apiKey` run option. The SDK uses the first credential it finds, in this order:
@@ -69,7 +70,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     </Warning>
 
     <Check>
-      `mcpjam cloud login` finished without an error, or `MCPJAM_API_KEY` is set where your evals run. The next step confirms the credential works.
+      `mcpjam cloud login` finished without an error, or `test -n "$MCPJAM_API_KEY"` succeeds in the eval job. [Run one test](#run-one-test) confirms the credential has access.
     </Check>
   </Step>
   <Step title="Declare tests that send more than one prompt" id="declare-billable-steps">
@@ -118,9 +119,11 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 
     ```bash
     npm install @mcpjam/sdk@^12
+    npm install -g @mcpjam/cli@7.0.0
+    npm install -D @mcpjam/vitest@0.3.2
     ```
 
-    Update `@mcpjam/cli` and `@mcpjam/vitest` to their latest releases in the same change.
+    CLI 7 requires Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1`, a narrower range than the SDK's. Commit the updated lockfile.
 
     <Check>
       `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@12.x`, and your suite still passes.
@@ -136,7 +139,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 | "This MCPJam API key is invalid or retired…" | The key doesn't start with `sk_`, usually an older project key. | Create an `sk_` key in **Settings → API keys**. |
 | "Your MCPJam credential is invalid or revoked…" | The key or login was rejected. | Create a new `sk_` key, or run `mcpjam cloud login` again. |
 | "Your MCPJam API key has expired…" | The key is past its expiry. | Create a new key in **Settings → API keys**. |
-| "Your MCPJam account or key cannot access this project…" | The key belongs to another organization. | Use a key from the project's organization, or choose a project in your organization. |
+| "Your MCPJam account or key cannot access this project…" | The credential lacks access to the selected project. | Use a credential with access to that project, or choose a project in your organization. |
 | "Could not reach MCPJam to start the eval…" | MCPJam didn't answer. The SDK retries briefly, then stops before running anything. | Check your network and try again. There is no offline mode. |
 | "MCPJam refused this iteration payment…" | The organization is out of credits or over a limit. | Check credits and limits with an organization admin. Iterations that already finished keep their results. |
 | "This eval exceeded its N declared prompts…" | A test called `run()` more times than `billableSteps` allows. | Raise `billableSteps` to the number of `run()` calls. |
@@ -159,7 +162,7 @@ Retries of a failed iteration reuse its payment. If a test sends fewer prompts t
 
 SDK 11 and 12 contain one breaking change each. Most projects need no changes.
 
-- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with nothing saved now resolves to no modes, and `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. This affects code that uses MCP Events with a client that has no saved Events setting, and code that imports those exports. `resolveHostEventDeliveryModes`, `subscribableModes` and `EventsSupportHost` changed too.
+- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with no saved Events setting, or one that can't be read, now gets no delivery modes, and a vendor harness (`agentLoop` or `harness`) gets no events even with a saved setting. Also, `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. `resolveHostEventDeliveryModes`, `subscribableModes` and `EventsSupportHost` changed too.
 - **SDK 12:** the table that maps operations to plan features changed, and `OperationFeature` is now a single key or `null`. This affects code that calls `isOperationAvailable` or uses `PLATFORM_FEATURE_KEYS` or `OperationFeature`.
 
 The full list is in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md).
