@@ -15,6 +15,7 @@ import mcpjam
 import server_under_test
 from conftest import runner_config
 from mcpjam import sync_api
+from mcpjam._runtime import remote
 from mcpjam.in_process import (
     TOKEN_HEADER,
     InProcessServer,
@@ -70,6 +71,7 @@ async def loop_bound(fixtures: dict[str, str]) -> AsyncIterator[dict[str, Any]]:
 async def test_fixture_objects_work_in_the_server_and_in_async_callbacks(
     fixtures: dict[str, str], loop_bound: dict[str, Any]
 ) -> None:
+    test_loop = asyncio.get_running_loop()
     async with serve_in_process(server_under_test.mcp) as server:
         manager = mcpjam.MCPClientManager()
         try:
@@ -78,6 +80,7 @@ async def test_fixture_objects_work_in_the_server_and_in_async_callbacks(
             seen: list[str] = []
 
             async def execute(executor: mcpjam.HostExecutor, _context: mcpjam.EvalExecutionContext) -> None:
+                assert asyncio.get_running_loop() is test_loop
                 seen.append(await loop_bound["future"])  # bound to this loop: fails anywhere else
                 result = await executor.run("please count")
                 assert result.has_tool_call("guarded_count")
@@ -178,7 +181,11 @@ def test_leaving_the_sync_block_while_a_client_holds_an_sse_stream_returns() -> 
 
 
 async def test_the_sync_api_refuses_a_thread_whose_loop_is_running() -> None:
-    manager = sync_api.MCPClientManager()
     # Blocking here would stall this loop, and a server on it could never answer.
+    mcpjam.close()
+    with pytest.raises(mcpjam.SyncCallInLoopError, match="await the call"):
+        sync_api.MCPClientManager()
+    assert remote._default is None  # noqa: SLF001 - refused before a driver started
+    manager = await asyncio.to_thread(sync_api.MCPClientManager)
     with pytest.raises(mcpjam.SyncCallInLoopError, match="await the call"):
         manager.get_tools()

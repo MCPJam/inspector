@@ -62,7 +62,8 @@ function convert(value: unknown, seen: WeakSet<object>): unknown {
         return converted === undefined ? null : converted;
       });
     }
-    const out: Record<string, unknown> = {};
+    // Null-prototype, so a `__proto__` key in tool output stays an own key.
+    const out = Object.create(null) as Record<string, unknown>;
     for (const [key, item] of Object.entries(value)) {
       const converted = convert(item, seen);
       if (converted !== undefined) out[key] = converted;
