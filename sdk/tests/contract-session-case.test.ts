@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClientActionReceipt } from "../src/contract/client-action-receipt";
 import { compileSessionCase, stablePart } from "../src/contract/session-case";
+import { matchInputAnswer } from "../src/contract/input-answers";
 import { evalSuiteFileCaseV2Schema } from "../src/contract/suite-file";
 import {
   createToolApprovalLedger,
@@ -395,11 +396,233 @@ describe("a reply recorded as a secret", () => {
   });
 });
 
+describe("an approve rule and a deny rule for one tool", () => {
+  it("replays the calls in the order the person decided them", () => {
+    // call-a ran before Tool Approval was on, call-b was denied, call-c approved.
+    const result = compileSessionCase({
+      title: "t",
+      messages: bookings([
+        { id: "call-a" },
+        { id: "call-b", result: { type: "execution-denied", reason: "no" } },
+        { id: "call-c" },
+      ]),
+      receipts: [approval(1, "call-b", "denied"), approval(2, "call-c")],
+      soleServer: "flights",
+    });
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+      { server: "flights", tool: "book_flight", action: "deny", times: 1 },
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ]);
+    const ledger = createToolApprovalLedger(result.case.toolApprovals);
+    const call = { server: "flights", tool: "book_flight", arguments: {} };
+    expect(
+      [ledger.decide(call), ledger.decide(call), ledger.decide(call)].map(
+        (decision) => decision.action
+      )
+    ).toEqual(["approve", "deny", "approve"]);
+    // One check per decision, not per rule.
+    expect(
+      result.proposals
+        .map((p) => p.assertion)
+        .filter((a) => a.type === "approvalDecided")
+    ).toHaveLength(2);
+  });
+});
+
+describe("two questions from one tool that differ only by a number", () => {
+  it("gives each question its own reply on replay", () => {
+    const seat = (n: number, passenger: number, value: string) =>
+      receipt(n, {
+        serverName: "flights",
+        toolName: "book_flight",
+        asked: { message: `Seat for passenger ${passenger}?` },
+        reply: { content: { seat: value } },
+      });
+    const { case: testCase } = compileSessionCase({
+      title: "t",
+      messages,
+      receipts: [seat(1, 1, "1A"), seat(2, 2, "2B")],
+    });
+    const asked = (passenger: number) =>
+      matchInputAnswer(testCase.inputAnswers, {
+        server: "flights",
+        tool: "book_flight",
+        message: `Seat for passenger ${passenger}?`,
+      })?.answer.content;
+    expect(asked(1)).toEqual({ seat: "1A" });
+    expect(asked(2)).toEqual({ seat: "2B" });
+    // The first reply keeps the stable text, so a question whose number
+    // changes between runs still gets it.
+    expect(testCase.inputAnswers).toEqual([
+      expect.objectContaining({ message: "Seat for passenger 2?" }),
+      expect.objectContaining({ message: "Seat for passenger" }),
+    ]);
+  });
+});
+
+describe("a single-prompt save of a tool other prompts called too", () => {
+  const twoPrompts = [
+    { role: "user", content: "Book a flight" },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "book_flight",
+          input: {},
+        },
+      ],
+    },
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "book_flight",
+          output: {},
+        },
+      ],
+    },
+    { role: "user", content: "Book another" },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-2",
+          toolName: "book_flight",
+          input: {},
+        },
+      ],
+    },
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-2",
+          toolName: "book_flight",
+          output: {},
+        },
+      ],
+    },
+  ];
+  // Approvals that name only their tool, not the call.
+  const unnamed = [1, 2].map((n) =>
+    receipt(n, {
+      kind: "approval",
+      outcome: "approved",
+      serverName: "flights",
+      toolName: "book_flight",
+    })
+  );
+
+  it("leaves out an approval that names no call, and says so", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: twoPrompts,
+      receipts: unnamed,
+      soleServer: "flights",
+      promptIndex: 1,
+    });
+    expect(result.case.toolApprovals).toBeUndefined();
+    expect(result.notes).toEqual([
+      "2 book_flight approvals don't name their calls, and other prompts called book_flight too, so they were left out. Add an approval rule if this prompt needs one.",
+    ]);
+  });
+
+  it("keeps it when only this prompt called the tool", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: twoPrompts.slice(3),
+      receipts: unnamed.slice(0, 1),
+      soleServer: "flights",
+      promptIndex: 0,
+    });
+    expect(result.case.toolApprovals).toEqual([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ]);
+    expect(result.notes).toEqual([]);
+  });
+});
+
+describe("more replies than a case holds", () => {
+  it("keeps the first 20 and says the rest were left out", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages,
+      soleServer: "flights",
+      receipts: Array.from({ length: 21 }, (_, n) =>
+        receipt(n + 1, {
+          serverName: "flights",
+          toolName: `tool_${n}`,
+          asked: { message: "Which city?" },
+          reply: { content: { city: "Lima" } },
+        })
+      ),
+    });
+    expect(result.case.inputAnswers).toHaveLength(20);
+    expect(result.notes).toEqual([
+      "The recording has 21 replies; a case holds 20, so the rest were left out.",
+    ]);
+  });
+});
+
+describe("context the chat adds on the user's side", () => {
+  it("is not a typed prompt when its subject holds brackets", () => {
+    const result = compileSessionCase({
+      title: "t",
+      messages: [
+        { role: "user", content: "Book me a flight" },
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "[Skill loaded by the user: flights [QA]]\nUse the QA fares",
+            },
+          ],
+        },
+      ],
+    });
+    expect(result.case.steps.filter((step) => step.kind === "prompt")).toEqual([
+      { id: "prompt-1", kind: "prompt", prompt: "Book me a flight" },
+    ]);
+  });
+});
+
+describe("long input that would make a regex backtrack", () => {
+  // Each of these took seconds with the regexes they replaced.
+  it("reads a message that looks like a context header's start in linear time", () => {
+    const text = "[" + ": ".repeat(100_000);
+    const started = performance.now();
+    const result = compileSessionCase({
+      title: "t",
+      messages: [{ role: "user", content: text }],
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result.case.steps[0]).toMatchObject({ kind: "prompt" });
+  });
+
+  it.each(["\t", "(", "-"])(
+    "finds a question's stable part in linear time with %j repeated",
+    (filler) => {
+      const started = performance.now();
+      stablePart(`Book ${filler.repeat(100_000)}x 1`);
+      expect(performance.now() - started).toBeLessThan(1000);
+    }
+  );
+});
+
 describe("stablePart", () => {
   it("keeps the words before the first that carries a number", () => {
     expect(stablePart("Which city? (ref 81)")).toBe("Which city?");
     expect(stablePart("Seat for passenger 2?")).toBe("Seat for passenger");
     expect(stablePart("Confirm booking 4471")).toBe("Confirm booking");
     expect(stablePart("42 seats left")).toBeUndefined();
+    expect(stablePart("Pick a seat ( - 12")).toBe("Pick a seat");
   });
 });
