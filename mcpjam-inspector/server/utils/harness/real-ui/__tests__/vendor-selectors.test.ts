@@ -121,7 +121,8 @@ describe("vendor page module selectors", { timeout: 60_000 }, () => {
         if (selector.includes("Disconnect") || selector.includes("[checked=true]")) {
           return reads === 0 ? undefined : "on";
         }
-        if (selector.includes('name="Add"]')) return "Add";
+        if (selector.includes('name="Add"]') || selector.includes("Step 2 of 2")) return "Add";
+        if (selector.includes("plugins-tabbed-list-mine") || selector.endsWith('text="Not connected"')) return "";
         if (selector === ".dframe-pane-primary") return `Connected ${CONNECTOR.url}`;
         if (selector === '[data-testid="chat-input"]') return PROMPT;
         return undefined;
