@@ -37,7 +37,7 @@ import { resolveAgentSecrets, type AgentStepSecrets } from "./secrets";
 
 export type AgentStepBrowser = Pick<
   BrowserSessionContext,
-  "listAppControls" | "clickPersonaAppControl" | "typeInAppControl" | "runAppToolCallsIn"
+  "listAppControls" | "readAppText" | "clickPersonaAppControl" | "typeInAppControl" | "runAppToolCallsIn"
 >;
 
 export interface AgentStepRun {
@@ -157,7 +157,8 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       const startMs = run.now();
       let reply: Awaited<ReturnType<typeof ask>>;
       try {
-        const observation = agentObservation({ controls, history, actionsLeft: maxActions - used });
+        const text = (await browser.readAppText(step.toolName)) ?? "";
+        const observation = agentObservation({ text, controls, history, actionsLeft: maxActions - used });
         reply = await beforeDeadline(ask(system, observation, deadline), deadline);
       } catch (error) {
         if (deadline.aborted) return outOfTime;
