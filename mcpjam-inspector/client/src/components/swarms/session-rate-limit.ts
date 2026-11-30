@@ -10,6 +10,7 @@
  */
 import {
   accountLimitCode,
+  BUSY_RESERVATION_MESSAGE,
   humanizeSwarmAttemptError,
   isAccountLimit,
   isBusyReservationRefusal,
@@ -341,14 +342,18 @@ export function describeSwarmAttemptFailure(
       return { ...describeProviderRateLimit(providerLabel), ...diagnostics };
     }
   }
-  const hasSpecificMessage =
-    xaaSignInFailure ||
-    info.hasUserFacingMessage ||
-    isBusyReservationRefusal(code, info.message);
+  const hasSpecificMessage = xaaSignInFailure || info.hasUserFacingMessage;
+  // A busy sentence found inside a longer text can carry a stack after it,
+  // which belongs in Details, so the one-liner is the sentence alone.
+  const oneLine = hasSpecificMessage
+    ? described.rawMessage
+    : isBusyReservationRefusal(code, info.message)
+      ? BUSY_RESERVATION_MESSAGE
+      : presentation.oneLine;
   return {
     ...presentation,
     title: info.rerunnable ? "Session needs another run" : presentation.title,
-    oneLine: hasSpecificMessage ? described.rawMessage : presentation.oneLine,
+    oneLine,
     severity: info.rerunnable ? "info" : presentation.severity,
     nextSteps: info.rerunnable
       ? ["Run the session again to continue."]

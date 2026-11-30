@@ -304,6 +304,32 @@ describe("NewSwarmRunningStep — XAA failure banner", () => {
     ).toHaveTextContent("10 stopped at an organization usage limit");
   });
 
+  it("prints one line for two codes that read the same sentence", async () => {
+    mutableRun.summary = { total: 5, succeeded: 0, failed: 5, rateLimited: 0 };
+    mutableRun.hostSummaries = [
+      {
+        hostId: "host-1",
+        targetId: "environment:env-1",
+        ...mutableRun.summary,
+      },
+    ];
+    mutableRun.snapshot.sessionsPerTarget = 5;
+    mutableRun.attempts = Array.from({ length: 5 }, (_, sessionIdx) => ({
+      ...attempt,
+      sessionIdx,
+      errorCode: sessionIdx < 3 ? "session_failed" : "execution_failed",
+      errorMessage: sessionIdx < 3 ? "Protocol mismatch" : "Handshake rejected",
+    }));
+    streamState.cellStatus = Object.fromEntries(
+      Array.from({ length: 5 }, (_, i) => [`environment:env-1:${i}`, "failed"]),
+    );
+    renderStep();
+    const banner = await screen.findByTestId("new-swarm-running-failure");
+    expect(banner).toHaveTextContent("5 sessions: Try running the session again.");
+    expect(banner).not.toHaveTextContent("3 sessions");
+    expect(banner).not.toHaveTextContent("2 sessions");
+  });
+
   it("does not invent a cause for an attempt without error metadata", async () => {
     renderStep();
     await screen.findByTestId("new-swarm-running-title");

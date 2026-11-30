@@ -253,6 +253,10 @@ export function isBusyReservation(code?: string | null): boolean {
   return code === "spending_reservation_busy";
 }
 
+/** The sentence MCPJam words a busy reservation with. */
+export const BUSY_RESERVATION_MESSAGE =
+  "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.";
+
 /**
  * The busy reservation's own sentences: the backend's ("could not reserve
  * spending capacity because ...", and its older "spend capacity" and "MCPJam
@@ -486,8 +490,7 @@ export function humanizeSwarmAttemptError(
     return {
       code: errorCode,
       hasUserFacingMessage: true,
-      message:
-        "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
+      message: BUSY_RESERVATION_MESSAGE,
     };
   }
   // Older backend failures were truncated JSON envelopes. Recognize this

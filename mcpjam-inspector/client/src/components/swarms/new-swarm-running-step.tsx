@@ -1088,10 +1088,9 @@ export function NewSwarmRunningStep({
           providerLabelForModelId(undefined),
         );
         const summary = error.oneLine;
-        const key = JSON.stringify([
-          attempt.errorCode ?? attempt.status,
-          summary,
-        ]);
+        // Keyed by what the banner prints, so two codes that read the same
+        // sentence count as one line.
+        const key = JSON.stringify([attempt.status, summary]);
         const group = groups.get(key);
         if (group) group.count++;
         else

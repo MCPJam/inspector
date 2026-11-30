@@ -163,6 +163,20 @@ describe("describeLaunchFailures", () => {
     expect(reason).toMatch(/\(2 of the 3 sessions that didn't run\)$/);
   });
 
+  it("counts reasons that render the same sentence together", () => {
+    const reason = describeLaunchFailures([
+      run("a", 3, [
+        { errorCode: "session_failed", errorMessage: IDENTITY_400, count: 2 },
+        {
+          errorCode: "execution_failed",
+          errorMessage: "Handshake rejected",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(reason).toBe("Try running the session again.");
+  });
+
   it("is null when no attempt recorded a usable reason", () => {
     expect(
       describeLaunchFailures([

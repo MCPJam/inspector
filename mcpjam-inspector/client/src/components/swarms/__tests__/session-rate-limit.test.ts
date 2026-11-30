@@ -351,6 +351,18 @@ describe("describeSwarmAttemptFailure held credits", () => {
     );
     expect(busy.title).not.toBe("Credits temporarily held");
   });
+
+  it("keeps a stack after the busy sentence out of the one-liner", () => {
+    const busy = describeSwarmAttemptFailure(
+      "MCPJam is temporarily busy reserving spending capacity.\n    at reserveSpend (convex/spending.ts:42:7)\n    at runAttempt (convex/swarm.ts:310:12)",
+      "execution_failed",
+      "Anthropic",
+    );
+    expect(busy.oneLine).toBe(
+      "MCPJam is temporarily busy reserving spending capacity. Retry this attempt.",
+    );
+    expect(busy.oneLine).not.toMatch(/reserveSpend|convex\//);
+  });
 });
 
 describe("describeSwarmAttemptFailure provider_not_allowlisted", () => {

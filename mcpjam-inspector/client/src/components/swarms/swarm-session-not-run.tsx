@@ -138,8 +138,8 @@ export function SwarmSessionNotRun({
 /**
  * Why a wave's sessions never ran, in one sentence, for the Findings summary.
  *
- * Reasons merge across runs by (code, message), so a refusal that hit every
- * goal reads once, and the most common one is named. When it does not cover
+ * Reasons merge across runs by the sentence they render, so a refusal that hit
+ * every goal reads once, and the most common one is named. When it does not cover
  * every session that never ran, the sentence says how many it does. `null`
  * when nothing was refused, or when no attempt recorded a usable reason: the
  * summary above already counts those sessions, and "unknown" adds nothing.
@@ -149,27 +149,25 @@ export function describeLaunchFailures(
 ): string | null {
   if (!failures?.length) return null;
   let notRun = 0;
-  const merged = new Map<string, RunLaunchFailures["reasons"][number]>();
+  const merged = new Map<string, number>();
   for (const run of failures) {
     notRun += run.sessionsNotRun;
     for (const reason of run.reasons) {
       if (!hasRecordedReason(reason.errorCode, reason.errorMessage)) continue;
-      const key = JSON.stringify([reason.errorCode, reason.errorMessage]);
-      const seen = merged.get(key);
-      if (seen) seen.count += reason.count;
-      else merged.set(key, { ...reason });
+      const sentence = describeSwarmAttemptFailure(
+        reason.errorMessage,
+        reason.errorCode,
+        providerLabelForModelId(undefined),
+      ).oneLine;
+      merged.set(sentence, (merged.get(sentence) ?? 0) + reason.count);
     }
   }
-  const top = [...merged.values()].sort((a, b) => b.count - a.count)[0];
+  const top = [...merged].sort((a, b) => b[1] - a[1])[0];
   if (!top || notRun === 0) return null;
-  const sentence = describeSwarmAttemptFailure(
-    top.errorMessage,
-    top.errorCode,
-    providerLabelForModelId(undefined),
-  ).oneLine;
-  return top.count >= notRun
+  const [sentence, count] = top;
+  return count >= notRun
     ? sentence
-    : `${sentence} (${top.count} of the ${notRun} sessions that didn't run)`;
+    : `${sentence} (${count} of the ${notRun} sessions that didn't run)`;
 }
 
 /** The list-row mark for a session that never ran, in place of a preview. */
