@@ -7,7 +7,10 @@ import { Textarea } from "@mcpjam/design-system/textarea";
 import { CloudUnreachableNotice } from "@/components/computer/CloudUnreachableNotice";
 import { HOSTED_MODE } from "@/lib/config";
 import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
-import { SuiteSettingsRow } from "../suite-settings-row";
+import {
+  SuiteSettingsRow,
+  SuiteSettingsUnsavedBadge,
+} from "../suite-settings-row";
 import type {
   SuiteSettingsAction,
   SuiteSettingsDraft,
@@ -82,13 +85,15 @@ export function SetupCleanupRow({
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
         {SCRIPT_SLOTS.map((slot) => {
           const text = scripts?.[slot.key];
-          if (!gate.canEdit && text === undefined) return null;
+          const dirty = text !== saved?.[slot.key];
+          if (!gate.canEdit && text === undefined && !dirty) return null;
           return (
             <ScriptSlotEditor
               key={slot.key}
               slot={slot}
               text={text}
               editable={gate.canEdit}
+              dirty={dirty}
               onChange={(next) => edit(slot.key, next)}
             />
           );
@@ -122,30 +127,53 @@ function ScriptSlotEditor({
   slot,
   text,
   editable,
+  dirty,
   onChange,
 }: {
   slot: (typeof SCRIPT_SLOTS)[number];
   text: string | undefined;
   editable: boolean;
+  dirty: boolean;
   onChange: (text: string | undefined) => void;
 }) {
   const fieldId = useId();
   const sizeHint = scriptSizeHint(text);
+  const showField = editable || text !== undefined;
+  const describedBy = [
+    `${fieldId}-note`,
+    dirty && `${fieldId}-unsaved`,
+    sizeHint && `${fieldId}-hint`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className="space-y-2" data-script-slot={slot.key}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <label
-            htmlFor={fieldId}
-            className="block text-sm font-medium text-foreground"
-          >
-            {slot.title}
-          </label>
-          <p id={`${fieldId}-note`} className="text-xs text-muted-foreground">
-            {slot.note}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {showField ? (
+              <label
+                htmlFor={fieldId}
+                className="text-sm font-medium text-foreground"
+              >
+                {slot.title}
+              </label>
+            ) : (
+              <span className="text-sm font-medium text-foreground">
+                {slot.title}
+              </span>
+            )}
+            {dirty ? (
+              <SuiteSettingsUnsavedBadge id={`${fieldId}-unsaved`} />
+            ) : null}
+          </div>
+          {showField ? (
+            <p id={`${fieldId}-note`} className="text-xs text-muted-foreground">
+              {slot.note}
+            </p>
+          ) : null}
         </div>
-        {!editable ? (
+        {!editable && showField ? (
           <Button
             type="button"
             variant="ghost"
@@ -158,20 +186,24 @@ function ScriptSlotEditor({
           </Button>
         ) : null}
       </div>
-      <Textarea
-        id={fieldId}
-        value={text ?? ""}
-        placeholder={editable ? slot.placeholder : undefined}
-        readOnly={!editable}
-        spellCheck={false}
-        aria-invalid={sizeHint ? true : undefined}
-        aria-describedby={`${fieldId}-note${sizeHint ? ` ${fieldId}-hint` : ""}`}
-        onChange={(event) => onChange(event.target.value || undefined)}
-        className={cn(SCRIPT_TEXT_CLASS, "resize-y")}
-      />
-      <FieldError id={`${fieldId}-hint`} className="text-xs">
-        {sizeHint}
-      </FieldError>
+      {showField ? (
+        <>
+          <Textarea
+            id={fieldId}
+            value={text ?? ""}
+            placeholder={editable ? slot.placeholder : undefined}
+            readOnly={!editable}
+            spellCheck={false}
+            aria-invalid={sizeHint ? true : undefined}
+            aria-describedby={describedBy}
+            onChange={(event) => onChange(event.target.value || undefined)}
+            className={cn(SCRIPT_TEXT_CLASS, "resize-y")}
+          />
+          <FieldError id={`${fieldId}-hint`} className="text-xs">
+            {sizeHint}
+          </FieldError>
+        </>
+      ) : null}
     </div>
   );
 }

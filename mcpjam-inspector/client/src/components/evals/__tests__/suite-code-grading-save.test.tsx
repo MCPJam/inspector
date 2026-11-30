@@ -93,6 +93,39 @@ async function saveAndReadArgs(
 }
 
 describe("Setup and cleanup and Grading save with the rest of the settings", () => {
+  it("marks only changed script slots as unsaved until they are restored or saved", async () => {
+    const user = userEvent.setup();
+    renderSettingsSheet({
+      suite: { ...baseSuite, scripts: { runSetup: "echo before" } },
+    });
+    const runSetup = screen.getByRole("textbox", { name: "Prepare the run" });
+    const iterationSetup = screen.getByRole("textbox", {
+      name: "Prepare each iteration",
+    });
+    const runLabel = screen.getByText("Prepare the run", { selector: "label" });
+    const iterationLabel = screen.getByText("Prepare each iteration", {
+      selector: "label",
+    });
+    expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
+
+    await user.clear(runSetup);
+    expect(runLabel.parentElement).toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+
+    await user.type(iterationSetup, "echo iteration");
+    expect(iterationLabel.parentElement).toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(2);
+
+    await user.type(runSetup, "echo before");
+    expect(runLabel.parentElement).not.toHaveTextContent("Unsaved");
+    expect(screen.getAllByText("Unsaved")).toHaveLength(1);
+
+    await saveAndReadArgs(user);
+    await waitFor(() =>
+      expect(screen.queryByText("Unsaved")).not.toBeInTheDocument(),
+    );
+  });
+
   it("saves a new script in the settings save", async () => {
     const user = userEvent.setup();
     renderSettingsSheet();

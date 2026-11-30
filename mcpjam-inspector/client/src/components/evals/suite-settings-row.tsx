@@ -67,6 +67,17 @@ export type SuiteSettingsRowProps = {
 
 const DEFAULT_ACTION = { open: "Close", closed: "Edit" } as const;
 
+export function SuiteSettingsUnsavedBadge({ id }: { id?: string }) {
+  return (
+    <span
+      id={id}
+      className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground"
+    >
+      Unsaved
+    </span>
+  );
+}
+
 const MANIFEST_LABEL: Record<EvalSuiteSettingKey, string> = Object.fromEntries(
   EVAL_SUITE_SETTINGS_MANIFEST.map((row) => [row.key, row.label]),
 ) as Record<EvalSuiteSettingKey, string>;

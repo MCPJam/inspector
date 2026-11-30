@@ -226,6 +226,12 @@ describe("Setup and cleanup scripts, with its flag off", () => {
       }),
     );
     expect(saveArgs()).toEqual({ suiteId: "suite-1", scripts: null });
+    expect(
+      screen.queryByRole("textbox", { name: "Prepare each iteration" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Prepare each iteration").parentElement,
+    ).toHaveTextContent("Unsaved");
     // Removed, the row stays so the change can be saved or discarded.
     expect(
       document.querySelector('[data-setting-key="scripts"]'),
