@@ -1,4 +1,7 @@
-import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
+import {
+  releaseBrowserForChat,
+  withBrowserForAgent,
+} from "@/lib/browser-shell/chat-handoff";
 /**
  * The hosted pane.
  *
@@ -31,6 +34,10 @@ const api = vi.hoisted(() => ({
   lease: { took: true, lease: { state: "held" }, yours: true } as unknown,
   inputs: [] as unknown[],
   leaseCalls: [] as string[],
+  /** Runs while an acquire is in flight, before it answers. */
+  duringAcquire: null as (() => Promise<void>) | null,
+  /** What a resume answers, when it differs from `lease`. */
+  resumeLease: null as unknown,
   mints: 0,
   invalidations: 0,
   /** How many times the pane re-read `/session` (i.e. asked to ensure one). */
@@ -136,7 +143,8 @@ vi.mock("@/lib/hosted-browser/client", async () => {
       { action }: { action: string },
     ) => {
       api.leaseCalls.push(action);
-      return api.lease;
+      if (action === "acquire") await api.duringAcquire?.();
+      return action === "resume" ? (api.resumeLease ?? api.lease) : api.lease;
     },
     sendHostedBrowserInput: async (_tokens: unknown, args: unknown) => {
       api.inputs.push(args);
@@ -190,6 +198,8 @@ beforeEach(() => {
   api.lease = { took: true, lease: { state: "held" }, yours: true };
   api.inputs = [];
   api.leaseCalls = [];
+  api.duringAcquire = null;
+  api.resumeLease = null;
   api.mints = 0;
   api.invalidations = 0;
   api.sockets = [];
@@ -919,6 +929,29 @@ describe("the hosted pane — driving it", () => {
     expect(api.inputs[0]).toMatchObject({
       events: [{ type: "text", text: "k" }],
     });
+  });
+
+  it("hands the browser straight back when a save starts during the take", async () => {
+    // The save holds the browser before the pane has rendered its own hold, so
+    // the handoff registry can't return it: the pane resumes it itself.
+    let finishSave!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    let save: Promise<void> | undefined;
+    api.resumeLease = { took: true, lease: { state: "free" }, yours: false };
+    api.duringAcquire = async () => {
+      save = withBrowserForAgent("proj-1", undefined, () => saving);
+    };
+    renderBody();
+    const image = await deliverFrame();
+    (image.parentElement as HTMLElement).focus();
+    await userEvent.keyboard("k");
+    await waitFor(() => expect(api.leaseCalls).toEqual(["acquire", "resume"]));
+    await userEvent.keyboard("j");
+    expect(api.inputs).toHaveLength(0);
+    finishSave();
+    await save;
   });
 
   it("does not take the browser for a lone modifier", async () => {
