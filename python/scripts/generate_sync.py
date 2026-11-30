@@ -170,7 +170,8 @@ class Emitter:
         doc = inspect.getdoc(fn)
         if doc:
             lines.append(f'    """{doc}"""')
-        lines.append(f"    return default_driver_sync().run_coroutine(_async_{name}({arguments})).result()")
+        # block_on refuses a caller with a running loop and keeps its context (call_timeout).
+        lines.append(f"    return default_driver_sync().block_on(_async_{name}({arguments}))")
         return lines
 
     def method(self, name: str, fn: Callable[..., Any]) -> list[str]:
