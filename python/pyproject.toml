@@ -24,6 +24,7 @@ dev = [
   "fastmcp>=2.12",
   "ruff>=0.8",
   "pyright>=1.1.390",
+  "hatchling>=1.25",
 ]
 
 [tool.hatch.metadata.hooks.custom]

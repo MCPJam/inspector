@@ -7,11 +7,14 @@ stages Node, ``sdk/driver-dist/driver.mjs`` and the version files in
 ``MCPJAM_WHEEL_PLATFORM`` set, so ``hatch_build.py`` tags it. A wheel over
 60 MB stops the build.
 
-    uv run python scripts/build_wheels.py --keyring pubring.kbx [--platform win_amd64 ...]
+    uv run python scripts/build_wheels.py [--platform win_amd64 ...]
 
-``--keyring`` is the Node release team's keyring (nodejs/release-keys,
-``gpg-only-active-keys/pubring.kbx``); without it the signature isn't
-checked, only the sha256, and the script says so. CI always passes it.
+The checksum list's signature is always checked, against the Node release
+team's keyring at a pinned nodejs/release-keys commit whose sha256 is checked
+too (``RELEASE_KEYS_COMMIT``, ``KEYRING_SHA256``). Moving the pin is a
+reviewed change: do it when ``.node-version`` moves to a release signed by a
+key the pinned keyring lacks. ``--keyring`` uses a local keyring instead;
+``--skip-signature`` skips the check, for a local build only.
 """
 
 from __future__ import annotations
@@ -35,8 +38,19 @@ BUNDLE = PYTHON / "src" / "mcpjam" / "_driver"
 DRIVER = REPO / "sdk" / "driver-dist" / "driver.mjs"
 MAX_WHEEL_BYTES = 60 * 1024 * 1024
 
+#: The nodejs/release-keys commit whose ``gpg-only-active-keys/pubring.kbx``
+#: signs the Node we bundle, and that file's sha256.
+RELEASE_KEYS_COMMIT = "481637f813e912c4aa3622d7964ab426c97b8e8d"
+KEYRING_SHA256 = "140f2ad5260fd62773b6243ce8e1d3009645d558f121b8262c55e383dc285932"
+KEYRING_URL = (
+    f"https://raw.githubusercontent.com/nodejs/release-keys/{RELEASE_KEYS_COMMIT}/gpg-only-active-keys/pubring.kbx"
+)
+
 #: Wheel platform tag -> Node's name for the platform. Node 24 needs glibc
-#: 2.28 and macOS 13.5, which the tags say.
+#: 2.28, which the manylinux tag enforces, and macOS 13.5, which a tag can't
+#: say: pip only matches ``_0`` minor versions on macOS 11 and later, so these
+#: wheels also install on macOS 13.0-13.4, where the bundled Node won't start.
+#: The runtime names the floor when that happens (``locate.node_floor``).
 PLATFORMS = {
     "manylinux_2_28_x86_64": "linux-x64",
     "manylinux_2_28_aarch64": "linux-arm64",
@@ -52,20 +66,56 @@ def fetch(url: str) -> bytes:
         return response.read()
 
 
+def pinned_keyring(workdir: Path) -> Path:
+    """The release team's keyring at ``RELEASE_KEYS_COMMIT``, sha256-checked."""
+    data = fetch(KEYRING_URL)
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != KEYRING_SHA256:
+        raise SystemExit(f"The keyring at {KEYRING_URL} has sha256 {digest}, not the pinned {KEYRING_SHA256}.")
+    path = workdir / "node-release-keys.kbx"
+    path.write_bytes(data)
+    return path
+
+
+def verified_text(signed: Path, keyring: Path) -> str:
+    """The text gpgv vouches for in a clearsigned file. Anything outside the
+    signed block, such as a line appended after the signature, isn't in it."""
+    result = subprocess.run(
+        ["gpgv", "--keyring", str(keyring.resolve()), "--output", "-", str(signed)],
+        capture_output=True,
+        check=False,
+    )
+    report = result.stderr.decode(errors="replace")
+    if result.returncode != 0:
+        raise SystemExit(f"gpgv refused {signed.name}:\n{report}")
+    # Names the key that signed the release, for the build log.
+    sys.stderr.write(report)
+    return result.stdout.decode()
+
+
+def parse_sums(text: str) -> dict[str, str]:
+    """``<sha256>  <name>`` lines by name. A name listed twice is refused."""
+    sums: dict[str, str] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or len(parts[0]) != 64:
+            continue
+        digest, name = parts
+        if name in sums:
+            raise SystemExit(f"The checksum list names {name} twice.")
+        sums[name] = digest
+    return sums
+
+
 def checksums(version: str, keyring: Path | None, workdir: Path) -> dict[str, str]:
-    """The release's checksums by file name, from its clearsigned list."""
+    """The release's checksums by file name, from its clearsigned list. With
+    no ``keyring`` (``--skip-signature``) the list is read unverified."""
     signed = workdir / "SHASUMS256.txt.asc"
     signed.write_bytes(fetch(f"https://nodejs.org/dist/v{version}/SHASUMS256.txt.asc"))
     if keyring is None:
-        print("warning: no --keyring, so the checksum list's signature isn't checked", file=sys.stderr)
-    else:
-        subprocess.run(["gpgv", "--keyring", str(keyring.resolve()), str(signed)], check=True)
-    sums: dict[str, str] = {}
-    for line in signed.read_text().splitlines():
-        parts = line.split()
-        if len(parts) == 2 and len(parts[0]) == 64:
-            sums[parts[1]] = parts[0]
-    return sums
+        print("warning: --skip-signature, so the checksum list's signature isn't checked", file=sys.stderr)
+        return parse_sums(signed.read_text())
+    return parse_sums(verified_text(signed, keyring))
 
 
 def node_binary(version: str, node_platform: str, sums: dict[str, str]) -> tuple[bytes, bytes]:
@@ -116,7 +166,11 @@ def build(platform: str, out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--platform", action="append", choices=sorted(PLATFORMS), help="default: all")
-    parser.add_argument("--keyring", type=Path, help="the Node release team's GnuPG keyring")
+    signature = parser.add_mutually_exclusive_group()
+    signature.add_argument("--keyring", type=Path, help="a local copy of the Node release team's keyring")
+    signature.add_argument(
+        "--skip-signature", action="store_true", help="don't check the checksum list's signature (local builds only)"
+    )
     parser.add_argument("--out", type=Path, default=PYTHON / "dist")
     args = parser.parse_args()
     if not DRIVER.is_file():
@@ -125,7 +179,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     work = args.out / ".node-download"
     work.mkdir(exist_ok=True)
-    sums = checksums(version, args.keyring, work)
+    keyring: Path | None = None if args.skip_signature else args.keyring or pinned_keyring(work)
+    sums = checksums(version, keyring, work)
     try:
         for platform in args.platform or PLATFORMS:
             stage(platform, version, sums)
