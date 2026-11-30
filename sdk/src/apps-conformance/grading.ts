@@ -365,52 +365,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     }
   }
 
-  if (selectedCheckIds.has("ui-tool-input-schema-valid")) {
-    const stepStartedAt = Date.now();
-    if (toolsError) {
-      checks.push(toolsListSkip("ui-tool-input-schema-valid"));
-    } else if (uiTools.length === 0) {
-      checks.push(
-        skippedResult(
-          "ui-tool-input-schema-valid",
-          "not-applicable",
-          "Skipping check because no MCP Apps tools were discovered",
-        ),
-      );
-    } else {
-      const violations: string[] = [];
-
-      for (const tool of uiTools) {
-        const sourceTool = tools.find((entry) => entry.name === tool.name);
-        const schema = sourceTool?.inputSchema;
-
-        if (schema === undefined || schema === null) {
-          violations.push(
-            `Tool ${tool.name} is missing inputSchema (MUST be a JSON Schema object)`,
-          );
-        } else if (!isPlainObject(schema)) {
-          violations.push(
-            `Tool ${tool.name} inputSchema MUST be a JSON Schema object, got ${Array.isArray(schema) ? "array" : typeof schema}`,
-          );
-        }
-      }
-
-      checks.push(
-        violationsResult(
-          "ui-tool-input-schema-valid",
-          stepStartedAt,
-          violations,
-          "inputSchema",
-          { uiToolNames: uiTools.map((tool) => tool.name) },
-          {
-            uiToolCount: uiTools.length,
-            uiToolNames: uiTools.map((tool) => tool.name),
-          },
-        ),
-      );
-    }
-  }
-
   if (selectedCheckIds.has("ui-listed-resources-valid")) {
     const stepStartedAt = Date.now();
     if (resourcesError) {

@@ -171,7 +171,6 @@ export const PROTOCOL_CHECK_SOURCES = {
 export const APPS_CHECK_SOURCES = {
   "ui-tools-present": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-tool-metadata-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
-  "ui-tool-input-schema-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),

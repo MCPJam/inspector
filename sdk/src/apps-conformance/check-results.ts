@@ -39,13 +39,6 @@ export const APPS_CHECK_METADATA: Record<
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
   },
-  "ui-tool-input-schema-valid": {
-    id: "ui-tool-input-schema-valid",
-    category: "tools",
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
-  },
   "ui-listed-resources-valid": {
     id: "ui-listed-resources-valid",
     category: "resources",

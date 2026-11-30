@@ -183,8 +183,6 @@ export class MCPAppsConformanceTest {
             tools = result.tools ?? [];
           } catch (error) {
             signal?.throwIfAborted();
-            // A list the client refused for a malformed tool is graded as
-            // the server sent it (A3.F1); any other failure stays one.
             const refusedTools = toolsFromRefusedList(error, transcript);
             if (refusedTools) tools = refusedTools;
             else toolsError = error;

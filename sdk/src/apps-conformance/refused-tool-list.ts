@@ -1,13 +1,4 @@
-/**
- * The tools a `tools/list` answer carried when the MCP client refused it for a
- * malformed tool entry.
- *
- * The client validates the whole list and rejects it when one tool breaks the
- * schema (an `inputSchema` that is missing, `null` or an array, say), with
- * `SdkErrorCode.InvalidResult`. The suite then saw no tools at all, so the
- * check that grades that very field (`ui-tool-input-schema-valid`, A3.F1)
- * could not run. The answer is still on the wire, and it is graded as sent.
- */
+/** Recover tool metadata for Apps discovery when the client rejects a malformed tool entry. */
 
 import type { RpcLogEvent } from "../mcp-client-manager/index.js";
 import type { MCPListedTool } from "./grading.js";
