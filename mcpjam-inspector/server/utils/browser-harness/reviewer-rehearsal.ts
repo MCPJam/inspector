@@ -135,9 +135,13 @@ export async function rehearseVisibleResult(
       const observation = document.createElement("p");
       observation.textContent = "Running the selected case…";
       document.body.replaceChildren(title, label, observation);
-      const host = window as Window & {
-        __mcpjamReadinessCase(): Promise<{ text: string; successful: boolean }>;
-      };
+      const host: typeof window & {
+        __mcpjamReadinessCase?: () => Promise<{ text: string; successful: boolean }>;
+      } = window;
+      if (typeof host.__mcpjamReadinessCase !== "function") {
+        observation.textContent = "The emulator could not connect to the selected reviewer case.";
+        return "unverified";
+      }
       const result = await host.__mcpjamReadinessCase();
       const state =
         !result.successful || !expected
