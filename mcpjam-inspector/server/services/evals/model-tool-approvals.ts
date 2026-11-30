@@ -106,10 +106,12 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
   const driver = driverScope.getStore();
   if (!driver) return tools;
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
-    const { _serverId: serverId, _mcpToolName: toolName } = tool as {
+    const { _serverId: serverId, _mcpToolName } = tool as {
       _serverId?: string;
       _mcpToolName?: string;
     };
+    // The connection manager keys its unqualified tool set by the MCP name.
+    const toolName = _mcpToolName ?? name;
     const execute = tool.execute;
     // Keep the dynamic and built-in gates with their existing runtime owners.
     if (!serverId || !toolName || !driver.serverIds.has(serverId) || !execute ||

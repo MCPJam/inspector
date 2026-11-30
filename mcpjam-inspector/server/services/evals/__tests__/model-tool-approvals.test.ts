@@ -12,7 +12,6 @@ function fixture() {
   const tools: ToolSet = {
     save: Object.assign(tool({ inputSchema: z.object({ item: z.string() }), execute }), {
       _serverId: "parts",
-      _mcpToolName: "save",
     }),
   };
   const performClientAction = vi.fn<Parameters<typeof withModelToolApprovals>[0]["browser"]["performClientAction"]>().mockResolvedValue(undefined);
