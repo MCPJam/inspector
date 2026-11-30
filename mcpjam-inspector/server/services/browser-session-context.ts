@@ -7,6 +7,7 @@ import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js"
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
+import { readAppControls, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -278,12 +279,7 @@ export interface CreateBrowserSessionContextParams {
   onBrowserAction?: (frame: LiveBrowserFrame) => void;
 }
 
-export interface PersonaAppControl {
-  toolCallId: string;
-  role: string;
-  name: string;
-  scope?: "host";
-}
+export type { PersonaAppControl };
 
 export interface BrowserSessionContext {
   startWorkspace(options: {
@@ -381,6 +377,12 @@ export interface BrowserSessionContext {
   readonly mountedWidgetToolName: string | null;
   listPersonaAppControls(): Promise<PersonaAppControl[]>;
   clickPersonaAppControl(control: PersonaAppControl): Promise<WidgetStepOutcome>;
+  /** An agent step's view of `toolName`'s app (the mounted one when omitted), with its fields; `null` when not showing. */
+  listAppControls(toolName?: string): Promise<PersonaAppControl[] | null>;
+  /** Types `text`; the record keeps `shownText`, so a substituted secret stays out of the trace. */
+  typeInAppControl(control: PersonaAppControl, text: string, shownText: string): Promise<WidgetStepOutcome>;
+  /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
+  runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
    * Replay one unified-model `interact` action against the currently-mounted
    * widget for `toolName`. FAILS CLOSED (`ok: false`) when no widget is mounted
@@ -438,6 +440,7 @@ export async function createBrowserSessionContext(
 ): Promise<BrowserSessionContext> {
   const { mcpClientManager, injectOpenAiCompat } = params;
   let widgetToolCall = params.callWidgetTool;
+  let appCallContext: (<R>(call: () => R) => R) | null = null;
   const viewToolCalls: Array<{ promptIndex: number; call: ViewToolCallRecord }> = [];
   const scope = params.logScope ?? "evals";
   // Computer Use is OPT-IN (default off) and reserved for session simulation;
@@ -610,8 +613,10 @@ export async function createBrowserSessionContext(
         canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) =>
-          widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args),
+        callTool: (sid, name, args) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+          return appCallContext ? appCallContext(call) : call();
+        },
         resolveToolVisibility: (sid, name) =>
           currentAppToolVisibility(mcpClientManager, sid, name),
         viewport: DEFAULT_VIEWPORT,
@@ -929,6 +934,7 @@ export async function createBrowserSessionContext(
     toolCallId: string,
     step: ScriptedStep,
     personaTarget?: RunnerBrowserInteractionStep["target"],
+    shownText?: string,
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -969,7 +975,7 @@ export async function createBrowserSessionContext(
       actor: personaTarget ? "persona" : "scripted",
       ...(personaTarget ? { target: personaTarget } : {}),
       ...(locatorLabel ? { locatorLabel } : {}),
-      ...(step.kind === "type" ? { text: step.text } : {}),
+      ...(step.kind === "type" ? { text: shownText ?? step.text } : {}),
       ...(step.kind === "assert"
         ? {
             assertion: {
@@ -1252,24 +1258,19 @@ export async function createBrowserSessionContext(
     async listPersonaAppControls(): Promise<PersonaAppControl[]> {
       const harness = widgetHarnessRef.current;
       const toolCallId = harness?.getMountedWidgetId();
-      if (!harness || !toolCallId) return [];
-      const hostControl = await harness.visibleHostAppControl();
-      if (hostControl === "Show app")
-        return [{ toolCallId, role: "button", name: hostControl, scope: "host" }];
-      const { elements } = await harness.captureSnapshot(toolCallId);
-      const controls: PersonaAppControl[] = elements
-        .flatMap(({ role, ambiguous }) => {
-          if (ambiguous || !role?.name || role.name.length > 200) return [];
-          if (!["button", "link", "checkbox", "radio", "switch", "menuitem", "tab"].includes(role.role)) {
-            return [];
-          }
-          return [{ toolCallId, role: role.role, name: role.name }];
-        })
-        .slice(0, hostControl ? 19 : 20);
-      if (hostControl) {
-        controls.push({ toolCallId, role: "button", name: hostControl, scope: "host" });
-      }
-      return controls;
+      return harness && toolCallId ? readAppControls(harness, toolCallId) : [];
+    },
+    async listAppControls(toolName) {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
+      return harness && toolCallId ? readAppControls(harness, toolCallId, true) : null;
+    },
+    typeInAppControl({ toolCallId, role, name }, text, shownText) {
+      const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };
+      return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText);
+    },
+    runAppToolCallsIn(context) {
+      appCallContext = context;
     },
     async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl) {
       const hostTarget = scope ? { scope } : {};

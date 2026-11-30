@@ -1,4 +1,5 @@
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
+import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -259,6 +260,7 @@ import type {
 } from "@/shared/eval-trace";
 import {
   deriveLegacyPromptFields,
+  isAgentStep,
   isPinnedOnly,
   isPinnedTurn,
   turnsNeedModel,
@@ -2906,6 +2908,7 @@ async function findIterationIdForTimeout(args: {
     const caseNeedsModel = turnsNeedModel({
       caseType: args.test.caseType,
       promptTurns: resolvedTest.promptTurns,
+      steps: args.test.steps,
     });
     const matching = findPrecreatedIterationByCase(open, {
       testCaseId: args.test.testCaseId,
@@ -3449,6 +3452,7 @@ const executeTestCase = async (params: {
     !turnsNeedModel({
       caseType: normalizedTest.caseType,
       promptTurns: resolveEvalTestCase(normalizedTest).promptTurns,
+      steps: normalizedTest.steps,
     })
   ) {
     const outcomes: EvalIterationOutcome[] = [];
@@ -4363,8 +4367,12 @@ export const runEvalSuiteWithAiSdk = async ({
     };
     const baseManager = (test: EvalTestCase) =>
       accountManagerForCase?.(test.testCaseId ?? testCaseId) ?? mcpClientManager;
+    // An agent step answers the questions no saved reply fits, so its case
+    // needs a connection that can be asked, even with no saved replies.
     const needsReplyConnection = (test: EvalTestCase, base: MCPClientManager) =>
-      serverIds.length > 0 && Boolean(test.inputAnswers?.length) && !inputAnswerResolverOf(base);
+      serverIds.length > 0 &&
+      Boolean(test.inputAnswers?.length || test.steps?.some(isAgentStep)) &&
+      !inputAnswerResolverOf(base);
     const setupFor = (manager: MCPClientManager) => prepareManager(
       manager,
       manager === mcpClientManager ? setupObserver : createRunSetupObserver({
@@ -4426,6 +4434,7 @@ export const runEvalSuiteWithAiSdk = async ({
                 !isPinnedOnly({
                   caseType: test.caseType,
                   promptTurns: resolveEvalTestCase(test).promptTurns,
+                  steps: test.steps,
                 }),
             )
             .map((test) => {
@@ -4591,6 +4600,7 @@ export const runEvalSuiteWithAiSdk = async ({
       isPinnedOnly({
         caseType: test.caseType,
         promptTurns: resolveEvalTestCase(test).promptTurns,
+        steps: test.steps,
       })
         ? renderCheckLimit(() => runOne(test))
         : caseLimit
@@ -5059,6 +5069,7 @@ const runLocalIteration = async ({
     turnsNeedModel({
       caseType: test.caseType,
       promptTurns: resolvedTest.promptTurns,
+      steps: test.steps,
     })
   ) {
     assertNoStoredAdvancedReasoningEffort(resolvedTest.advancedConfig);
@@ -5187,6 +5198,7 @@ const runLocalIteration = async ({
   const caseNeedsModel = turnsNeedModel({
     caseType: test.caseType,
     promptTurns,
+    steps: test.steps,
   });
   // First pinned turn's render-budget override; applied to the shared harness.
   const pinnedRenderTimeoutMs = promptTurns.find(
@@ -5387,7 +5399,7 @@ const runLocalIteration = async ({
   // the failure path declares the same checks.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : isPinnedOnly({ caseType: test.caseType, promptTurns })
+    : isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -7764,6 +7776,12 @@ const runHostedIterationWithBrowser = async (
       state: stepState,
       browser,
       handlers: hostedHandlers,
+      // Read the way the readiness sign-in reads them: by name, at the step.
+      agentSecrets: projectSecretsFor({
+        bearer: () => bearerNow(convexAuthToken),
+        ...(builtInTarget && "projectId" in builtInTarget ? { projectId: builtInTarget.projectId } : {}),
+        ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
+      }),
       onClientDecision: (span) => capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
@@ -7879,7 +7897,7 @@ const runHostedIterationWithBrowser = async (
   );
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : isPinnedOnly({ caseType: test.caseType, promptTurns })
+    : isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)

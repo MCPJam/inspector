@@ -21,6 +21,7 @@ import {
   type HarnessEvidenceTransport,
 } from "../../utils/harness/harness-evidence-client.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
+import { activeAgentStepDecider } from "./agent-step/decisions.js";
 
 /**
  * What an eval answers when a server asks a question: one pure resolver over a
@@ -123,7 +124,16 @@ export function createInputAnswerResolver(
     });
     const matched = match && { answer: match.answer, index: start + match.index };
     if (matched && scope?.orderedAnswers) nextAnswerIndex.set(scope, matched.index + 1);
-    const reply = inputAnswerResult(matched?.answer);
+    // A question no saved reply fits goes to the agent step running now, if any.
+    const agent = matched || question.mode === "url" ? undefined : activeAgentStepDecider();
+    const reply = agent
+      ? await agent.answer({
+          ...(question.serverId !== undefined && { serverId: question.serverId }),
+          ...(tool !== undefined && { toolName: tool }),
+          message: question.message,
+          schema: question.schema,
+        })
+      : inputAnswerResult(matched?.answer);
     const present = scope ? activeCalls.get(scope) : questionPresenterScope.getStore();
     if (present && question.mode !== "url" && question.serverId) {
       await present({
@@ -149,7 +159,9 @@ export function createInputAnswerResolver(
       ...(!matched && {
         note: question.mode === "url"
           ? "declined, URL questions are unsupported in evals"
-          : "declined, no reply was set for this question",
+          : agent
+            ? "no reply was set, so the agent step decided"
+            : "declined, no reply was set for this question",
       }),
     };
     exchanges.push(exchange);

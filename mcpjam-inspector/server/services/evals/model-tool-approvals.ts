@@ -8,6 +8,7 @@ import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
+import { activeAgentStepDecider } from "./agent-step/decisions";
 
 const authoredApprovals = z.array(z.strictObject({
   serverId: z.string().min(1).max(256),
@@ -67,6 +68,8 @@ export function withModelToolApprovals<T>(options: {
         ? parsed.data[matchingIndex]
         : undefined;
       if (rule && matchingIndex !== undefined) consumed.add(matchingIndex);
+      // A call no rule fits (not one past its rule) goes to the running agent step.
+      const agent = matches.length === 0 ? activeAgentStepDecider() : undefined;
 
       const ms = Date.now() - started;
       const inspection = z.record(z.string(), z.unknown()).safeParse(input);
@@ -78,7 +81,9 @@ export function withModelToolApprovals<T>(options: {
       const id = randomUUID();
       if (inspectable) {
         try {
-          const expected = rule?.action === "approve";
+          const expected = agent?.canApprove
+            ? await agent.approve({ serverId, toolName, invocationId, input: inspection.data, signal })
+            : rule?.action === "approve";
           await options.browser.performClientAction({
             control: { kind: "approval", requestId: id, toolName, input: inspection.data },
             expected,
@@ -93,7 +98,9 @@ export function withModelToolApprovals<T>(options: {
       }
       options.onDecision?.({
         id,
-        name: approved ? "Saved client approval granted" : "Saved client approval denied",
+        name: agent?.canApprove
+          ? `Agent step ${approved ? "approved" : "denied"} the call`
+          : approved ? "Saved client approval granted" : "Saved client approval denied",
         category: "step",
         promptIndex,
         serverId,

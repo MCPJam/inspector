@@ -1065,6 +1065,47 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     });
   });
 
+  it("lists an app's fields for an agent step and records the shown text instead of the typed one", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.captureSnapshot.mockResolvedValue({
+      elements: [
+        { role: { role: "button", name: "Sign in" } },
+        { role: { role: "textbox", name: "Password" } },
+      ],
+    });
+
+    expect(await ctx.listAppControls("another_tool")).toBeNull();
+    const controls = await ctx.listAppControls("create_view");
+    expect(controls).toEqual([
+      { toolCallId: "tc-1", role: "button", name: "Sign in" },
+      { toolCallId: "tc-1", role: "textbox", name: "Password" },
+    ]);
+    await ctx.typeInAppControl(controls![1]!, "hunter2-value", "{{secret:PW}}");
+    expect(runScriptedStepImpl).toHaveBeenLastCalledWith(expect.objectContaining({
+      step: { kind: "type", target: { role: { role: "textbox", name: "Password", exact: true } }, text: "hunter2-value" },
+    }));
+    expect(ctx.browserInteractionSteps.at(-1)).toMatchObject({
+      action: "type", actor: "persona", text: "{{secret:PW}}", target: { role: "textbox", name: "Password" },
+    });
+    expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain("hunter2-value");
+
+    // The app's own tool calls run inside the context an agent step sets.
+    const { callTool } = vi.mocked(McpAppBrowserHarness).mock.calls[0]![0] as {
+      callTool: (serverId: string, name: string, args: Record<string, unknown>) => Promise<unknown>;
+    };
+    const context = vi.fn(<R,>(call: () => R) => call());
+    ctx.runAppToolCallsIn(context);
+    await callTool("srv-1", "hold_seat", {});
+    ctx.runAppToolCallsIn(null);
+    await callTool("srv-1", "hold_seat", {});
+    expect(context).toHaveBeenCalledTimes(1);
+  });
+
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({
