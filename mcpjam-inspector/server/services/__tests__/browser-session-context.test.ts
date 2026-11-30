@@ -1110,6 +1110,43 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(context).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps an agent step's secret out of the app calls, follow-ups, screenshots and video it records", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]! as (typeof harnessInstances)[number] & { collectVideo?: unknown };
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.collectVideo = vi.fn().mockResolvedValue(Buffer.from("webm"));
+    const secret = "pin-7d2f9c41";
+    ctx.protectSecrets([{ name: "PIN", value: secret }]);
+    const field = { toolCallId: "tc-1", role: "textbox", name: "Loyalty PIN" };
+
+    // Before anything is typed, screenshots are kept.
+    runScriptedStepImpl.mockResolvedValueOnce({ ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 1, screenshotBase64: "before" });
+    await ctx.clickPersonaAppControl({ toolCallId: "tc-1", role: "button", name: "Sign in" });
+    expect(ctx.browserInteractionSteps.at(-1)?.screenshotBase64).toBe("before");
+
+    runScriptedStepImpl.mockResolvedValueOnce({ ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 1, screenshotBase64: "typed" });
+    await ctx.typeInAppControl(field, secret, "{{secret:PIN}}");
+    runScriptedStepImpl.mockResolvedValueOnce({
+      ok: true,
+      widgetToolCalls: [{ name: "hold_seat", args: { pin: secret }, ok: true, elapsedMs: 1, result: { echo: `pin ${secret}` } }],
+      followUps: [`Signed in with ${secret}`],
+      elapsedMs: 1,
+      screenshotBase64: "after",
+    });
+    const outcome = await ctx.clickPersonaAppControl({ toolCallId: "tc-1", role: "button", name: "Hold" });
+
+    expect(outcome.widgetToolCalls?.[0]?.args).toEqual({ pin: "{{secret:PIN}}" });
+    expect(ctx.drainFollowUps()).toEqual(["Signed in with {{secret:PIN}}"]);
+    const recorded = ctx.browserInteractionSteps.slice(-2);
+    expect(recorded.map((step) => step.screenshotBase64)).toEqual([undefined, undefined]);
+    expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain(secret);
+    expect(await ctx.collectVideo()).toBeNull();
+    expect(harness.collectVideo).toHaveBeenCalledOnce();
+  });
+
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({
