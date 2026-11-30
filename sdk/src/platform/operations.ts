@@ -5206,6 +5206,13 @@ const stepInputSchema = z
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
   inputAnswers: inputAnswersSchema.optional(),
+  // Named here, or the object would strip it and a proposed case would lose
+  // its recorded approvals on the way to the suite.
+  toolApprovals: toolApprovalsSchema
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording."
+    ),
   intent: caseIntentSchema
     .optional()
     .describe(
