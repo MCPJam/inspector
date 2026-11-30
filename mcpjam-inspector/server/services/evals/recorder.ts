@@ -8,7 +8,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, toolApprovalsSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";

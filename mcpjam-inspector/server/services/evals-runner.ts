@@ -138,7 +138,7 @@ import {
   openInputAnswerConnection,
   withInputAnswerResolverScope,
 } from "./evals/input-answers.js";
-import type { EvalRunMode, InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
+import type { EvalRunMode, InputAnswer } from "@mcpjam/sdk/contract";
 import { assertFrozenRunnable, freezeEvalCase, frozenSkippedStepResults, FrozenRunRefusalError, type FrozenRunPlan } from "./evals/frozen-run";
 import { mcpToolOptionsFor } from "../utils/mcp-tool-options.js";
 import {
