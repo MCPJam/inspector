@@ -78,6 +78,10 @@ type RunCollector = {
 };
 
 export interface OAuthConformanceRunnerDependencies {
+  /** Negotiate the MCP wire for a composite Auto run once it can authenticate. */
+  resolveAuthenticatedVersion?: (
+    token: string,
+  ) => Promise<OAuthConformanceConfig["protocolVersion"] | undefined>;
   createInteractiveAuthorizationSession?: typeof createInteractiveAuthorizationSession;
   completeHeadlessAuthorization?: typeof completeHeadlessAuthorization;
   performClientCredentialsGrant?: typeof performClientCredentialsGrant;
@@ -507,6 +511,7 @@ export class OAuthConformanceTest {
     const startedAt = Date.now();
     const steps: StepResult[] = [];
     let state = cloneEmptyFlowState();
+    let wireVersion = this.config.protocolVersion;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
     let redirectUrl: string | undefined;
@@ -679,15 +684,16 @@ export class OAuthConformanceTest {
         );
       }
 
-      const machine = createOAuthStateMachine({
-        protocolVersion: this.config.protocolVersion,
+      const callbackUrl = redirectUrl;
+      const machineForVersion = (protocolVersion: typeof wireVersion) => createOAuthStateMachine({
+        protocolVersion,
         registrationStrategy: this.config.registrationStrategy,
         state,
         getState,
         updateState,
         serverUrl: this.config.serverUrl,
         serverName: this.config.serverName,
-        redirectUrl,
+        redirectUrl: callbackUrl,
         // The executor below is the caller's `fetchFn`, so the factory's
         // pre-flight guard is the only address check on this path: it has to
         // learn about the local allowance or a loopback server under test is
@@ -701,7 +707,7 @@ export class OAuthConformanceTest {
         }),
         dynamicRegistration: mergeConformanceDynamicRegistration(
           this.config,
-          redirectUrl,
+          callbackUrl,
         ),
         clientIdMetadataUrl:
           this.config.client.clientIdMetadataUrl ??
@@ -717,6 +723,7 @@ export class OAuthConformanceTest {
         resourceIndicatorEnforcement: "reject-rfc9728",
       });
 
+      let machine = machineForVersion(wireVersion);
       let guard = 0;
       while (
         !notApplicableReason &&
@@ -948,6 +955,17 @@ export class OAuthConformanceTest {
           continue;
         }
 
+        if (
+          state.currentStep === "received_access_token" &&
+          state.accessToken &&
+          this.deps.resolveAuthenticatedVersion
+        ) {
+          const negotiated = await this.deps.resolveAuthenticatedVersion(state.accessToken);
+          if (negotiated && negotiated !== wireVersion) {
+            wireVersion = negotiated;
+            machine = machineForVersion(wireVersion);
+          }
+        }
         const startStep = state.currentStep;
         const beforeLogs = state.infoLogs?.length ?? 0;
         this.config.signal?.throwIfAborted();
@@ -1236,7 +1254,7 @@ export class OAuthConformanceTest {
         // Post-auth verification must speak the negotiated wire era. For 2026
         // the MCP endpoint is stateless (no initialize), so pin the transport;
         // older OAuth flows keep the legacy default (unset).
-        ...(this.config.protocolVersion === "2026-07-28"
+        ...(wireVersion === "2026-07-28"
           ? { mcpProtocolVersion: "2026-07-28" as const }
           : {}),
       };
