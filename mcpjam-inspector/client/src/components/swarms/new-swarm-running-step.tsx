@@ -1078,6 +1078,14 @@ export function NewSwarmRunningStep({
           continue;
         }
         if (!attempt.errorMessage && !attempt.errorCode) continue;
+        // The sponsored callout owns these. Dropped before grouping because a
+        // sponsored stop can read the same sentence as an ordinary failure,
+        // and a merged group would carry only one of their codes.
+        if (
+          attempt.status === "failed" &&
+          isSponsoredStopCode(attempt.errorCode)
+        )
+          continue;
         const info = humanizeSwarmAttemptError(
           attempt.errorMessage,
           attempt.errorCode,
@@ -1285,8 +1293,6 @@ export function NewSwarmRunningStep({
   const bannerFailure = useMemo(() => {
     if (!runFailure) return null;
     const causes = runFailure.causes.filter((cause) => {
-      if (cause.kind === "failed" && isSponsoredStopCode(cause.code))
-        return false;
       const code = cause.code ?? cause.info.code;
       if (
         heldCredits &&
