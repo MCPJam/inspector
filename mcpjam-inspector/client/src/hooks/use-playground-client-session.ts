@@ -81,16 +81,19 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     },
     async execute(intent) {
       if (!source) return { ok: false, reason: "stale" };
+      // Only a decision the server or the chat took counts: a refused or
+      // failed one must not leave a receipt behind.
+      let taken: boolean;
       if (intent.kind === "answer") {
-        await source.respondToElicitation({
+        taken = await source.respondToElicitation({
           rendezvousId: intent.request.requestId, action: intent.action, content: intent.content,
         });
       } else if (intent.kind === "decide") {
-        await source.addToolApprovalResponse({ id: intent.request.requestId, approved: intent.approved, reason: intent.reason });
+        taken = await source.addToolApprovalResponse({ id: intent.request.requestId, approved: intent.approved, reason: intent.reason });
       } else {
         return { ok: false, reason: "unsupported" };
       }
-      return { ok: true, outcome: "accepted" };
+      return taken ? { ok: true, outcome: "accepted" } : { ok: false, reason: "lost" };
     },
     onDecided(decision) {
       const captured = contexts.get(decision.id);
@@ -136,14 +139,19 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
   /**
    * A server question answered through a suspended multi-round request
    * (MCP 2026-07-28). Those rounds have their own form host rather than the
-   * question dialog, so the chat reports them here once the answers are sent.
+   * question dialog, so the chat reports them here once the answers are sent,
+   * with the chat they were given in.
    */
-  function recordQuestionRound(round: HostedMrtrRound, responses: Record<string, MrtrElicitationResponse>) {
+  function recordQuestionRound(
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly Pick<UIMessage, "role">[] },
+  ) {
     const recorder = source?.decisionRecorder;
-    if (!recorder || !source?.sessionId) return;
+    if (!recorder || !origin.chatSessionId) return;
     const startedAt = Date.parse(round.timestamp);
     const decidedAt = now();
-    const promptIndex = currentPromptIndex(source.messages);
+    const promptIndex = currentPromptIndex(origin.messages);
     for (const request of round.requests) {
       const response = responses[request.key];
       if (!response || request.mode !== "form") continue;
@@ -163,9 +171,9 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
           fields: formFieldNames(request.requestedSchema),
         },
       });
-      if (receipt) recorder.add(source.sessionId, promptIndex, receipt);
+      if (receipt) recorder.add(origin.chatSessionId, promptIndex, receipt);
     }
-    if (isTurnOver(source.status)) void recorder.flush();
+    if (isTurnOver(source?.status)) void recorder.flush();
   }
 
   return {

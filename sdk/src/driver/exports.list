@@ -1944,6 +1944,10 @@ contract:ASSERTION_KINDS	not-applicable undocumented
 contract:ASSERTION_STAGE	app-internal
 contract:CASE_ID_PREFIX	not-applicable undocumented
 contract:CHAT_SESSION_STAGE_SOURCES	app-internal
+contract:CLIENT_ACTION_ASKED_FIELDS	app-internal
+contract:CLIENT_ACTION_ASKED_MESSAGE_CHARS	app-internal
+contract:CLIENT_ACTION_FIELD_NAME_CHARS	app-internal
+contract:CLIENT_ACTION_REPLY_CHARS	app-internal
 contract:CODE_EVALUATOR_FILE_NAME_PATTERN	not-applicable undocumented
 contract:CODE_EVALUATOR_ID_PATTERN	not-applicable undocumented
 contract:CanonicalJsonError	not-applicable undocumented
