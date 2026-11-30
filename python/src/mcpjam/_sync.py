@@ -2,7 +2,7 @@
 
 A sync object wraps its async twin. Each blocking method runs the async
 method's coroutine on the driver's private loop while the calling thread
-waits, so no event loop is needed in the caller's thread.
+waits, so the caller's thread must not have a running event loop.
 """
 
 from __future__ import annotations
@@ -35,12 +35,13 @@ class SyncObject(Generic[_Async]):
         return wrapped
 
     def _run(self, coroutine: Coroutine[Any, Any, _Result]) -> _Result:
-        return self._driver.run_coroutine(coroutine).result()
+        # Refused on a thread whose event loop is running (see Driver.block_on).
+        return self._driver.block_on(coroutine)
 
     @staticmethod
     def _remote(value: SyncObject[Any]) -> Remote:
         """The async object a sync argument stands for."""
-        inner = value._mcpjam_async
+        inner: object = getattr(value, "_mcpjam_async", None)
         if not isinstance(inner, Remote):
             raise TypeError(f"Expected an mcpjam.sync_api object, got {type(value).__name__}.")
         return inner
