@@ -1046,6 +1046,8 @@ async function executeCase(args: {
       // Analytics belong to the caller, and the CLI's
       // opt-outs (`--no-telemetry`, a persisted choice) are invisible here.
       __suppressTelemetry: true,
+      // The CLI prints its own report and owns the exit code.
+      __callerOwnsVerdict: true,
       __evalRunContext: args.runContext,
       signal: caseController.signal,
       onProgress: (completed, total) =>

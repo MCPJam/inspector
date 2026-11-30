@@ -187,7 +187,11 @@ type RunOptionsOmitted =
   | "surface"
   | "__evalRunContext"
   | "__suppressMcpjamAutoSave"
-  | "__suppressTelemetry";
+  | "__suppressTelemetry"
+  | "__callerOwnsVerdict"
+  // Sets the exit code of the process that calls run(), which here is the
+  // driver, not the client.
+  | "gate";
 
 type _RunOptionKeys = Expect<
   KeysCovered<
