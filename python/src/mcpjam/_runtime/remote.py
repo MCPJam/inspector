@@ -21,7 +21,7 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, ValidationError
 
-from .driver import Driver
+from .driver import Driver, refuse_running_loop
 
 _default: Driver | None = None
 _default_lock = threading.Lock()
@@ -52,6 +52,8 @@ async def default_driver() -> Driver:
 
 def default_driver_sync() -> Driver:
     """``default_driver`` for code with no running event loop."""
+    # Refused before a driver starts: starting one would block the running loop.
+    refuse_running_loop()
     if _default is not None and _default.exited is None:
         return _default
     dead = _take_dead()
@@ -172,7 +174,7 @@ def _remotes(value: Any) -> Iterator[Remote]:
 async def call_function(name: str, params: dict[str, Any]) -> Any:
     """Calls a stateless engine function (``functions.<name>``) on the default driver."""
     driver = await default_driver()
-    return await driver.call(f"functions.{name}", await encode(_given(params), driver))
+    return await driver.call(f"functions.{name}", await encode(_given(params), driver), timeout=_timeout.get())
 
 
 class Remote:
