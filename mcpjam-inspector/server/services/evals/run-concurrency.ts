@@ -48,18 +48,20 @@ const limitWorkspaces = createConcurrencyLimiter(MAX_CONCURRENT_RENDER_CHECKS);
 
 export async function acquireRunWorkspaceSlot(signal?: AbortSignal): Promise<() => void> {
   signal?.throwIfAborted();
-  const acquired = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
+  let enter!: () => void;
+  let release!: () => void;
+  const acquired = new Promise<void>((resolve) => { enter = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
   void limitWorkspaces(async () => {
-    acquired.resolve();
-    await released.promise;
+    enter();
+    await released;
   });
   try {
-    await (signal ? withAbort(acquired.promise, signal) : acquired.promise);
+    await (signal ? withAbort(acquired, signal) : acquired);
     signal?.throwIfAborted();
-    return released.resolve;
+    return release;
   } catch (error) {
-    released.resolve();
+    release();
     throw error;
   }
 }
