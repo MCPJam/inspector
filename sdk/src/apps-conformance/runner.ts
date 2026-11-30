@@ -1,4 +1,5 @@
 import { readUiResources } from "./resource-reads.js";
+import { RpcTranscript, toolsFromRefusedList } from "./refused-tool-list.js";
 import { withAbortSignalFetch } from "../abort-signal.js";
 import { http1Fetch } from "../http1-fetch.js";
 import { captureConformanceRun } from "../telemetry.js";
@@ -163,6 +164,7 @@ export class MCPAppsConformanceTest {
         : serverConfig;
     const startedAt = Date.now();
     const selectedCheckIds = buildCheckSelection(this.config);
+    const transcript = new RpcTranscript(this.config.serverConfig.rpcLogger);
 
     try {
       return await withEphemeralClient(
@@ -181,7 +183,11 @@ export class MCPAppsConformanceTest {
             tools = result.tools ?? [];
           } catch (error) {
             signal?.throwIfAborted();
-            toolsError = error;
+            // A list the client refused for a malformed tool is graded as
+            // the server sent it (A3.F1); any other failure stays one.
+            const refusedTools = toolsFromRefusedList(error, transcript);
+            if (refusedTools) tools = refusedTools;
+            else toolsError = error;
           }
 
           signal?.throwIfAborted();
@@ -261,7 +267,7 @@ export class MCPAppsConformanceTest {
           clientName: "mcpjam-sdk-apps-conformance",
           timeout: this.config.timeout,
           signal,
-          rpcLogger: this.config.serverConfig.rpcLogger,
+          rpcLogger: transcript.log,
         },
       );
     } catch (error) {
