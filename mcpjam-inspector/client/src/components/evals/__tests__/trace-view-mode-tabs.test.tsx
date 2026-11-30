@@ -133,6 +133,32 @@ describe("TraceViewModeTabs", () => {
 });
 
 describe("TraceViewModeTabs — the Scorecard tab", () => {
+  it("uses the larger outlined style for full iteration result pages", () => {
+    render(
+      <TraceViewModeTabs
+        mode="chat"
+        onModeChange={() => {}}
+        showToolsTab
+        showScorecardTab
+        scorecardActive
+        appearance="result"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Scorecard" })).toHaveClass(
+      "min-h-12",
+      "text-base",
+      "bg-muted/50",
+      "border-border",
+    );
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveClass(
+      "min-h-12",
+      "text-base",
+    );
+    expect(screen.getByRole("button", { name: "Chat" })).not.toHaveClass(
+      "bg-muted/50",
+    );
+  });
+
   it("stays absent unless the surface offers one", () => {
     render(
       <TraceViewModeTabs

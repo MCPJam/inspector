@@ -77,6 +77,7 @@ import {
 import { EvaluatorScorecardSummary } from "@/components/evals/evaluator-library/evaluator-scorecard-summary";
 import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import { isJudgeOutput, TrialScorecardRow } from "./trial-scorecard-row";
+import { TrialScorecardTabs } from "./trial-scorecard-tabs";
 import type { TrialChainDisplay } from "./trial-chain-state";
 import { stageFloor, type StageFloorTrace } from "./stage-floor";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -197,6 +198,7 @@ export function TrialScorecard({
   report,
   authored,
   iteration,
+  presentation = "legacy",
   steps,
   chain,
   judgeCase,
@@ -215,6 +217,7 @@ export function TrialScorecard({
   report?: PlatformEvalIterationReport | null;
   authored: CaseScorecardInput;
   iteration: EvalIteration | null;
+  presentation?: "legacy" | "inspector";
   /** The steps the trial ran, which are not always the ones on screen. */
   steps: readonly TestStep[];
   chain?: EvalRunDecisionChain | null;
@@ -535,49 +538,84 @@ export function TrialScorecard({
     );
   }
 
+  const stageContent = (
+    <section className="space-y-6" aria-label="User value chain">
+      {railed ? (
+        <div className="grid gap-6 sm:grid-cols-[170px_minmax(0,1fr)]">
+          <StageRail
+            cells={buildStageRailCells({
+              stages: sectionStages,
+              rows: chainRows,
+              maskedStage,
+            })}
+            selected={selectedStage}
+            onSelect={setChosenStage}
+          />
+          <div className="min-w-0 space-y-6">
+            {visibleSections.map(renderSection)}
+          </div>
+        </div>
+      ) : (
+        visibleSections.map(renderSection)
+      )}
+    </section>
+  );
+  const summary = (
+    <EvaluatorScorecardSummary
+      questions={authored.suiteJudgeConfig?.rubricChecks?.questions}
+      rows={sections.flatMap((section) =>
+        judgeHidden
+          ? section.rows.filter((row) => !isJudgeOutput(row))
+          : section.rows,
+      )}
+    />
+  );
+  const scoreRows = scoresSection ? (
+    <details
+      className="rounded-md border border-border/50"
+      data-testid="iteration-score-rows"
+    >
+      <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted-foreground">
+        Score rows
+      </summary>
+      <div className="border-t border-border/50">{scoresSection}</div>
+    </details>
+  ) : null;
+
+  if (presentation === "inspector") {
+    return (
+      <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
+        <TrialScorecardTabs
+          iterationId={iteration?._id ?? null}
+          entries={sections.flatMap((section) =>
+            section.rows.map((row) => ({
+              key: `${section.stage}:${row.key}`,
+              row,
+            })),
+          )}
+          summary={summary}
+          chainContent={
+            <>
+              {chainNotice}
+              {stageContent}
+            </>
+          }
+          scoresSection={scoresSection}
+          judgeHidden={judgeHidden}
+          judgeSlot={judgeSlot}
+          syncedStepId={syncedStepId}
+          onSyncStep={onSyncStep}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 p-4" data-testid="trial-scorecard">
       {chainNotice}
-      <EvaluatorScorecardSummary
-        questions={authored.suiteJudgeConfig?.rubricChecks?.questions}
-        rows={sections.flatMap((section) =>
-          judgeHidden
-            ? section.rows.filter((row) => !isJudgeOutput(row))
-            : section.rows,
-        )}
-      />
-      <section className="space-y-6" aria-label="User value chain">
-        {railed ? (
-          <div className="grid gap-6 sm:grid-cols-[170px_minmax(0,1fr)]">
-            <StageRail
-              cells={buildStageRailCells({
-                stages: sectionStages,
-                rows: chainRows,
-                maskedStage,
-              })}
-              selected={selectedStage}
-              onSelect={setChosenStage}
-            />
-            <div className="min-w-0 space-y-6">
-              {visibleSections.map(renderSection)}
-            </div>
-          </div>
-        ) : (
-          visibleSections.map(renderSection)
-        )}
-      </section>
-
-      {scoresSection ? (
-        <details
-          className="rounded-md border border-border/50"
-          data-testid="iteration-score-rows"
-        >
-          <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted-foreground">
-            Score rows
-          </summary>
-          <div className="border-t border-border/50">{scoresSection}</div>
-        </details>
-      ) : null}
+      {summary}
+      {stageContent}
+      {scoreRows}
     </div>
   );
 }

@@ -103,6 +103,21 @@ describe("IterationDetails — the scorecard layout", () => {
     ]);
   });
 
+  it("uses the larger result tabs when the full iteration page requests them", async () => {
+    render(
+      <IterationDetails
+        iteration={iteration}
+        testCase={testCase}
+        layoutMode="full"
+        scorecard={scorecard}
+        traceTabAppearance="result"
+      />,
+    );
+    expect(
+      await screen.findByTestId("trace-viewer-scorecard-tab"),
+    ).toHaveClass("min-h-12", "text-base", "bg-muted/50");
+  });
+
   it("shows the Scorecard before the trace has loaded, and without one at all", async () => {
     // The failure this pane exists to fix: a trial whose blob is slow, or
     // missing, had nothing to show but a spinner where its scorers should be.
