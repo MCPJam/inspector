@@ -38,12 +38,8 @@ const updateCard = (
 
 export const Prominent: Story = {
   args: {
-    children: (
-      <>
-        <span className="font-medium">Payment failed for Acme Labs.</span>{" "}
-        Update your card by Dec 11, 2026 to keep Team.
-      </>
-    ),
+    children:
+      "Payment failed for Acme Labs. Update your card by Dec 11, 2026 to keep Team.",
     actions: updateCard,
   },
   render: (args) => (
@@ -59,7 +55,7 @@ export const Quiet: Story = {
   args: {
     emphasis: "quiet",
     children:
-      "Billing for Acme Labs needs attention. An owner has been asked to update the card.",
+      "Payment failed for Acme Labs. Ask an owner to update the card.",
     onDismiss: () => {},
   },
   render: Prominent.render,
@@ -90,14 +86,13 @@ export const LightAndDark: Story = {
     <ThemePair>
       <Chrome>
         <AppBanner actions={updateCard}>
-          <span className="font-medium">Payment failed for Acme Labs.</span>{" "}
-          Update your card by Dec 11, 2026 to keep Team.
+          Payment failed for Acme Labs. Update your card by Dec 11, 2026 to keep
+          Team.
         </AppBanner>
       </Chrome>
       <Chrome>
         <AppBanner emphasis="quiet" onDismiss={() => {}}>
-          Billing for Acme Labs needs attention. An owner has been asked to
-          update the card.
+          Payment failed for Acme Labs. Ask an owner to update the card.
         </AppBanner>
       </Chrome>
       <Chrome>
