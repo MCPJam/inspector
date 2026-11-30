@@ -45,9 +45,11 @@ from ._runtime.errors import (
     NodeVersionError,
     NotInitializedError,
     ProtocolMismatchError,
+    SyncCallInLoopError,
 )
 from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
+from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 
 try:
     __version__ = _metadata.version("mcpjam")
@@ -78,6 +80,8 @@ __all__ = [
     "HostRunner",
     "HostRunnerConfig",
     "HttpServerConfig",
+    "InProcessServer",
+    "InProcessServerError",
     "InvalidParamsError",
     "MCPClientManager",
     "MCPJamError",
@@ -88,8 +92,11 @@ __all__ = [
     "PromptResult",
     "ProtocolMismatchError",
     "StdioServerConfig",
+    "SyncCallInLoopError",
     "ToolList",
     "__version__",
     "call_timeout",
     "close",
+    "serve_in_process",
+    "serve_in_process_sync",
 ]

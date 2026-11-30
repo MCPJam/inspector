@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import itertools
 import json
 import logging
 import os
 import sys
 import threading
+from collections.abc import Callable, Coroutine
+from concurrent.futures import Future
 from importlib import metadata
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from .callbacks import CallbackRegistry, Origin
 from .errors import (
@@ -26,12 +29,21 @@ from .errors import (
     DriverExitedError,
     DriverProtocolError,
     DriverTimeoutError,
+    SyncCallInLoopError,
     error_from_rpc,
 )
 from .locate import driver_path, node_path
 from .redaction import redact
 
+_T = TypeVar("_T")
+
 PROTOCOL_VERSION = "1"
+
+#: Checks run before every call; each raises to stop a call that can't succeed
+#: (see ``mcpjam.in_process``). They run on the thread that awaits the call:
+#: the caller's for the async API, the driver's loop thread for the sync API,
+#: whose caller has no running loop (``Driver.block_on`` refuses one).
+preflight_checks: list[Callable[[], None]] = []
 STDERR_TAIL_BYTES = 2048
 #: A line of driver stderr longer than this is forwarded unfinished.
 _FORWARD_LIMIT = 64 * 1024
@@ -56,6 +68,19 @@ def _package_version() -> str:
         return metadata.version("mcpjam")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def refuse_running_loop() -> None:
+    """Raises ``SyncCallInLoopError`` on a thread whose event loop is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    raise SyncCallInLoopError(
+        "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
+        "block that loop, and an in-process server or async callback on it could never answer. "
+        "In async code use mcpjam (the async API) and await the call."
+    )
 
 
 class Driver:
@@ -131,8 +156,48 @@ class Driver:
             _START_TIMEOUT,
         )
 
+    def run_coroutine(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
+        """Runs ``coroutine`` on the driver's loop; the sync API blocks on the result."""
+        return asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+
+    def block_on(self, coroutine: Coroutine[Any, Any, _T]) -> _T:
+        """Runs ``coroutine`` on the driver's loop and waits for its result.
+
+        Refused on a thread whose event loop is running: waiting would block
+        that loop, so a server or callback living on it could never answer.
+        """
+        try:
+            refuse_running_loop()
+        except SyncCallInLoopError:
+            coroutine.close()
+            raise
+        return self._run_in_caller_context(coroutine).result()
+
+    def _run_in_caller_context(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
+        """``run_coroutine``, with the calling thread's context variables, so a
+        ``call_timeout`` block reaches sync-API calls as it does async ones."""
+        context = contextvars.copy_context()
+        result: Future[_T] = Future()
+
+        def settle(task: asyncio.Task[_T]) -> None:
+            if task.cancelled():
+                result.cancel()
+            elif (error := task.exception()) is not None:
+                result.set_exception(error)
+            else:
+                result.set_result(task.result())
+
+        def start() -> None:
+            task = self._loop.create_task(coroutine, context=context)
+            task.add_done_callback(settle)
+
+        self._loop.call_soon_threadsafe(start)
+        return result
+
     async def call(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
         """Calls a driver method from any event loop; ``timeout=None`` waits without a cap."""
+        for check in preflight_checks:
+            check()
         origin = Origin(asyncio.get_running_loop())
         future = asyncio.run_coroutine_threadsafe(
             self._request(method, params, origin, self._timeout(timeout)), self._loop

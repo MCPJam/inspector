@@ -21,7 +21,7 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, ValidationError
 
-from .driver import Driver
+from .driver import Driver, refuse_running_loop
 
 _default: Driver | None = None
 _default_lock = threading.Lock()
@@ -42,18 +42,39 @@ def call_timeout(seconds: float | None | object) -> Generator[None, None, None]:
 
 async def default_driver() -> Driver:
     """The process-wide driver, started on first use, replaced once it exits."""
-    global _default
     if _default is not None and _default.exited is None:
         return _default
-    with _default_lock:
-        # Another caller may have replaced it since the check above.
-        if _default is not None and _default.exited is None:
-            return _default
-        dead, _default = _default, None
+    dead = _take_dead()
     if dead is not None:
-        atexit.unregister(dead.close)
         await asyncio.get_running_loop().run_in_executor(None, dead.close)
-    driver = await Driver.start()
+    return _adopt(await Driver.start())
+
+
+def default_driver_sync() -> Driver:
+    """``default_driver`` for code with no running event loop."""
+    # Refused before a driver starts: starting one would block the running loop.
+    refuse_running_loop()
+    if _default is not None and _default.exited is None:
+        return _default
+    dead = _take_dead()
+    if dead is not None:
+        dead.close()
+    return _adopt(Driver.start_sync())
+
+
+def _take_dead() -> Driver | None:
+    """Detaches the default driver once it has exited, so a new one replaces it."""
+    global _default
+    with _default_lock:
+        if _default is None or _default.exited is None:
+            return None
+        dead, _default = _default, None
+    atexit.unregister(dead.close)
+    return dead
+
+
+def _adopt(driver: Driver) -> Driver:
+    global _default
     with _default_lock:
         if _default is not None and _default.exited is None:
             driver.close()
@@ -96,6 +117,10 @@ def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
 async def encode(value: Any, driver: Driver, owner: object = None) -> Any:
     """Turns Remote objects into handle refs and functions into callback refs,
     each kept until ``owner`` (a handle) is released, or with none, for good."""
+    # A sync-API wrapper stands for the async object it wraps.
+    inner = getattr(value, "_mcpjam_async", None)
+    if isinstance(inner, Remote):
+        value = inner
     if isinstance(value, Remote):
         return await value.wire_ref(driver)
     if isinstance(value, BaseModel):
@@ -112,6 +137,9 @@ async def encode(value: Any, driver: Driver, owner: object = None) -> Any:
 
 
 def _remotes(value: Any) -> Iterator[Remote]:
+    inner = getattr(value, "_mcpjam_async", None)
+    if isinstance(inner, Remote):
+        value = inner
     if isinstance(value, Remote):
         yield value
     elif isinstance(value, Mapping):
