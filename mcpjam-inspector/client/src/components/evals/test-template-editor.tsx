@@ -2596,6 +2596,7 @@ export function TestTemplateEditor({
             promptIndex: turnIndex,
             toolName: event.toolName,
             locator: step.target,
+            elementText: event.elementText,
           });
         }
         return;

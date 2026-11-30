@@ -22,10 +22,11 @@ import {
   SECRET_SHAPE_RULES,
   type SecretShapeRules,
 } from "@/shared/log-scrubber";
-import type {
-  ElementLocator,
-  ScriptedStep,
-  StepAssertion,
+import {
+  MAX_SCRIPTED_STEP_TEXT_CHARS,
+  type ElementLocator,
+  type ScriptedStep,
+  type StepAssertion,
 } from "@/shared/scripted-steps";
 
 /** Result of replaying one scripted step in the guest. Mirrors the harness's
@@ -214,6 +215,28 @@ export function eventToStep(
     target: generateLocator(target),
     text: secret ? "{{secret:?}}" : value,
   };
+}
+
+/**
+ * The text a clicked element shows, so a "Text visible" check picked from it
+ * starts with what the person clicked rather than an empty field. Read from
+ * `textContent`, whitespace collapsed, because that is the text the check
+ * matches against in replay and in the headless run; `innerText` adds line
+ * breaks between blocks that the check would then fail to find. Capped at the
+ * check's text limit, which also bounds a click on a large container. Text
+ * with a secret's shape (`secrets`) stays in the app, as typed secrets do.
+ * Self-contained for `.toString()` serialization.
+ */
+export function clickedText(
+  el: Element,
+  maxChars: number,
+  secrets?: SecretShapeRules
+): string {
+  const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const secret = (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+    new RegExp(source, flags).test(text)
+  );
+  return secret ? "" : text.slice(0, maxChars).trim();
 }
 
 /**
@@ -486,9 +509,13 @@ export async function runReplayStep(
  * as a string factory referencing the two functions by name (they're serialized
  * alongside).
  */
-function recorderBootstrap(secrets?: SecretShapeRules): void {
+function recorderBootstrap(
+  secrets: SecretShapeRules,
+  maxTextChars: number
+): void {
   // These names are resolved from the serialized IIFE scope (see RECORDER_SHIM_JS).
   const toStep = eventToStep;
+  const textOf = clickedText;
   const replayStep = runReplayStep;
   const debug = (message: string, details?: unknown) => {
     try {
@@ -513,7 +540,17 @@ function recorderBootstrap(secrets?: SecretShapeRules): void {
         type: event.type,
         tagName: (event.target as Element | null)?.tagName ?? null,
       });
-      post({ type: "recorder:step", step });
+      // The clicked element's text travels beside the step, not in it: the
+      // step is what gets saved, and the text only seeds a check's field.
+      const elementText =
+        step.kind === "click"
+          ? textOf(event.target as Element, maxTextChars, secrets)
+          : "";
+      post(
+        elementText
+          ? { type: "recorder:step", step, elementText }
+          : { type: "recorder:step", step }
+      );
     }
   };
   const announceReady = () => {
@@ -587,10 +624,12 @@ export const RECORDER_SHIM_JS: string = [
   "var __name = function(target) { return target; };",
   generateLocator.toString(),
   eventToStep.toString(),
+  clickedText.toString(),
   resolveLocator.toString(),
   runReplayStep.toString(),
   recorderBootstrap.toString(),
-  // The scrubber's rules travel as data: the guest can't import them.
-  `recorderBootstrap(${JSON.stringify(SECRET_SHAPE_RULES)});`,
+  // The scrubber's rules and the text cap travel as data: the guest can't
+  // import them.
+  `recorderBootstrap(${JSON.stringify(SECRET_SHAPE_RULES)}, ${MAX_SCRIPTED_STEP_TEXT_CHARS});`,
   "})();",
 ].join("\n");

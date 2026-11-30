@@ -185,6 +185,7 @@ import {
   importEvidenceBlocksGate,
   importIneligibleReport,
   reportForRun,
+  suiteGateLeftRecording,
   type EvalGateOptions,
 } from "../lib/eval-gate.js";
 import {
@@ -2136,6 +2137,10 @@ async function runEvalGate(
         ]
       : report.verdicts,
   };
+  if (composedReport.leftRecording === undefined) {
+    const leftRecording = suiteGateLeftRecording(suiteGate);
+    if (leftRecording > 0) composedReport.leftRecording = leftRecording;
+  }
   const exitCode = evalGateExitCode(composedReport);
   const structured = needsReport
     ? buildEvalRunReport(

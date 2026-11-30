@@ -68,20 +68,6 @@ vi.mock("@/components/evals/eval-live-chat-panel", () => ({
     return <div data-testid="live-chat">{props.initialPrompt}</div>;
   },
 }));
-vi.mock("@/components/evals/assert-pick-chooser", () => ({
-  AssertPickChooser: ({
-    pick,
-    onConfirm,
-  }: {
-    pick: unknown;
-    onConfirm: (assertion: { type: "textVisible"; text: string }) => void;
-  }) =>
-    pick ? (
-      <button onClick={() => onConfirm({ type: "textVisible", text: "$89" })}>
-        Check this text
-      </button>
-    ) : null,
-}));
 vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
   ShareUsageThreadDetail: () => <div data-testid="recorded-session" />,
 }));
@@ -148,6 +134,19 @@ function renderCase(testCaseId = "case-1") {
   return props;
 }
 
+/** In pick mode, the author clicks an element in the app. */
+function clickInApp(target: object, elementText?: string) {
+  act(() =>
+    state.panel!.recorder!.onRecorderStep!({
+      promptIndex: 0,
+      toolName: "search_flights",
+      toolCallId: "call-1",
+      step: { kind: "click", target },
+      elementText,
+    }),
+  );
+}
+
 /** Record, then the author sends the prompt and the turn ends. */
 async function recordATurn() {
   const user = userEvent.setup();
@@ -178,15 +177,10 @@ describe("Record in the steps editor", () => {
     expect(screen.getByText(/^Recording\. When you stop/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add check" }));
-    act(() =>
-      state.panel!.recorder!.onRecorderStep!({
-        promptIndex: 0,
-        toolName: "search_flights",
-        toolCallId: "call-1",
-        step: { kind: "click", target: { text: "$89" } },
-      }),
-    );
-    await user.click(screen.getByRole("button", { name: "Check this text" }));
+    clickInApp({ text: "$89" });
+    await user.click(await screen.findByTestId("assert-pick-textVisible"));
+    await user.type(screen.getByLabelText("Text to look for"), "$89");
+    await user.click(screen.getByRole("button", { name: "Add assertion" }));
     expect(screen.getByText("1 check added")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Stop" }));
@@ -213,6 +207,25 @@ describe("Record in the steps editor", () => {
     expect(props.onRunCase).not.toHaveBeenCalled();
     expect(state.update).not.toHaveBeenCalled();
     expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("starts a Text visible check with the text of the element you clicked", async () => {
+    renderCase();
+    const user = await recordATurn();
+    await user.click(screen.getByRole("button", { name: "Add check" }));
+    // The locator names no text, so the field can only come from the click.
+    clickInApp({ testId: "fare-row" }, "LA2045 · $412");
+    await user.click(await screen.findByTestId("assert-pick-textVisible"));
+    expect(screen.getByLabelText("Text to look for")).toHaveValue("LA2045 · $412");
+    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    expect(screen.getByText("1 check added")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(storedDraft()).not.toBeNull());
+    expect(storedDraft()!.draft.steps[2]).toMatchObject({
+      kind: "assert",
+      assertion: { kind: "textVisible", toolName: "search_flights", text: "LA2045 · $412" },
+    });
   });
 
   it("keeps recording when the last turn isn't written yet", async () => {
