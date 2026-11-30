@@ -1,5 +1,7 @@
+import { useState, type ReactNode } from "react";
 import { JsonEditor } from "@/components/ui/json-editor";
 import { ChevronRight } from "lucide-react";
+import { Button } from "@mcpjam/design-system/button";
 import {
   Tabs,
   TabsContent,
@@ -7,11 +9,6 @@ import {
   TabsTrigger,
 } from "@mcpjam/design-system/tabs";
 import {
-  resolveToolCallPayloads,
-  type ToolCallPayloadSource,
-} from "./tool-call-payload-data";
-
-export {
   resolveToolCallPayloads,
   type ToolCallPayloadItem,
   type ToolCallPayloadSource,
@@ -54,7 +51,7 @@ function PayloadPane({
   hasValue,
   empty,
 }: {
-  title: string;
+  title: ReactNode;
   value: unknown;
   hasValue: boolean;
   empty: string;
@@ -64,6 +61,33 @@ function PayloadPane({
       <div className="mb-2 text-xs font-medium text-foreground">{title}</div>
       {hasValue ? <PayloadEditor value={value} /> : <NoPayload>{empty}</NoPayload>}
     </div>
+  );
+}
+
+function ToolOutput({ call, isLoading }: { call: ToolCallPayloadItem; isLoading: boolean }) {
+  const [showFullRecord, setShowFullRecord] = useState(false);
+  const fullRecord = showFullRecord && call.fullRecord !== undefined;
+  return (
+    <PayloadPane
+      title={
+        <div className="flex items-center justify-between gap-2">
+          Tool output
+          {call.fullRecord !== undefined && (
+            <Button
+              type="button" variant="ghost" size="sm"
+              className="h-6 px-2 text-[11px]"
+              aria-pressed={showFullRecord}
+              onClick={() => setShowFullRecord((value) => !value)}
+            >
+              Full record
+            </Button>
+          )}
+        </div>
+      }
+      value={fullRecord ? call.fullRecord : call.output}
+      hasValue={call.hasOutput || fullRecord}
+      empty={isLoading && call.hasCall ? "Waiting for recorded output…" : "No output recorded for this call."}
+    />
   );
 }
 
@@ -222,25 +246,8 @@ export function ToolCallsPayloadInspector({
                   empty="No request recorded."
                 />
               </TabsContent>
-              <TabsContent value="output" className="mt-0 min-w-0 flex-1 rounded-md border border-border/40 p-2">
-                <div className="mb-2 flex items-start gap-2">
-                  <div className="shrink-0 text-xs font-medium text-foreground">Tool output</div>
-                  {call.fullRecord !== undefined ? (
-                    <details className="min-w-0 flex-1 text-right">
-                      <summary className="cursor-pointer text-xs text-muted-foreground">Full record</summary>
-                      <div className="pt-2 text-left"><PayloadEditor value={call.fullRecord} /></div>
-                    </details>
-                  ) : null}
-                </div>
-                {call.hasOutput ? (
-                  <div data-testid="tool-call-primary-output"><PayloadEditor value={call.output} /></div>
-                ) : (
-                  <NoPayload>
-                    {isLoading && call.hasCall
-                      ? "Waiting for recorded output…"
-                      : "No output recorded for this call."}
-                  </NoPayload>
-                )}
+              <TabsContent value="output" data-testid="tool-call-output-pane" className="mt-0 min-w-0 flex-1">
+                <ToolOutput call={call} isLoading={isLoading} />
               </TabsContent>
             </Tabs>
           </section>

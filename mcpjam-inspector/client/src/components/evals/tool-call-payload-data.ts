@@ -63,20 +63,16 @@ function prioritizeResultContent(value: unknown): unknown {
 
 function resultData(result?: TracePart) {
   const output = asRecord(result?.output);
-  const value = hasOwn(result, "result")
-    ? result?.result
-    : output?.type === "json" && hasOwn(output, "value")
-      ? output.value
-      : hasOwn(result, "output")
-        ? result?.output
-        : hasOwn(result, "error")
-          ? result?.error
-          : result?.errorText;
+  const key = ["result", "output", "error", "errorText"].find((key) =>
+    hasOwn(result, key));
+  const value = key === "output" && output?.type === "json" && hasOwn(output, "value")
+    ? output.value
+    : key
+      ? result?.[key]
+      : undefined;
   return {
     value: prioritizeResultContent(value),
-    hasOutput: ["result", "output", "error", "errorText"].some((key) =>
-      hasOwn(result, key),
-    ),
+    hasOutput: key !== undefined,
     fullRecord: result,
   };
 }

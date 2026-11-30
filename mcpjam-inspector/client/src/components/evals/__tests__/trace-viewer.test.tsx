@@ -785,10 +785,10 @@ describe("TraceViewer", () => {
 
     const card = screen.getByTestId("tool-call-payload-card");
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
-    expect(within(card).getByTestId("tool-call-primary-output")).toHaveTextContent(
+    expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent(
       "stored output",
     );
-    expect(within(card).getByTestId("tool-call-primary-output")).not.toHaveTextContent(
+    expect(within(card).getByTestId("tool-call-output-pane")).not.toHaveTextContent(
       "shouldNotBeOutput",
     );
   });
@@ -899,7 +899,7 @@ describe("TraceViewer", () => {
 
       const retry = screen.getByTestId("tool-call-payload-card");
       fireEvent.mouseDown(within(retry).getByRole("tab", { name: "Tool output" }));
-      expect(within(retry).getByTestId("tool-call-primary-output")).toHaveTextContent("shipped");
+      expect(within(retry).getByTestId("tool-call-output-pane")).toHaveTextContent("shipped");
       expect(screen.getByTestId("refused-tool-calls")).toBeInTheDocument();
     });
 
