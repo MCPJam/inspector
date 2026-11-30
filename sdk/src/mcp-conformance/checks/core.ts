@@ -274,6 +274,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
             this,
             `The server refused the completion request with -32602 (invalid params). MCPJam asked about ${asked}; the server may need other arguments MCPJam did not send.`,
             {
+              serverAnswered: true,
               ref: completionReference.ref,
               argument: completionReference.argument,
               error: errorMessage(error),
