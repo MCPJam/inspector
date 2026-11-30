@@ -965,8 +965,8 @@ export class OAuthConformanceTest {
               state.accessToken,
             );
             if (negotiated && negotiated !== wireVersion) {
+              machine = machineForVersion(negotiated);
               wireVersion = negotiated;
-              machine = machineForVersion(wireVersion);
             }
           } catch {
             this.config.signal?.throwIfAborted();

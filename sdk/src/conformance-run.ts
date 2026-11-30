@@ -95,7 +95,10 @@ export type RunConformanceConfig = {
   apps?: Partial<Omit<MCPAppsConformanceConfig, "url" | "command" | "args">>;
   tasks?: Partial<Omit<MCPTasksConformanceConfig, "url" | "command" | "args">>;
   oauth?: RunConformanceOAuthConfig;
-  /** Enable shared login. Called once on an authorization challenge when OAuth tests are off. */
+  /**
+   * Enable shared login. Called once on an authorization challenge when OAuth tests are off.
+   * The grant replaces shared server credentials. Explicit per-suite credentials take precedence.
+   */
   login?: () => Promise<string | undefined>;
   /**
    * Stops the run. Every suite receives it beside its own signal, so aborting
