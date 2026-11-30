@@ -1542,6 +1542,13 @@ describe("PlaygroundMain — multi-host render path", () => {
       expect(draft).toHaveValue("same conversation");
       expect(mockLaneDispose).not.toHaveBeenCalled();
 
+      areaWidth = 0;
+      act(reportResize);
+      expect(screen.getByRole("tab", { name: "Grokbot" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
       const grokbotCard = mockMultiModelPlaygroundCard.mock.calls
         .map(([props]) => props)
         .findLast((props) => props.compareId === "h-B");

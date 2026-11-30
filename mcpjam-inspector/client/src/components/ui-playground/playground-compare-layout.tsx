@@ -85,7 +85,10 @@ export function PlaygroundCompareLayout({
 
   const gridRef = useCallback((grid: HTMLDivElement | null) => {
     if (!grid) return;
-    const measure = () => setWidth(grid.clientWidth);
+    const measure = () => {
+      const availableWidth = grid.clientWidth;
+      if (availableWidth > 0) setWidth(availableWidth);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
