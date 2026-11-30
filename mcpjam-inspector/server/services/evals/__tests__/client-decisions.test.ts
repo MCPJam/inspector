@@ -17,6 +17,7 @@ import {
 } from "../input-answers";
 import { buildIterationFinishParams } from "../finalize-iteration";
 import { bindEvalModelToolApprovals } from "../model-tool-approvals";
+import { createClientDecisionLog } from "../client-decisions";
 import { recordingOutcome, statusAfterRecording } from "../recording-outcome";
 import { executeStepsWithClientControls } from "../shared-client-eval";
 import { createStepExecutionState } from "../step-executor";
@@ -116,6 +117,14 @@ describe("the decisions channel", () => {
       // Past the rule's cap of one.
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied", offRecording: true },
     ]);
+  });
+
+  it("doesn't mark a question the running agent step answered as leaving the recording", () => {
+    const log = createClientDecisionLog();
+    const asked = { kind: "question" as const, server: "flights", message: "Seat?", mode: "form" as const };
+    log.question({ ...asked, action: "accept", byAgent: true, content: { seat: "1A" } }, 5);
+    log.question({ ...asked, action: "decline" }, 5);
+    expect(log.decisions.map((decision) => decision.offRecording ?? false)).toEqual([false, true]);
   });
 
   it("passes and fails serverAsked and approvalDecided on the run's own record", async () => {

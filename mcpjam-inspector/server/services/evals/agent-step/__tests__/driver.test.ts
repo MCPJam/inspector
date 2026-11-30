@@ -196,9 +196,13 @@ describe("agent step driver", () => {
         const result = await bindEvalModelToolApprovals(tools, 0).book.execute!({ seat: "1A" }, { toolCallId: "call-1", messages: [] });
         return { ok: true, reason: JSON.stringify(result) };
       };
-      const rules = [{ serverId: "flights", tool: "cancel", arguments: {}, action: "approve" as const }];
+      // A rule for another tool, so no rule fits the call the app makes.
+      const rules = [{ server: "Flights", tool: "cancel", action: "approve" as const }];
       const inScope = <T>(body: () => Promise<T>) => withModelToolApprovals(
-        { rules, selectedServerIds: ["flights"], requireToolApproval: true, browser: { performClientAction }, onDecision },
+        {
+          rules, selectedServerIds: ["flights"], serverName: () => "Flights", requireToolApproval: true,
+          browser: { performClientAction }, onDecision,
+        },
         body,
       );
       return { execute, click, inScope, onDecision };
@@ -214,7 +218,7 @@ describe("agent step driver", () => {
 
       expect(f.execute).not.toHaveBeenCalled();
       expect(requests.some(({ prompt }) => prompt.startsWith("Decide"))).toBe(false);
-      expect(f.onDecision.mock.calls[0]![0].name).toBe("Saved client approval denied");
+      expect(f.onDecision.mock.calls[0]![0].name).toBe("Saved client approval denied, no rule fits this call");
     });
 
     it("lets the agent decide an approval no rule decides when canApprove is on", async () => {
