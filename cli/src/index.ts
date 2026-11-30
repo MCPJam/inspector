@@ -132,7 +132,7 @@ export async function main(
   registerReadinessCommands(program);
 
   program.commandsGroup("MCPJam Cloud:");
-  registerCloudCommands(program);
+  const cloud = registerCloudCommands(program);
   registerRegistryCommands(program);
 
   program.commandsGroup("CLI:");
@@ -147,7 +147,11 @@ export async function main(
     process.env,
     platformOptionsFromArgv(argv),
   );
-  const projectSelector = environmentProjectSelectorFromArgv(argv);
+  const projectSelector = environmentProjectSelectorFromArgv(
+    argv,
+    cloud,
+    process.env,
+  );
   hideUnavailableCommands(program, cachedFeatures.features, {
     organizations: cachedFeatures.organizations,
     projects: cachedFeatures.projects,

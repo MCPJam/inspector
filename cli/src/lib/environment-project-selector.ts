@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
+import type { Command } from "commander";
 import { resolveCloudProjectArgs } from "./cloud-scope.js";
 import { JsonInputContext } from "./json-input.js";
 import { usageError } from "./output.js";
@@ -118,15 +119,48 @@ function inputProject(args: readonly string[]): EnvironmentProjectSelector {
 
 export function environmentProjectSelectorFromArgv(
   argv: readonly string[],
+  cloudCommand: Command,
   env: NodeJS.ProcessEnv = process.env,
 ): EnvironmentProjectSelector {
   const args = argv.slice(2);
-  const environmentsIndex = args.findIndex(
-    (argument, index) =>
-      argument === "cloud" && args[index + 1] === "environments",
-  );
-  const environmentArgs =
-    environmentsIndex === -1 ? [] : args.slice(environmentsIndex + 2);
+  const cloudIndex = args.findIndex((argument) => argument === "cloud");
+  let environmentArgs: readonly string[] = [];
+  for (
+    let index = cloudIndex + 1;
+    cloudIndex !== -1 && index < args.length;
+    index += 1
+  ) {
+    const argument = args[index]!;
+    const command = cloudCommand.commands.find(
+      (candidate) => candidate.name() === argument,
+    );
+    if (command) {
+      if (command.name() === "environments") {
+        environmentArgs = args.slice(index + 1);
+      }
+      break;
+    }
+    if (!argument.startsWith("-")) break;
+    const option = cloudCommand.options.find((candidate) =>
+      [candidate.long, candidate.short].some(
+        (flag) =>
+          flag !== undefined &&
+          (argument === flag || argument.startsWith(`${flag}=`)),
+      ),
+    );
+    if (
+      option &&
+      (option.required || option.optional) &&
+      !argument.includes("=")
+    ) {
+      index += 1;
+      if (option.variadic) {
+        while (index + 1 < args.length && !args[index + 1]!.startsWith("-")) {
+          index += 1;
+        }
+      }
+    }
+  }
   const project = optionValue(environmentArgs, "--project");
   const inputSelection = inputProject(environmentArgs);
   if (!inputSelection.valid) return inputSelection;

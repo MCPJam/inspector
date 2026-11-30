@@ -146,11 +146,13 @@ describe("commands hidden by the features report", () => {
 
   test("Environments help follows the selected project's organization", () => {
     const helpFor = (args: string[]): string => {
+      const program = buildProgram();
+      const cloud = child(program, "cloud");
       const selector = environmentProjectSelectorFromArgv(
         ["node", "mcpjam", ...args],
+        cloud,
         {},
       );
-      const program = buildProgram();
       hideUnavailableCommands(
         program,
         { environments: true },
@@ -177,6 +179,32 @@ describe("commands hidden by the features report", () => {
         "list",
         "--project",
         "proj-enabled",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.match(
+      helpFor([
+        "cloud",
+        "--api-key",
+        "sk_test_parent",
+        "environments",
+        "list",
+        "--project",
+        "proj-enabled",
+        "--help",
+      ]),
+      /^\s+environments\b/m,
+    );
+    assert.doesNotMatch(
+      helpFor([
+        "cloud",
+        "--api-key",
+        "sk_test_parent",
+        "environments",
+        "list",
+        "--project",
+        "proj-disabled",
         "--help",
       ]),
       /^\s+environments\b/m,
@@ -236,11 +264,13 @@ describe("commands hidden by the features report", () => {
       { stdio: "ignore" },
     );
     const writerExit = once(writer, "exit");
+    const cloud = child(buildProgram(), "cloud");
 
     try {
       assert.deepEqual(
         environmentProjectSelectorFromArgv(
           ["node", "mcpjam", "cloud", "environments", "create", "--file", file],
+          cloud,
           {},
         ),
         { valid: false },
