@@ -7155,7 +7155,7 @@ export function PlaygroundMain({
                     onToolApprovalResponse={(response) => {
                       if (!conversationSendBlockedRef.current)
                         return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
-                          kind: "decide", request, approved: response.approved, reason: response.reason,
+                          ...response, kind: "decide", request,
                         }));
                     }}
                     toolRenderOverrides={mergedToolRenderOverrides}
