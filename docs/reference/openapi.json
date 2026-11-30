@@ -12157,6 +12157,150 @@
         }
       }
     },
+    "/projects/{projectId}/session-exports": {
+      "post": {
+        "operationId": "requestSessionExport",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Request a session export",
+        "description": "Ask for one file of full, uncut transcripts: every session of a finished swarm run, every session of a finished eval run, or up to 500 listed sessions. Name exactly one. The export builds in the background and is private to you.\n\n**A small run is one call**: pass `waitSeconds` (up to 25) and the route waits for the export. It answers **202** while the export is still running (read it with `GET /projects/{projectId}/session-exports/{exportId}`) and **200** once it is ready or failed.\n\nA ready export lists its `parts`: download each `url` in `index` order and concatenate them into one JSON Lines file. Each line is one session, with its messages as OpenTelemetry GenAI messages plus a `toolCalls` index. Tool results are kept whole, with `isError` as a field of the result.\n\nAsking again for the same selection returns your earlier export while it is current, with `reused: true`.\n\nRefusals:\n- `404` when the project, the run or a listed session is not found. For listed sessions, `details.sessionIds` names the ids.\n- `409` with `details.reason: \"run_not_finished\"` while the run is still going. Request the export once it finishes.\n- `429` with `Retry-After` when too many exports are building in the project or you asked too often.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The export is ready or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExportRequested"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The export is still running. Read it again to wait for it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExportRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/session-exports/{exportId}": {
+      "get": {
+        "operationId": "getSessionExport",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Get a session export",
+        "description": "Read a session export. Pass `waitSeconds` (up to 25) to wait for a running export. Answers **202** while it is running and **200** once it is ready or failed.\n\nEvery read of a ready export mints fresh `parts` links. A link works without credentials for 60 to 120 minutes, so share it only as you would the transcripts, and read the export again for new links. `skipped` says which sessions were left out and why.\n\nExports are private to the person who requested them and are deleted 24 hours after they finish. After that, and for anyone else, this answers 404.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/projectId"
+          },
+          {
+            "name": "exportId",
+            "in": "path",
+            "required": true,
+            "description": "The `exportId` the request returned.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitSeconds",
+            "in": "query",
+            "required": false,
+            "description": "Seconds to wait for a running export to finish before answering, from 0 to 25. The route reads the export about once a second.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export is ready or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExport"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The export is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/servers/{serverId}/widgets/render": {
       "post": {
         "operationId": "renderServerWidget",
@@ -30814,6 +30958,300 @@
             "type": "string"
           }
         }
+      },
+      "SessionExportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Name exactly one of `swarmRunId`, `evalRunId` or `sessionIds`.",
+        "oneOf": [
+          {
+            "required": [
+              "swarmRunId"
+            ]
+          },
+          {
+            "required": [
+              "evalRunId"
+            ]
+          },
+          {
+            "required": [
+              "sessionIds"
+            ]
+          }
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string",
+            "description": "Export every session of this finished swarm run."
+          },
+          "evalRunId": {
+            "type": "string",
+            "description": "Export every session of this finished eval run."
+          },
+          "sessionIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "string"
+            },
+            "description": "Export these sessions."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25,
+            "default": 0,
+            "description": "Seconds to wait for a running export to finish before answering, from 0 to 25. The route reads the export about once a second."
+          }
+        }
+      },
+      "SessionExportSelection": {
+        "description": "What the export holds, as the request named it.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "swarmRunId"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "swarmRun"
+                ]
+              },
+              "swarmRunId": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "evalRunId"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "evalRun"
+                ]
+              },
+              "evalRunId": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "sessionIds"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sessions"
+                ]
+              },
+              "sessionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SessionExportSkip": {
+        "type": "object",
+        "description": "A session the export left out, and why.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "iterationId": {
+            "type": "string",
+            "description": "Set instead of `sessionId` for an eval iteration that has no session."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "transcript_unavailable",
+              "no_session",
+              "session_too_large"
+            ]
+          }
+        }
+      },
+      "SessionExportPart": {
+        "type": "object",
+        "description": "One JSON Lines file. A session never spans two parts.",
+        "required": [
+          "index",
+          "url",
+          "bytes",
+          "sessionCount",
+          "expiresAt"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Position from 0. Concatenate parts in this order."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed link that works without credentials until `expiresAt`. Null when this part cannot be served."
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "The part's size, to check against what you downloaded."
+          },
+          "sessionCount": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the link stops working, in epoch milliseconds."
+          }
+        }
+      },
+      "SessionExportError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionExport": {
+        "type": "object",
+        "required": [
+          "exportId",
+          "status",
+          "selection",
+          "sessionCount",
+          "exportedCount",
+          "skippedCount",
+          "skipped",
+          "totalBytes",
+          "error",
+          "createdAt",
+          "readyAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "exportId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "ready",
+              "failed"
+            ],
+            "description": "Read again while `running`. A `ready` export carries `parts`."
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SessionExportSelection"
+          },
+          "sessionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sessions selected. Null until a run's sessions are counted."
+          },
+          "exportedCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer",
+            "description": "Every skipped session. `skipped` lists the first 500."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionExportSkip"
+            }
+          },
+          "totalBytes": {
+            "type": "integer"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionExportPart"
+            },
+            "description": "Present only when `status` is `ready`."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionExportError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a failed export failed. Null otherwise."
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "readyAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When the export is deleted, in epoch milliseconds. Null while it builds."
+          }
+        }
+      },
+      "SessionExportRequested": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionExport"
+          },
+          {
+            "type": "object",
+            "required": [
+              "reused"
+            ],
+            "properties": {
+              "reused": {
+                "type": "boolean",
+                "description": "True when this is your earlier export of the same selection."
+              }
+            }
+          }
+        ]
       },
       "ClientActionReceipt": {
         "type": "object",

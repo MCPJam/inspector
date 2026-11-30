@@ -80,6 +80,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       inspector: ${{ steps.scope.outputs.inspector }}
+      inspector_shards: ${{ steps.scope.outputs.inspector_shards }}
       rest: ${{ steps.scope.outputs.rest }}
       code: ${{ steps.scope.outputs.code }}
     steps:
@@ -348,41 +349,35 @@ jobs:
         # and sdk has no prepack hook, so it tars whatever dist/ is on disk.
         run: npm run test:ci:packaging
 
-  inspector:
+  # Inspector Tests 1/6 to 6/6: six jobs, not a matrix, because their names
+  # are required checks. A job skipped by its own `if` reports success under
+  # its name, so a shard the change does not need costs no runner; a skipped
+  # matrix reports one check under the unexpanded name and the required ones
+  # wait forever. The scope's `inspector_shards` says how many shards run (a
+  # failed scope runs all six) and the shards split the tests between them:
+  # six for the whole suite, whose ~5 min of tests is the gate's long pole,
+  # fewer when a change reaches few tests and setup is most of each shard.
+  # dependabot-auto-merge.yml names these jobs too ("Inspector Tests N/6"); it
+  # fails safe (holds) if they drift, but update it with them.
+  #
+  # 8 vCPU / 32 GB, not 4 / 16. Vitest's import phase dominates a shard and
+  # spreads across workers, and mcpjam-inspector/vitest.config.ts sizes the
+  # pool by memory as well as cores: on 16 GB only two 3 GB workers fit next
+  # to the 6 GB main process, on 32 GB six or seven do. Same pinned Playwright
+  # image as the other jobs (see the note above). Jobs never cancel each
+  # other, so every shard's result is reported.
+  inspector-1:
+    name: Inspector Tests 1/6
     needs: scope
-    # Required checks, so every shard always runs and reports. A job-level skip
-    # would report one check under the unexpanded name
-    # "Inspector Tests ${{ matrix.shard }}/6", and the six required ones would
-    # wait forever. The steps check SCOPE instead.
-    if: ${{ !cancelled() }}
-    env:
-      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
-    # 8 vCPU / 32 GB, not 4 / 16. Vitest's import phase dominates a shard and
-    # spreads across workers, and mcpjam-inspector/vitest.config.ts sizes the
-    # pool by memory as well as cores: on 16 GB only two 3 GB workers fit next
-    # to the 6 GB main process, on 32 GB six or seven do. A bigger runner keeps
-    # the six required check names below; more shards would rename them.
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 1) }}
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 30
-    name: Inspector Tests ${{ matrix.shard }}/6
-    # Same pinned Playwright image as the other jobs — see the note above.
     container: mcr.microsoft.com/playwright:v1.63.0-noble
-    strategy:
-      # Report every shard's result. Cancelling siblings on the first failure
-      # would hide unrelated breakage in the other five sixths of the suite.
-      fail-fast: false
-      # Six, not four. Once installs are a cache restore (see the `test` job),
-      # this job's own ~4.7-5.7 min of tests is the gate's long pole, and two
-      # more shards are cheap when the expensive part is no longer the install.
-      # All four of the places that carry the denominator — this list, the job
-      # name, the step name and --shard — must move together, or the job
-      # silently runs the wrong fraction of the suite. dependabot-auto-merge.yml
-      # names these jobs too ("Inspector Tests N/6"); it fails safe (holds)
-      # when they drift, but update it with them.
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-
-    steps:
+    env:
+      SHARD: 1
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: &inspector-steps
       # Git in the Playwright container can fail to discover its CA bundle.
       # Rebuild the system trust store before checkout and select it explicitly.
       - name: Prepare container certificates
@@ -401,7 +396,6 @@ jobs:
           fetch-depth: 2
 
       - name: Setup Node.js
-        if: env.SCOPE != 'skip'
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -409,7 +403,6 @@ jobs:
 
       # Same node_modules cache as the `test` job — see the rationale there.
       - name: Cache workspace node_modules
-        if: env.SCOPE != 'skip'
         id: node-modules
         uses: actions/cache@v6
         with:
@@ -420,18 +413,17 @@ jobs:
           key: nm-playwright-v1.63.0-noble-node${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json', 'mcpjam-inspector/scripts/patch-harness-approvals.mjs') }}
 
       - name: Install workspace dependencies
-        if: env.SCOPE != 'skip' && steps.node-modules.outputs.cache-hit != 'true'
+        if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
       - name: Build the SDK
-        if: env.SCOPE != 'skip'
         # The inspector's vitest configs alias many @mcpjam/sdk subpaths to
         # source, but the bare package export still resolves to dist. The root
         # `npm test` chain builds the SDK before any suite runs; this job is not
         # in that chain, so it builds the SDK itself.
         run: npm run build -w @mcpjam/sdk
 
-      - name: Run inspector tests (shard ${{ matrix.shard }}/6)
+      - name: Run inspector tests (shard ${{ env.SHARD }}/${{ env.SHARDS }})
         # `npm run test -w @mcpjam/inspector` also fires the workspace's
         # `pretest` bundling step, which the suite needs; args after `--` reach
         # vitest. Shards split by test file, so no shard depends on another.
@@ -445,14 +437,11 @@ jobs:
         # passed and the crash is the only unhandled error. A failed test, a
         # file that failed to load or any other error is never retried. It
         # also prints the container's oom_kill count and peak memory.
-        if: env.SCOPE != 'skip'
         shell: bash
-        env:
-          SHARD: ${{ matrix.shard }}/6
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           run_shard() {
-            node .github/scripts/retry-worker-crash.mjs npm run test -w @mcpjam/inspector -- --shard="$SHARD" "$@"
+            node .github/scripts/retry-worker-crash.mjs npm run test -w @mcpjam/inspector -- --shard="$SHARD/$SHARDS" "$@"
           }
           case "$SCOPE" in
             changed)
@@ -470,6 +459,71 @@ jobs:
               run_shard
               ;;
           esac
+
+  inspector-2:
+    name: Inspector Tests 2/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 2) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 2
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-3:
+    name: Inspector Tests 3/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 3) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 3
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-4:
+    name: Inspector Tests 4/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 4) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 4
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-5:
+    name: Inspector Tests 5/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 5) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 5
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
+
+  inspector-6:
+    name: Inspector Tests 6/6
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.inspector_shards >= 6) }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    env:
+      SHARD: 6
+      SCOPE: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector || 'full' }}
+      SHARDS: ${{ needs.scope.result == 'success' && needs.scope.outputs.inspector_shards || 6 }}
+    steps: *inspector-steps
 
   e2e:
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
