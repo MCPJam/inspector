@@ -343,6 +343,30 @@ describe("Functional SSE Streams needs each stream to carry its own response", (
 
 describe("Functional SSE Streams validates all messages", () => {
   it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "grades the final polling attempt after a connection reset on %s",
+    async (version) => {
+      const reply = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
+      for (const recovery of ["reset", "reply", "clean close"]) {
+        let attempts = 0;
+        const result = await run(["poll"], version, () => {
+          if (++attempts === 1 || recovery === "reset") throw new Error("connection reset");
+          return sse(recovery === "reply" ? [reply] : []);
+        });
+        expect(attempts).toBe(2);
+        if (recovery === "reset") {
+          expect(result).toMatchObject({
+            status: "skipped", skipReason: "could-not-run",
+            error: { message: expect.stringContaining("connection reset") },
+            details: { unreadStreams: [0] },
+          });
+        } else {
+          expect(result.status).toBe("passed");
+        }
+      }
+    },
+  );
+
+  it.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
     "fails a resumed stream that replays another request's reply in either order on %s",
     async (version) => {
       const own = 'data: {"jsonrpc":"2.0","id":1000,"result":{}}\n\n';
