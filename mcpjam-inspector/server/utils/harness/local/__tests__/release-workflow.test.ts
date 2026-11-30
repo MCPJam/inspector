@@ -129,6 +129,15 @@ describe("release critical path", () => {
     expect(String(docker.jobs.publish.if)).toContain("inputs.stage != 'build'");
   });
 
+  it("builds the Python wheels with Node's signature checked against the pinned keyring", () => {
+    const { jobs } = workflow("release");
+    const steps: Array<{ run?: string }> = jobs["publish-python"].steps;
+    const run = steps.map((step) => step.run ?? "").join("\n");
+    expect(run).toContain("build_wheels.py");
+    expect(run).not.toContain("--skip-signature");
+    expect(run).not.toContain("--keyring");
+  });
+
   it("runs every Ubuntu release job on RELEASE_RUNNER when it is set", () => {
     const { jobs } = workflow("release");
     const ubuntu = Object.entries(jobs).filter(([, job]: [string, any]) => typeof job["runs-on"] === "string");

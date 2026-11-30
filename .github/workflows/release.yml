@@ -732,13 +732,12 @@ jobs:
           npm run build -w @mcpjam/evaluators
           npm run build:driver -w @mcpjam/sdk
 
+      # build_wheels.py checks Node against the release team's keyring at a
+      # pinned commit; publishing never builds with --skip-signature.
       - name: Build the wheels and the source package
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node-release-keys.kbx" \
-            https://github.com/nodejs/release-keys/raw/HEAD/gpg-only-active-keys/pubring.kbx
           python -m pip install --quiet uv
-          python -m uv run --project python --frozen python python/scripts/build_wheels.py \
-            --keyring "$RUNNER_TEMP/node-release-keys.kbx" --out python/dist
+          python -m uv run --project python --frozen python python/scripts/build_wheels.py --out python/dist
           python -m uv build --sdist --out-dir python/dist python
 
       - name: Publish to PyPI
