@@ -1036,13 +1036,14 @@ export function OrganizationBillingSection({
     ? planCatalog?.plans[pendingPlanChange.plan]
     : undefined;
 
-  const requestPlanChange = (
+  // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
+  // (set up by support there) keep this page's confirmation.
+  const opensUpgradePage = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
-  ) => {
-    // Upgrades are bought on /upgrade; only renewal-time changes confirm here.
-    if (
-      billingStatus?.source !== "subscription" ||
+  ) =>
+    planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
+    (billingStatus?.source !== "subscription" ||
       isInstantUpgrade(
         {
           plan: billingStatus.plan,
@@ -1050,17 +1051,28 @@ export function OrganizationBillingSection({
         },
         plan,
         targetBillingInterval,
-      )
-    ) {
-      openUpgradePage(
-        buildUpgradeHref({
-          tier: plan,
-          interval: targetBillingInterval,
-          source: "plans_page",
-          organizationId,
-          returnTo: buildOrganizationPath(organizationId, "billing"),
-        }),
-      );
+      ));
+
+  const openUpgradeFor = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: plan,
+        interval: targetBillingInterval,
+        source: "plans_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
+
+  const requestPlanChange = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) => {
+    if (opensUpgradePage(plan, targetBillingInterval)) {
+      openUpgradeFor(plan, targetBillingInterval);
       return;
     }
     setPendingPlanChange({ plan, interval: targetBillingInterval });
@@ -1082,6 +1094,12 @@ export function OrganizationBillingSection({
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
     const { plan, interval } = pendingPlanChange;
+    // Switching to annual in the dialog turns a renewal change into an upgrade.
+    if (opensUpgradePage(plan, interval)) {
+      setPendingPlanChange(null);
+      openUpgradeFor(plan, interval);
+      return;
+    }
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,

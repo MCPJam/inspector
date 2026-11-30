@@ -2767,9 +2767,11 @@ describe("OrganizationsTab billing", () => {
     expect(screen.queryByText(/\$0 today/)).not.toBeInTheDocument();
   });
 
-  it("opens /upgrade for Team from the billing subview", async () => {
-    const startPlanChange = vi.fn();
-    openUpgradePageMock.mockClear();
+  it("starts checkout for Team from the billing subview", async () => {
+    const startPlanChange = vi.fn().mockResolvedValue({
+      kind: "checkout",
+      checkoutUrl: "https://stripe.test/checkout",
+    });
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
         billingStatus: billingStatusFixture(),
@@ -2777,16 +2779,120 @@ describe("OrganizationsTab billing", () => {
       }),
     );
 
+    const { openSpy, reservedTab } = mockReservedBillingTab();
+
     render(<OrganizationsTab organizationId="org-1" section="billing" />);
 
     const upgradeButtons = screen.getAllByRole("button", { name: "Upgrade" });
     fireEvent.click(upgradeButtons[0]!);
+    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
 
-    expect(openUpgradePageMock).toHaveBeenCalledWith(
-      expect.stringContaining("/upgrade?plan=team&interval=annual"),
+    await waitFor(() => {
+      expect(startPlanChange).toHaveBeenCalledWith(
+        expect.stringContaining("/organizations/org-1/billing"),
+        "team",
+        "annual",
+        { confirmPaidPlanChange: true },
+      );
+    });
+    expect(screen.queryByText("Upgrade to Team?")).not.toBeInTheDocument();
+    expect(openSpy).toHaveBeenCalledWith("", "_blank");
+    expect(reservedTab.location.href).toBe("https://stripe.test/checkout");
+    openSpy.mockRestore();
+  });
+
+  it("opens Stripe in the system browser from Electron without reserving a blank popup", async () => {
+    const startPlanChange = vi.fn().mockResolvedValue({
+      kind: "checkout",
+      checkoutUrl: "https://stripe.test/checkout",
+    });
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture(),
+        startPlanChange,
+      }),
     );
-    expect(screen.queryByTestId("plan-confirm-cta")).not.toBeInTheDocument();
-    expect(startPlanChange).not.toHaveBeenCalled();
+    const previousIsElectron = window.isElectron;
+    const previousElectronAPI = window.electronAPI;
+    const openExternal = vi.fn().mockResolvedValue(undefined);
+    const openSpy = vi.spyOn(window, "open");
+    Object.defineProperty(window, "isElectron", {
+      configurable: true,
+      value: true,
+    });
+    Object.defineProperty(window, "electronAPI", {
+      configurable: true,
+      value: { app: { openExternal } },
+    });
+
+    try {
+      render(<OrganizationsTab organizationId="org-1" section="billing" />);
+      fireEvent.click(screen.getAllByRole("button", { name: "Upgrade" })[0]!);
+      fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
+
+      await waitFor(() =>
+        expect(openExternal).toHaveBeenCalledWith(
+          "https://stripe.test/checkout",
+        ),
+      );
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(trackMock).toHaveBeenCalledWith(
+        "billing_handoff_succeeded",
+        expect.objectContaining({
+          flow: "plan_change",
+          outcome: "checkout_handoff",
+        }),
+      );
+      expect(trackMock).not.toHaveBeenCalledWith(
+        "billing_flow_failed",
+        expect.objectContaining({ flow: "plan_change" }),
+      );
+    } finally {
+      openSpy.mockRestore();
+      Object.defineProperty(window, "isElectron", {
+        configurable: true,
+        value: previousIsElectron,
+      });
+      Object.defineProperty(window, "electronAPI", {
+        configurable: true,
+        value: previousElectronAPI,
+      });
+    }
+  });
+
+  it("records failure instead of success when the checkout popup is blocked", async () => {
+    const startPlanChange = vi.fn().mockResolvedValue({
+      kind: "checkout",
+      checkoutUrl: "https://stripe.test/checkout",
+    });
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture(),
+        startPlanChange,
+      }),
+    );
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Upgrade" })[0]!);
+    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
+
+    await waitFor(() => expect(startPlanChange).toHaveBeenCalled());
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_flow_failed",
+      expect.objectContaining({
+        flow: "plan_change",
+        failure_kind: "popup_blocked",
+      }),
+    );
+    expect(trackMock).not.toHaveBeenCalledWith(
+      "billing_handoff_succeeded",
+      expect.objectContaining({
+        flow: "plan_change",
+        outcome: "checkout_handoff",
+      }),
+    );
+    openSpy.mockRestore();
   });
 
   it.each([
@@ -3070,6 +3176,48 @@ describe("OrganizationsTab billing", () => {
     expect(toast.success).toHaveBeenCalledWith(
       "Plan change scheduled for renewal.",
     );
+  });
+
+  it("shows the refusal sentence, not the Convex payload, when a plan change is refused", async () => {
+    // Convex sets `.message` to the stringified payload and puts the real
+    // object on `.data`, so reading `.message` toasts JSON with the code in it.
+    const refusal = new ConvexError({
+      code: "billing_plan_change_requires_support",
+      message:
+        "Moving between a per-seat plan and a flat plan is handled by support. Contact us and we will switch you over.",
+      currentCatalogPlanId: "team_v1",
+      requestedCatalogPlanId: "pro",
+    });
+    const startPlanChange = vi.fn().mockRejectedValue(refusal);
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture(),
+        startPlanChange,
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    fireEvent.click(
+      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+    );
+    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        errorToastMessage(
+          "Moving between a per-seat plan and a flat plan is handled by support. Contact us and we will switch you over.",
+        ),
+        { duration: 8000 },
+      ),
+    );
+    const toasted = vi
+      .mocked(toast.error)
+      .mock.calls.map(
+        ([node]) => (node as { props?: { text?: string } })?.props?.text ?? "",
+      )
+      .join(" ");
+    expect(toasted).not.toContain("billing_plan_change_requires_support");
   });
 
   it("sends a billing deep link to /upgrade instead of checking out", async () => {
