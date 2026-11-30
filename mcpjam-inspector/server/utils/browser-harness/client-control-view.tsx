@@ -9,6 +9,39 @@ import type {
   RunClientIntent,
 } from "@/shared/run-client-control";
 
+function withoutUnansweredDefaults(
+  schema: unknown,
+  answeredFields: string[],
+): unknown {
+  if (
+    !schema ||
+    typeof schema !== "object" ||
+    !("properties" in schema) ||
+    !schema.properties ||
+    typeof schema.properties !== "object"
+  ) {
+    return schema;
+  }
+  const answered = new Set(answeredFields);
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(schema.properties).map(([name, field]) => {
+        if (
+          answered.has(name) ||
+          !field ||
+          typeof field !== "object" ||
+          !("default" in field)
+        ) {
+          return [name, field];
+        }
+        const { default: _default, ...rest } = field;
+        return [name, rest];
+      }),
+    ),
+  };
+}
+
 function mountRunClientControls(): RunClientControlView {
   const container = document.createElement("section");
   container.setAttribute("aria-label", "Pending client action");
@@ -19,16 +52,46 @@ function mountRunClientControls(): RunClientControlView {
   let shown: RunClientControl | undefined;
 
   return {
-    show(control) {
+    show(control, replay) {
       intent = null;
       shown = control;
+      const emptySelections =
+        control.kind === "question" && replay
+          ? parseElicitationSchema(control.request.requestedSchema)
+              .filter(
+                (field) =>
+                  field.kind === "multi-enum" &&
+                  replay.emptySelections.includes(field.name),
+              )
+              .map((field) => [field.name, []] as const)
+          : [];
       flushSync(() =>
         root.render(
           control.kind === "question" ? (
             <ElicitationRequestDialog
               key={control.request.rendezvousId}
-              request={control.request}
+              request={
+                replay
+                  ? {
+                      ...control.request,
+                      requestedSchema: withoutUnansweredDefaults(
+                        control.request.requestedSchema,
+                        replay.answeredFields,
+                      ),
+                    }
+                  : control.request
+              }
               onRespond={(answer) => {
+                if (answer.action === "accept" && emptySelections.length > 0) {
+                  // The form leaves a fully unchecked selection out of its payload.
+                  answer = {
+                    ...answer,
+                    content: {
+                      ...Object.fromEntries(emptySelections),
+                      ...answer.content,
+                    },
+                  };
+                }
                 intent ??= { kind: "question", answer };
               }}
             />
