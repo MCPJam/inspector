@@ -14,7 +14,7 @@ import {
   type PluginContextSnapshot,
 } from "../../shared/plugin-model-context.js";
 import { createHash } from "node:crypto";
-import { cspSourceMatchesUrl, injectCspMeta, pushBoundedDiagnostic } from "./browser-harness/view-policy";
+import { cspSourceMatchesUrl, injectCspMeta, pushBoundedDiagnostic, retainedAppHostPolicy } from "./browser-harness/view-policy";
 import {
   parseSnapshotElements, SNAPSHOT_ATTRIBUTE_TIMEOUT_MS, SNAPSHOT_MAX_CHARS, type WidgetSnapshot,
 } from "./browser-harness/widget-snapshot";
@@ -23,7 +23,7 @@ export {
   MAX_DIAGNOSTIC_ENTRIES, MAX_DIAGNOSTIC_ENTRY_CHARS,
 } from "./browser-harness/view-policy";
 export { parseSnapshotElements, type SnapshotElement, type WidgetSnapshot } from "./browser-harness/widget-snapshot";
-import type { HarnessPresentation, RunWorkspaceIntent } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppTab, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 /**
  * mcp-app-browser-harness.ts — headless-Chromium host harness for MCP App evals.
  *
@@ -201,7 +201,8 @@ export interface BrowserActionResult {
 
 /** Playwright frame selector for the single mounted widget iframe (host-page.ts
  *  mounts it under `#mcpjam-widget-root`). */
-const WIDGET_IFRAME_SELECTOR = "#mcpjam-widget-root iframe";
+const WIDGET_IFRAME_SELECTOR = "#mcpjam-widget-root iframe:not([hidden])";
+const MAX_RETAINED_WIDGETS = 12;
 /** Per-step Playwright action/assertion timeout. Bounds a failing locator so a
  *  bad selector fails the step instead of hanging the whole run. */
 const SCRIPTED_STEP_TIMEOUT_MS = 4_000;
@@ -381,6 +382,7 @@ const DEFAULT_HOST_CAPABILITIES = {
 interface MountedWidget {
   resourceUri?: string;
   serverId: string;
+  title: string;
   actionCount: number;
 }
 
@@ -435,6 +437,11 @@ export class McpAppBrowserHarness {
    * gate falls back to loopback + configured `allowOrigins` only.
    */
   private widgetCspSources: string[] = [];
+  private activeWidgetId: string | null = null;
+
+  private get retainsWidgets(): boolean {
+    return !!this.opts.getWorkspacePresentation?.()?.sharedWorkspace;
+  }
   private consoleErrors: string[] = [];
   private blockedRequests: string[] = [];
   private toolCallBuffer: WidgetToolCall[] = [];
@@ -497,18 +504,38 @@ export class McpAppBrowserHarness {
     return this.recordingStartedAt;
   }
 
-  /**
-   * The tool-call id of the single currently-mounted widget, or `null`.
-   *
-   * The harness keeps at most one widget mounted at a time (`renderWidget`
-   * clears any prior mount before mounting the next), so this is the single
-   * source of truth for "which widget is live". Callers (the eval runner) gate
-   * Computer Use on this instead of tracking their own active-widget id, which
-   * could drift across prompt turns or after a `finish_widget` dismiss.
-   */
+  /** The active App's tool-call id, even when other Apps remain mounted. */
   getMountedWidgetId(): string | null {
-    const first = this.mounted.keys().next();
-    return first.done ? null : first.value;
+    return this.activeWidgetId;
+  }
+
+  isWidgetMounted(id: string): boolean {
+    return this.mounted.has(id);
+  }
+
+  private async selectMountedWidget(id: string): Promise<void> {
+    if (!this.page || this.activeWidgetId === id) return;
+    const selected = await this.page.evaluate((widgetId) =>
+      (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+        .__mcpjamHarness.selectWidget(widgetId), id);
+    if (!selected || !this.mounted.has(id)) throw new Error("The selected App is no longer mounted.");
+    this.activeWidgetId = id;
+    await this.updateAppTabs();
+  }
+
+  private async updateAppTabs(): Promise<void> {
+    if (!this.retainsWidgets || !this.page) return;
+    const catalog = this.opts.getWorkspacePresentation?.().appCatalog?.servers;
+    const titles = new Map<string, number>();
+    for (const { title } of this.mounted.values()) titles.set(title, (titles.get(title) ?? 0) + 1);
+    const tabs: RunAppTab[] = [...this.mounted].map(([id, { title, serverId }]) => ({
+      id, title, serverId, kind: "app", loading: false, failed: false,
+      serverName: catalog?.find((server) => server.serverId === serverId)?.name ?? serverId,
+      ambiguous: (titles.get(title) ?? 0) > 1,
+    }));
+    await this.page.evaluate(({ tabs, activeId }) =>
+      (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+        .__mcpjamHarness.setAppTabs(tabs, activeId), { tabs, activeId: this.activeWidgetId });
   }
 
   /* ---- launch ---- */
@@ -667,7 +694,10 @@ export class McpAppBrowserHarness {
         if (
           isLoopback ||
           allowOrigins.has(parsed.origin) ||
-          this.widgetCspSources.some((s) => cspSourceMatchesUrl(s, parsed))
+          (this.retainsWidgets
+            ? this.viewDocument.widgetEgress(route.request().frame())
+            : this.widgetCspSources
+          ).some((source) => cspSourceMatchesUrl(source, parsed))
         ) {
           return route.continue();
         }
@@ -694,6 +724,26 @@ export class McpAppBrowserHarness {
     this.context.on("page", (p) => {
       if (p !== mainPage) void p.close().catch(() => {});
     });
+
+    if (this.retainsWidgets) await this.page.exposeBinding(
+      "__mcpjamAppTab",
+      async (source, payload: { workspaceId?: unknown; action?: unknown; id?: unknown }) => {
+        if (!this.isHostBindingSource(source) || this.closing) return;
+        const workspace = this.opts.getWorkspacePresentation?.().sharedWorkspace;
+        const { action, id } = payload ?? {};
+        if (!workspace || payload.workspaceId !== workspace.id || typeof id !== "string" ||
+            (action !== "select" && action !== "close")) return;
+        const transition = this.renderTail.then(async () => {
+          if (this.closing || !this.mounted.has(id)) return;
+          if (action === "close") await this.unmount(id);
+          else await this.selectMountedWidget(id);
+        });
+        this.renderTail = transition.catch((error) => {
+          logger.debug("App tab is unavailable", { errorName: error instanceof Error ? error.name : typeof error });
+        });
+        await this.renderTail;
+      },
+    );
 
     if (this.opts.onWorkspaceIntent) {
       await this.page.exposeBinding(
@@ -727,7 +777,7 @@ export class McpAppBrowserHarness {
         // Fail closed: a tools/call from a widget that isn't (or is no longer)
         // mounted Node-side has no server to route to. Dispatching with an empty
         // serverId would misroute to whatever resolves "" — refuse instead.
-        if (!widget || this.closing) {
+        if (!widget || this.closing || payload.widgetId !== this.activeWidgetId) {
           return { error: "widget not mounted" };
         }
         const capabilities =
@@ -737,7 +787,7 @@ export class McpAppBrowserHarness {
         }
         // Metadata admission is in flight too; action draining must await it.
         this.pendingRpcCount += 1;
-        const ownedBuffer = this.opts.enableViewTools ? this.toolCallBuffer : undefined;
+        const ownedBuffer = this.opts.enableViewTools || this.retainsWidgets ? this.toolCallBuffer : undefined;
         try {
           const serverId = widget.serverId;
           let visibility: Array<"model" | "app"> | undefined;
@@ -749,7 +799,7 @@ export class McpAppBrowserHarness {
             });
             return { error: "Tool declaration could not be verified" };
           }
-          if (this.closing || this.mounted.get(payload.widgetId) !== widget) {
+          if (this.closing || payload.widgetId !== this.activeWidgetId || this.mounted.get(payload.widgetId) !== widget) {
             return { error: "widget not mounted" };
           }
           if (!(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).serverTools) {
@@ -885,7 +935,7 @@ export class McpAppBrowserHarness {
       async (source, payload: { widgetId: string; text: string }) => {
         if (!this.isHostBindingSource(source)) return;
         // Fail closed: ignore messages from a widget that isn't mounted.
-        if (!this.mounted.has(payload.widgetId) || this.closing ||
+        if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing ||
             !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
@@ -893,7 +943,8 @@ export class McpAppBrowserHarness {
       },
     );
 
-    await this.viewDocument.load(this.page, buildSandboxProxyWidgetCsp(), [
+    const basePolicy = buildSandboxProxyWidgetCsp();
+    await this.viewDocument.load(this.page, this.retainsWidgets ? retainedAppHostPolicy(basePolicy) : basePolicy, [
       ...(this.opts.enableViewTools ? [WEBMCP_RELAY_SOURCE] : []),
       HARNESS_PAGE_BUNDLE,
     ]);
@@ -930,6 +981,7 @@ export class McpAppBrowserHarness {
       const replay = this.renderTail.then(async () => {
         const { followUps: _followUps, ...observed } = await existing.result;
         if (!this.page || !this.mounted.has(input.toolCallId)) return observed;
+        await this.selectMountedWidget(input.toolCallId);
         const presentation = this.opts.getWorkspacePresentation?.();
         if (presentation)
           await this.page.evaluate(
@@ -1004,6 +1056,10 @@ export class McpAppBrowserHarness {
       };
     }
 
+    const retain = this.retainsWidgets;
+    if (retain && this.mounted.size >= MAX_RETAINED_WIDGETS) {
+      return { ...base, status: "mount_failed", elapsedMs: Date.now() - started, consoleErrors: ["Close an App before opening another one."] };
+    }
     // Capture the empty-host baseline once, before the first widget ever mounts
     // — nothing is on the page yet, so this is a clean "nothing painted" frame
     // for the paint check to diff against. Host background + viewport are
@@ -1023,12 +1079,16 @@ export class McpAppBrowserHarness {
     // widget, so drop stale Node mount entries too. Otherwise after two
     // keepMounted renders, executeAction(oldToolCallId) would pass the mount
     // check and drive the CURRENT page instead of the (gone) old widget.
-    for (const id of this.mounted.keys()) this.workspaceRecorder.close(id);
-    this.mounted.clear();
+    if (!retain) {
+      for (const id of this.mounted.keys()) this.workspaceRecorder.close(id);
+      this.mounted.clear();
+    }
     this.workspaceRecorder.open(input.toolCallId);
+    this.activeWidgetId = input.toolCallId;
     this.mounted.set(input.toolCallId, {
       resourceUri: input.resourceUri,
       serverId: input.serverId,
+      title: input.toolName,
       actionCount: 0,
     });
     // Arm the network route's COARSE egress backstop with this widget's
@@ -1037,7 +1097,7 @@ export class McpAppBrowserHarness {
     // in-iframe CSP below does the directive-precise enforcement (connect vs
     // resource vs frame). Set before mount so first subresource fetches are
     // judged against the widget's own policy, not aborted into a blank paint.
-    this.widgetCspSources = [
+    const allowedSources = [
       ...(input.cspMeta?.connect_domains ?? []),
       ...(input.cspMeta?.resource_domains ?? []),
       ...(input.cspMeta?.frame_domains ?? []),
@@ -1055,11 +1115,17 @@ export class McpAppBrowserHarness {
     // `resource_domains` origin; an undeclared widget gets the SEP restrictive
     // default (`default-src 'none'`) instead of running open.
     const cspContent = buildSandboxProxyWidgetCsp(input.cspMeta);
-    await this.viewDocument.load(page, cspContent, [
-      ...(this.opts.enableViewTools ? [WEBMCP_RELAY_SOURCE] : []),
-      HARNESS_PAGE_BUNDLE,
-    ]);
     const policedHtml = injectCspMeta(input.html, cspContent, this.opts.enableViewTools ? `<script>${WEBMCP_VIEW_POLYFILL_JS}</script>` : "");
+    let viewUrl: string | undefined;
+    if (retain) {
+      viewUrl = this.viewDocument.mountWidget(input.toolCallId, policedHtml, cspContent, allowedSources);
+    } else {
+      this.widgetCspSources = allowedSources;
+      await this.viewDocument.load(page, cspContent, [
+        ...(this.opts.enableViewTools ? [WEBMCP_RELAY_SOURCE] : []),
+        HARNESS_PAGE_BUNDLE,
+      ]);
+    }
 
     let pageResult: HarnessPageRenderResult;
     try {
@@ -1071,7 +1137,8 @@ export class McpAppBrowserHarness {
         {
           widgetId: input.toolCallId,
           enableViewTools: this.opts.enableViewTools,
-          html: policedHtml,
+          html: viewUrl ? "" : policedHtml,
+          viewUrl,
           presentation: this.opts.getWorkspacePresentation?.(),
           hostCapabilities:
             this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES,
@@ -1130,7 +1197,14 @@ export class McpAppBrowserHarness {
     let blank = pageResult.blank;
     let paintedFrame: Buffer | null = null;
     if (pageResult.bridgeInitialized) {
+      await this.updateAppTabs();
       ({ blank, frame: paintedFrame } = await this.waitForWidgetPaint());
+    }
+    if (retain && pageResult.bridgeInitialized) {
+      blank = await this.widgetFrame().locator("body").evaluate<boolean, undefined>(
+        "body => !body.innerText.trim() && ![...body.querySelectorAll('*:not(script):not(style)')].some(el => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1; })",
+        undefined, { timeout: this.budgets.renderTimeoutMs },
+      ).catch(() => true);
     }
 
     let screenshotBase64: string | undefined;
@@ -1269,7 +1343,8 @@ export class McpAppBrowserHarness {
     toolCallId: string;
     action: BrowserActionSpec;
   }): Promise<BrowserActionResult> {
-    return this.viewTools.runAction(input.toolCallId, () => this.executeActionSerial(input))
+    return this.viewTools.runAction(input.toolCallId, () => this.executeActionSerial(input), undefined,
+      this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
       .then((result) => this.withWorkspaceRecording(result));
   }
 
@@ -1398,7 +1473,8 @@ export class McpAppBrowserHarness {
     step: ScriptedStep;
     priorWidgetToolCalls?: WidgetToolCall[];
   }): Promise<ScriptedStepResult> {
-    return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input))
+    return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input), undefined,
+      this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
       .then((result) => this.withWorkspaceRecording(result));
   }
 
@@ -1736,6 +1812,7 @@ export class McpAppBrowserHarness {
         note: "no_rendered_widget",
       };
     }
+    if (toolCallId) await this.selectMountedWidget(toolCallId);
     const frame = this.widgetFrame();
     let tree = "";
     let truncated = false;
@@ -1850,7 +1927,7 @@ export class McpAppBrowserHarness {
   /** Tear the widget down IN THE PAGE (close its host bridge + remove its
    *  iframe) and drop the Node-side mount entry. Best-effort. */
   private async unmount(toolCallId: string): Promise<void> {
-    if (this.opts.enableViewTools && this.mounted.has(toolCallId)) this.viewTools.invalidate();
+    if (this.opts.enableViewTools && this.activeWidgetId === toolCallId) this.viewTools.invalidate();
     if (this.page) {
       await this.page
         .evaluate(
@@ -1864,6 +1941,17 @@ export class McpAppBrowserHarness {
     }
     this.workspaceRecorder.close(toolCallId);
     this.mounted.delete(toolCallId);
+    this.modelContexts.delete(toolCallId);
+    this.viewDocument.closeWidget(toolCallId);
+    if (this.activeWidgetId === toolCallId) {
+      this.activeWidgetId = null;
+      const previous = [...this.mounted.keys()].at(-1);
+      if (previous && !this.closing) {
+        await this.selectMountedWidget(previous);
+        return;
+      }
+    }
+    if (!this.closing) await this.updateAppTabs();
     // Only drop network allowances once NO widget remains mounted. Clearing
     // them whenever unmount runs — even for a stale tool-call id that was never
     // (or is no longer) the live mount — would strip the CURRENT widget's
@@ -1953,6 +2041,7 @@ export class McpAppBrowserHarness {
     // Disposal is terminal; queued renders cannot resurrect the browser.
     this.blankReference = null;
     this.mounted.clear();
+    this.activeWidgetId = null;
     this.widgetCspSources = [];
   }
 }
@@ -1972,8 +2061,10 @@ interface HarnessPageRenderResult {
 // cast inside `page.evaluate` callbacks — those run in the browser, where
 // `globalThis === window`, but are typechecked here in the Node context.
 interface HarnessPageApi {
+  setAppTabs: (tabs: readonly RunAppTab[], activeId: string | null) => void;
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
+  selectWidget: (widgetId: string) => boolean;
   isBlank: (widgetId: string) => boolean;
   updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
 }

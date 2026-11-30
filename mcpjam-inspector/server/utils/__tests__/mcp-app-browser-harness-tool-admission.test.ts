@@ -49,7 +49,8 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
     toolName: "show",
     html: "",
   });
-  harness["mounted"].set("view", { serverId: "saved", actionCount: 0 });
+  harness["mounted"].set("view", { serverId: "saved", title: "Show", actionCount: 0 });
+  harness["activeWidgetId"] = "view";
   const call = bindings.get("__mcpjamHostRpc")!;
   const source = { page: page as Page, frame, context: context as BrowserContext };
   return {
@@ -119,7 +120,7 @@ describe("headless App server-tool admission", () => {
     const f = await fixture({ resolveToolVisibility: () => pending });
     const request = f.invoke();
     expect(f.harness["pendingRpcCount"]).toBe(1);
-    f.harness["mounted"].set("view", { serverId: "other", actionCount: 0 });
+    f.harness["mounted"].set("view", { serverId: "other", title: "Show", actionCount: 0 });
     release(["app"]);
     expect(await request).toHaveProperty("error");
     expect(f.harness["pendingRpcCount"]).toBe(0);

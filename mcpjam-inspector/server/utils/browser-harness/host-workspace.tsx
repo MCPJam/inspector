@@ -9,6 +9,8 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
+import { AppTabButton } from "@/components/client-workspace/ClientPanelMenu";
+import type { RailAppTab } from "@/components/host-workspace/use-extension-rail";
 import { runAppRailViews } from "@/components/client-workspace/run-app-rail-views";
 import { RunHostWorkspace } from "@/components/plugin-workspace/unattended/RunHostWorkspace";
 import "./host-workspace.css";
@@ -21,14 +23,17 @@ const harnessCatalog = {
   catalog: bundledHostCompatCatalog(),
 } as const;
 
-/** Existing bridge owns the only live iframe. Updating text never remounts its panel. */
+/** The bridge owns the App iframes. Updating text never remounts their panel. */
 export function mountHarnessWorkspace(
   container: HTMLElement,
   onWorkspaceIntent: (intent: RunWorkspaceIntent) => Promise<void>,
+  onAppTab: (action: "select" | "close", id: string) => Promise<void>,
 ) {
   let panel: HTMLDivElement | null = null;
   let appOpen = true;
   let appMounted = false;
+  let appTabs: readonly RailAppTab[] = [];
+  let activeAppId: string | null = null;
   let currentPresentation: HarnessPresentation = {};
   const root = createRoot(container);
   function update(
@@ -112,6 +117,19 @@ export function mountHarnessWorkspace(
       <div className="run-app-panel">
         <div className="run-app-heading" data-app-host-chrome>
           <button type="button" onClick={closeApp}>Back to chat</button>
+          {presentation.sharedWorkspace && appTabs.length > 0 && (
+            <div role="tablist" aria-label="Open Apps" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+              {appTabs.map((tab) => (
+                <AppTabButton
+                  key={tab.id}
+                  tab={tab}
+                  isActive={tab.id === activeAppId}
+                  onSelect={() => { void onAppTab("select", tab.id); }}
+                  onClose={() => { void onAppTab("close", tab.id); }}
+                />
+              ))}
+            </div>
+          )}
         </div>
         <div
           className="run-app-content"
@@ -172,5 +190,12 @@ export function mountHarnessWorkspace(
     },
     update,
     openApp,
+    setAppTabs(tabs: readonly RailAppTab[], activeId: string | null) {
+      appTabs = tabs;
+      activeAppId = activeId;
+      appMounted = tabs.length > 0;
+      if (!appMounted) appOpen = false;
+      update();
+    },
   };
 }

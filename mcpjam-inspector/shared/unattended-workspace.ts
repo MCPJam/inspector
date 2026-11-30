@@ -17,6 +17,18 @@ export interface RunAppCatalog {
 
 export type RunWorkspaceIntent = { kind: "retry-discovery"; serverId: string };
 
+/** The mounted App tab fields the trusted run page receives from its host. */
+export type RunAppTab = {
+  id: string;
+  title: string;
+  serverId: string;
+  serverName: string;
+  kind: "app";
+  loading: boolean;
+  failed: boolean;
+  ambiguous: boolean;
+};
+
 /** Host presentation only. These values never authorize execution or affect a bridge. */
 export interface HarnessPresentation {
   theme?: "light" | "dark";
