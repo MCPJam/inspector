@@ -23,13 +23,13 @@ export function UpgradeSuccess(props: {
       <div className="relative grid size-14 place-items-center">
         <span
           aria-hidden
-          className="absolute inset-0 rounded-full bg-success/20 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-150 motion-safe:duration-700"
+          className="absolute inset-0 rounded-full bg-success/20 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-150 motion-safe:duration-1000 motion-safe:fill-mode-both motion-safe:delay-700"
         />
-        <span className="relative grid size-11 place-items-center rounded-full bg-success text-success-foreground motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-500">
+        <span className="relative grid size-11 place-items-center rounded-full bg-success text-success-foreground motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-700 motion-safe:fill-mode-both motion-safe:delay-700">
           <Check className="size-6" strokeWidth={3} aria-hidden />
         </span>
       </div>
-      <div className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-700 motion-safe:fill-mode-both motion-safe:delay-300">
+      <div className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-900 motion-safe:fill-mode-both motion-safe:delay-1000">
         <h2 className="text-2xl font-semibold tracking-tight">
           Welcome to {props.planName}
         </h2>
@@ -37,7 +37,7 @@ export function UpgradeSuccess(props: {
           Your plan is active, and everything below is ready to use now.
         </p>
       </div>
-      <div className="rounded-lg border bg-card text-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:delay-500 motion-safe:duration-700 motion-safe:fill-mode-both">
+      <div className="rounded-lg border bg-card text-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:delay-1300 motion-safe:duration-900 motion-safe:fill-mode-both">
         {props.items.length > 0 ? (
           <ul className="grid gap-2 p-4">
             {props.items.map((item) => (
@@ -74,7 +74,7 @@ export function UpgradeSuccess(props: {
           </dl>
         ) : null}
       </div>
-      <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-700 motion-safe:fill-mode-both motion-safe:delay-700">
+      <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-900 motion-safe:fill-mode-both motion-safe:delay-1600">
         <Button size="lg" onClick={props.onContinue}>
           Go to MCPJam
         </Button>
