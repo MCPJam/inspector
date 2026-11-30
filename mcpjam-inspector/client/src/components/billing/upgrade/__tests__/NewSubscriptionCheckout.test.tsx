@@ -58,6 +58,7 @@ function renderCheckout(
     track: vi.fn(),
     onTotals: vi.fn(),
     onPaid: vi.fn(),
+    onBusyChange: vi.fn(),
     ...overrides,
   };
   return { props, ...render(<NewSubscriptionCheckout {...props} />) };

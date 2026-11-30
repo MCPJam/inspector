@@ -94,7 +94,7 @@ export function ProcessingLabel() {
 }
 
 /** After a redirect-based payment, until the org reads the new plan. */
-export function ProcessingPayment() {
+export function ProcessingPayment(props: { action: React.ReactNode }) {
   return (
     <section className="space-y-3" data-testid="upgrade-processing">
       <Button className="w-full" size="lg" disabled>
@@ -104,6 +104,7 @@ export function ProcessingPayment() {
         This usually takes a few seconds. Bank payments can take a few days;
         we'll email you when your plan changes.
       </p>
+      {props.action}
     </section>
   );
 }

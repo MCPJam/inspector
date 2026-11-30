@@ -299,7 +299,7 @@ export function UpgradePage() {
       </UpgradeSuccess>
     );
   } else if (ticket && !paidHere) {
-    payment = <ProcessingPayment />;
+    payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
       <Notice
@@ -369,6 +369,7 @@ export function UpgradePage() {
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
+        onBusyChange={setPaying}
         onPaid={() => setPaidHere(true)}
       />
     );
