@@ -346,7 +346,7 @@ def evaluate_tool_calls(
     options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.evaluateToolCalls`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_evaluate_tool_calls(expected, actual, options)).result()
+    return default_driver_sync().block_on(_async_evaluate_tool_calls(expected, actual, options))
 
 
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
@@ -372,7 +372,7 @@ def resolve_match_options(
     run_override: EvalMatchOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.resolveMatchOptions`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_resolve_match_options(suite, test_case, run_override)).result()
+    return default_driver_sync().block_on(_async_resolve_match_options(suite, test_case, run_override))
 
 
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
