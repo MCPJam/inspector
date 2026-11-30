@@ -7,6 +7,7 @@ import {
   resolveSurfaceActingUser,
   SlackBackendUnavailable,
 } from "../services/slack-backend.js";
+import { useBotLinkExchange } from "./bot-link-exchange.js";
 import {
   composeAllowedPaths,
   SURFACE_ALLOWED_PATH_DELTAS,
@@ -87,30 +88,39 @@ export async function handleSurfaceServiceAuth(
       },
       401
     );
+  const unavailable = () =>
+    c.json(
+      {
+        code: ErrorCode.SERVER_UNREACHABLE,
+        message: "Could not verify the surface account right now.",
+      },
+      503,
+    );
+  const unlinked = () =>
+    c.json(
+      {
+        code: ErrorCode.UNAUTHORIZED,
+        message: "This surface account is not linked to MCPJam.",
+      },
+      401,
+    );
   let link: Awaited<ReturnType<typeof resolveSurfaceActingUser>>;
   try {
     link = await resolveSurfaceActingUser(surfaceKind, tenantId, actorId, {
       surfaceServiceToken: token,
     });
   } catch (error) {
-    if (error instanceof SlackBackendUnavailable)
-      return c.json(
-        {
-          code: ErrorCode.SERVER_UNREACHABLE,
-          message: "Could not verify the surface account right now.",
-        },
-        503
-      );
+    if (error instanceof SlackBackendUnavailable) return unavailable();
     throw error;
   }
-  if (!link)
-    return c.json(
-      {
-        code: ErrorCode.UNAUTHORIZED,
-        message: "This surface account is not linked to MCPJam.",
-      },
-      401
-    );
+  if (!link) return unlinked();
+  const refused = await useBotLinkExchange(c, {
+    credential: token,
+    botUser: { tenant: tenantId, user: actorId },
+    link,
+    answers: { unlinked, unavailable },
+  });
+  if (refused) return refused;
   c.set("authMethod", `${surfaceKind}_service`);
   c.set("workosUserId", link.workosUserId);
   c.set("mcpjamUserId", link.userId);

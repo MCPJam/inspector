@@ -114,6 +114,27 @@ describe("buildConvexAuthHeaders — an exchanged API key (MCPJAM_TOKEN_EXCHANGE
     });
   });
 
+  it("sends an exchanged agent token the same way (auth.md agents)", () => {
+    const caller = callerContextFromHono(
+      fakeContext({
+        authMethod: "workos_agent",
+        workosUserId: "workos|approver",
+        mcpjamOrganizationId: "org_42",
+        exchangedConvexBearer: {
+          token: "exchanged-agent-jwt",
+          expiresAt: Date.now() + 300_000,
+        },
+      }),
+    );
+    const headers = buildConvexAuthHeaders(caller, "eyJ.agent.token");
+    expect(headers["Authorization"]).toBe("Bearer exchanged-agent-jwt");
+    expect(headers["x-mcpjam-acting-as"]).toBeUndefined();
+    expect(JSON.stringify(headers)).not.toContain("eyJ.agent.token");
+    expect(orgBoundActingAs(caller)).toMatchObject({
+      exchangedBearer: "exchanged-agent-jwt",
+    });
+  });
+
   it("keeps acting-as for a caller synthesized without one (harness routes)", () => {
     const headers = buildConvexAuthHeaders(
       {

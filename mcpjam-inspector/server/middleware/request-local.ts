@@ -29,7 +29,7 @@ export interface RequestLocalMap {
   turnAuthorizationBearer: () => Promise<string>;
   workosApiKeyValidation: unknown;
   /**
-   * The backend-issued token an `sk_` key was exchanged for
+   * The backend-issued token the caller's credential was exchanged for
    * (`MCPJAM_TOKEN_EXCHANGE`). Present, it is this request's Convex bearer and
    * replaces acting-as; absent, the old path runs.
    */

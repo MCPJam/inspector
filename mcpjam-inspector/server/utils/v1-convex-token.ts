@@ -249,7 +249,7 @@ export async function getConvexBearerForRequest(c: Context): Promise<string> {
   if (!usesDelegatedToken(c)) {
     return assertBearerToken(c);
   }
-  // An `sk_` key the backend exchanged (`MCPJAM_TOKEN_EXCHANGE`): its token,
+  // A credential the backend exchanged (`MCPJAM_TOKEN_EXCHANGE`): its token,
   // not one minted with acting-as, while it has life left. A request kept
   // past that (a durable continuation) mints as it would with the switch off.
   const exchanged = getRequestLocal(c, "exchangedConvexBearer");
