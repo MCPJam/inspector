@@ -319,6 +319,28 @@ describe("EventsTab (local)", () => {
     });
   });
 
+  it("drops the previous server's capability details once no server is selected", async () => {
+    mockLoadEventsCatalog.mockResolvedValue(
+      catalog([], {
+        support: {
+          handshakeObserved: true,
+          declared: false,
+          listChanged: false,
+          source: "initialize",
+        },
+      }),
+    );
+    const { rerender } = renderTab();
+    expect(await screen.findByText("Capability details")).toBeInTheDocument();
+
+    rerender(<EventsTab />);
+
+    expect(
+      screen.getByText("Choose an MCP server to get started."),
+    ).toBeVisible();
+    expect(screen.queryByText("Capability details")).not.toBeInTheDocument();
+  });
+
   it("lists event types without selecting one", async () => {
     mockLoadEventsCatalog.mockResolvedValue(
       catalog([

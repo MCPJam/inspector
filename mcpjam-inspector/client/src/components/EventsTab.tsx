@@ -570,7 +570,11 @@ export function EventsTab({
 
   // ── render ──────────────────────────────────────────────────────────────
   const unsupportedCatalog =
-    connected && catalogState === "ready" && catalog && !catalog.support.declared
+    hasServer &&
+    connected &&
+    catalogState === "ready" &&
+    catalog &&
+    !catalog.support.declared
       ? catalog
       : undefined;
   if (!hasServer || unsupportedCatalog) {
