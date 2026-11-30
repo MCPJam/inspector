@@ -137,11 +137,11 @@ function withAccessToken(
   delete server.clientId;
   delete server.clientSecret;
   const headers = new Headers(server.requestInit?.headers);
-  headers.delete("authorization");
-  server.requestInit = {
-    ...server.requestInit,
-    headers: Object.fromEntries(headers),
-  };
+  const customHeaders: Record<string, string> = {};
+  headers.forEach((value, name) => {
+    if (name !== "authorization") customHeaders[name] = value;
+  });
+  server.requestInit = { ...server.requestInit, headers: customHeaders };
   return { ...config, server };
 }
 
