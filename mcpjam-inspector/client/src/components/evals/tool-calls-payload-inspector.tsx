@@ -123,9 +123,9 @@ export function ToolCallsPayloadInspector({
 
   const executionSummary = calls.some((call) => call.failed)
     ? "Execution failed"
-    : calls.every((call) => call.hasResult)
+    : calls.every((call) => call.fullRecord)
       ? "Execution succeeded"
-      : calls.some((call) => call.hasCall && isLoading && !call.hasResult)
+      : calls.some((call) => call.hasCall && isLoading && !call.fullRecord)
         ? "Execution running"
         : "Execution status unavailable";
   const argumentSummary =
@@ -179,7 +179,7 @@ export function ToolCallsPayloadInspector({
       {calls.map((call) => {
         const execution = call.failed
           ? "Execution failed"
-          : call.hasResult
+          : call.fullRecord
             ? "Execution succeeded"
             : call.hasCall && isLoading
               ? "Execution running"

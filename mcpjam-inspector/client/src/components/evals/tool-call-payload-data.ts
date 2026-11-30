@@ -19,7 +19,6 @@ export type ToolCallPayloadItem = {
   hasExpectation: boolean;
   expectation: unknown;
   failed: boolean;
-  hasResult: boolean;
   hasOutput: boolean;
   output: unknown;
   fullRecord?: unknown;
@@ -182,7 +181,6 @@ export function resolveToolCallPayloads({
       hasExpectation: Boolean(expectedCall),
       expectation: expectedCall?.arguments,
       failed: actualCall?.failed === true || isFailedResult(traceResult),
-      hasResult: Boolean(traceResult),
       hasOutput: recorded.hasOutput,
       output: recorded.value,
       fullRecord: recorded.fullRecord,
