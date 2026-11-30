@@ -1,4 +1,6 @@
 import type { ClaimRefusalDetails } from "@/shared/server-connection-claim-refusal";
+import { Button } from "@mcpjam/design-system/button";
+import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { Shell } from "./HandoffShell";
 
 /**
@@ -28,38 +30,54 @@ export function ClaimRefusal({
   if (refusal.reason === "sign-in-required") {
     return (
       <Shell>
-        <div className="space-y-2">
-          <h1 className="text-lg font-semibold">
+        <div className="flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground">
+          <LockKeyhole className="size-5" aria-hidden="true" />
+        </div>
+        <div className="space-y-3">
+          <h1 className="text-2xl font-semibold tracking-tight">
             Sign in to finish connecting
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="break-words text-sm text-muted-foreground">
             {owner
               ? `This connection request was created by ${owner}. Sign in to that account to continue.`
               : "This connection request was created by an MCPJam account. Sign in to continue."}
           </p>
-          <p className="text-sm text-muted-foreground">
-            This link is still valid — nothing has been used up.
-          </p>
         </div>
-        <button
+        <div className="flex gap-3 rounded-lg border bg-muted/50 p-4 text-sm">
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="font-medium">Signing in does not grant server access.</p>
+            <p className="text-muted-foreground">
+              You’ll review the connection after signing in.
+            </p>
+          </div>
+        </div>
+        <Button
           type="button"
+          variant="contrast"
           disabled={busy}
-          className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
+          className="w-full"
           onClick={onSignIn}
         >
-          {busy ? "Opening sign-in…" : "Sign in"}
-        </button>
+          {busy ? "Opening sign-in…" : "Sign in to MCPJam"}
+        </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          Your connection link is still valid.
+        </p>
       </Shell>
     );
   }
 
   return (
     <Shell>
-      <div className="space-y-2">
-        <h1 className="text-lg font-semibold">
+      <div className="space-y-3">
+        <h1 className="text-2xl font-semibold tracking-tight">
           This link belongs to a different account
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="break-words text-sm text-muted-foreground">
           {signedInAs ? (
             <>
               You are signed in as{" "}
@@ -78,21 +96,22 @@ export function ClaimRefusal({
             settles it. */}
         <p className="text-sm text-muted-foreground">
           If you started this from the MCPJam CLI, that is the account it is
-          logged into — <code className="font-mono text-xs">mcpjam whoami</code>{" "}
+          logged into. <code className="font-mono text-xs">mcpjam whoami</code>{" "}
           will confirm which.
         </p>
         <p className="text-sm text-muted-foreground">
           This link is still valid. Switch accounts and open it again.
         </p>
       </div>
-      <button
+      <Button
         type="button"
+        variant="contrast"
         disabled={busy}
-        className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
+        className="w-full"
         onClick={onSwitchAccount}
       >
         {busy ? "Signing out…" : "Switch account"}
-      </button>
+      </Button>
     </Shell>
   );
 }

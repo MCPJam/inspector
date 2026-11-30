@@ -22,6 +22,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@mcpjam/design-system/button";
+import { ArrowUpRight, ChevronRight, Folder, LockKeyhole } from "lucide-react";
 import {
   callbackMatchesPending,
   clearPendingAuthorization,
@@ -54,6 +56,7 @@ import {
 } from "@/shared/server-connection-claim-refusal";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { ClaimRefusal } from "./ClaimRefusal";
+import { ConnectionIdentity } from "./ConnectionIdentity";
 import {
   bestEffortAccessToken,
   call,
@@ -82,6 +85,9 @@ export function ServerConnectionHandoff() {
   const [usedLink, setUsedLink] = useState(false);
   const [refusal, setRefusal] = useState<ClaimRefusalDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedProjectName, setSelectedProjectName] = useState<string | null>(
+    null,
+  );
   // A completion that failed, kept for an in-page retry. The authorization
   // answer lives in memory only (`oauth-callback-inbox.ts`), so a reload
   // cannot retry it; this button can.
@@ -521,20 +527,7 @@ export function ServerConnectionHandoff() {
 
   return (
     <Shell>
-      <div className="space-y-1">
-        <h1 className="text-lg font-semibold">
-          {state.requestedName ?? state.serverName ?? "Connect an MCP server"}
-        </h1>
-        <p className="break-all font-mono text-xs text-muted-foreground">
-          {state.displayUrl}
-        </p>
-        {state.hasQuery && (
-          <p className="text-xs text-muted-foreground">
-            This URL carries query parameters. Their values are hidden here
-            because they may themselves be a credential.
-          </p>
-        )}
-      </div>
+      <ConnectionIdentity state={state} email={user?.email ?? null} />
 
       {error && (
         <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
@@ -557,52 +550,96 @@ export function ServerConnectionHandoff() {
 
       {state.status === "awaiting_project" && (
         <div className="space-y-3">
-          <p className="text-sm">Choose where this server should live.</p>
+          <div className="space-y-1">
+            <h2 className="text-sm font-medium">MCPJam project</h2>
+            <p className="text-sm text-muted-foreground">
+              {state.projects.length
+                ? "Choose where MCPJam will save this connection."
+                : "You don’t have a project yet. Create one for this connection."}
+            </p>
+          </div>
           <ul className="space-y-2">
             {state.projects.map((project) => (
               <li key={project.id}>
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   disabled={busy}
-                  className="w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+                  className="h-auto min-h-11 w-full justify-start whitespace-normal py-3 text-left"
                   onClick={() =>
-                    void act(() =>
-                      call("/select-project", { projectId: project.id }),
-                    )
+                    void act(async () => {
+                      await call("/select-project", { projectId: project.id });
+                      setSelectedProjectName(project.name);
+                    })
                   }
                 >
-                  {project.name}
-                </button>
+                  <Folder aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-words">
+                    {project.name}
+                  </span>
+                  <ChevronRight aria-hidden="true" />
+                </Button>
               </li>
             ))}
           </ul>
-          <button
+          <Button
             type="button"
+            variant="ghost"
             disabled={busy}
-            className="text-sm underline disabled:opacity-50"
+            className="h-auto min-h-9 w-full whitespace-normal"
             onClick={() => void act(() => call("/create-project", {}))}
           >
             {state.projects.length
               ? "Create a new personal project instead"
               : "Create a personal project and continue"}
-          </button>
+          </Button>
         </div>
       )}
 
       {state.status === "awaiting_authorization" && (
-        <div className="space-y-3">
-          <p className="text-sm">
-            This server needs your permission before MCPJam can use it. You will
-            be sent to the server's own sign-in page.
+        <div className="space-y-4">
+          {selectedProjectName && (
+            <div className="flex items-start gap-2 text-sm">
+              <Folder className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
+              <p className="min-w-0 break-words">
+                Save to <span className="font-medium">{selectedProjectName}</span>
+              </p>
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">
+            MCPJam will save this connection in your selected project. Next,
+            review and approve access on the server’s own authorization page.
           </p>
-          <button
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">
+              What am I allowing?
+            </summary>
+            <p className="pt-2 text-muted-foreground">
+              Continuing opens the server’s sign-in and permission review.
+              Approve access there only if you agree. You’ll return to MCPJam
+              after authorization.
+            </p>
+          </details>
+          <Button
             type="button"
+            variant="contrast"
             disabled={busy}
-            className="w-full rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50"
+            className="h-auto min-h-10 w-full whitespace-normal break-words"
             onClick={() => void authorize()}
           >
-            {busy ? "Preparing…" : "Authorize"}
-          </button>
+            <span className="min-w-0 break-words">
+              {busy
+                ? "Preparing…"
+                : state.requestedName || state.serverName
+                  ? `Continue to ${state.requestedName ?? state.serverName}`
+                  : "Continue to authorization"}
+            </span>
+            <ArrowUpRight className="shrink-0" aria-hidden="true" />
+          </Button>
+          <p className="flex items-start justify-center gap-1.5 text-xs text-muted-foreground">
+            <LockKeyhole className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+            Access is approved on the server’s authorization page.
+          </p>
         </div>
       )}
 
@@ -632,14 +669,15 @@ export function ServerConnectionHandoff() {
       )}
 
       {!isTerminalHandoffStatus(state.status) && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           disabled={busy}
-          className="text-xs text-muted-foreground underline disabled:opacity-50"
+          className="w-full text-muted-foreground"
           onClick={() => void cancel()}
         >
           Cancel this request
-        </button>
+        </Button>
       )}
     </Shell>
   );

@@ -447,7 +447,7 @@ describe("what the page shows", () => {
     expect(
       screen.getByText("https://target.example.com/mcp?key=REDACTED"),
     ).toBeInTheDocument();
-    expect(container.textContent).toContain("query parameters");
+    expect(container.textContent).toContain("Query values are hidden");
     expect(container.textContent).not.toContain("sk-live-99");
   });
 
@@ -506,6 +506,44 @@ describe("what the page shows", () => {
     // an error for an action that worked.
     expect(calls.filter((c) => c.path === "/state")).toHaveLength(1);
   });
+});
+
+it("reviews the account and chosen project without authorizing on selection", async () => {
+  authkit.user = { email: "owner@mcpjam.com" };
+  let selected = false;
+  const calls = mockApi({
+    "/state": () =>
+      stateBody({
+        status: selected ? "awaiting_authorization" : "awaiting_project",
+        projects: selected ? [] : [{ id: "proj_1", name: "Research" }],
+      }),
+    "/select-project": () => {
+      selected = true;
+      return {};
+    },
+    "/authorize": () =>
+      new Response(JSON.stringify({ message: "Try again." }), { status: 503 }),
+  });
+  goTo("/connect/server/request/scr_1");
+  try {
+    render(<ServerConnectionHandoff />);
+    fireEvent.click(await screen.findByRole("button", { name: "Research" }));
+    const proceed = await screen.findByRole("button", {
+      name: "Continue to Target",
+    });
+    expect(screen.getByText("owner@mcpjam.com")).toBeInTheDocument();
+    expect(screen.getByText("Research")).toBeInTheDocument();
+    expect(screen.getByText(/Access is approved on the server/)).toBeInTheDocument();
+    expect(calls.some((entry) => entry.path === "/authorize")).toBe(false);
+    fireEvent.click(proceed);
+    await screen.findByText("Try again.");
+    expect(calls.filter((entry) => entry.path === "/authorize")).toHaveLength(1);
+    expect(calls.find((entry) => entry.path === "/select-project")?.body).toEqual({
+      projectId: "proj_1",
+    });
+  } finally {
+    authkit.user = null;
+  }
 });
 
 describe("polling", () => {
@@ -702,7 +740,7 @@ describe("returning from the authorization server", () => {
 
     // Declining consent leaves the request alive with attempts remaining, so
     // the page comes back offering the button rather than an error.
-    expect(await screen.findByText("Authorize")).toBeInTheDocument();
+    expect(await screen.findByText("Continue to Target")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/authorize/complete")?.body).toEqual({
       state: "st",
       code: undefined,
@@ -857,7 +895,10 @@ describe("a refused claim", () => {
     // they did not have.
     expect(screen.queryByText(/different account/i)).toBeNull();
     expect(screen.getByText(/still valid/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in to MCPJam" })).toBeTruthy();
+    expect(screen.getByText("MCPJam")).toBeInTheDocument();
+    expect(screen.getByText("Signing in does not grant server access.")).toBeInTheDocument();
+    expect(screen.queryByText("Target")).not.toBeInTheDocument();
     // The link survives, but not in the address bar: the page holds it.
     expect(window.location.pathname).toBe("/connect/server");
     expect(window.location.href).not.toContain("handoff-token-abc");
@@ -899,7 +940,7 @@ describe("a refused claim", () => {
     goTo("/connect/server/handoff-token-abc");
 
     render(<ServerConnectionHandoff />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to MCPJam" }));
 
     await waitFor(() => expect(authkit.signIn).toHaveBeenCalled());
     const state = authkit.signIn.mock.calls[0]?.[0]?.state as
@@ -928,6 +969,6 @@ describe("a refused claim", () => {
     expect(
       screen.getByText("This link cannot be used right now."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in to MCPJam" })).toBeNull();
   });
 });
