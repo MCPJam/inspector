@@ -476,7 +476,10 @@ class PromptResult(SyncObject[AsyncPromptResult]):
         prompt: str = "",
         metadata: Mapping[str, str] | None = None,
     ) -> PromptResult:
-        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests."""
+        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests.
+
+        ``metadata`` takes ``provider`` and ``model``, the keys the engine keeps;
+        any other key raises ``ValueError`` here rather than on first use."""
         return cls._wrap(AsyncPromptResult.error(error, latency, prompt, metadata), None)
 
     def get_assistant_messages(self) -> list[dict[str, Any]]:
