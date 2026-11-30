@@ -654,6 +654,9 @@ export const ANALYTICS_EVENTS = {
   // copied; `onboard_agent_link_clicked` adds link (setup_guide).
   onboard_agent_opened: { source: "client" },
   onboard_agent_setup_copied: { source: "client" },
+  // Deprecated compatibility alias for the saved activation funnel. It mirrors
+  // setup-copy outcomes; legacy install/login labels no longer map to the picker.
+  onboard_agent_command_copied: { source: "client" },
   onboard_agent_link_clicked: { source: "client" },
 
   // --- Home: shared Slack Connect channel card ---

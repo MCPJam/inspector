@@ -139,6 +139,10 @@ describe("OnboardAgentButton", () => {
       agent: "claude-code",
       copied: true,
     });
+    expect(trackMock).toHaveBeenCalledWith("onboard_agent_command_copied", {
+      location: "header",
+      copied: true,
+    });
   });
 
   it("keeps the Copy label when the clipboard refuses", async () => {
@@ -162,6 +166,10 @@ describe("OnboardAgentButton", () => {
         copied: false,
       }),
     );
+    expect(trackMock).toHaveBeenCalledWith("onboard_agent_command_copied", {
+      location: "header",
+      copied: false,
+    });
     expect(copy).toHaveTextContent("Copy");
   });
 

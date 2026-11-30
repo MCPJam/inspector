@@ -74,13 +74,17 @@ export function OnboardAgentButton() {
       >
         <div className="flex flex-col gap-4 px-3.5 py-3">
           <AgentSetupContent
-            onCopyResult={(agent, copied) =>
+            onCopyResult={(agent, copied) => {
               track("onboard_agent_setup_copied", {
                 location: "header",
                 agent,
                 copied,
-              })
-            }
+              });
+              track("onboard_agent_command_copied", {
+                location: "header",
+                copied,
+              });
+            }}
             onSetupGuideClick={() =>
               track("onboard_agent_link_clicked", {
                 location: "header",
