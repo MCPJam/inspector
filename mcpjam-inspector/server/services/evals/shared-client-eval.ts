@@ -23,13 +23,25 @@ export async function executeStepsWithClientControls(
   if ((!options.eligible && !hasModelApprovals) || !await sharedInterfaceEnabled(options.bearer)) {
     return executeSteps(params);
   }
-  await browser.startWorkspace({
-    host: options.host,
-    servers: options.servers,
-    discoverApps: options.eligible && await sharedInterfaceAppsEnabled(options.bearer),
-    hasClientDecisions: options.hasSavedAnswers || hasApprovals || hasModelApprovals,
-    signal: options.signal,
-  });
+  const discoverApps = options.eligible && await sharedInterfaceAppsEnabled(options.bearer);
+  try {
+    await browser.startWorkspace({
+      host: options.host,
+      servers: options.servers,
+      discoverApps,
+      hasClientDecisions: options.hasSavedAnswers || hasApprovals || hasModelApprovals,
+      signal: options.signal,
+    });
+  } catch {
+    if (options.signal?.aborted || params.isAborted?.()) {
+      return { state: params.state, cancelled: true, setupFailure: false };
+    }
+    return {
+      state: params.state,
+      iterationError: "Could not open the client workspace for this iteration.",
+      setupFailure: false,
+    };
+  }
   if (!options.hasSavedAnswers && !hasApprovals && !hasModelApprovals) return executeSteps(params);
   return withQuestionPresenter(
     options.eligible && options.hasSavedAnswers

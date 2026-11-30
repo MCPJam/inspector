@@ -69,7 +69,12 @@ import {
   buildSandboxProxyWidgetCsp,
 } from "./sandbox-proxy-csp";
 import { sanitizeDomain } from "./sandbox-csp-policy";
-import { HARNESS_CLIENT_CONTROL_BUNDLE, HARNESS_PAGE_BUNDLE } from "./browser-harness/HarnessPageBundle.generated";
+import {
+  HARNESS_CLIENT_CONTROL_BUNDLE,
+  HARNESS_CLIENT_CONTROL_CSS,
+  HARNESS_PAGE_BUNDLE,
+} from "./browser-harness/HarnessPageBundle.generated";
+import { withAbort } from "./harness/forwarding/execution-gate";
 import type { ToolDataDelivery } from "./browser-harness/tool-data-delivery";
 import {
   ensureLocalChromiumInstalled,
@@ -561,13 +566,14 @@ export class McpAppBrowserHarness {
     }
   }
 
-  private async ensureLaunched(): Promise<void> {
+  private async ensureLaunched(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (this.closing) throw new Error("Widget browser is closing");
     // A page is assigned before its bindings are installed. Waiting for the
     // entire initialization also prevents parallel tools from launching twice
     // and overwriting each other's context/page fields.
     this.launchPromise ??= this.launch();
-    await this.launchPromise;
+    await (signal ? withAbort(this.launchPromise, signal) : this.launchPromise);
     if (this.closing) throw new Error("Widget browser is closing");
   }
 
@@ -587,15 +593,17 @@ export class McpAppBrowserHarness {
     if (this.clientDecisionPending) throw new Error("A client decision is already pending.");
     this.clientDecisionPending = true;
     try {
-      await this.ensureLaunched();
+      await this.ensureLaunched(signal);
       const sharedWorkspace = this.retainsWidgets;
       if (!this.page || (!sharedWorkspace && this.mounted.size > 0)) {
         throw new Error("Client decisions require an isolated page.");
       }
       if (!this.clientControlReady) {
+        await this.page.addStyleTag({ content: HARNESS_CLIENT_CONTROL_CSS });
         await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
         this.clientControlReady = true;
       }
+      signal?.throwIfAborted();
       await this.showWorkspace(!sharedWorkspace);
       await driveClientControl(this.page, action, signal);
     } finally {
