@@ -16,11 +16,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
 import { GUEST_ISSUER } from "../src/auth.js";
 import {
-  EXCLUDED_FROM_CATALOG,
+  PLATFORM_CATALOG_OPERATIONS,
   runPlatformOperation,
 } from "../src/tools/platformTools.js";
 import type { PlatformToolContext } from "../src/server.js";
-import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
+import { ALL_OPERATIONS, operationFeature } from "@mcpjam/sdk/platform";
+import { clearCallerFeaturesCache } from "@mcpjam/sdk/internal/mcp-surface";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
 
 const ORIGIN = "https://mcp.test";
@@ -31,79 +32,6 @@ const AUTHKIT_JWKS_URL = `${AUTHKIT_ISSUER}/oauth2/jwks`;
 const GUEST_JWKS_URL = "https://app.example.test/api/web/guest-jwks";
 const GUEST_MINT_URL = "https://app.example.test/api/web/guest-token";
 const RESOURCE_METADATA_URL = `${ORIGIN}/.well-known/oauth-protected-resource/mcp`;
-
-/**
- * The tools held off this surface while their feature is in beta. Spelled out
- * rather than read from `HELD_WHILE_IN_BETA`, so a tool silently released
- * from the hold fails here instead of passing by construction.
- */
-const HELD_TOOLS = [
-  "search_sessions",
-  "search_registry_directory",
-  "get_registry_directory_server",
-  "list_registry_directory_sources",
-  "install_registry_directory_server",
-  "drive_chat_session_browser",
-  "observe_chat_session_browser",
-  "list_project_skills",
-  "get_project_skill",
-  "list_sandbox_images",
-  "get_sandbox_image",
-  "list_project_plugins",
-  "get_plugin_version",
-  "list_eval_github_repos",
-  "connect_eval_github_repo",
-  "list_eval_check_repos",
-  "connect_eval_check_repo",
-  "propose_eval_description_rewrite",
-  "start_eval_description_experiment",
-  "get_eval_description_experiment",
-  "set_eval_suite_schedule",
-  "list_export_destinations",
-  "get_export_destination",
-  "delete_export_destination",
-  "test_export_destination",
-  "create_mock_server",
-  "update_mock_server",
-  "get_mock_server",
-  "patch_mock_server",
-  "refresh_mock_server",
-  "open_mock_run",
-  "reset_mock_run",
-  "close_mock_run",
-  "get_mock_forwarding_policy",
-  "set_mock_forwarding_policy",
-  "list_directory_flows",
-  "get_directory_flow",
-  "create_directory_submission",
-  "list_directory_submissions",
-  "get_directory_submission",
-  "update_directory_submission",
-  "delete_directory_submission",
-  "start_directory_submission_run",
-  "get_directory_submission_results",
-  "create_reviewer_attempt",
-  "list_reviewer_attempts",
-  "get_reviewer_attempt",
-  "resume_reviewer_attempt",
-  "cancel_reviewer_attempt",
-  "get_directory_submission_handoff",
-  "list_directory_submission_findings",
-  "get_directory_submission_finding",
-  "export_directory_submission",
-  "list_directory_submission_events",
-  "record_directory_submission_status",
-  "record_directory_submission_snapshot",
-  "import_directory_finding",
-  "get_directory_submission_test_plan",
-  "draft_directory_submission_test_plan",
-  "save_directory_submission_test_plan",
-  "get_directory_submission_tool_tests",
-  "get_directory_submission_evals",
-  "set_directory_submission_evals",
-  "import_directory_submission_test_cases",
-  "export_directory_submission_test_cases",
-];
 
 type GuestAccessSetting = "off" | "mixed" | undefined;
 
@@ -171,6 +99,7 @@ function stubOutboundFetch(extra: Record<string, unknown> = {}) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  clearCallerFeaturesCache();
 });
 
 async function authkitToken(): Promise<string> {
@@ -415,38 +344,56 @@ describe("/mcp with guests (mixed)", () => {
   });
 });
 
-describe("held beta tools", () => {
-  it("are missing from tools/list", async () => {
-    stubOutboundFetch();
+describe("tools listed per caller", () => {
+  const FEATURES_URL = "https://app.example.test/api/v1/me/features";
+  const GATED_TOOLS = PLATFORM_CATALOG_OPERATIONS.map(({ name }) => name).filter(
+    (name) => operationFeature(name) !== null
+  );
+
+  async function listedFor(token: string): Promise<string[]> {
     const response = await worker.fetch(
-      mcpRequest("tools/list", {}, await authkitToken()),
-      makeEnv({ guestAccess: "off" })
+      mcpRequest("tools/list", {}, token),
+      makeEnv({ guestAccess: "mixed" })
     );
-    const names: string[] = (await jsonRpcResult(response)).tools.map(
+    return (await jsonRpcResult(response)).tools.map(
       (tool: { name: string }) => tool.name
     );
-    expect(names.filter((name) => HELD_TOOLS.includes(name))).toEqual([]);
+  }
+
+  it("lists a beta only to a caller whose organization has it", async () => {
+    stubOutboundFetch({
+      [FEATURES_URL]: {
+        enabled: ["mock-servers"],
+        organizations: [{ organizationId: "org-a", enabled: ["mock-servers"] }],
+      },
+    });
+    const names = await listedFor(await authkitToken());
+    expect(names).toEqual(expect.arrayContaining(["create_mock_server", "close_mock_run"]));
+    expect(names).not.toContain("list_directory_submissions");
+    expect(fetched.filter((url) => url === FEATURES_URL)).toHaveLength(1);
   });
 
-  it("are excluded from the catalog with a held-in-beta reason", () => {
-    for (const name of HELD_TOOLS) {
-      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(
-        /^Held while .+ is in beta\./
-      );
-    }
-    const held = Object.entries(EXCLUDED_FROM_CATALOG)
-      .filter(([, reason]) => reason.startsWith("Held while "))
-      .map(([name]) => name)
-      .sort();
-    expect(held).toEqual([...HELD_TOOLS].sort());
+  it("lists released tools only when the report can't be read", async () => {
+    // The stub throws for the report URL, as a deployment without it would fail.
+    stubOutboundFetch();
+    const names = await listedFor(await authkitToken());
+    expect(names).toContain("list_projects");
+    expect(names.filter((name) => GATED_TOOLS.includes(name))).toEqual([]);
+  });
+
+  it("lists a guest released tools without asking for a report", async () => {
+    stubOutboundFetch();
+    const names = await listedFor(await guestToken());
+    expect(names.filter((name) => GATED_TOOLS.includes(name))).toEqual([]);
+    expect(fetched).not.toContain(FEATURES_URL);
   });
 
   it("are not named by any skill this worker serves", () => {
-    // A served skill that teaches a held tool sends the model after a tool
-    // that tools/list never offered.
+    // Skills are served to every caller, so one that teaches a beta sends a
+    // model without it after a tool its list never offered.
     const named = Object.entries(SKILLS_BUNDLE_CONTENTS).flatMap(
       ([uri, text]) =>
-        HELD_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
+        GATED_TOOLS.filter((name) => new RegExp(`\\b${name}\\b`).test(text)).map(
           (name) => `${uri}: ${name}`
         )
     );
@@ -455,7 +402,7 @@ describe("held beta tools", () => {
 });
 
 describe("directory readiness over MCP alone", () => {
-  it("lists the readiness-run tools, and does not run a held submission tool", async () => {
+  it("lists the readiness-run tools, and does not run an unlisted submission tool", async () => {
     // An agent with only connected tools: no CLI, no app, one JSON-RPC
     // endpoint. A readiness run is outside the beta unless it grades a
     // submission, so these are listed for every caller.
@@ -493,14 +440,19 @@ describe("directory readiness over MCP alone", () => {
       env
     );
     expect(await called.text()).toContain("Tool get_directory_flow not found");
-    expect(fetched.filter((url) => url.includes("/api/v1/"))).toEqual([]);
+    // Only the features report: the unlisted tool never reached the API.
+    expect(
+      fetched.filter(
+        (url) => url.includes("/api/v1/") && !url.endsWith("/me/features")
+      )
+    ).toEqual([]);
   });
 
   it("resumes a submission from its id: the handoff, the findings it points at, then the pack", async () => {
     // A second agent given only the link's project and submission, with no
     // history: what to do next comes from the record, as data it can call.
-    // The tools are held from tools/list, so this runs them the way the
-    // worker will once the hold lifts.
+    // Runs the tools directly, as the worker does for a caller whose
+    // organization has directory readiness.
     const api = "https://app.example.test/api/v1";
     const submission = `${api}/projects/project-1/directory-submissions/sub-1`;
     const scope = { project: "project-1", submission: "sub-1" };
@@ -532,6 +484,7 @@ describe("directory readiness over MCP alone", () => {
     const context: PlatformToolContext = {
       getBearerToken: async () => ({ ok: true, token: await authkitToken() }),
       runtimeEnv: { PLATFORM_API_URL: api, MCPJAM_APP_ORIGIN: "https://app.example.test" },
+      features: { "directory-readiness": true },
     };
     type Called = {
       isError?: boolean;
