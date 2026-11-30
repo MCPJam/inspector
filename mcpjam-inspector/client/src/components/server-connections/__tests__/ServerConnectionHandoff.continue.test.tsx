@@ -74,6 +74,23 @@ afterEach(() => {
 });
 
 describe("continuing from a project to the server", () => {
+  it("renders the claimed request without URL.canParse on older Safari", async () => {
+    const NativeURL = URL;
+    vi.stubGlobal(
+      "URL",
+      function LegacyURL(url: string | URL, base?: string | URL) {
+        return new NativeURL(url, base);
+      },
+    );
+    expect(URL.canParse).toBeUndefined();
+    fixture();
+    render(<ServerConnectionHandoff />);
+    expect(
+      await screen.findByRole("heading", { name: "Choose a project" }),
+    ).toBeVisible();
+    expect(screen.getByText("mcp.notion.com")).toBeVisible();
+  });
+
   it("keeps the domain, brands and redacted details clear before continuing", async () => {
     fixture();
     render(<ServerConnectionHandoff />);

@@ -12,9 +12,7 @@ export function ConnectionIdentity({
   continuing?: boolean;
 }) {
   const name = state.requestedName ?? state.serverName;
-  const host = URL.canParse(state.displayUrl)
-    ? new URL(state.displayUrl).host
-    : null;
+  const host = new URL(state.displayUrl).host;
 
   return (
     <>
