@@ -131,22 +131,16 @@ export function environmentProjectSelectorFromArgv(
     index += 1
   ) {
     const argument = args[index]!;
-    const command = cloudCommand.commands.find(
-      (candidate) => candidate.name() === argument,
-    );
-    if (command) {
-      if (command.name() === "environments") {
+    if (
+      cloudCommand.commands.some((candidate) => candidate.name() === argument)
+    ) {
+      if (argument === "environments")
         environmentArgs = args.slice(index + 1);
-      }
       break;
     }
     if (!argument.startsWith("-")) break;
     const option = cloudCommand.options.find((candidate) =>
-      [candidate.long, candidate.short].some(
-        (flag) =>
-          flag !== undefined &&
-          (argument === flag || argument.startsWith(`${flag}=`)),
-      ),
+      [candidate.long, candidate.short].includes(argument.split("=")[0]),
     );
     if (
       option &&
