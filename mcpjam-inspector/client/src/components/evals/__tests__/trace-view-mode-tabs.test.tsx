@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { TraceViewModeTabs } from "../trace-view-mode-tabs";
 
 describe("TraceViewModeTabs", () => {
@@ -157,6 +158,40 @@ describe("TraceViewModeTabs — the Scorecard tab", () => {
     expect(screen.getByRole("button", { name: "Chat" })).not.toHaveClass(
       "bg-muted/50",
     );
+  });
+
+  it("exposes pressed state in a labeled group and supports keyboard selection", async () => {
+    const user = userEvent.setup();
+    const onModeChange = vi.fn();
+    const props = {
+      mode: "chat" as const,
+      onModeChange,
+      showToolsTab: true,
+      showStepsTab: true,
+      showScorecardTab: true,
+      scorecardActive: true,
+      showBrowserTab: true,
+      appearance: "result" as const,
+    };
+    const view = render(<TraceViewModeTabs {...props} />);
+    const group = screen.getByRole("group", { name: "Iteration result views" });
+    const scorecard = within(group).getByRole("button", { name: "Scorecard" });
+    const chat = within(group).getByRole("button", { name: "Chat" });
+
+    expect(scorecard).toHaveAttribute("aria-pressed", "true");
+    for (const button of within(group).getAllByRole("button")) {
+      if (button !== scorecard) {
+        expect(button).toHaveAttribute("aria-pressed", "false");
+      }
+    }
+    expect(chat).toHaveClass("focus-visible:ring-2");
+    chat.focus();
+    await user.keyboard("{Enter}");
+    expect(onModeChange).toHaveBeenCalledWith("chat");
+
+    view.rerender(<TraceViewModeTabs {...props} scorecardActive={false} />);
+    expect(chat).toHaveAttribute("aria-pressed", "true");
+    expect(scorecard).toHaveAttribute("aria-pressed", "false");
   });
 
   it("stays absent unless the surface offers one", () => {

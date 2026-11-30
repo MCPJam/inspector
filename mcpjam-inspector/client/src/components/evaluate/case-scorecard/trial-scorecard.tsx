@@ -78,6 +78,8 @@ import { EvaluatorScorecardSummary } from "@/components/evals/evaluator-library/
 import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import { isJudgeOutput, TrialScorecardRow } from "./trial-scorecard-row";
 import { TrialScorecardTabs } from "./trial-scorecard-tabs";
+import { TrialScorecardChain } from "./trial-scorecard-chain";
+import { iterationOutcome, outcomeLabel } from "../run-result-pages/outcome";
 import type { TrialChainDisplay } from "./trial-chain-state";
 import { stageFloor, type StageFloorTrace } from "./stage-floor";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
@@ -570,6 +572,7 @@ export function TrialScorecard({
       )}
     />
   );
+  const iterationResult = iteration ? iterationOutcome(iteration) : "unknown";
   const scoreRows = scoresSection ? (
     <details
       className="rounded-md border border-border/50"
@@ -593,13 +596,26 @@ export function TrialScorecard({
               row,
             })),
           )}
-          summary={summary}
+          verdict={{
+            result: iterationResult,
+            label: iteration ? outcomeLabel(iterationResult) : "Unknown",
+          }}
+          librarySummary={summary}
           chainContent={
-            <>
-              {chainNotice}
-              {stageContent}
-            </>
+            <TrialScorecardChain
+              notice={chainNotice}
+              stages={sections.map((section) => ({
+                stage: section.stage,
+                label: section.label,
+                question: section.question,
+                state: stageState(section.stage),
+                content: renderSection(section),
+              }))}
+              selectedStage={selectedStage}
+              onSelectStage={setChosenStage}
+            />
           }
+          stageCount={sections.length}
           scoresSection={scoresSection}
           judgeHidden={judgeHidden}
           judgeSlot={judgeSlot}

@@ -80,6 +80,8 @@ export function TraceViewModeTabs({
   // When the App or Steps tab is active no standard tab is highlighted.
   const standardActive = (m: TraceViewMode) =>
     !browserActive && !stepsActive && !scorecardActive && mode === m;
+  const selectedProps = (active: boolean) =>
+    resultTabs ? { "aria-pressed": active } : {};
 
   const handleModeChange = (nextMode: TraceViewMode) => {
     track("trace_view_mode_changed", {
@@ -93,6 +95,8 @@ export function TraceViewModeTabs({
     cn(
       "inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors",
       resultTabs && "min-h-12 gap-3 rounded-lg px-4 py-2 text-base",
+      resultTabs &&
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
       fullWidth && "min-h-8 flex-1 basis-0 justify-center",
       resultTabs
         ? active
@@ -111,6 +115,7 @@ export function TraceViewModeTabs({
     <button
       key="steps"
       type="button"
+      {...selectedProps(stepsActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -130,6 +135,7 @@ export function TraceViewModeTabs({
     <button
       key="scorecard"
       type="button"
+      {...selectedProps(scorecardActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -149,6 +155,7 @@ export function TraceViewModeTabs({
     <button
       key="chat"
       type="button"
+      {...selectedProps(standardActive("chat"))}
       onClick={() => handleModeChange("chat")}
       className={tabClass(standardActive("chat"))}
       title="Chat view"
@@ -161,6 +168,7 @@ export function TraceViewModeTabs({
     <button
       key="tools"
       type="button"
+      {...selectedProps(standardActive("tools"))}
       onClick={() => handleModeChange("tools")}
       className={tabClass(standardActive("tools"))}
       title="Expected vs actual tool calls"
@@ -174,6 +182,7 @@ export function TraceViewModeTabs({
     <button
       key="timeline"
       type="button"
+      {...selectedProps(standardActive("timeline"))}
       onClick={() => handleModeChange("timeline")}
       className={tabClass(standardActive("timeline"))}
       title="Trace"
@@ -186,6 +195,7 @@ export function TraceViewModeTabs({
     <button
       key="browser"
       type="button"
+      {...selectedProps(browserActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -205,6 +215,7 @@ export function TraceViewModeTabs({
     <button
       key="raw"
       type="button"
+      {...selectedProps(standardActive("raw"))}
       onClick={() => handleModeChange("raw")}
       className={tabClass(standardActive("raw"))}
       title="Raw JSON"
@@ -240,6 +251,8 @@ export function TraceViewModeTabs({
 
   return (
     <div
+      role={resultTabs ? "group" : undefined}
+      aria-label={resultTabs ? "Iteration result views" : undefined}
       className={cn(
         "flex items-center",
         resultTabs ? "gap-2" : "p-0.5",
