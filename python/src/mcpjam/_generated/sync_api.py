@@ -559,12 +559,12 @@ def release_mcpjam_model_leases() -> Any:
 
 def report_eval_results(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResults`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results(input))
 
 
 def report_eval_results_safely(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResultsSafely`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results_safely(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results_safely(input))
 
 
 def resolve_match_options(
@@ -586,7 +586,7 @@ def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> 
 
     For ``format="custom"``, ``custom_parser`` turns the artifact into results;
     it may be ``async def``."""
-    return default_driver_sync().run_coroutine(_async_upload_eval_artifact(input)).result()
+    return default_driver_sync().block_on(_async_upload_eval_artifact(input))
 
 
 __all__ = [
