@@ -770,13 +770,18 @@ describe("a run bearer that is a background grant", () => {
     const release = vi.fn(async () => {});
     return {
       release,
-      deps: { ...DEPS, getRunBearer: bindRelease(async () => "grant-jwt", release) },
+      deps: {
+        ...DEPS,
+        getRunBearer: bindRelease(async () => "grant-jwt", release),
+      },
     };
   };
 
   it("ends the grant once the runner settles, not before", async () => {
     let finish!: () => void;
-    startRunMock.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    startRunMock.mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
     createRunMock.mockResolvedValue(created());
     const { deps, release } = grantDeps();
     await launchJourneyRun(deps, INPUT);

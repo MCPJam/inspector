@@ -194,11 +194,12 @@ it.each([
 });
 
 it("ends the turn's background grant when released, and only one it made", async () => {
-  const { bindRelease, releaseRunBearer } = await import(
-    "../../run-tokens.js"
-  );
+  const { bindRelease, releaseRunBearer } = await import("../../run-tokens.js");
   const end = vi.fn(async () => {});
-  state.getBearer = bindRelease(vi.fn(async () => "grant-token"), end);
+  state.getBearer = bindRelease(
+    vi.fn(async () => "grant-token"),
+    end,
+  );
   try {
     const authorization = await prepare();
     expect(await authorization!()).toBe("Bearer grant-token");
