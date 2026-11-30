@@ -4,6 +4,7 @@ import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { publishingPackGaps } from "@mcpjam/sdk/browser";
+import { packStatus } from "./PublishingPackEvidence";
 import type {
   PublishingPackCase,
   PublishingPackDraft,
@@ -193,14 +194,7 @@ export function PackCases({
         const result = draft.evidence.caseResults?.find(
           (item) => item.caseId === entry.id,
         );
-        const status =
-          result?.status === "passed"
-            ? "Passed"
-            : result?.status === "failed"
-              ? "Failed"
-              : result
-                ? "Could not verify"
-                : "Draft";
+        const status = result ? packStatus[result.status] : "Draft";
         return (
           <details
             key={entry.id}
@@ -264,6 +258,9 @@ export function PackCases({
                 <p className="text-xs">
                   {result.observation} · Run {result.runId}
                 </p>
+              )}
+              {result?.status === "unverified" && (
+                <p className="text-xs">Open the reviewer run to see where it stopped, then rerun this case.</p>
               )}
               <Button
                 variant="outline"
