@@ -75,7 +75,7 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
-import { HostWorkspace } from "@/components/host-workspace/HostWorkspace";
+import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -6917,7 +6917,7 @@ export function PlaygroundMain({
       <WidgetFullscreenPlacementContext.Provider value={railFullscreenPlacement}>
       <ChatDeepLinkProvider value={chatDeepLinks}>
       <WorkspaceFileActionsProvider value={threadApps.fileActions}>
-        <HostWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
+        <ClientWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
           {/* Each chat keeps its pending forms (and their answers) while
               another chat is shown. */}
           <ChatPluginFormHosts
@@ -7330,7 +7330,7 @@ export function PlaygroundMain({
               }}
             />
           )}
-        </HostWorkspace>
+        </ClientWorkspace>
       </WorkspaceFileActionsProvider>
       </ChatDeepLinkProvider>
       </WidgetFullscreenPlacementContext.Provider>
