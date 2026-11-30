@@ -60,6 +60,7 @@ import {
   findToolCallResult,
   isDeclaredNonTaskResult,
   describeUndiscriminatedTask,
+  rejectedOnWrongStatus,
   InputRequiredLeg,
 } from "./evidence.js";
 import { TaskOperations } from "./task-operations.js";
@@ -524,13 +525,31 @@ export class TaskGroupRunner extends TaskOperations {
                     }
                   )
                 );
+              } else if (
+                creation.outcome === "refused" &&
+                rejectedOnWrongStatus(creation)
+              ) {
+                // 2026-07-28 basic/index.mdx:393: a -32021 on HTTP MUST be 400.
+                checks.push(
+                  failed(
+                    "tasks-undeclared-creation-refused",
+                    stepDurationMs,
+                    `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
+                    { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
+                  )
+                );
               } else {
                 checks.push(
                   passed("tasks-undeclared-creation-refused", stepDurationMs, {
                     tool: probeTool.name,
                     outcome: creation.outcome,
                     ...(creation.outcome === "refused"
-                      ? { undeclaredCreationCode: creation.code }
+                      ? {
+                          undeclaredCreationCode: creation.code,
+                          ...(creation.httpStatus !== undefined
+                            ? { httpStatus: creation.httpStatus }
+                            : {}),
+                        }
                       : {}),
                   })
                 );
@@ -799,6 +818,7 @@ export class TaskGroupRunner extends TaskOperations {
           rpcLogger: captureRpc,
           signal: this.config.signal,
           onRequest: this.requestHeaders.observe,
+          onResponse: this.responseStatuses.observe,
           ...(inputAnswers
             ? {
                 beforeConnect: (manager, serverId) =>

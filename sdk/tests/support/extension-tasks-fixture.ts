@@ -208,6 +208,18 @@ export interface ExtensionTasksMisbehavior {
   /** Serve a fabricated task for an unknown id instead of `-32602`. */
   answerUnknownTaskId?: boolean;
   /**
+   * HTTP status of every `-32021` this fixture sends. 2026-07-28
+   * basic/index.mdx:393 makes it `400 Bad Request` (the default); anything
+   * else is the violation.
+   */
+  missingCapabilityStatus?: number;
+  /**
+   * Refuse a `"task"` tool's `tools/call` that did not declare the extension
+   * with `-32021`, instead of answering it synchronously (tasks.md:63 allows
+   * either).
+   */
+  refuseUndeclaredCall?: boolean;
+  /**
    * Merge these members into the `tasks/update` acknowledgement — violates
    * tasks.md:377, which requires an empty result.
    */
@@ -515,16 +527,23 @@ interface TaskEntry {
 }
 
 class JsonRpcFailure extends Error {
-  constructor(readonly code: number, message: string, readonly data?: unknown) {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+    /** HTTP status for the error response. 200 when absent. */
+    readonly httpStatus?: number
+  ) {
     super(message);
   }
 }
 
-function missingCapabilityFailure(): JsonRpcFailure {
+function missingCapabilityFailure(httpStatus = 400): JsonRpcFailure {
   return new JsonRpcFailure(
     MISSING_REQUIRED_CLIENT_CAPABILITY,
     "Missing required client capability",
-    { requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } } }
+    { requiredCapabilities: { extensions: { [TASKS_EXTENSION_ID]: {} } } },
+    httpStatus
   );
 }
 
@@ -730,7 +749,9 @@ export async function serveExtensionTasksFixture(
 
   function requireDeclaration(params: Record<string, unknown> | undefined) {
     if (misbehavior.answerUndeclaredTaskRequests) return;
-    if (!declaresTasksExtension(params)) throw missingCapabilityFailure();
+    if (!declaresTasksExtension(params)) {
+      throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
+    }
   }
 
   function handle(
@@ -797,6 +818,13 @@ export async function serveExtensionTasksFixture(
           );
         }
         const declared = declaresTasksExtension(params);
+        if (
+          !declared &&
+          behavior.mode === "task" &&
+          misbehavior.refuseUndeclaredCall
+        ) {
+          throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
+        }
         const wantsTask =
           behavior.mode === "task" &&
           // tasks.md:61 — a non-declaring caller MUST NOT be handed a task.
@@ -890,7 +918,7 @@ export async function serveExtensionTasksFixture(
           !declaresTasksExtension(params)
         ) {
           // tasks.md:457, :798.
-          throw missingCapabilityFailure();
+          throw missingCapabilityFailure(misbehavior.missingCapabilityStatus);
         }
         // This fixture never opens an SSE stream, so it acknowledges the
         // subscription without agreeing to any task ids.
@@ -941,6 +969,7 @@ export async function serveExtensionTasksFixture(
       }
 
       let payload: Record<string, unknown>;
+      let status = 200;
       try {
         payload = {
           jsonrpc: "2.0",
@@ -952,6 +981,7 @@ export async function serveExtensionTasksFixture(
           error instanceof JsonRpcFailure
             ? error
             : new JsonRpcFailure(-32603, String(error));
+        status = failure.httpStatus ?? 200;
         payload = {
           jsonrpc: "2.0",
           id: message.id,
@@ -963,7 +993,7 @@ export async function serveExtensionTasksFixture(
         };
       }
 
-      res.writeHead(200, {
+      res.writeHead(status, {
         "content-type": "application/json",
         "mcp-protocol-version": supportedVersions[0],
       });
