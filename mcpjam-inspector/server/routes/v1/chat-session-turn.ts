@@ -1,4 +1,4 @@
-import { approvalMessages, readApiApproval, registerApiApprovals, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { approvalMessages, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -2012,6 +2012,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     unsettledHarnessCommit = result.harnessSessionCommit;
 
     await runtime.finalizeUsage(result);
+    if (resumeApproval) {
+      const unknown = await verifyResumedCalls(c, resumeApproval, result.turnTrace?.spans ?? []);
+      if (unknown) { leaseSettled = true; return unknown; }
+    }
     if (interactive) {
       const pause = await readApiApproval(c, leaseTurnId);
       if (pause?.status === "paused") {

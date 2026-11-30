@@ -137,3 +137,43 @@ export function registerApiApprovals(
     );
   });
 }
+
+const markUnknown = makeFunctionReference<
+  "mutation",
+  { turnId: string; executionOwnerToken: string },
+  null
+>("apiTurnApprovals:markUnknown");
+
+export async function verifyResumedCalls(
+  c: Context,
+  resume: ApiApprovalResume,
+  spans: ReadonlyArray<{
+    toolCallId?: string;
+    status?: string;
+  }>,
+): Promise<Response | undefined> {
+  const uncertain = resume.calls.filter(
+    (call) =>
+      call.approved &&
+      !spans.some(
+        (span) => span.toolCallId === call.toolCallId && span.status === "ok",
+      ),
+  );
+  if (!uncertain.length) return;
+  await (
+    await chatSessionClient(c)
+  ).mutation(markUnknown, {
+    turnId: resume.turnId,
+    executionOwnerToken: resume.executionOwnerToken,
+  });
+  return v1Error(
+    c,
+    "CONFLICT",
+    "The runtime could not verify the outcome of an approved call. Check the upstream service before starting another turn.",
+    {
+      reason: "TOOL_OUTCOME_UNKNOWN",
+      turnId: resume.turnId,
+      toolCallIds: uncertain.map((call) => call.toolCallId),
+    },
+  );
+}

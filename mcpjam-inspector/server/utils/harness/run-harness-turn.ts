@@ -2321,7 +2321,7 @@ export async function runHarnessTurn(
       // proxy: bound to the lane lease for a warm agent, which outlives the
       // turn, and per turn otherwise.
       const perTurnProxyConfig = async () => {
-        if (!warmAgentPilot) return buildNativeProxyConfig();
+        if (!warmAgentPilot && !options.harnessApiApproval) return buildNativeProxyConfig();
         if (!continuity?.laneId) throw new Error("The chat session is unavailable. Send your message again.");
         return buildNativeProxyConfig({ laneId: continuity.laneId, leaseId: continuity.leaseId });
       };

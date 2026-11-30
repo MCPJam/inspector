@@ -1,3 +1,4 @@
+import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import {
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
@@ -19640,6 +19641,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listChatSessionsOperation,
   searchSessionsOperation,
   sendChatMessageOperation,
+  getChatTurnApprovalsOperation,
   driveChatSessionBrowserOperation,
   observeChatSessionBrowserOperation,
   getChatSessionOperation,

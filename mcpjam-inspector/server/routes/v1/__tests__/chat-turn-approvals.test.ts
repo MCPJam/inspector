@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   approvalMessages,
   registerApiApprovals,
+  verifyResumedCalls,
 } from "../chat-turn-approvals.js";
 
 const { query, mutation } = vi.hoisted(() => ({
@@ -107,4 +108,22 @@ describe("API tool decisions", () => {
     expect((await post()).status).toBe(409);
     expect(resume).not.toHaveBeenCalled();
   });
+});
+
+it("keeps an unconfirmed external write terminal", async () => {
+  query.mockReset();
+  mutation.mockReset();
+  const app = new Hono();
+  const approved = { ...continuation, calls: [{ ...call, approved: true }] };
+  app.get(
+    "/check",
+    async (c) =>
+      (await verifyResumedCalls(c, approved, [
+        { toolCallId: call.toolCallId, status: "error" },
+      ])) ?? c.text("complete"),
+  );
+  const error = await app.request("/check");
+  expect(error.status).toBe(409);
+  expect((await error.json()).details.reason).toBe("TOOL_OUTCOME_UNKNOWN");
+  expect(mutation).toHaveBeenCalledTimes(1);
 });
