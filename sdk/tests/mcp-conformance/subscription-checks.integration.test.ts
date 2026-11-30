@@ -1,20 +1,7 @@
-/**
- * Phase 7 §15.3 — the three `subscriptions/listen` MUST checks, driven for
- * real against a server that actually opens subscription streams.
- *
- * Each check is exercised twice: once against a CONFORMING stream (it must
- * pass, or the check is useless) and once against a stream that breaks
- * precisely that MUST (it must fail, and the other two must not be the ones
- * that fail — a check that cannot fail is not a check).
- *
- * The safety valve is asserted too: against a server with nothing subscribable
- * the three checks SKIP with a reason. A skip is safe; a false failure never
- * is.
- */
-
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { scoreFromProtocolResult } from "../../src/conformance-score.js";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import {
@@ -31,10 +18,10 @@ import {
 
 const MODERN = "2026-07-28" as const;
 
+const CLOSE_ADVICE = "readiness-subscription-graceful-close";
 const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
 ] as const satisfies readonly MCPCheckId[];
 
 const closers: Array<() => Promise<void>> = [];
@@ -68,6 +55,7 @@ async function runSubscriptionChecks(
     serverUrl,
     protocolVersion,
     checkIds: [...SUBSCRIPTION_CHECK_IDS],
+    readinessIds: [CLOSE_ADVICE],
     checkTimeout: 10_000,
   }).run();
 }
@@ -110,13 +98,8 @@ describe("subscription checks against a conforming listen stream", () => {
       });
     }
 
-    // Nothing closed this subscription, and only the server can: a client
-    // probe has no way to make it, so there is nothing here to test. A skip,
-    // never a failure, and no point lost.
-    const graceful = byId(result.checks, "modern-subscription-graceful-close");
-    expect([graceful.id, graceful.status]).toEqual([graceful.id, "skipped"]);
-    expect(graceful.error?.message).toMatch(/stayed open/);
-    expect(graceful.skipReason).toBe("not-applicable");
+    expect(result.readiness).toEqual([]);
+    expect(result.passedAdvice ?? []).toEqual([]);
   });
 
   it("proves the graceful close returns the completion result", async () => {
@@ -130,16 +113,16 @@ describe("subscription checks against a conforming listen stream", () => {
     for (const id of SUBSCRIPTION_CHECK_IDS) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
-    const graceful = byId(result.checks, "modern-subscription-graceful-close");
-    expect(graceful.details).toMatchObject({
-      streamOutcome: "completed",
-      completionResult: { resultType: "complete" },
-    });
+    expect(result.readiness).toEqual([]);
+    expect(result.passedAdvice).toMatchObject([
+      { id: CLOSE_ADVICE, specStrength: "SHOULD" },
+    ]);
+    expect(scoreFromProtocolResult(result).applicable).toBe(2);
     expect(result.passed).toBe(true);
   });
 });
 
-describe("subscription checks against streams that break one MUST each", () => {
+describe("subscription checks and advice against misbehaving streams", () => {
   it("fails the ordering check when a notification precedes the acknowledgement", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("notification-before-ack")
@@ -204,19 +187,41 @@ describe("subscription checks against streams that break one MUST each", () => {
     expect(result.passed).toBe(false);
   });
 
-  it("fails the graceful-close check when the stream ends without the completion result", async () => {
+  it("reports only zero-point advice when a stream closes without a final result", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("close-without-completion")
     );
     const result = await runSubscriptionChecks(serverUrl);
+    expect(result.readiness).toMatchObject([
+      {
+        id: CLOSE_ADVICE,
+        specStrength: "SHOULD",
+        severity: "warning",
+        details: { streamOutcome: "stream-ended" },
+      },
+    ]);
+    expect(result.passed).toBe(true);
+    expect(scoreFromProtocolResult(result)).toMatchObject({
+      passed: 2,
+      applicable: 2,
+      failed: 0,
+      advicePointsLost: 0,
+      advisories: [{ id: CLOSE_ADVICE, tier: "should" }],
+    });
+  });
 
-    const graceful = byId(result.checks, "modern-subscription-graceful-close");
-    expect(graceful.status).toBe("failed");
-    expect(graceful.error?.message).toMatch(
-      /without returning the completion result/
+  it("runs the replacement advice for a saved selection of the retired check", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("close-without-completion")
     );
-    expect(graceful.details).toMatchObject({ streamOutcome: "stream-ended" });
-    expect(result.passed).toBe(false);
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: ["modern-subscription-graceful-close"],
+      readinessIds: [],
+    }).run();
+    expect(result.checks).toEqual([]);
+    expect(result.readiness.map((item) => item.id)).toEqual([CLOSE_ADVICE]);
   });
 });
 
@@ -271,6 +276,33 @@ describe("subscription checks compare the acknowledged filter with the requested
 });
 
 describe("subscription checks when no stream can be observed", () => {
+  it("bounds a listen request that never returns headers", async () => {
+    const serverUrl = await serve(createSubscriptionFixtureHandler());
+    let listenSignal: AbortSignal | null | undefined;
+    const result = await new MCPConformanceTest({
+      serverUrl,
+      protocolVersion: MODERN,
+      checkIds: [...SUBSCRIPTION_CHECK_IDS],
+      readinessIds: [CLOSE_ADVICE],
+      checkTimeout: 500,
+      fetchFn: (url, init) => {
+        if (new Headers(init?.headers).get("Mcp-Method") === "subscriptions/listen") {
+          listenSignal = init?.signal;
+          return new Promise<Response>(() => {});
+        }
+        return fetch(url, init);
+      },
+    }).run();
+
+    expect(listenSignal?.aborted).toBe(true);
+    for (const check of result.checks) {
+      expect(check.skipReason).toBe("could-not-run");
+      expect(check.details?.timedOut).toBe(true);
+    }
+    expect(result.readiness).toEqual([]);
+    expect(result.passedAdvice ?? []).toEqual([]);
+  });
+
   it("skips (never fails) against a server that advertises nothing subscribable", async () => {
     const serverUrl = await serve(
       createSubscriptionFixtureHandler({
@@ -284,6 +316,7 @@ describe("subscription checks when no stream can be observed", () => {
     );
     const result = await runSubscriptionChecks(serverUrl);
 
+    expect(result.readiness).toEqual([]);
     for (const id of SUBSCRIPTION_CHECK_IDS) {
       const check = byId(result.checks, id);
       expect([id, check.status]).toEqual([id, "skipped"]);
@@ -296,6 +329,7 @@ describe("subscription checks when no stream can be observed", () => {
     const serverUrl = await serve(createSubscriptionFixtureHandler());
     const result = await runSubscriptionChecks(serverUrl, "2025-11-25");
 
+    expect(result.readiness).toEqual([]);
     for (const id of SUBSCRIPTION_CHECK_IDS) {
       const check = byId(result.checks, id);
       expect([id, check.status]).toEqual([id, "skipped"]);

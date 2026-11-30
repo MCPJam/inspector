@@ -34,7 +34,14 @@ import {
   discoveryFieldProblems,
   requireCompleteDiscovery,
 } from "../../discovery-result.js";
+import {
+  checkTimedOutDetails,
+  checkTimedOutMessage,
+  isRequestTimeoutError,
+} from "../../conformance-timeout.js";
+import { READINESS_CATALOG } from "../../conformance-catalog.js";
 import type {
+  MCPReadinessOutcome,
   MCPCheckSkipReason,
   MCPCheckId,
   MCPCheckResult,
@@ -340,13 +347,6 @@ const MODERN_CHECK_METADATA = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    id: "modern-subscription-graceful-close",
-    category: "transport",
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   // The one modern check that reads as a `tools-*` check in a report. It lives
   // on the RAW path for the same reason as its neighbours: the official client
   // hides exactly the fact it asserts — `Client.listTools()` EXCLUDES tools
@@ -363,7 +363,7 @@ const MODERN_CHECK_METADATA = {
 } as const satisfies Record<string, CheckMeta>;
 
 /**
- * The three subscription MUST checks, all driven off ONE observed
+ * The subscription MUST checks share one observed
  * `subscriptions/listen` stream (see `raw-listen.ts`).
  *
  * They are on the raw path for the same reason as their neighbours here: the
@@ -375,7 +375,6 @@ const MODERN_CHECK_METADATA = {
 export const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
 ] as const;
 
 function isModernCheckId(id: MCPCheckId): id is ModernCheckId {
@@ -490,10 +489,8 @@ interface ModernRunState {
   /** The `server/discover` probe, run at most once per run. */
   discover?: RawHttpResult;
   /**
-   * The single `subscriptions/listen` observation the three subscription
-   * checks share. One stream, three assertions: opening a stream per check
-   * would triple the traffic and — worse — let the checks disagree about what
-   * the server did, since each stream is a fresh subscription.
+   * The single `subscriptions/listen` observation the subscription checks
+   * and graceful-close advice share so all three grade the same stream.
    */
   subscription?: Promise<SubscriptionProbe>;
   /**
@@ -2293,9 +2290,9 @@ async function runLogLevelCheck(
 
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
- * reason none could be observed. A reason is always a SKIP for all three
+ * reason none could be observed. A reason is always a SKIP for both
  * checks — "this server has nothing to subscribe to" and "this server would
- * not open a stream" are not violations of the three MUSTs asserted here, and
+ * not open a stream" are not violations of the MUSTs asserted here, and
  * a check that failed on them would be reporting a conformance failure it did
  * not observe.
  */
@@ -2388,12 +2385,24 @@ async function probeSubscription(
     };
   }
 
-  const observation = await observeListenStream(ctx, {
-    id: 8000,
-    filter,
-    protocolVersion: protocolVersion(ctx),
-    maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
-  });
+  let observation: ListenObservation;
+  try {
+    observation = await observeListenStream(ctx, {
+      id: 8000,
+      filter,
+      protocolVersion: protocolVersion(ctx),
+      maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
+    });
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    if (!isRequestTimeoutError(error)) throw error;
+    return {
+      kind: "unavailable",
+      skipReason: "could-not-run",
+      reason: checkTimedOutMessage(ctx.config.checkTimeout),
+      details: checkTimedOutDetails(ctx.config.checkTimeout),
+    };
+  }
 
   if (observation.outcome === "not-a-stream") {
     const code = (
@@ -2606,47 +2615,39 @@ async function runSubscriptionFilterAndTaggingCheck(
     : passedResult(meta, Date.now() - startedAt, details);
 }
 
-async function runSubscriptionGracefulCloseCheck(
+export async function subscriptionCloseAdvice(
   ctx: RawHttpCheckContext,
   state: ModernRunState
-): Promise<MCPCheckResult> {
-  const meta = MODERN_CHECK_METADATA["modern-subscription-graceful-close"];
-  const startedAt = Date.now();
-  const probe = await subscriptionOnce(ctx, state);
-  if (probe.kind === "unavailable") {
-    return skippedFromProbe(meta, probe.reason, probe.skipReason, probe.details);
+): Promise<MCPReadinessOutcome | undefined> {
+  let probe: SubscriptionProbe;
+  try {
+    probe = await subscriptionOnce(ctx, state);
+  } catch {
+    ctx.config.signal?.throwIfAborted();
+    // Discovery or the listen request failed before a close could be observed.
+    return undefined;
   }
-
-  const { observation } = probe;
-  const details = {
-    ...observationDetails(observation),
-    completionResult: observation.completionResult,
+  if (
+    probe.kind !== "observed" ||
+    probe.observation.status < 200 ||
+    probe.observation.status >= 300
+  ) {
+    return undefined;
+  }
+  const id = "readiness-subscription-graceful-close";
+  if (probe.observation.outcome === "completed") {
+    return { id, title: READINESS_CATALOG[id].title, specStrength: "SHOULD" };
+  }
+  if (probe.observation.outcome !== "stream-ended") return undefined;
+  return {
+    id,
+    title: READINESS_CATALOG[id].title,
+    severity: "warning",
+    specStrength: "SHOULD",
+    message:
+      "The subscription stream closed without a final result. Send the subscriptions/listen completion result before closing the stream.",
+    details: observationDetails(probe.observation),
   };
-
-  if (observation.outcome === "completed") {
-    return passedResult(meta, Date.now() - startedAt, details);
-  }
-  if (observation.outcome === "stream-ended") {
-    // The body ended cleanly: the server chose to end the subscription, and
-    // the completion result is what the spec says that choice looks like on
-    // the wire. An UNCLEAN end never reaches here — it is a `stream-error`,
-    // which the probe reports as a skip.
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      `Server closed the ${LISTEN_METHOD} stream without returning the completion result for subscription ${observation.subscriptionId}`,
-      details
-    );
-  }
-
-  // Only the server can end the stream, and nothing a client probe sends can
-  // make it: an open stream at the end of the window says nothing about the
-  // server, so there is nothing here to test.
-  return notApplicableResult(
-    meta,
-    `Only the server can close this stream, and it stayed open during the test (${observation.observedMs}ms).`,
-    details
-  );
 }
 
 /**
@@ -2746,8 +2747,6 @@ async function runModernCheck(
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
       return await runSubscriptionFilterAndTaggingCheck(ctx, state);
-    case "modern-subscription-graceful-close":
-      return await runSubscriptionGracefulCloseCheck(ctx, state);
     case "tools-x-mcp-header-declarations-valid":
       return await runXMcpHeaderDeclarationsCheck(ctx, state);
   }
@@ -2882,7 +2881,8 @@ function terminationReason(termination: ToolsListWalkTermination): string {
  */
 export async function runModernChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>
+  selectedCheckIds: Set<MCPCheckId>,
+  state: ModernRunState = { toolsRelisted: 0 }
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const requested = [...selectedCheckIds].filter(isModernCheckId);
@@ -2912,7 +2912,6 @@ export async function runModernChecks(
     return results;
   }
 
-  const state: ModernRunState = { toolsRelisted: 0 };
   let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
   const cacheableProbes = async () => {
     cacheable ??= await collectCacheableResults(ctx, state);

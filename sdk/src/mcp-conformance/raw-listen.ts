@@ -1,4 +1,4 @@
-import { withAbortSignalFetch } from "../abort-signal.js";
+import { awaitWithSignal, withAbortSignalFetch } from "../abort-signal.js";
 /**
  * Raw observation of a long-lived `subscriptions/listen` stream (Phase 7
  * §15.3, subscription MUSTs).
@@ -254,22 +254,33 @@ export async function observeListenStream(
   }
 
   const controller = new AbortController();
-  const response = await withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
-    ctx.serverUrl,
-    {
-      method: "POST",
-      headers,
-      body: JSON.stringify(
-        modernRequestBody({
-          id: options.id,
-          method: LISTEN_METHOD,
-          params: { notifications: options.filter },
-          protocolVersion: options.protocolVersion,
-        })
-      ),
-      signal: controller.signal,
-    }
-  );
+  const headerTimer = setTimeout(() => {
+    controller.abort(
+      new DOMException("Subscription headers timed out", "TimeoutError")
+    );
+  }, ctx.config.checkTimeout);
+  let response: Response;
+  try {
+    const request = withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)(
+      ctx.serverUrl,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          modernRequestBody({
+            id: options.id,
+            method: LISTEN_METHOD,
+            params: { notifications: options.filter },
+            protocolVersion: options.protocolVersion,
+          })
+        ),
+        signal: controller.signal,
+      }
+    );
+    response = await awaitWithSignal(request, controller.signal);
+  } finally {
+    clearTimeout(headerTimer);
+  }
 
   const base = {
     status: response.status,
@@ -354,7 +365,7 @@ export async function observeListenStream(
       if (!message) continue;
       messages.push(message);
       const result = asRecord(message.result);
-      if (message.id === options.id && result) {
+      if (message.id === options.id && result?.resultType === "complete") {
         completionResult = result;
         outcome = "completed";
       }
