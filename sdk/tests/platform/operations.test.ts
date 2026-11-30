@@ -1397,6 +1397,46 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0]).not.toHaveProperty("checks");
   });
 
+  it("sends a case's replies and approval rules to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const inputAnswers = [
+      {
+        server: "flights",
+        tool: "plan_trip",
+        action: "accept",
+        content: { city: "Lima" },
+      },
+    ];
+    const toolApprovals = [
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+    ];
+
+    // Parsed first, as the CLI and the MCP tool do: the schema is what
+    // decides which fields survive.
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "Recorded",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "books a flight",
+          steps: [{ id: "s1", kind: "prompt", prompt: "book it" }],
+          inputAnswers,
+          toolApprovals,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0]).toMatchObject({ inputAnswers, toolApprovals });
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
