@@ -158,18 +158,18 @@ describe("useSignupCompanyStep", () => {
 
   it("skips the step query for anyone outside the role question's population", () => {
     const { result } = renderGate({ eligible: false, roleGateShown: false });
-    expect(result.current).toEqual({ kind: "hidden" });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
     expect(convex.stepRequests).toEqual([]);
     expect(mutation(resolveSignupCompanyRef)).not.toHaveBeenCalled();
   });
 
   it("skips the step query while the role question is unanswered", () => {
     const { result } = renderGate({ eligible: true, roleGateShown: true });
-    expect(result.current).toEqual({ kind: "hidden" });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
     expect(convex.stepRequests).toEqual([]);
   });
 
-  it("resolves once after the role answer and stays busy until the query answers", async () => {
+  it("resolves once after the role saves and stays busy until the query answers", async () => {
     const resolve = deferred<SignupCompanyAnswer>();
     mutation(resolveSignupCompanyRef).mockReturnValue(resolve.promise);
     const { result, rerender } = renderGate({
@@ -177,31 +177,33 @@ describe("useSignupCompanyStep", () => {
       roleGateShown: true,
     });
 
+    act(() => result.current.onRoleSaved());
     rerender({ eligible: true, roleGateShown: false });
-    expect(result.current).toEqual({ kind: "resolving" });
+    expect(result.current.gate).toEqual({ kind: "resolving" });
     expect(mutation(resolveSignupCompanyRef)).toHaveBeenCalledTimes(1);
     expect(mutation(resolveSignupCompanyRef)).toHaveBeenCalledWith({});
 
     await act(async () => resolve.resolve(JOIN));
     // Settled, but the query has not answered yet.
-    expect(result.current).toEqual({ kind: "resolving" });
+    expect(result.current.gate).toEqual({ kind: "resolving" });
 
     convex.answer = JOIN;
     rerender({ eligible: true, roleGateShown: false });
-    expect(result.current).toMatchObject({
+    expect(result.current.gate).toMatchObject({
       kind: "show",
       step: JOIN,
       personalOrganizationName: "Jo's Org",
     });
+    act(() => result.current.onRoleSaved());
     rerender({ eligible: true, roleGateShown: false });
     expect(mutation(resolveSignupCompanyRef)).toHaveBeenCalledTimes(1);
   });
 
-  it("never resolves when the role question was not shown in this session", () => {
+  it("never resolves when the role was not saved in this session", () => {
     convex.answer = { ...JOIN, step: "owner" };
     const { result } = renderGate({ eligible: true, roleGateShown: false });
     expect(mutation(resolveSignupCompanyRef)).not.toHaveBeenCalled();
-    expect(result.current).toMatchObject({
+    expect(result.current.gate).toMatchObject({
       kind: "show",
       step: { step: "owner" },
     });
@@ -214,8 +216,11 @@ describe("useSignupCompanyStep", () => {
       eligible: true,
       roleGateShown: true,
     });
-    await act(async () => rerender({ eligible: true, roleGateShown: false }));
-    expect(result.current).toEqual({ kind: "hidden" });
+    await act(async () => {
+      result.current.onRoleSaved();
+      rerender({ eligible: true, roleGateShown: false });
+    });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
     expect(consoleError).toHaveBeenCalledWith(
       "[signup] Failed to resolve the company step",
       expect.any(Error),
@@ -229,8 +234,11 @@ describe("useSignupCompanyStep", () => {
       eligible: true,
       roleGateShown: true,
     });
-    await act(async () => rerender({ eligible: true, roleGateShown: false }));
-    expect(result.current).toEqual({ kind: "hidden" });
+    await act(async () => {
+      result.current.onRoleSaved();
+      rerender({ eligible: true, roleGateShown: false });
+    });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
   });
 
   it("keeps a shown step until it is finished, whatever the server answers", async () => {
@@ -239,16 +247,16 @@ describe("useSignupCompanyStep", () => {
       eligible: true,
       roleGateShown: false,
     });
-    expect(result.current.kind).toBe("show");
+    expect(result.current.gate.kind).toBe("show");
 
     convex.answer = { step: "none" };
     rerender({ eligible: true, roleGateShown: false });
-    expect(result.current).toMatchObject({ kind: "show", step: JOIN });
+    expect(result.current.gate).toMatchObject({ kind: "show", step: JOIN });
 
     act(() => {
-      if (result.current.kind === "show") result.current.finish();
+      if (result.current.gate.kind === "show") result.current.gate.finish();
     });
-    expect(result.current).toEqual({ kind: "hidden" });
+    expect(result.current.gate).toEqual({ kind: "hidden" });
   });
 
   it("asks with one completeCompanyStep call and continues with another", async () => {
@@ -256,20 +264,20 @@ describe("useSignupCompanyStep", () => {
     const complete = mutation(completeCompanyStepRef);
     complete.mockResolvedValue({ ok: true });
     const { result } = renderGate({ eligible: true, roleGateShown: false });
-    if (result.current.kind !== "show") throw new Error("step not shown");
+    if (result.current.gate.kind !== "show") throw new Error("step not shown");
 
-    await result.current.actions.ask();
+    await result.current.gate.actions.ask();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete).toHaveBeenCalledWith({ choice: "ask" });
     expect([...convex.mutations.keys()]).not.toContain(
       "projectAccessRequests:requestOrganizationAccess",
     );
 
-    await result.current.actions.continue();
+    await result.current.gate.actions.continue();
     expect(complete).toHaveBeenLastCalledWith({ choice: "continue" });
 
     complete.mockRejectedValueOnce(new Error("down"));
-    await expect(result.current.actions.ask()).rejects.toThrow("down");
+    await expect(result.current.gate.actions.ask()).rejects.toThrow("down");
   });
 });
 

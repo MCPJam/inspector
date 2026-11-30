@@ -3205,7 +3205,7 @@ export default function App() {
     typeof currentUser?.createdAt === "number" &&
     currentUser.createdAt >= OCCUPATION_GATE_ROLLOUT_MS;
   const needsRole = isNewSignup && !currentUser?.occupation?.trim();
-  const companyGate = useSignupCompanyStep({
+  const { gate: companyGate, onRoleSaved } = useSignupCompanyStep({
     eligible: isNewSignup,
     roleGateShown: needsRole,
   });
@@ -6399,6 +6399,7 @@ export default function App() {
         userId={workOsUser?.id ?? null}
         email={workOsUser?.email}
         busy={companyGate.kind === "resolving"}
+        onSaved={onRoleSaved}
       />
     );
   }

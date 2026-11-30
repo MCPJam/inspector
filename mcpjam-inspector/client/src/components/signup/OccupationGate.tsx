@@ -20,12 +20,15 @@ interface OccupationGateProps {
   email?: string | null;
   /** Keeps the form disabled and Continue spinning while the next step loads. */
   busy?: boolean;
+  /** Runs once the role is saved, to start loading the next step. */
+  onSaved?: () => void;
 }
 
 export function OccupationGate({
   userId,
   email,
   busy = false,
+  onSaved,
 }: OccupationGateProps) {
   const posthog = usePostHog();
   const updateOccupation = useMutation("users:updateOccupation" as any);
@@ -49,6 +52,7 @@ export function OccupationGate({
 
     try {
       await updateOccupation({ occupation: trimmedOccupation });
+      onSaved?.();
       try {
         posthog.setPersonProperties({ occupation: trimmedOccupation });
         track("signup_occupation_submitted", {

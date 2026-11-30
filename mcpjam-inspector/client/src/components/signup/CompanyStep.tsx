@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ClockPill } from "@/components/organization/ClockPill";
@@ -40,14 +40,14 @@ export function CompanyStep({
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState<Choice | null>(null);
   const [failed, setFailed] = useState(false);
-  const continueRef = useRef<HTMLButtonElement>(null);
+  // Continue only renders once the request is sent; focus it as it appears.
+  const focusContinue = useCallback(
+    (button: HTMLButtonElement | null) => button?.focus(),
+    [],
+  );
   const work = workLabel(step.name);
   const personal = personalLabel(personalOrganizationName);
   const owner = step.step === "owner";
-
-  useEffect(() => {
-    if (requested) continueRef.current?.focus();
-  }, [requested]);
 
   // A failed ask stays here to try again; leaving never waits on the server.
   const choose = async (choice: Choice) => {
@@ -125,7 +125,7 @@ export function CompanyStep({
               <ClockPill>Waiting for approval</ClockPill>
             </div>
             <hr className="my-6 border-border" />
-            <Button ref={continueRef} className="w-full" onClick={onDone}>
+            <Button ref={focusContinue} className="w-full" onClick={onDone}>
               <ArrowRight className="h-4 w-4" />
               Continue
             </Button>

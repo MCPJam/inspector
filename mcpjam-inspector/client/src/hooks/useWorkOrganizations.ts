@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import {
@@ -105,9 +105,11 @@ export function personalOrganizationNameOf(
 
 /**
  * The company step. `eligible` is the role question's population and
- * `roleGateShown` is true while the role is unanswered. Once the role saves,
- * resolveSignupCompany runs once and the gate reads `resolving` until the step
- * query answers. A shown step stays until `finish()`, whatever the server says.
+ * `roleGateShown` is true while the role is unanswered. The role question calls
+ * `onRoleSaved` once it saves: resolveSignupCompany runs once, and the gate
+ * reads `resolving` until the step query answers. So a step is only resolved
+ * for someone who answered the role question in this session. A shown step
+ * stays until `finish()`, whatever the server says.
  */
 export function useSignupCompanyStep({
   eligible,
@@ -115,7 +117,7 @@ export function useSignupCompanyStep({
 }: {
   eligible: boolean;
   roleGateShown: boolean;
-}): SignupCompanyGate {
+}): { gate: SignupCompanyGate; onRoleSaved: () => void } {
   const queryable = eligible && !roleGateShown;
   // Soft: the app shell renders this, and the app is correct without a step.
   const { data: answer, error } = useSoftQuery<SignupCompanyAnswer>(
@@ -127,7 +129,6 @@ export function useSignupCompanyStep({
   const { sortedOrganizations } = useOrganizationQueries({
     isAuthenticated: eligible,
   });
-  const [sawRoleGate, setSawRoleGate] = useState(false);
   const [resolve, setResolve] = useState<
     "idle" | "running" | "settled" | "failed"
   >("idle");
@@ -135,13 +136,8 @@ export function useSignupCompanyStep({
   const [latched, setLatched] = useState<ShownCompanyStep | null>(null);
   const [finished, setFinished] = useState(false);
 
-  useEffect(() => {
-    if (eligible && roleGateShown) setSawRoleGate(true);
-  }, [eligible, roleGateShown]);
-
-  const shouldResolve = queryable && sawRoleGate;
-  useEffect(() => {
-    if (!shouldResolve || resolveStarted.current) return;
+  const onRoleSaved = useCallback(() => {
+    if (!eligible || resolveStarted.current) return;
     resolveStarted.current = true;
     setResolve("running");
     resolveCompany({}).then(
@@ -154,22 +150,20 @@ export function useSignupCompanyStep({
         setResolve("failed");
       },
     );
-  }, [shouldResolve, resolveCompany]);
+  }, [eligible, resolveCompany]);
 
   const resolving =
-    shouldResolve &&
-    (resolve === "idle" ||
-      resolve === "running" ||
+    queryable &&
+    (resolve === "running" ||
       (resolve === "settled" && answer === undefined && !error));
   const shown =
     !queryable || finished
       ? null
       : (latched ??
         (resolving || resolve === "failed" ? null : shownStepOf(answer)));
-
-  useEffect(() => {
-    if (shown && !latched) setLatched(shown);
-  }, [shown, latched]);
+  // Latch the first step shown, so a later answer (a request now pending)
+  // cannot take it away before the person chooses.
+  if (shown && !latched) setLatched(shown);
 
   const actions = useMemo<CompanyStepActions>(() => {
     const choose = (choice: "ask" | "continue") => async () => {
@@ -179,17 +173,25 @@ export function useSignupCompanyStep({
   }, [completeStep]);
   const finish = useCallback(() => setFinished(true), []);
 
-  if (!shown) return resolving ? { kind: "resolving" } : { kind: "hidden" };
+  if (!shown) {
+    return {
+      gate: resolving ? { kind: "resolving" } : { kind: "hidden" },
+      onRoleSaved,
+    };
+  }
   const personalOrganizationName = personalOrganizationNameOf(
     sortedOrganizations,
     shown.organizationId,
   );
   return {
-    kind: "show",
-    step: shown,
-    personalOrganizationName,
-    actions,
-    finish,
+    gate: {
+      kind: "show",
+      step: shown,
+      personalOrganizationName,
+      actions,
+      finish,
+    },
+    onRoleSaved,
   };
 }
 
