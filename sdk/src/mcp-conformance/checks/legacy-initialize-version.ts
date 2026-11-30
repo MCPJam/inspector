@@ -1,8 +1,5 @@
-import {
-  InitializeResultSchema,
-  isJSONRPCResultResponse,
-  SUPPORTED_PROTOCOL_VERSIONS as legacyVersions,
-} from "@modelcontextprotocol/sdk/types.js";
+import { isJSONRPCResultResponse, isSpecType } from "@modelcontextprotocol/client";
+import { isStatefulProtocolVersion } from "../../mcp-client-manager/mcp-protocol-version.js";
 import { jsonRpcMessages, type RawHttpResult } from "../raw-http.js";
 
 export function legacyInitializeVersion(
@@ -12,12 +9,12 @@ export function legacyInitializeVersion(
   if (response.status !== 200) return undefined;
   for (const message of jsonRpcMessages(response)) {
     if (!isJSONRPCResultResponse(message) || message.id !== requestId) continue;
-    const parsed = InitializeResultSchema.safeParse(message.result);
+    const { result } = message;
     if (
-      parsed.success &&
-      legacyVersions.includes(parsed.data.protocolVersion)
+      isSpecType.InitializeResult(result) &&
+      isStatefulProtocolVersion(result.protocolVersion)
     ) {
-      return parsed.data.protocolVersion;
+      return result.protocolVersion;
     }
   }
   return undefined;
