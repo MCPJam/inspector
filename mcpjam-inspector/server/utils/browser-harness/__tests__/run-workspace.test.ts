@@ -1,7 +1,7 @@
 import { chromium, type Page } from "playwright";
 import { expect, it, vi } from "vitest";
 import type { HarnessPresentation } from "../../../../shared/unattended-workspace";
-import { readRunAppCatalog } from "../../../services/run-app-catalog";
+import { admitRunApp, readRunAppCatalog } from "../../../services/run-app-catalog";
 import { isChromiumInstalled } from "../../mcp-app-browser-harness";
 import { HARNESS_PAGE_BUNDLE } from "../HarnessPageBundle.generated";
 
@@ -52,6 +52,11 @@ it.runIf(chromiumInstalled)("shows both App entrypoint groups before any driver 
     await publish(page, { sharedWorkspace, appCatalog });
     const library = page.getByRole("button", { name: "Parts library" });
     expect(await library.isVisible()).toBe(true);
+    await library.click();
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith({
+      workspaceId: "workspace",
+      intent: { kind: "open-app", entrypoint: "global", serverId: "apps", toolName: "library" },
+    }));
     expect(await page.getByText("Couldn't load Unavailable Apps").isVisible()).toBe(true);
     await page.getByRole("button", { name: "Retry" }).click();
     await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith({
@@ -61,8 +66,11 @@ it.runIf(chromiumInstalled)("shows both App entrypoint groups before any driver 
     expect(await page.getByRole("button", { name: "Open a panel" }).isVisible()).toBe(false);
     await page.getByRole("button", { name: "Show side panel" }).click();
     await page.getByRole("button", { name: "Open a panel" }).click();
-    expect(await page.getByRole("menuitem", { name: "Part details" }).isVisible()).toBe(true);
-    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "Part details" }).click();
+    await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith({
+      workspaceId: "workspace",
+      intent: { kind: "open-app", entrypoint: "thread", serverId: "apps", toolName: "details" },
+    }));
 
     await page.setViewportSize({ width: 540, height: 640 });
     expect(await library.isVisible()).toBe(false);
@@ -80,3 +88,22 @@ it.runIf(chromiumInstalled)("shows both App entrypoint groups before any driver 
     await browser.close();
   }
 }, 30_000);
+
+it("admits the current launcher's schema and refuses removed or incompatible declarations", async () => {
+  const tool = {
+    name: "library", inputSchema: { type: "object" as const, properties: {} },
+    _meta: { ui: { resourceUri: "ui://library" }, "openai/ui": { entrypoints: [{ type: "global" }] } },
+  };
+  const listTools = vi.fn().mockResolvedValue({ tools: [tool] });
+  const host = { hostStyle: "chatgpt" };
+  const intent = { kind: "open-app", entrypoint: "global", serverId: "apps", toolName: "library" } as const;
+  const admitted = await admitRunApp({ listTools }, host, "workspace", intent);
+  expect(admitted.params).toEqual({ name: "library", arguments: {} });
+  expect(() => admitted.validateResult({ content: [{ type: "text", text: "Ready" }] })).not.toThrow();
+  expect(listTools).toHaveBeenCalledWith("apps", undefined, { cacheMode: "bypass" });
+  await expect(admitRunApp({ listTools }, host, "workspace", { ...intent, entrypoint: "thread" })).rejects.toThrow(/UNAVAILABLE/);
+  listTools.mockResolvedValueOnce({ tools: [] });
+  await expect(admitRunApp({ listTools }, host, "workspace", intent)).rejects.toThrow(/unavailable/);
+  listTools.mockResolvedValueOnce({ tools: [{ ...tool, inputSchema: { type: "object", required: ["id"] } }] });
+  await expect(admitRunApp({ listTools }, host, "workspace", intent)).rejects.toThrow(/invalid declaration/);
+});

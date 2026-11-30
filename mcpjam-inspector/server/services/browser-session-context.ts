@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
-import { readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
+import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
 import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
@@ -478,6 +478,8 @@ export async function createBrowserSessionContext(
   let runClient: ReturnType<typeof createRunClientSession> | undefined;
   let appCatalog: RunAppCatalog | undefined;
   let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
+  let launcherTail = Promise.resolve();
+  const launcherInstances = new Map<string, string>();
   const retryingServers = new Set<string>();
   const presentation = (): HarnessPresentation => ({
     ...readWorkspacePresentation?.(),
@@ -486,7 +488,43 @@ export async function createBrowserSessionContext(
   const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
     const options = workspaceOptions;
     const server = options?.servers.find(({ id }) => id === intent.serverId);
-    if (!options?.discoverApps || !server || !appCatalog || disposed || retryingServers.has(server.id)) return;
+    if (!options?.discoverApps || !server || !appCatalog || disposed) return;
+    if (intent.kind === "open-app") {
+      const launch = launcherTail.then(async () => {
+        if (disposed || !workspaceId) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const row = appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+        if (!row?.entries.some((entry) => entry.kind === intent.entrypoint && entry.toolName === intent.toolName && !entry.unopenable)) {
+          throw new Error("This App is unavailable.");
+        }
+        const harness = ensureWidgetHarness();
+        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+        const existing = launcherInstances.get(scopeKey);
+        if (existing && await harness.showMountedApp(existing)) return;
+        if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
+        const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
+        if (disposed) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const result = widgetToolCall
+          ? await widgetToolCall(server.id, params.name, params.arguments)
+          : await mcpClientManager.executeTool(server.id, params.name, params.arguments, {
+              request: { signal: options.signal }, retry: { retries: 0, retryDelayMs: 0 },
+            });
+        validateResult(result);
+        if (result && typeof result === "object" && "isError" in result && result.isError) {
+          throw new Error("The App tool reported an error.");
+        }
+        options.signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        const toolCallId = randomUUID();
+        await renderIfRenderable({ toolCallId, toolName: params.name, serverId: server.id, toolInput: params.arguments, output: result });
+        if (!harness.isWidgetMounted(toolCallId)) throw new Error("This App could not be displayed.");
+        launcherInstances.set(scopeKey, toolCallId);
+      });
+      launcherTail = launch.then(() => undefined, () => undefined);
+      return launch;
+    }
+    if (retryingServers.has(server.id)) return;
     retryingServers.add(server.id);
     try {
       const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
@@ -569,6 +607,7 @@ export async function createBrowserSessionContext(
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, call }),
         getWorkspacePresentation: presentation,
         onWorkspaceIntent,
+        canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
         callTool: (sid, name, args) =>

@@ -310,6 +310,7 @@ export interface McpAppBrowserHarnessOptions {
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
   onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
+  canOpenWorkspaceApps?: boolean;
   /** Dispatch a widget-initiated tools/call (app->host). */
   callTool: (
     serverId: string,
@@ -513,8 +514,18 @@ export class McpAppBrowserHarness {
     return this.mounted.has(id);
   }
 
-  private async selectMountedWidget(id: string): Promise<void> {
-    if (!this.page || this.activeWidgetId === id) return;
+  async showMountedApp(id: string): Promise<boolean> {
+    if (!this.mounted.has(id) || this.closing) return false;
+    await this.selectMountedWidget(id, true);
+    return true;
+  }
+
+  hasRetainedAppCapacity(): boolean {
+    return this.retainsWidgets && !this.closing && this.mounted.size < MAX_RETAINED_WIDGETS;
+  }
+
+  private async selectMountedWidget(id: string, reveal = false): Promise<void> {
+    if (!this.page || (this.activeWidgetId === id && !reveal)) return;
     const selected = await this.page.evaluate((widgetId) =>
       (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
         .__mcpjamHarness.selectWidget(widgetId), id);
@@ -753,8 +764,16 @@ export class McpAppBrowserHarness {
           const presentation = this.opts.getWorkspacePresentation?.();
           if (!presentation?.sharedWorkspace || payload?.workspaceId !== presentation.sharedWorkspace.id) return;
           const intent = payload.intent;
-          if (intent?.kind !== "retry-discovery" ||
-              !presentation.appCatalog?.servers.some((server) => server.failed && server.serverId === intent.serverId)) return;
+          const server = intent && presentation.appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+          if (!server || !intent) return;
+          if (intent.kind === "retry-discovery") {
+            if (!server.failed) return;
+          } else if (intent.kind === "open-app") {
+            if (!this.opts.canOpenWorkspaceApps || (intent.entrypoint !== "global" && intent.entrypoint !== "thread") ||
+                !server.entries.some((entry) => !entry.unopenable && entry.kind === intent.entrypoint && entry.toolName === intent.toolName)) return;
+          } else {
+            return;
+          }
           await this.opts.onWorkspaceIntent?.(intent);
           await this.showWorkspace(this.clientControlReady);
         },

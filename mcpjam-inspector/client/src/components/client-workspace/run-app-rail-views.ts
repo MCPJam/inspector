@@ -5,7 +5,8 @@ import type { RunAppCatalog, RunWorkspaceIntent } from "@/shared/unattended-work
 export function runAppRailViews(
   catalog: RunAppCatalog | undefined,
   dispatch: (intent: RunWorkspaceIntent) => Promise<void>,
-): { apps?: ClientAppsView; panels?: RailEntrypoint[] } {
+  canOpen = false,
+): { apps?: ClientAppsView; panels?: RailEntrypoint[]; onOpenPanel?: (entry: RailEntrypoint) => void } {
   if (!catalog) return {};
   const apps: ClientAppsView = {
     enabled: true,
@@ -14,6 +15,11 @@ export function runAppRailViews(
     apps: [],
     failedServers: catalog.servers.filter((server) => server.failed),
     retryDiscovery: (serverId) => void dispatch({ kind: "retry-discovery", serverId }),
+    open: canOpen ? ({ server, declaration }) => {
+      if (declaration && !declaration.unopenable) void dispatch({
+        kind: "open-app", entrypoint: "global", serverId: server.serverId, toolName: declaration.toolName,
+      });
+    } : undefined,
   };
   const sidebar: ClientAppsView["apps"][number][] = [];
   const panels: RailEntrypoint[] = [];
@@ -31,5 +37,9 @@ export function runAppRailViews(
       }
     }
   }
-  return { apps: { ...apps, apps: sidebar }, panels };
+  return { apps: { ...apps, apps: sidebar }, panels, onOpenPanel: canOpen ? ({ server, declaration }) => {
+    if (!declaration.unopenable) void dispatch({
+      kind: "open-app", entrypoint: "thread", serverId: server.serverId, toolName: declaration.toolName,
+    });
+  } : undefined };
 }
