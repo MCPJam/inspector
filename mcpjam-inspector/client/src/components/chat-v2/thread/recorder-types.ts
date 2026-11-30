@@ -84,6 +84,11 @@ export interface RecorderProps {
    * what this recorder does with them.
    */
   savePersonSteps?: boolean;
+  /**
+   * True for a step this recorder takes for itself, such as a click picked as
+   * a check, so the Playground doesn't also save it as the person's action.
+   */
+  claimsStep?: (event: RecorderStepEvent) => boolean;
 }
 
 /**
@@ -100,7 +105,7 @@ export function combineRecorders(
     ...outer,
     recordCapable: true,
     onRecorderStep: (event) => {
-      own.onRecorderStep?.(event);
+      if (!outer.claimsStep?.(event)) own.onRecorderStep?.(event);
       outer.onRecorderStep?.(event);
     },
     onRecorderReady: (event) => {

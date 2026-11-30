@@ -6647,7 +6647,8 @@ export function PlaygroundMain({
   // Compare lanes run the same prompt, so any lane that called tools stands for all.
   const compareTipTurns = isCompareMode ? Object.values(settledCompareTurns) : [];
   const compareTipSource = pickCompareTipSource(compareTipTurns);
-  const repeatPromptTip = isCompareMode && !compareTipSource ? null : (
+  // Record in the steps editor is already turning this chat into a case.
+  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps ? null : (
     <RepeatPromptTip
       projectId={convexProjectId}
       chatSessionId={compareTipSource?.chatSessionId ?? chatSessionId}
