@@ -87,7 +87,7 @@ import {
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
   compareAcknowledgedFilter,
-  filterRequests,
+  checkSubscriptionFilter,
   isSubscriptionNotificationMethod,
   observeListenStream,
   subscriptionTagOf,
@@ -2568,29 +2568,21 @@ async function runSubscriptionFilterAndTaggingCheck(
     );
   }
 
-  const unrequested = subscriptionNotifications(observation).filter(
-    ({ method, message }) =>
-      !filterRequests(
-        observation.requestedFilter,
-        method,
-        (message.params as { uri?: unknown } | undefined)?.uri
-      )
-  );
+  const { notificationMethods, unrequested } =
+    checkSubscriptionFilter(observation);
   if (unrequested.length > 0) {
     problems.push(
       `${
         unrequested.length
       } notification(s) were of a type the subscription never requested: ${[
-        ...new Set(unrequested.map(({ method }) => method)),
+        ...new Set(unrequested),
       ].join(", ")}`
     );
   }
 
   const details = {
     ...observationDetails(observation),
-    notificationMethods: subscriptionNotifications(observation).map(
-      ({ method }) => method
-    ),
+    notificationMethods,
     untaggedMessages: untagged,
   };
 

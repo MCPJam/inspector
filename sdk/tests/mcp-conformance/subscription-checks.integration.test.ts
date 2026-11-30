@@ -184,6 +184,36 @@ describe("subscription checks against streams that break one MUST each", () => {
     expect(result.passed).toBe(false);
   });
 
+  it.each([
+    ["log-on-stream", "notifications/message"],
+    ["progress-on-stream", "notifications/progress"],
+    ["cancel-other-request", "notifications/cancelled"],
+  ] as const)(
+    "fails a correctly tagged %s notification",
+    async (mode, method) => {
+      const serverUrl = await serve(createMisbehavingSubscriptionHandler(mode));
+      const result = await runSubscriptionChecks(serverUrl);
+      const check = byId(
+        result.checks,
+        "modern-subscription-filter-and-tagging"
+      );
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain(method);
+      expect(check.details?.notificationMethods).toContain(method);
+      expect(check.details?.untaggedMessages).toEqual([]);
+    }
+  );
+
+  it("allows cancellation of the listen request", async () => {
+    const serverUrl = await serve(
+      createMisbehavingSubscriptionHandler("cancel-listen")
+    );
+    const result = await runSubscriptionChecks(serverUrl);
+    expect(
+      byId(result.checks, "modern-subscription-filter-and-tagging").status
+    ).toBe("passed");
+  });
+
   it("fails the tagging check when messages carry no subscription id", async () => {
     const serverUrl = await serve(
       createMisbehavingSubscriptionHandler("untagged")
