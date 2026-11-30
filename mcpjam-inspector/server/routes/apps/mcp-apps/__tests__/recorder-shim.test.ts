@@ -220,6 +220,21 @@ describe("secrets never leave the app through a step", () => {
     (posted as Array<{ step?: { kind: string; target: unknown } }>)
       .find((data) => data.step?.kind === "click")?.step?.target;
 
+  it("keeps a withheld value back when it is typed again into an ordinary field", () => {
+    const keptBack: string[] = [];
+    const steps = [
+      eventToStep(typeInto(`<input id="pin" type="password" />`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<textarea id="notes"></textarea>`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<input id="city" />`, "Lima"), SECRET_SHAPE_RULES, keptBack),
+    ];
+    expect(steps.map((step) => step && "text" in step ? step.text : null)).toEqual([
+      "{{secret:?}}",
+      "{{secret:?}}",
+      "Lima",
+    ]);
+    expect(JSON.stringify(steps)).not.toContain("plain-value-123");
+  });
+
   it("keeps a short withheld value out of a locator when it stands as a whole word", () => {
     const posted = recordEcho("739", `<button id="target">Confirm 739</button>`);
     expect(clickTarget(posted)).toEqual({ css: "#target" });
