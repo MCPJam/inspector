@@ -318,6 +318,9 @@ const PLAIN_TOOLS = [
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  // Session exports: status, counts and download links, as JSON.
+  "request_session_export",
+  "get_session_export",
   "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
@@ -681,6 +684,8 @@ describe("platform tool registration", () => {
       "observe_chat_session_browser",
       "get_chat_session",
       "get_chat_session_trace",
+      "request_session_export",
+      "get_session_export",
       "compile_recorded_app_case",
       "summarize_recorded_app_actions",
       "get_capabilities",
@@ -835,6 +840,7 @@ describe("platform tool registration", () => {
       "record_directory_submission_snapshot",
       "import_directory_finding",
       "import_directory_submission_test_cases",
+      "request_session_export",
       "send_feedback",
     ]);
     // Writes whose identical repeat answers success on the state the first

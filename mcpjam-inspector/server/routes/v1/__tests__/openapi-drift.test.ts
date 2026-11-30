@@ -166,6 +166,16 @@ const KNOWN_UNDOCUMENTED = new Set([
   "post /organizations/{organizationId}/trace-destinations/{destinationId}/resume",
   "post /organizations/{organizationId}/trace-destinations/{destinationId}/backfills",
   "get /organizations/{organizationId}/trace-destinations/{destinationId}/backfills",
+  // Export destinations: an organization's own bucket for session exports,
+  // behind the per-organization `export-destinations` flag, so undocumented
+  // on the trace destinations' terms. Document the six routes, and the
+  // destination fields of a session export, when the flag comes off.
+  "get /organizations/{organizationId}/export-destinations",
+  "post /organizations/{organizationId}/export-destinations",
+  "get /organizations/{organizationId}/export-destinations/{destinationId}",
+  "patch /organizations/{organizationId}/export-destinations/{destinationId}",
+  "delete /organizations/{organizationId}/export-destinations/{destinationId}",
+  "post /organizations/{organizationId}/export-destinations/{destinationId}/test",
   // The DEPRECATED `/scenarios` and `/user-testing/scenarios` aliases of the
   // `/studies` surface. Same handlers as their documented twins, with the
   // pre-rename response spelling (`scenarioId`, and the metadata-only detail
