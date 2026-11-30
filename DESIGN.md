@@ -343,14 +343,8 @@ unreadable.
 hub, sandbox proxy iframe, view iframe). They are role-based names for that one
 drawing. Do not reuse them as a general accent palette.
 
-**Directory portal copies are scoped.** The Readiness page copies a directory's
-submission portal one to one, so inside `.portal-claude` and `.portal-openai`
-(`mcpjam-inspector/client/src/components/readiness/portal-theme.css`) the role
-tokens take that portal's colours, in light and dark. Components there still use
-role tokens; only the values change. The scope overrides the surface, text,
-border and ring roles and leaves the status roles alone, so MCPJam's additions on
-those screens (the rehearsal bar, results marked "MCPJam") keep MCPJam's status
-colours. Do not apply the scope anywhere else.
+**Readiness forms** use MCPJam role tokens in both light and dark mode while
+retaining the directory submission layouts.
 
 **caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
 HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
