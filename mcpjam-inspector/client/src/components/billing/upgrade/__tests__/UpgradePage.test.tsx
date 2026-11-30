@@ -185,6 +185,7 @@ describe("UpgradePage", () => {
       tier: "pro",
       fromPlan: "free",
       fromInterval: null,
+      paid: { total: "$288.00", tax: "$0.00" },
     });
     const view = renderPage("?plan=pro&interval=annual&done=1");
     expect(screen.getByText("Updating your plan")).toBeInTheDocument();
@@ -206,6 +207,9 @@ describe("UpgradePage", () => {
     );
 
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    const receipt = screen.getByTestId("upgrade-receipt");
+    expect(receipt).toHaveTextContent("Paid today$288.00");
+    expect(receipt).toHaveTextContent("Renews at $288.00 per year.");
     expect(mockTrack).toHaveBeenCalledWith(
       "upgrade_completed",
       expect.anything(),

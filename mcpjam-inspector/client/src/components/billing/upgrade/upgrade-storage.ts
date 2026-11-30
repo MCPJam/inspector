@@ -77,6 +77,8 @@ export type UpgradeReturnTicket = {
   /** The plan the org had when the owner pressed pay. */
   fromPlan: string;
   fromInterval: BillingInterval | null;
+  /** Stripe's formatted total and tax at the moment of paying, for the receipt. */
+  paid?: { total: string; tax: string | null };
 };
 
 /** Written just before payment so `done=1` alone can't claim a purchase. */

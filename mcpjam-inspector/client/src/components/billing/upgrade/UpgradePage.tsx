@@ -158,6 +158,7 @@ export function UpgradePage() {
         tier,
         fromPlan: billingStatus.plan,
         fromInterval: billingStatus.billingInterval ?? null,
+        paid: totals ?? undefined,
       });
     const nextSearch = new URLSearchParams(
       buildUpgradeSearch({ tier, interval, source, returned: true }),
@@ -171,10 +172,12 @@ export function UpgradePage() {
     setSearch,
     source,
     tier,
+    totals,
   ]);
 
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
+  const period = interval === "annual" ? "year" : "month";
   const dueToday =
     totals?.total ?? (price != null ? formatMinorAmount(price, currency) : "");
   const returnTo = readReturnTo(search) ?? "/";
@@ -268,6 +271,17 @@ export function UpgradePage() {
       <UpgradeSuccess
         planName={entry.displayName}
         items={benefits}
+        receipt={
+          ticket?.paid && price != null
+            ? {
+                plan: `${entry.displayName}, 1 ${period}`,
+                price: formatMinorAmount(price, currency),
+                paid: ticket.paid.total,
+                tax: ticket.paid.tax,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}. Manage it anytime in Billing.`,
+              }
+            : undefined
+        }
         onContinue={() => navigate(returnTo)}
       >
         <TrackImpression
@@ -371,7 +385,11 @@ export function UpgradePage() {
           }}
         />
       ) : null}
-      <UpgradeLayout summary={summary} payment={payment} />
+      <UpgradeLayout
+        summary={summary}
+        payment={payment}
+        collapsed={completed}
+      />
     </div>
   );
 }

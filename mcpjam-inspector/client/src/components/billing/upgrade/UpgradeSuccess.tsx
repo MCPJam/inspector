@@ -2,10 +2,19 @@ import { Check } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import type { UpgradeBenefit } from "./upgrade-benefits";
 
+export type UpgradeReceipt = {
+  plan: string;
+  price: string;
+  paid: string;
+  tax: string | null;
+  renews: string;
+};
+
 /** Shown once the org reads the new plan: the payoff for paying. */
 export function UpgradeSuccess(props: {
   planName: string;
   items: UpgradeBenefit[];
+  receipt?: UpgradeReceipt;
   onContinue: () => void;
   children?: React.ReactNode;
 }) {
@@ -28,20 +37,43 @@ export function UpgradeSuccess(props: {
           Your plan is active, and everything below is ready to use now.
         </p>
       </div>
-      {props.items.length > 0 ? (
-        <ul className="grid gap-2 rounded-lg border bg-card p-4 text-sm motion-safe:animate-in motion-safe:fade-in motion-safe:delay-300 motion-safe:duration-500 motion-safe:fill-mode-both">
-          {props.items.map((item) => (
-            <li key={item.key} className="flex items-center gap-2.5">
-              <Check
-                className="size-4 shrink-0 text-success"
-                strokeWidth={3}
-                aria-hidden
-              />
-              {item.title}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <div className="rounded-lg border bg-card text-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:delay-200 motion-safe:duration-500 motion-safe:fill-mode-both">
+        {props.items.length > 0 ? (
+          <ul className="grid gap-2 p-4">
+            {props.items.map((item) => (
+              <li key={item.key} className="flex items-center gap-2.5">
+                <Check
+                  className="size-4 shrink-0 text-success"
+                  strokeWidth={3}
+                  aria-hidden
+                />
+                {item.title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {props.receipt ? (
+          <dl className="space-y-2 border-t p-4" data-testid="upgrade-receipt">
+            <div className="flex justify-between gap-4">
+              <dt className="text-foreground/80">{props.receipt.plan}</dt>
+              <dd className="tabular-nums">{props.receipt.price}</dd>
+            </div>
+            {props.receipt.tax ? (
+              <div className="flex justify-between gap-4">
+                <dt className="text-foreground/80">Tax</dt>
+                <dd className="tabular-nums">{props.receipt.tax}</dd>
+              </div>
+            ) : null}
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="font-medium">Paid today</dt>
+              <dd className="text-lg font-semibold tabular-nums">
+                {props.receipt.paid}
+              </dd>
+            </div>
+            <p className="text-xs text-foreground/80">{props.receipt.renews}</p>
+          </dl>
+        ) : null}
+      </div>
       <Button size="lg" onClick={props.onContinue}>
         Go to MCPJam
       </Button>
