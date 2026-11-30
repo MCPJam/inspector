@@ -41,6 +41,7 @@ import {
 } from "@mcpjam/sdk/events";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { logger } from "../../utils/logger.js";
+import { readJobCredentials } from "../../utils/run-bearer.js";
 import { resolveProcessRole } from "../lifecycle/process-role.js";
 import {
   EventsBackendClient,
@@ -234,9 +235,11 @@ export interface KeeperDeps {
 }
 
 /**
- * The production connection: the owner's delegated org JWT, then a manager
- * authorized for exactly the subscription's server (C7 "Execute tools" /
- * "Refresh": `createAuthorizedManager` re-authorizes it for that user).
+ * The production connection: the owner's job token from the claim, held to
+ * this subscription and lasting as long as its lease (from a backend that
+ * sends none, the owner's delegated org JWT), then a manager authorized for
+ * exactly the subscription's server (C7 "Execute tools" / "Refresh":
+ * `createAuthorizedManager` re-authorizes it for that user).
  */
 async function connectAsOwner(
   item: SubscriptionClaimItem,
@@ -246,10 +249,12 @@ async function connectAsOwner(
     import("../../utils/v1-convex-token.js"),
     import("../../routes/web/auth.js"),
   ]);
-  const bearer = await getConvexBearerForDelegation(
-    item.ownerExternalId,
-    item.organizationId,
-  );
+  const bearer =
+    readJobCredentials(item)?.bearer ??
+    (await getConvexBearerForDelegation(
+      item.ownerExternalId,
+      item.organizationId,
+    ));
   const hostConfig = await keeperHostConfig(item, record, bearer);
   const host = hostConfig ? hostManagerArgs(hostConfig) : undefined;
   const pinned = pinnedConnectionIds(record.serverId, item.subscription.oauthConnectionId);

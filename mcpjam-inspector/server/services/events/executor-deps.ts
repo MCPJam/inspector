@@ -1,8 +1,9 @@
 /**
  * What one event run depends on (C6), and the defaults the executor uses
- * when a dependency is not injected: the owner's delegated bearer, the
- * environment's servers, the authorized connection, the model, the runtime
- * and the turn itself. Heavy modules load on first use.
+ * when a dependency is not injected: the owner's delegated bearer (for a
+ * claim without a job token), the environment's servers, the authorized
+ * connection, the model, the runtime and the turn itself. Heavy modules load
+ * on first use.
  */
 
 import type { ModelMessage, ToolSet } from "ai";
@@ -10,6 +11,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelDefinition } from "@/shared/types";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import { logger } from "../../utils/logger.js";
+import type { RunBearer } from "../../utils/run-bearer.js";
 import type {
   PrepareChatV2Options,
   PrepareChatV2Result,
@@ -56,6 +58,7 @@ export interface EventExecutorDeps {
     EventsBackendClient,
     "claimRun" | "checkpointRun" | "beginCall" | "finishCall" | "finishRun"
   >;
+  /** The owner's bearer when the claim carries no job token (an older backend). */
   getBearer?: (ownerExternalId: string, organizationId: string) => Promise<string>;
   /**
    * Which servers the run connects (C6), and the host it acts as. Default:
@@ -66,9 +69,10 @@ export interface EventExecutorDeps {
     input: EventRunInput;
     bearer: string;
   }) => Promise<EventRunScope>;
+  /** `bearer` renews during the run, so a refresh after a renewal still works. */
   connect?: (args: {
     projectId: string;
-    bearer: string;
+    bearer: RunBearer;
     serverIds: string[];
     serverNames?: string[];
     /** The subscription's pinned OAuth connection, by server id. */
@@ -177,7 +181,7 @@ export async function defaultResolveServers(args: {
 
 export async function defaultConnect(args: {
   projectId: string;
-  bearer: string;
+  bearer: RunBearer;
   serverIds: string[];
   serverNames?: string[];
   connectionIds?: Record<string, string>;

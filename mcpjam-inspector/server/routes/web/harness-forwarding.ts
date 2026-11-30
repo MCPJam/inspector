@@ -1,5 +1,5 @@
 import { recordHostedTask } from '../../services/hosted-task-registry.js';
-import { getConvexBearerForDelegation } from '../../utils/v1-convex-token.js';
+import { forwardingCaller } from "../../utils/harness/forwarding/forwarding-caller.js";
 import { forwardingExecutionContext } from '../../utils/harness/forwarding/execution-context.js';
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -100,6 +100,7 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
       .map((id) => id.trim());
     if (!allowed.includes(caller.organizationId))
       return c.json({ error: "Native forwarding is unavailable." }, 403);
+    const asUser = forwardingCaller(caller);
     const raw =
       c.req.method === "POST" ? await readNativeBody(c.req.raw) : undefined;
     const message =
@@ -114,20 +115,13 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
             serverId,
             capabilities: sealed.profile?.clientCapabilities,
             signal: c.req.raw.signal,
-            credential: {
-              externalId: caller.externalId,
-              organizationId: caller.organizationId,
-            },
+            credential: asUser.inputCredential,
             onInput: () => waitingForInput(),
           })
         : undefined;
     const authorized = await createAuthorizedManager(
-      {
-        authMethod: "workos_api_key",
-        workosUserId: caller.externalId,
-        mcpjamOrganizationId: caller.organizationId,
-      },
-      "",
+      asUser.managerCaller,
+      asUser.bearer,
       caller.projectId,
       [serverId],
       sealed.profile?.timeout ?? 300_000,
@@ -266,7 +260,7 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
                       const sourceExecutionId = forwardingExecutionContext.getStore()?.executionId;
                       if (!sourceExecutionId) throw new Error("Task execution evidence is unavailable");
                       await recordHostedTask({...event, sourceExecutionId}, {
-                        bearer: await getConvexBearerForDelegation(caller.externalId, caller.organizationId),
+                        bearer: await asUser.convexBearer(),
                         projectId: caller.projectId,
                       });
                     },
