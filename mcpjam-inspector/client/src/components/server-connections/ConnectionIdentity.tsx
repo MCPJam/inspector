@@ -47,7 +47,7 @@ export function ConnectionIdentity({
         </p>
         {state.hasQuery && (
           <p className="text-xs text-foreground/80">
-            Query values are hidden because they may contain credentials.
+            Query values are hidden to protect credentials.
           </p>
         )}
       </div>
