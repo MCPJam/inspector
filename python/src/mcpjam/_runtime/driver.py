@@ -21,8 +21,8 @@ from importlib import metadata
 from typing import Any, TypeVar, cast
 
 from .callbacks import CallbackRegistry, Origin
-from .errors import ConnectionClosedError, DriverExitedError, DriverTimeoutError, error_from_rpc
-from .locate import driver_path, node_path
+from .errors import ConnectionClosedError, DriverExitedError, DriverTimeoutError, NodeStartError, error_from_rpc
+from .locate import driver_path, node_floor, node_path, required_node_major, uses_bundled_node
 from .redaction import redact
 
 _T = TypeVar("_T")
@@ -52,6 +52,19 @@ def _package_version() -> str:
         return metadata.version("mcpjam")
     except metadata.PackageNotFoundError:
         return "0.0.0"
+
+
+def _start_failure(error: Exception, detail: str) -> Exception:
+    """The error for a Node that couldn't start: on a system below the bundled
+    Node's floor, one that names the floor; otherwise ``error`` itself."""
+    floor = node_floor() if uses_bundled_node() else None
+    if floor is None:
+        return error
+    output = f" Node said:\n{detail}" if detail else ""
+    return NodeStartError(
+        f"{floor} Upgrade the system, or install Node {required_node_major()} or newer and set "
+        f"MCPJAM_NODE_PATH to it.{output}"
+    )
 
 
 class Driver:
@@ -91,28 +104,34 @@ class Driver:
 
     async def _spawn(self) -> None:
         node, bundle = node_path(), driver_path()
-        self._process = await asyncio.create_subprocess_exec(
-            str(node),
-            str(bundle),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=os.environ.copy(),
-            limit=_LINE_LIMIT,
-        )
+        try:
+            self._process = await asyncio.create_subprocess_exec(
+                str(node),
+                str(bundle),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=os.environ.copy(),
+                limit=_LINE_LIMIT,
+            )
+        except OSError as error:
+            raise _start_failure(error, str(error)) from error
         self._readers = [
             self._loop.create_task(self._read_stdout()),
             self._loop.create_task(self._drain_stderr()),
         ]
-        self.hello = await asyncio.wait_for(
-            self._request(
-                "driver.hello",
-                {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
-                Origin(None),
-                self.call_timeout,
-            ),
-            _START_TIMEOUT,
-        )
+        try:
+            self.hello = await asyncio.wait_for(
+                self._request(
+                    "driver.hello",
+                    {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "python", "version": _package_version()}},
+                    Origin(None),
+                    self.call_timeout,
+                ),
+                _START_TIMEOUT,
+            )
+        except DriverExitedError as error:
+            raise _start_failure(error, error.stderr_tail) from error
 
     # ------------------------------------------------------------------ calls
 
