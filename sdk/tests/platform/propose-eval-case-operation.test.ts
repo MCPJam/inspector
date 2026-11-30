@@ -24,7 +24,13 @@ const clientActions = [
   },
 ];
 
-function setup() {
+function setup(prompt?: string) {
+  // The first prompt, as another session might have typed it.
+  const transcript = messages.map((message) =>
+    prompt && message.index === 0
+      ? { ...message, content: [{ type: "text", text: prompt }] }
+      : message
+  );
   const requests = vi.fn(async (target: unknown) => {
     const url = new URL(String(target));
     if (url.pathname.endsWith("/servers")) {
@@ -45,7 +51,7 @@ function setup() {
     }
     return Response.json({
       sessionId: "session-1", projectId: "project-1", origin: "playground", modelId: null, version: 1,
-      startedAt: 0, lastActivityAt: 1, toolMode: null, environmentId: null, messageCount: messages.length, messages,
+      startedAt: 0, lastActivityAt: 1, toolMode: null, environmentId: null, messageCount: transcript.length, messages: transcript,
     });
   });
   return {
@@ -81,6 +87,34 @@ describe("propose_eval_case", () => {
       "Servers were read from the last 2 of 3 turns. Name the server of any earlier call before running the case frozen.",
     ]);
   });
+
+  it.each([
+    [
+      "cuts a long first sentence at the last whole word that fits",
+      "Find me the cheapest morning flight from Santiago to Lima on the next Tuesday, with a window seat",
+      "Find me the cheapest morning flight from Santiago to Lima on the next Tuesday…",
+    ],
+    [
+      "ends at the first sentence when that fits",
+      "Book me a flight to Lima. Pick the cheapest morning departure and pay with the card saved on my account.",
+      "Book me a flight to Lima.",
+    ],
+    [
+      "keeps a prompt that fits as it is",
+      "Book me a flight to Lima. Use my saved card.",
+      "Book me a flight to Lima. Use my saved card.",
+    ],
+  ])(
+    "titles the case from the first prompt: %s",
+    async (_label, prompt, title) => {
+      const result = await proposeEvalCaseOperation.execute(
+        { session: "session-1" },
+        { client: setup(prompt).client }
+      );
+      expect(result.case.title).toBe(title);
+      expect(result.case.title.length).toBeLessThanOrEqual(80);
+    }
+  );
 
   it("is read-only and advertised under its public name", () => {
     expect(proposeEvalCaseOperation.name).toBe("propose_eval_case");
