@@ -451,13 +451,13 @@ export function AddCheckMenu({
   noun?: string;
   placeholder?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
+  const recordedCases = useEvalRecordedCasesEnabled();
   if (globalGatesMenu) {
     return <AddGlobalGateMenu onAdd={onAdd} />;
   }
 
-  const [open, setOpen] = useState(false);
-  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
-  const recordedCases = useEvalRecordedCasesEnabled();
   const kinds = filterKindsForMenu(
     KIND_ORDER,
     !!syntheticMonitorsEnabled,
