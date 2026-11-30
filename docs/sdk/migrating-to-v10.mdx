@@ -1,0 +1,168 @@
+---
+title: "Migrating to SDK 10"
+description: "Upgrade @mcpjam/sdk from 9.x to 10: sign in or set an API key, declare multi-prompt tests, and check that a run starts. About 10 minutes."
+icon: "arrow-up-right"
+---
+
+SDK 10 changes how an eval run starts. Every eval run now needs an MCPJam login or an organization API key, even when you bring your own model key or turn off result uploads, and MCPJam takes a platform payment for each iteration before it runs. Your test code changes only if a test sends more than one prompt per iteration.
+
+This guide upgrades from SDK 9. If you are on an older version, first follow [Migrating to SDK 9](/sdk/migrating-to-v9). SDK 11 and 12 add smaller changes; see [After SDK 10](#after-sdk-10).
+
+## Before you start
+
+- Node.js 22 or later (`node --version`). SDK 10 has the same requirement as SDK 9.
+- An MCPJam account in the organization whose project the runs belong to.
+- For CI, an organization API key (`sk_…`). Create one in MCPJam under **Settings → API keys**, or ask an organization admin.
+- If you use `@mcpjam/cli` or `@mcpjam/vitest`, plan to upgrade them too: SDK 10 ships with CLI 6 and `@mcpjam/vitest` 0.3.
+
+## What changes
+
+| Area | SDK 9 | SDK 10 |
+| --- | --- | --- |
+| Credentials | Needed only to upload results. | Needed for every eval run, including runs with your own model key and runs with uploads off. |
+| Run start | Runs started locally. | Each run first records a start with MCPJam. If MCPJam can't be reached, nothing runs. |
+| Payment | None. | MCPJam takes a platform payment before each iteration. |
+| Multi-prompt tests | No declaration. | A test that sends more than one prompt per iteration declares `billableSteps`. |
+
+## Upgrade
+
+<Steps titleSize="h3">
+  <Step title="Update the packages" id="update-the-packages">
+    ```bash
+    npm install @mcpjam/sdk@^10
+    ```
+
+    If you use them, update the CLI and the Vitest integration in the same change:
+
+    ```bash
+    npm install -g @mcpjam/cli@^6
+    npm install -D @mcpjam/vitest@^0.3
+    ```
+
+    <Check>
+      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@10.x`.
+    </Check>
+  </Step>
+  <Step title="Give the SDK a credential" id="give-the-sdk-a-credential">
+    On your own machine, sign in once with the CLI. The SDK reads the saved login:
+
+    ```bash
+    mcpjam cloud login
+    ```
+
+    In CI, set the API key as a secret named `MCPJAM_API_KEY`:
+
+    ```bash
+    export MCPJAM_API_KEY=sk_...
+    ```
+
+    You can also pass a key in code with the `mcpjam.apiKey` run option. The SDK uses the first credential it finds, in this order:
+
+    1. A credential passed in code.
+    2. `MCPJAM_API_KEY`.
+    3. The saved CLI login.
+
+    A credential that is set but invalid fails the run. The SDK never falls back to the next one, and it never opens a browser to sign in during CI.
+
+    <Warning>
+      When `MCPJAM_API_KEY` or `mcpjam.apiKey` is set, the SDK uploads results to MCPJam. If you ran with uploads off on SDK 9, keep them off with `mcpjam: { enabled: false }` in the run options. The run still uses the key to start.
+    </Warning>
+
+    <Check>
+      `mcpjam cloud login` finished without an error, or `MCPJAM_API_KEY` is set where your evals run. The next step confirms the credential works.
+    </Check>
+  </Step>
+  <Step title="Declare tests that send more than one prompt" id="declare-billable-steps">
+    MCPJam charges each iteration for the number of prompts it declares. The default is one. If a test's `test` function calls `run()` more than once per iteration, set `billableSteps` to that number:
+
+    ```typescript
+    const test = new EvalTest({
+      id: "c_book_and_confirm",
+      name: "books the venue, then confirms",
+      billableSteps: 2, // two run() calls below
+      test: async (executor) => {
+        await executor.run("Book the venue for Friday.");
+        const r = await executor.run("Confirm the booking.");
+        return r.hasToolCall("book_venue");
+      },
+    });
+    ```
+
+    Only count `run()` calls in your code. Tool calls and model steps inside one `run()` don't add prompts. Suite files and authored cases count their prompt steps for you.
+
+    <Check>
+      Every test whose `test` function calls `run()` more than once declares `billableSteps` equal to the number of calls.
+    </Check>
+  </Step>
+  <Step title="Run one test" id="run-one-test">
+    Take one test and the executor (`HostRunner` or `HostRuntime`) your suite already uses, and run it with one iteration to confirm the run starts and is paid:
+
+    ```typescript
+    const result = await test.run(executor, { iterations: 1 });
+    console.log(result.iterations, result.successes);
+    ```
+
+    <Check>
+      The run finishes and logs `1` followed by `1` or `0`, with no `EvalRunStartError` or `EvalBillingError`.
+    </Check>
+  </Step>
+  <Step title="Run your suite" id="run-your-suite">
+    Run your suite as you did on SDK 9. Assertions and results behave the same.
+
+    <Check>
+      The suite passes and fails the same cases as on SDK 9.
+    </Check>
+  </Step>
+  <Step title="Move to the current version" id="move-to-current">
+    SDK 11 and 12 need no code changes for most projects; see [After SDK 10](#after-sdk-10). To finish on the current version:
+
+    ```bash
+    npm install @mcpjam/sdk@^12
+    ```
+
+    Update `@mcpjam/cli` and `@mcpjam/vitest` to their latest releases in the same change.
+
+    <Check>
+      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@12.x`, and your suite still passes.
+    </Check>
+  </Step>
+</Steps>
+
+## If something goes wrong
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| "Eval runs require an MCPJam login or API key…" | No credential was found. | Run `mcpjam cloud login`, or set `MCPJAM_API_KEY`. |
+| "Your MCPJam credential is invalid or revoked…" | The key or login was rejected. | Create a new `sk_` key, or run `mcpjam cloud login` again. |
+| "Your MCPJam API key has expired…" | The key is past its expiry. | Create a new key in **Settings → API keys**. |
+| "Your MCPJam account or key cannot access this project…" | The key belongs to another organization. | Use a key from the project's organization, or choose a project in your organization. |
+| "Could not reach MCPJam to start the eval…" | MCPJam didn't answer. The SDK retries briefly, then stops before running anything. | Check your network and try again. There is no offline mode. |
+| "MCPJam refused this iteration payment…" | The organization is out of credits or over a limit. | Check credits and limits with an organization admin. Iterations that already finished keep their results. |
+| "This eval exceeded its N declared prompts…" | A test called `run()` more times than `billableSteps` allows. | Raise `billableSteps` to the number of `run()` calls. |
+| "Set billableSteps to a positive whole number." | `billableSteps` is 0, negative or not an integer. | Use a whole number of 1 or more. |
+
+## What the run start sends
+
+Before a run, the SDK sends MCPJam:
+
+- Your credential.
+- Any MCPJam API headers you configured.
+- The project, the package version and which one started the run (SDK, CLI or Vitest), a run ID, and the planned number of iterations.
+- Which model providers the run uses, and whether it uses a client profile.
+
+It sends no prompts, model outputs, tool calls or server URLs. If MCPJam hosts the model, prompts still go through MCPJam to the model, as in SDK 9. Turning off analytics (`DO_NOT_TRACK`, `MCPJAM_TELEMETRY_DISABLED`) doesn't turn off this request. Results stay local unless uploads are on.
+
+Retries of a failed iteration reuse its payment. If a test sends fewer prompts than it declared, the difference isn't refunded automatically.
+
+## After SDK 10
+
+SDK 11 and 12 contain one breaking change each. Most projects need no changes.
+
+- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with nothing saved now resolves to no modes, and `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. This only affects code that reads those exports.
+- **SDK 12:** the table that maps operations to plan features changed, and `OperationFeature` is now a single key or `null`. This only affects code that reads that table.
+
+The full list is in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md).
+
+## Unchanged
+
+Connecting servers, `HostRunner` and `HostRuntime`, `EvalTest` and `EvalSuite` assertions, matching options, reporting, and the minimum Node.js version work as in SDK 9.

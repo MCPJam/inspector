@@ -250,12 +250,17 @@
       },
       {
         "tab": "SDK",
-        "tag": "v9",
+        "tag": "v12",
         "groups": [
           {
             "group": "Get Started",
             "icon": "rocket",
-            "pages": ["sdk/index", "sdk/quickstart", "sdk/migrating-to-v9", "sdk/migrating-to-v3"]
+            "pages": [
+              "sdk/index",
+              "sdk/quickstart",
+              "sdk/migrating-to-v10",
+              { "group": "Older versions", "pages": ["sdk/migrating-to-v9", "sdk/migrating-to-v3"] }
+            ]
           },
           {
             "group": "Concepts",

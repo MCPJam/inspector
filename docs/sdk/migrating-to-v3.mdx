@@ -1,87 +1,101 @@
 ---
-title: "Migrating to SDK 3.0"
-description: "What changed, why a passing test can start failing, and how to upgrade."
+title: "Migrating to SDK 3"
+description: "Upgrade @mcpjam/sdk from 2.x to 3: expected tool calls are now checked locally, and three metrics return real values. About 15 minutes."
 icon: "arrow-up-right"
 ---
 
-SDK 3.0 makes code-first evals **enforce what they declare**. Three assertions the SDK accepted but never actually evaluated locally now gate every iteration, and two metrics stop returning a number that was not what their name promised.
+SDK 3 checks what a test declares. Expected tool calls are matched during the run, so a test that declared them and never had them checked can start failing locally. That same run already failed in MCPJam, which matched the calls on the server. Three metrics also stop returning the pass rate under other names.
 
-Most upgrades need no code changes. The exception is deliberate: a test that declared `expectedToolCalls` and never had them checked can start failing. That is the bug being fixed: the same run was already failing in the MCPJam dashboard, which recomputed the match server-side.
+Most projects upgrade without code changes. This guide upgrades from SDK 2.
 
-## Why this changed
+## Before you start
 
-Before 3.0, `expectedToolCalls` was upload metadata. The local verdict came from your `test` function alone; the platform then re-derived the tool-call match from the case snapshot. The two could disagree, and when they did the SDK was the one telling you what you wanted to hear:
+- Your suite runs on SDK 2 and you know which tests pass.
+- Find the tests that declare `expectedToolCalls` or call `precision()`, `recall()`, `truePositiveRate()` or `falsePositiveRate()`. Only those can change:
 
-```typescript
-// SDK 2.x, both of these were true at once
-test.accuracy(); // 1.0, every iteration "passed" locally
-// …while the run for those same iterations showed FAILED in MCPJam,
-// because the expected tool call was never made.
-```
+  ```bash
+  grep -rn "expectedToolCalls\|precision()\|recall()\|truePositiveRate()\|falsePositiveRate()" .
+  ```
 
-A verdict you cannot trust is worse than no verdict. 3.0 evaluates the expectation where the iteration runs, so local and hosted agree.
+## What changes
 
-## Breaking changes
+| Area | SDK 2 | SDK 3 |
+| --- | --- | --- |
+| `expectedToolCalls` | Uploaded as metadata; not checked locally. | Matched during the run. A mismatch fails the iteration. |
+| `precision()`, `recall()`, `truePositiveRate()` | Returned `accuracy()`. | Return real values computed from tool-call matches. Throw if no test in the run declares `expectedToolCalls`. |
+| `falsePositiveRate()` | Returned the failure rate. | Deprecated. Use `unexpectedToolCallRate()`. |
+| Predicates | Hosted runs only. | Also run in your test file. |
 
-### `expectedToolCalls` is enforced locally
+Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly as in SDK 2.
 
-If a test declares expected tool calls, they are matched during the run and a mismatch fails the iteration.
+## Upgrade
 
-```typescript
-const test = new EvalTest({
-  name: "books the venue",
-  expectedToolCalls: [{ toolName: "book_venue" }],
-  test: async (executor) => {
-    const r = await executor.run("Book Friday.");
-    return r.hasToolCall("book_venue");
-  },
-});
-```
+<Steps titleSize="h3">
+  <Step title="Update the package" id="update-the-package">
+    ```bash
+    npm install @mcpjam/sdk@^3
+    ```
 
-**If this newly fails**, pick whichever is true:
-
-<AccordionGroup>
-  <Accordion title="The expectation was wrong or stale">
-    Fix or delete it. The tool may have been renamed, or the agent legitimately solves the task another way now.
-  </Accordion>
-  <Accordion title="The expectation was over-specified">
-    Relax the matcher rather than the assertion:
+    <Check>
+      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@3.x`.
+    </Check>
+  </Step>
+  <Step title="Run your suite" id="run-your-suite">
+    Run the suite and compare the results with SDK 2. A test that now fails declares an expected tool call that the model doesn't make:
 
     ```typescript
-    matchOptions: { argumentMatching: "ignore" }   // names must match, arguments need not
-    matchOptions: { maxExtraToolCalls: null }      // extra calls are fine (the default)
+    const test = new EvalTest({
+      name: "books the venue",
+      expectedToolCalls: [{ toolName: "book_venue" }], // now checked
+      test: async (executor) => {
+        const r = await executor.run("Book Friday.");
+        return r.hasToolCall("book_venue");
+      },
+    });
     ```
-  </Accordion>
-  <Accordion title="It was only ever documentation">
-    Remove `expectedToolCalls`. A test with no expectations behaves exactly as it did in 2.x; your `test` function is the whole verdict.
-  </Accordion>
-</AccordionGroup>
 
-<Note>
-  Tests that declare neither `expectedToolCalls` nor `predicates` are unaffected by this release.
-</Note>
+    <Check>
+      You have the list of tests that passed on SDK 2 and fail on SDK 3. If the list is empty, skip to [Replace the old metrics](#replace-the-old-metrics).
+    </Check>
+  </Step>
+  <Step title="Fix each newly failing test" id="fix-failing-tests">
+    For each test in the list, pick the case that applies:
 
-### `precision()` and `recall()` return real values
+    - **The expectation is wrong or out of date** (the tool was renamed, or the agent now solves the task another way): fix or delete the expectation.
+    - **The expectation is too strict:** relax how calls are matched instead of removing the check.
 
-In 2.x, `precision()`, `recall()` and `truePositiveRate()` all did `return this.accuracy()`; three names for the pass rate. They now compute genuine micro-averaged values from the tool-call matches, and **throw** when no test in the run declared `expectedToolCalls`, because there is nothing to compute them from.
+      ```typescript
+      matchOptions: { argumentMatching: "ignore" } // tool names must match; arguments need not
+      matchOptions: { maxExtraToolCalls: null }    // extra calls are allowed (the default)
+      ```
 
-```typescript
-// 2.x: precision() === recall() === accuracy(), always
-// 3.0: real values, or a thrown error if there are no expectations
-test.accuracy(); // unchanged: the pass rate
-```
+      Every option is in the [`EvalTest` reference](/sdk/reference/eval-test#matchoptions). Set `matchOptions` on an `EvalSuite` to apply it to every test, and on a test to override it.
+    - **The expectation was only documentation:** remove `expectedToolCalls`. The `test` function is then the whole verdict, as in SDK 2.
 
-If you were reading `precision()` as a stand-in for accuracy, call [`accuracy()`](/sdk/reference/eval-test#accuracy) directly.
+    <Check>
+      Every test passes or fails for a reason you expect.
+    </Check>
+  </Step>
+  <Step title="Replace the old metrics" id="replace-the-old-metrics">
+    Make these replacements where your code reads metrics:
 
-### `falsePositiveRate()` is deprecated
+    | If you call | And you wanted | Call instead |
+    | --- | --- | --- |
+    | `precision()`, `recall()` or `truePositiveRate()` | The pass rate | [`accuracy()`](/sdk/reference/eval-test#accuracy) |
+    | `precision()`, `recall()` or `truePositiveRate()` | Tool-call precision or recall | Keep the call. It needs at least one test with `expectedToolCalls`, or it throws. |
+    | `falsePositiveRate()` | The share of iterations with a tool call nobody asked for | [`unexpectedToolCallRate()`](/sdk/reference/eval-test#unexpectedtoolcallrate) |
 
-It returned `failures / iterations`, the failure rate, not a false-positive rate. Use [`unexpectedToolCallRate()`](/sdk/reference/eval-test#unexpectedtoolcallrate), the fraction of expectation-bearing iterations that made a call nobody asked for. `falsePositiveRate()` still returns the legacy value for runs without expectations, so existing dashboards do not move.
+    `falsePositiveRate()` still returns the old value for runs without expectations, so existing dashboards don't move.
 
-## New in 3.0
+    <Check>
+      Your suite runs with no "requires expectedToolCalls" error, and no code calls `falsePositiveRate()`.
+    </Check>
+  </Step>
+</Steps>
 
-### Predicates work code-first
+## Optional: move transcript checks into predicates
 
-The deterministic check engine was hosted-only. It now runs in your test file, gating the iteration **and** reporting the same verdicts, so the dashboard's check chips and cross-run criterion trends light up for code-first runs.
+Predicates used to run only in hosted runs. In SDK 3 they also run in your test file, fail the iteration when they fail, and report the same results to MCPJam. A check inside your `test` function shows up only as pass or fail; the same check as a predicate shows up by name in the dashboard.
 
 ```typescript
 const test = new EvalTest({
@@ -98,44 +112,16 @@ const test = new EvalTest({
 });
 ```
 
-An iteration passes only if every predicate passes, independently of `failOnToolError`. See the [predicate gate](/sdk/reference/eval-reporting#predicate-gate) for the full list of types.
+An iteration passes only if every predicate passes. The full list of types is in the [predicate gate reference](/sdk/reference/eval-reporting#predicate-gate).
 
 <Warning>
-  The three widget predicates (`widgetRendered`, `widgetRenderLatencyUnder`, `widgetNoConsoleErrors`) read render observations that only a hosted run captures, and they fail closed. `EvalTest` rejects them **at construction** rather than failing every iteration with a confusing reason; move those cases to a hosted suite.
+  `widgetRendered`, `widgetRenderLatencyUnder` and `widgetNoConsoleErrors` need render data that only a hosted run captures. `EvalTest` rejects them when you create the test. Move those cases to a hosted suite.
 </Warning>
-
-### `matchOptions`
-
-How `expectedToolCalls` is matched, layered suite → case and validated when the test is constructed:
-
-```typescript
-new EvalSuite({
-  name: "booking",
-  matchOptions: { toolCallOrder: "strict" }, // default for every test
-});
-```
-
-Full option table in the [`EvalTest` reference](/sdk/reference/eval-test#matchoptions).
-
-## Upgrade checklist
-
-<Steps>
-  <Step title="Bump the package">
-    ```bash
-    npm install @mcpjam/sdk@^3
-    ```
-  </Step>
-  <Step title="Run your suite">
-    Failures here are expectations that were never being checked. Work through them with the three options above.
-  </Step>
-  <Step title="Replace deprecated metric calls">
-    `falsePositiveRate()` → `unexpectedToolCallRate()`. If you read `precision()` or `recall()` expecting the pass rate, switch to `accuracy()`.
-  </Step>
-  <Step title="Optional: adopt predicates">
-    Anything your `test` function asserts about the transcript (a tool was called, the reply contains a phrase, no tool errored) is expressible as a predicate, which makes it visible in the dashboard instead of hidden inside a boolean.
-  </Step>
-</Steps>
 
 ## Unchanged
 
-Connecting to servers, `HostRunner` / `HostRuntime`, prompt execution and multi-turn context threading, reporting configuration, and the run URL printed after an upload all behave as they did in 2.x.
+Connecting servers, `HostRunner` and `HostRuntime`, running prompts and multi-turn context, reporting settings, and the run URL printed after an upload work as in SDK 2.
+
+## Next
+
+SDK 4 to 8 have no migration guide; their changes are in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md). The next guide is [Migrating to SDK 9](/sdk/migrating-to-v9). To jump several versions at once, install the version you want and make each guide's code changes in order: 3, 9, then 10.
