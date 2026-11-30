@@ -516,6 +516,10 @@ material.
   replies and plain-text tool results in chat, the Playground and Ask MCPJam.
 - `client/src/components/chat-v2/thread/parts/tool-part.tsx`: a tool call's
   error text. Tool names, headers and buttons around it stay recorded.
+- `client/src/components/chat-v2/fullscreen-chat-overlay.tsx`: message bubbles
+  in a fullscreen app's chat, the user's own messages included.
+- `client/src/components/evals/trace-timeline.tsx` (through `hideFromReplay`):
+  string payloads in the eval trace's markdown view.
 
 ## Two recorders, one boundary
 
