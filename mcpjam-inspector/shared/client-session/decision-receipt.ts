@@ -6,7 +6,9 @@ import {
   clientActionReceiptSchema,
   type ClientActionReceipt,
 } from "@mcpjam/sdk/contract";
-import { readsAsSecret } from "../log-scrubber";
+import { containsCredential } from "../credential-urls";
+import { namesCredential } from "../log-scrubber";
+import { redactSecretShapes } from "../secret-shape-redaction";
 import type { ClientDecision } from "./types";
 
 /** What a reply keeps in place of a value that reads as a secret. */
@@ -27,6 +29,16 @@ export interface DecisionContext {
 type ReplyValue = string | number | boolean | string[];
 
 const REPLY_FIELD_NAME = /^(?![$_])[\x20-\x7e]+$/;
+
+/**
+ * Field names for a short secret a person types that no credential name
+ * covers: a PIN, a one-time or two-factor code, a passcode. Matched on whole
+ * words of the name (see `nameWords`), so `loyaltyPin`, `pin_code` and `OTP`
+ * count and `spinner` doesn't. Bare `code` stays out: it would keep back
+ * `zipCode` and `countryCode`.
+ */
+const SHORT_SECRET_NAME =
+  /(?:^|_)(?:pin|otp|totp|hotp|mfa|2fa|pass_?code|pass_?phrase|two_?factor|one_?time_?code|verification_?code|auth_?code)(?:_|$)/;
 
 /**
  * A receipt for one decision a person made, or `undefined` for a decision
@@ -104,10 +116,28 @@ function replyFrom(content: Readonly<Record<string, unknown>> | undefined) {
 
 /** A reply value that reads as a secret is kept as the placeholder a case asks the author to fill. */
 function withoutSecrets(name: string, value: ReplyValue): ReplyValue {
-  if (typeof value === "string") return readsAsSecret(name, value) ? SECRET_PLACEHOLDER : value;
-  if (Array.isArray(value)) return value.map((item) => (readsAsSecret(name, item) ? SECRET_PLACEHOLDER : item));
+  if (typeof value === "string") return answerReadsAsSecret(name, value) ? SECRET_PLACEHOLDER : value;
+  if (Array.isArray(value)) return value.map((item) => (answerReadsAsSecret(name, item) ? SECRET_PLACEHOLDER : item));
   // A number or flag under a secret's name is kept back too.
-  return readsAsSecret(name, String(value)) ? SECRET_PLACEHOLDER : value;
+  return answerReadsAsSecret(name, String(value)) ? SECRET_PLACEHOLDER : value;
+}
+
+/**
+ * Not the log scrubber's rule: an email address is an ordinary answer a case
+ * should replay as typed, while a PIN under a plain name is a secret.
+ */
+function answerReadsAsSecret(name: string, value: string): boolean {
+  return namesCredential(name) || SHORT_SECRET_NAME.test(nameWords(name)) ||
+    redactSecretShapes(value) !== value || containsCredential(value);
+}
+
+/** `loyaltyPin` → `loyalty_pin`, `OTPCode` → `otp_code`, `my2FA` → `my_2fa`. */
+function nameWords(name: string): string {
+  return name
+    .replace(/([a-z])([A-Z0-9])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_");
 }
 
 function isReplyValue(value: unknown): value is ReplyValue {

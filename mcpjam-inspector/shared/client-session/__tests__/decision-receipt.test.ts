@@ -44,6 +44,33 @@ describe("buildDecisionReceipt", () => {
     expect(answer({ nested: { a: 1 } })).not.toHaveProperty("reply");
   });
 
+  const replyTo = (content: Record<string, unknown>) => buildDecisionReceipt({
+    id, order: 1, startedAt: 0, decidedAt: 1,
+    decision: { kind: "answer", request, action: "accept", content }, context: { message: "?" },
+  })?.reply?.content;
+
+  it("keeps an email answer as typed, and still keeps back credentials", () => {
+    expect(replyTo({
+      email: "ana@example.com", contact: "ana@example.com", password: "ana@example.com",
+      note: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    })).toEqual({
+      email: "ana@example.com", contact: "ana@example.com", password: "{{secret:?}}", note: "{{secret:?}}",
+    });
+  });
+
+  it("keeps back a PIN or one-time code under a plain name, but not a zip code", () => {
+    expect(replyTo({
+      pin: "4821", loyaltyPin: "1234", pin_code: "0000", OTP: "123456", otp: 654321, passcode: "9876",
+      passphrase: "correct horse", mfaCode: "112233", "2fa": "445566", twoFactorCode: "778899", totp: "101010",
+      zipCode: "94107", countryCode: "PE", spinner: "on",
+    })).toEqual({
+      pin: "{{secret:?}}", loyaltyPin: "{{secret:?}}", pin_code: "{{secret:?}}", OTP: "{{secret:?}}",
+      otp: "{{secret:?}}", passcode: "{{secret:?}}", passphrase: "{{secret:?}}", mfaCode: "{{secret:?}}",
+      "2fa": "{{secret:?}}", twoFactorCode: "{{secret:?}}", totp: "{{secret:?}}",
+      zipCode: "94107", countryCode: "PE", spinner: "on",
+    });
+  });
+
   it("records a decline with no reply and ignores other decisions", () => {
     expect(buildDecisionReceipt({
       id, order: 1, startedAt: 0, decidedAt: 1,
