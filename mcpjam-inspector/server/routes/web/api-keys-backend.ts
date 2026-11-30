@@ -3,8 +3,10 @@ import { getRequestLogger } from "../../utils/request-logger.js";
 import { assertBearerToken, ErrorCode, WebRouteError } from "./errors.js";
 
 /**
- * Mint, list and revoke of the caller's OWN API keys through the backend's
- * `/web/api-keys` routes, which hold the WorkOS key and decide. The Inspector
+ * The API keys screen through the backend's `/web/api-keys` routes, which
+ * hold the WorkOS key and decide: mint, list and revoke of the caller's own
+ * keys, and the organization views (mint eligibility, an organization's key
+ * inventory, and an owner or admin revoking a key bound to it). The Inspector
  * forwards the caller's own session bearer, names no user itself, and answers
  * with the backend's status and body, which are the ones the in-Inspector
  * routes in `api-keys.ts` give.
@@ -23,17 +25,19 @@ const BACKEND_TIMEOUT_MS = 60_000;
 const UNREACHABLE =
   "Could not reach MCPJam to manage API keys. Check your API keys before trying again.";
 
-export type OwnApiKeyRequest =
-  | { method: "POST"; body: Record<string, unknown> }
-  | { method: "GET" }
-  | { method: "DELETE"; keyId: string };
+/** One request to the backend's `/web/api-keys` routes. */
+export type ApiKeyBackendRequest = {
+  method: "GET" | "POST" | "DELETE";
+  /** Under `/web/api-keys`; none for the caller's own keys. */
+  path?: "/mint-eligibility" | "/organization";
+  query?: Record<string, string>;
+  body?: Record<string, unknown>;
+};
 
 export type BackendApiKeysAnswer =
   /** The backend's success status and body, to return as they are. */
   | { kind: "answered"; status: number; body: unknown }
-  /** DELETE only: the key is not among the caller's own. */
-  | { kind: "not_own_key" }
-  /** The switch is off or the backend lacks the routes. */
+  /** The switch is off or the backend lacks the route. */
   | { kind: "in_inspector" };
 
 const ERROR_CODES = new Set<string>(Object.values(ErrorCode));
@@ -89,47 +93,44 @@ function readRefusal(body: unknown): {
 }
 
 /**
- * Sends one own-key request to the backend. Throws the backend's refusal as a
- * `WebRouteError`. Only a backend without the routes hands the request back
- * to the in-Inspector path; a failed or garbled answer does not, since a mint
- * the backend may have finished must not run twice.
+ * Sends one request to the backend. Throws the backend's refusal as a
+ * `WebRouteError`, a revoke's 404 included: the backend has already tried the
+ * organization admin path for a key that isn't the caller's own. Only a
+ * backend without the route hands the request back to the in-Inspector path;
+ * a failed or garbled answer does not, since a mint or revoke the backend may
+ * have finished must not run twice.
  */
-export async function forwardOwnApiKeyRequest(
+export async function forwardApiKeyRequest(
   c: Context,
-  request: OwnApiKeyRequest,
+  request: ApiKeyBackendRequest,
 ): Promise<BackendApiKeysAnswer> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   if (process.env[API_KEYS_VIA_BACKEND_ENV] !== "true" || !convexUrl) {
     return { kind: "in_inspector" };
   }
   const bearer = assertBearerToken(c);
+  const backendPath = `${API_KEYS_PATH}${request.path ?? ""}`;
   const unavailable = (fields: {
     statusCode?: number;
     errorMessage?: string;
   }) => {
     getRequestLogger(c, "routes.web.api-keys").event(
       "apikey.backend.unavailable",
-      { method: request.method, ...fields },
+      { method: request.method, backendPath, ...fields },
     );
     return new WebRouteError(502, ErrorCode.SERVER_UNREACHABLE, UNREACHABLE);
   };
-  const query =
-    request.method === "DELETE"
-      ? `?${new URLSearchParams({ keyId: request.keyId })}`
-      : "";
+  const query = request.query ? `?${new URLSearchParams(request.query)}` : "";
   let response: Response;
   try {
-    response = await fetch(`${convexUrl}${API_KEYS_PATH}${query}`, {
+    response = await fetch(`${convexUrl}${backendPath}${query}`, {
       method: request.method,
       headers: {
         Authorization: `Bearer ${bearer}`,
         Accept: "application/json",
-        ...(request.method === "POST"
-          ? { "Content-Type": "application/json" }
-          : {}),
+        ...(request.body ? { "Content-Type": "application/json" } : {}),
       },
-      body:
-        request.method === "POST" ? JSON.stringify(request.body) : undefined,
+      body: request.body ? JSON.stringify(request.body) : undefined,
       signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
   } catch (error) {
@@ -163,13 +164,6 @@ export async function forwardOwnApiKeyRequest(
       return { kind: "in_inspector" };
     }
     throw unavailable({ statusCode: response.status });
-  }
-  if (
-    request.method === "DELETE" &&
-    response.status === 404 &&
-    refusal.code === ErrorCode.NOT_FOUND
-  ) {
-    return { kind: "not_own_key" };
   }
   throw new WebRouteError(
     response.status,

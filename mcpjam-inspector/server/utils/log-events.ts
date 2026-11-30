@@ -553,12 +553,13 @@ export type RequestEventMap = {
     errorMessage: string;
   };
   /**
-   * An own-key mint, list or revoke sent to the backend's `/web/api-keys`
-   * routes got no usable answer (unreachable, timed out, or not its JSON), so
-   * the request failed rather than run again in the Inspector.
+   * A request sent to the backend's `/web/api-keys` routes got no usable
+   * answer (unreachable, timed out, or not its JSON), so it failed rather
+   * than run again in the Inspector. `backendPath` names the route.
    */
   "apikey.backend.unavailable": {
     method: "GET" | "POST" | "DELETE";
+    backendPath: string;
     statusCode?: number;
     errorMessage?: string;
   };

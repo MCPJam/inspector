@@ -42,7 +42,7 @@ import {
 } from "../../services/organizations.js";
 import {
   backendAnswer,
-  forwardOwnApiKeyRequest,
+  forwardApiKeyRequest,
   keepBackendStatus,
 } from "./api-keys-backend.js";
 
@@ -485,7 +485,7 @@ apiKeys.post("/", async (c) =>
       raw,
     );
     const session = await resolveSessionContext(c);
-    const viaBackend = await forwardOwnApiKeyRequest(c, {
+    const viaBackend = await forwardApiKeyRequest(c, {
       method: "POST",
       body: {
         name,
@@ -708,13 +708,19 @@ async function assertOrganizationMember(
 apiKeys.get("/mint-eligibility", async (c) =>
   handleRoute(c, async () => {
     const session = await resolveSessionContext(c);
-    const actor = await resolveUserByExternalId(session.userId);
-    if (!actor)
-      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     const organizationId = parseWithSchema(
       organizationIdParamSchema,
       c.req.query("organizationId"),
     );
+    const viaBackend = await forwardApiKeyRequest(c, {
+      method: "GET",
+      path: "/mint-eligibility",
+      query: { organizationId },
+    });
+    if (viaBackend.kind === "answered") return backendAnswer(c, viaBackend);
+    const actor = await resolveUserByExternalId(session.userId);
+    if (!actor)
+      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     const readiness = await assertOrganizationMember(
       organizationId,
       actor._id,
@@ -782,13 +788,19 @@ type OrganizationKeyItem = {
 function organizationInventory(c: any, rawOrganizationId: string | undefined) {
   return handleRoute(c, async () => {
     const session = await resolveSessionContext(c);
-    const actor = await resolveUserByExternalId(session.userId);
-    if (!actor)
-      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     const organizationId = parseWithSchema(
       organizationIdParamSchema,
       rawOrganizationId,
     );
+    const viaBackend = await forwardApiKeyRequest(c, {
+      method: "GET",
+      path: "/organization",
+      query: { organizationId },
+    });
+    if (viaBackend.kind === "answered") return backendAnswer(c, viaBackend);
+    const actor = await resolveUserByExternalId(session.userId);
+    if (!actor)
+      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     await assertOrganizationMember(
       organizationId,
       actor._id,
@@ -1131,14 +1143,20 @@ async function removeOrganizationKeyBindingWithRetry(
 apiKeys.delete("/organization/:organizationId/:keyId", async (c) =>
   handleRoute(c, async () => {
     const session = await resolveSessionContext(c);
-    const actor = await resolveUserByExternalId(session.userId);
-    if (!actor)
-      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     const organizationId = parseWithSchema(
       organizationIdParamSchema,
       c.req.param("organizationId"),
     );
     const keyId = parseWithSchema(keyIdParamSchema, c.req.param("keyId"));
+    const viaBackend = await forwardApiKeyRequest(c, {
+      method: "DELETE",
+      path: "/organization",
+      query: { organizationId, keyId },
+    });
+    if (viaBackend.kind === "answered") return backendAnswer(c, viaBackend);
+    const actor = await resolveUserByExternalId(session.userId);
+    if (!actor)
+      throw new WebRouteError(401, ErrorCode.UNAUTHORIZED, "Unknown user");
     return revokeOrganizationKey(c, {
       organizationId,
       actorUserId: actor._id,
@@ -1201,9 +1219,7 @@ apiKeys.get("/", async (c) => {
   }
   return handleRoute(c, async () => {
     const session = await resolveSessionContext(c);
-    const viaBackend = await forwardOwnApiKeyRequest(c, {
-      method: "GET",
-    });
+    const viaBackend = await forwardApiKeyRequest(c, { method: "GET" });
     if (viaBackend.kind === "answered") return backendAnswer(c, viaBackend);
     // Deliberately NOT filtered by `session.organizationId`: a key is now
     // minted into whichever MCPJam org the caller selected in the dialog
@@ -1306,16 +1322,13 @@ apiKeys.delete("/:id", async (c) =>
       );
     }
     const session = await resolveSessionContext(c);
-    const viaBackend = await forwardOwnApiKeyRequest(c, {
+    // The backend revokes the caller's own key, or one bound to an
+    // organization they own or administer, as the steps below do.
+    const viaBackend = await forwardApiKeyRequest(c, {
       method: "DELETE",
-      keyId: id,
+      query: { keyId: id },
     });
     if (viaBackend.kind === "answered") return backendAnswer(c, viaBackend);
-    // Not one of the caller's own keys: an owner or admin of the organization
-    // it is bound to may still revoke it here, until the backend does that too.
-    if (viaBackend.kind === "not_own_key") {
-      return revokeBoundKeyForAdmin(c, session.userId, id);
-    }
 
     // Cross-user defense in depth: WorkOS does not enforce per-user
     // ownership for the org-level admin key, and it exposes no single-key
