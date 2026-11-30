@@ -48,6 +48,8 @@ export interface PublishingPackObservation {
 }
 
 export interface PublishingPackMedia {
+  /** Worker run that owns this attachment. */
+  runId?: string;
   id: string;
   filename: string;
   approved: boolean;
@@ -58,6 +60,7 @@ export interface PublishingPackEvidence {
   checks: PublishingPackObservation[];
   media: PublishingPackMedia[];
   reviewer?: {
+    evidenceSource?: "emulator-case";
     runId: string;
     status: PublishingCheckStatus;
     scope: "anonymous" | "organization" | "account";
@@ -69,6 +72,8 @@ export interface PublishingPackEvidence {
 }
 
 export interface PublishingPackPlugin {
+  /** Immutable source archive selected for this project. */
+  sourceVersionId?: string;
   name: string;
   /** Version already present in the imported package. */
   version: string;

@@ -81,7 +81,9 @@ export async function buildPublishingArtifacts(draft: PublishingPackDraft, asset
   if (assets.icon) {
     draft = { ...draft, icon: { path: assets.icon.path.replace(/^\.\//, ""), digest: await sha256HexBytes(assets.icon.bytes) } };
   }
-  const gaps = publishingPackGaps(draft);
+  // Archive checks stored with a previous draft describe different bytes.
+  // Recompute them from the artifact that will be returned to this caller.
+  const gaps = publishingPackGaps(draft).filter((gap) => !/^(?:archive|package)\./.test(gap.id));
   const files: PackFiles = new Map();
   let pluginZip: Uint8Array | undefined;
   if (draft.directory === "openai") {
@@ -126,11 +128,12 @@ export async function buildPublishingArtifacts(draft: PublishingPackDraft, asset
       listing: draft.listing, reviewerCases: reviewed, media,
     }) });
   }
+  const reportGaps = [...new Map(gaps.map((gap) => [gap.id, gap])).values()];
   files.set("publishing-report.json", { bytes: jsonBytes({
-    directory: draft.directory, status: gaps.length ? "draft" : "ready", listing: draft.listing,
+    directory: draft.directory, status: reportGaps.length ? "draft" : "ready", listing: draft.listing,
     source: { endpoint: draft.server.url, catalogRevision: draft.server.revision, packageVersion: draft.listing.version || undefined },
-    evidenceSource: "MCPJam emulator", reviewer: draft.evidence.reviewer,
-    checks: draft.evidence.checks, video: draft.evidence.video, media, gaps,
+    ...(draft.evidence.reviewer?.evidenceSource === "emulator-case" && { evidenceSource: "MCPJam emulator" }), reviewer: draft.evidence.reviewer,
+    checks: draft.evidence.checks.filter((check) => !/^(?:archive|package)\./.test(check.id)), video: draft.evidence.video, media, gaps: reportGaps,
   }) });
-  return { draft, packZip: await writeArchive(files), ...(pluginZip && { pluginZip }), gaps };
+  return { draft, packZip: await writeArchive(files), ...(pluginZip && { pluginZip }), gaps: reportGaps };
 }
