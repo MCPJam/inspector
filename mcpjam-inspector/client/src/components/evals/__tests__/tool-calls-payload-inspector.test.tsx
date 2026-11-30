@@ -134,7 +134,7 @@ describe("ToolCallsPayloadInspector", () => {
       within(card).getByText("No output recorded for this call."),
     ).toBeInTheDocument();
     expect(within(card).queryByTestId("json-editor")).toBeNull();
-    expect(within(card).getByTestId("tool-call-payload-summary")).toHaveTextContent(
+    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
       "Execution status unavailable",
     );
   });
@@ -181,7 +181,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    expect(within(card).getByTestId("tool-call-payload-summary")).toHaveTextContent(
+    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
       "Execution failed",
     );
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Output" }));
@@ -209,11 +209,15 @@ describe("ToolCallsPayloadInspector", () => {
     const cards = screen.getAllByTestId("tool-call-payload-card");
     expect(cards).toHaveLength(2);
     expect(within(cards[0]).getByText("expected-search → actual-search")).toBeInTheDocument();
-    expect(within(cards[0]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Execution succeeded");
-    expect(within(cards[0]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Mismatch");
+    expect(screen.getAllByTestId("tool-call-payload-summary")).toHaveLength(1);
+    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Execution status unavailable");
+    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Argument check (overall)");
+    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Failed");
+    expect(within(cards[0]).getByText("Execution succeeded")).toBeInTheDocument();
+    expect(within(cards[0]).queryByText("Mismatch")).toBeNull();
     fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expectation" }));
     expect(within(cards[0]).getByText("Expectation · expected-search")).toBeInTheDocument();
-    expect(within(cards[1]).getByTestId("tool-call-payload-summary")).toHaveTextContent("Missing expected call");
+    expect(within(cards[1]).queryByText("Failed")).toBeNull();
     fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expectation" }));
     expect(within(cards[1]).getByText("Expectation · expected-repeat")).toBeInTheDocument();
   });

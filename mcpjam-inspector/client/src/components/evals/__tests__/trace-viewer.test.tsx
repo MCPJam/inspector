@@ -645,7 +645,8 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Missing expected call")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expectation" }));
+    expect(screen.getByText("Expected call was not recorded.")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
   });
@@ -1497,14 +1498,13 @@ describe("TraceViewer", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("Raw tab exposes full trace JSON in a single tree", () => {
+  it("Raw tab exposes the complete JSON document and a full-payload copy action", () => {
     render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} />);
     fireEvent.click(screen.getByTitle("Raw JSON"));
-    expect(screen.getByTestId("trace-raw-view")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Copy trace" }),
-    ).toBeInTheDocument();
-    const combined = screen.getByTestId("json-editor").textContent ?? "";
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
+    expect(screen.getByTestId("raw-payload-document")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy full payload" })).toBeInTheDocument();
+    const combined = screen.getByTestId("raw-payload-document").textContent ?? "";
     expect(combined).toContain("Hello");
     expect(combined).toContain('"messages"');
     expect(combined).not.toContain('"spans"');
@@ -1528,8 +1528,9 @@ describe("TraceViewer", () => {
       />,
     );
     fireEvent.click(within(withSpans.container).getByTitle("Raw JSON"));
+    fireEvent.mouseDown(within(withSpans.container).getByRole("tab", { name: "Full payload" }));
     expect(
-      within(withSpans.container).getByTestId("json-editor").textContent ?? "",
+      within(withSpans.container).getByTestId("raw-payload-document").textContent ?? "",
     ).toContain("spans");
   });
 
@@ -1558,7 +1559,8 @@ describe("TraceViewer", () => {
     openChatTab();
     expect(screen.getByText("No transcript recorded")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Raw JSON"));
-    expect(screen.getByTestId("json-editor").textContent ?? "").toContain(
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
+    expect(screen.getByTestId("raw-payload-document").textContent ?? "").toContain(
       "spans",
     );
   });
@@ -1628,15 +1630,20 @@ describe("TraceViewer", () => {
     expect(firstCall.message.parts).toBeDefined();
   });
 
-  it("raw mode shows full trace via JsonEditor", () => {
+  it("Raw defaults to Key inspector and exposes the complete Full payload tab", () => {
     render(<TraceViewer trace={simpleTextTrace} />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
-    expect(screen.getByTestId("trace-raw-view")).toBeDefined();
-    expect(screen.getByTestId("json-editor").textContent).toContain("Hello");
+    expect(screen.getByRole("tab", { name: "Key inspector" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByRole("textbox", { name: "Search full payload" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
+    expect(screen.getByTestId("raw-payload-document").textContent).toContain("Hello");
   });
 
-  it("raw mode uses full-height collapsible JsonEditor", () => {
+  it("Raw Key inspector uses the full-height collapsible JsonEditor", () => {
     render(<TraceViewer trace={simpleTextTrace} />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
@@ -1646,8 +1653,8 @@ describe("TraceViewer", () => {
         height: "100%",
         viewOnly: true,
         collapsible: true,
-        collapseStringsAfterLength: undefined,
-        value: simpleTextTrace,
+        showLineNumbers: true,
+        defaultExpandDepth: 3,
       }),
     );
   });
@@ -2019,16 +2026,12 @@ it.each(["array", "json"])(
         : { requestPayloads: entries }),
     };
     render(<TraceViewer trace={trace as any} forcedViewMode="raw" />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
     await waitFor(() =>
-      expect(mockJsonEditor).toHaveBeenCalledWith(
-        expect.objectContaining({
-          value: {
-            system: "historic system",
-            tools: entries[0].payload.tools,
-            messages: entries[1].payload.messages,
-          },
-        }),
+      expect(screen.getByTestId("raw-payload-document").textContent).toContain(
+        "historic system",
       ),
     );
+    expect(screen.getByTestId("raw-payload-document").textContent).toContain("step two");
   },
 );

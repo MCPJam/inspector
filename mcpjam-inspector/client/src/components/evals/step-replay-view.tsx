@@ -1,4 +1,6 @@
+import { useState } from "react";
 import {
+  ChevronDown,
   CheckCircle2,
   CircleDashed,
   CircleDot,
@@ -260,6 +262,7 @@ export function StepReplayView({
   /** Adds the selected prototype's expandable, inline evidence inspector. */
   inlineInspector?: boolean;
 }) {
+  const [expandedStepId, setExpandedStepId] = useState<string | null>(null);
   const obsByStep = bucketBy(renderObservations);
   const reasonByStep = new Map(
     (stepResults ?? [])
@@ -326,6 +329,31 @@ export function StepReplayView({
         const ints = intsByStep.get(step.id) ?? [];
         const active =
           selectedStepId === step.id || hoveredStepId === step.id;
+        const expanded = inlineInspector && expandedStepId === step.id;
+        const artifacts = obs.length > 0 || ints.length > 0 ? (
+          <div className="flex flex-col gap-2 px-3 pb-3">
+            {isPromptStep(step) ? (
+              groupArtifactsByToolCall(obs, ints).map((g) => (
+                <ToolCallArtifactGroup key={g.toolCallId} group={g} />
+              ))
+            ) : (
+              <>
+                {obs.map((o) => (
+                  <RenderObservationCard
+                    key={`obs-${o.toolCallId}-${o.ts}`}
+                    observation={o}
+                  />
+                ))}
+                {ints.map((s) => (
+                  <InteractionRow
+                    key={`int-${s.toolCallId}-${s.stepIndex}`}
+                    step={s}
+                  />
+                ))}
+              </>
+            )}
+          </div>
+        ) : null;
         return (
           <div
             key={step.id}
@@ -333,7 +361,7 @@ export function StepReplayView({
             data-step-id={step.id}
             onMouseEnter={() => onHoverStep?.(step.id)}
             onMouseLeave={() => onHoverStep?.(null)}
-            onClick={() => onSelectStep?.(step.id)}
+            onClick={inlineInspector ? undefined : () => onSelectStep?.(step.id)}
             className={cn(
               "rounded-lg border bg-background/40 transition-colors",
               active ? "border-primary/50 bg-primary/5" : "border-border/50",
@@ -364,6 +392,24 @@ export function StepReplayView({
               ) : (
                 <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />
               )}
+              {inlineInspector ? (
+                <button
+                  type="button"
+                  aria-label={`${expanded ? "Collapse" : "Expand"} evidence for step ${i + 1}`}
+                  aria-expanded={expanded}
+                  aria-controls={`step-evidence-${i}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setExpandedStepId(expanded ? null : step.id);
+                    onSelectStep?.(step.id);
+                  }}
+                  className="rounded p-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronDown
+                    className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")}
+                  />
+                </button>
+              ) : null}
             </div>
 
             {presentation === "scorecard" && isAdvisoryAssert(step) ? (
@@ -385,7 +431,7 @@ export function StepReplayView({
               so a red mark was the whole message. `assembleStepResults` has
               carried it all along.
             */}
-            {presentation === "scorecard" &&
+            {!inlineInspector && presentation === "scorecard" &&
             (tone === "fail" || tone === "skipped") &&
             reasonByStep.get(step.id) ? (
               <p
@@ -397,60 +443,33 @@ export function StepReplayView({
             ) : null}
 
             {inlineInspector ? (
-              <details
-                className="mx-3 mb-2 rounded-md border border-border/40 bg-background/50"
-                data-testid="step-inline-inspector"
-              >
-                <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  Inspect step
-                </summary>
-                <div className="border-t border-border/40 px-3 py-2">
-                  <div className="mb-2 text-xs text-muted-foreground">
+              expanded ? (
+                <div
+                  id={`step-evidence-${i}`}
+                  className="mx-3 mb-2 rounded-md border border-border/40 bg-background/50"
+                  data-testid="step-inline-inspector"
+                >
+                  <div className="border-b border-border/40 px-3 py-2 text-xs font-medium text-foreground">
                     Outcome: {tone === "unknown" ? "Unavailable" : sMeta.label}
                   </div>
+                  {presentation === "scorecard" &&
+                  (tone === "fail" || tone === "skipped") &&
+                  reasonByStep.get(step.id) ? (
+                    <p className="px-3 pt-2 text-[11px] text-muted-foreground">
+                      {reasonByStep.get(step.id)}
+                    </p>
+                  ) : null}
                   {obs.length === 0 && ints.length === 0 ? (
-                    <div className="mb-2 text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
+                    <div className="px-3 py-2 text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
                       No recorded evidence for this step.
                     </div>
                   ) : null}
-                  <pre className="max-h-72 overflow-auto rounded bg-muted/30 p-2 font-mono text-[11px] leading-relaxed text-foreground">
-                    {JSON.stringify(step, null, 2)}
-                  </pre>
+                  {artifacts}
                 </div>
-              </details>
+              ) : null
             ) : null}
 
-            {(obs.length > 0 || ints.length > 0) && (
-              <div className="flex flex-col gap-2 px-3 pb-3">
-                {isPromptStep(step) ? (
-                  // A `prompt` turn's views/interactions come from tool calls the
-                  // MODEL chose — calls with no authored step of their own. Per
-                  // SEP-1865 a view belongs to the `tools/call` that instantiated
-                  // it, so group by `toolCallId` to show prompt → call → view
-                  // rather than floating the view at the prompt level.
-                  groupArtifactsByToolCall(obs, ints).map((g) => (
-                    <ToolCallArtifactGroup key={g.toolCallId} group={g} />
-                  ))
-                ) : (
-                  // Other kinds (`toolCall`/`interact`) are themselves a single
-                  // call, already named in the row header — render flat.
-                  <>
-                    {obs.map((o) => (
-                      <RenderObservationCard
-                        key={`obs-${o.toolCallId}-${o.ts}`}
-                        observation={o}
-                      />
-                    ))}
-                    {ints.map((s) => (
-                      <InteractionRow
-                        key={`int-${s.toolCallId}-${s.stepIndex}`}
-                        step={s}
-                      />
-                    ))}
-                  </>
-                )}
-              </div>
-            )}
+            {!inlineInspector ? artifacts : null}
           </div>
         );
       })}

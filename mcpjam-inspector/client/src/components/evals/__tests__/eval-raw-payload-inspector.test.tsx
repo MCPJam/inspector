@@ -1,46 +1,76 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { TraceEnvelope } from "../trace-viewer-adapter";
 import { EvalRawPayloadInspector } from "../eval-raw-payload-inspector";
 
-vi.mock("../trace-raw-view", () => ({
-  TraceRawView: ({ preserveFullPayload }: { preserveFullPayload?: boolean }) => (
-    <div data-testid="full-payload-view">{String(preserveFullPayload)}</div>
-  ),
+const clipboard = vi.hoisted(() => ({
+  copyToClipboard: vi.fn(async (_value: string) => true),
 }));
-vi.mock("@/components/ui/json-editor", () => ({
-  JsonEditor: ({ value }: { value: unknown }) => <pre>{JSON.stringify(value)}</pre>,
-}));
+
+vi.mock("@/lib/clipboard", () => clipboard);
 
 describe("EvalRawPayloadInspector", () => {
-  it("searches full keys and values and keeps full payload rendering enabled", () => {
-    const trace: TraceEnvelope = {
-      deep: { nested: { payload: "needle" } },
-      matchKey: "needle-key",
-      largeValue: "z".repeat(2000),
-    };
-    render(<EvalRawPayloadInspector trace={trace} />);
+  const payload = {
+    needle: "needle",
+    nested: { value: "needle" },
+  };
 
-    expect(screen.getByTestId("full-payload-view")).toHaveTextContent("true");
-    fireEvent.change(screen.getByRole("textbox", { name: "Search full payload" }), {
-      target: { value: "needle" },
-    });
-    expect(screen.getByText(/of 2/)).toBeInTheDocument();
-    expect(screen.getAllByTestId("raw-payload-match")).toHaveLength(2);
+  it("defaults to a top-level key rail and copies one selected value", () => {
+    render(<EvalRawPayloadInspector trace={payload} />);
+
+    expect(screen.getByRole("tab", { name: "Key inspector" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByRole("textbox", { name: "Search full payload" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "needle" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy value for needle" })).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "nested" }));
+    expect(screen.getByRole("heading", { name: "nested" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy value for nested" }));
+    expect(clipboard.copyToClipboard).toHaveBeenCalledWith(
+      JSON.stringify(payload.nested, null, 2),
+    );
   });
 
-  it("resets match navigation when query or payload changes", () => {
-    const first: TraceEnvelope = { text: "needle needle" };
-    const { rerender } = render(<EvalRawPayloadInspector trace={first} />);
-    const input = screen.getByRole("textbox", { name: "Search full payload" });
-    fireEvent.change(input, { target: { value: "needle" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+  it("highlights every full-document match and navigates/reset safely", () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    const { rerender } = render(<EvalRawPayloadInspector trace={payload} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
 
-    const second: TraceEnvelope = { text: "needle needle needle" };
-    rerender(<EvalRawPayloadInspector trace={second} />);
+    const search = screen.getByRole("textbox", { name: "Search full payload" });
+    fireEvent.change(search, { target: { value: "needle" } });
+    expect(screen.getAllByTestId("raw-payload-match")).toHaveLength(3);
     expect(screen.getByText("1 of 3")).toBeInTheDocument();
-    fireEvent.change(input, { target: { value: "text" } });
-    expect(screen.getByText("1 of 1")).toBeInTheDocument();
+    expect(screen.getAllByTestId("raw-payload-match").filter((match) =>
+      match.getAttribute("data-active") === "true",
+    )).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    fireEvent.keyDown(search, { key: "Enter", shiftKey: true });
+    expect(screen.getByText("1 of 3")).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(search).toHaveValue("");
+    expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Copy full payload" }));
+    expect(clipboard.copyToClipboard).toHaveBeenCalledWith(
+      JSON.stringify(payload, null, 2),
+    );
+
+    fireEvent.change(search, { target: { value: "needle" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    rerender(<EvalRawPayloadInspector trace={{ value: "needle" }} />);
+    expect(screen.getByRole("textbox", { name: "Search full payload" })).toHaveValue("");
+    expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
   });
 });
