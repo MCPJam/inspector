@@ -31,6 +31,12 @@ type ApprovalDriver = {
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
 
+export class InvalidModelToolApprovalsError extends Error {
+  constructor() {
+    super("The case's saved model tool approvals are invalid.");
+  }
+}
+
 export function withModelToolApprovals<T>(options: {
   rules: unknown;
   selectedServerIds: readonly string[];
@@ -40,7 +46,7 @@ export function withModelToolApprovals<T>(options: {
 }, run: () => T): T {
   if (options.rules === undefined) return run();
   const parsed = authoredApprovals.safeParse(options.rules);
-  if (!parsed.success) throw new Error("The case's saved model tool approvals are invalid.");
+  if (!parsed.success) throw new InvalidModelToolApprovalsError();
   const requests = new Set<string>();
   const consumed = new Set<number>();
   const started = Date.now();
@@ -117,12 +123,21 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
     if (!serverId || !toolName || !driver.serverIds.has(serverId) || !execute ||
         typeof tool.needsApproval === "function" ||
         (!driver.requireToolApproval && tool.needsApproval !== true)) return [name, tool];
+    const deniedCalls = new Set<string>();
+    const project = tool.toModelOutput;
     return [name, {
       ...tool,
       needsApproval: false,
+      ...(project && {
+        toModelOutput: (options: Parameters<typeof project>[0]) =>
+          deniedCalls.has(options.toolCallId)
+            ? { type: "text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL }
+            : project(options),
+      }),
       execute: async (input: unknown, execution: Parameters<typeof execute>[1]) => {
         const signal = execution.abortSignal;
         if (!await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex })) {
+          deniedCalls.add(execution.toolCallId);
           return { isError: true, content: [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }] };
         }
         signal?.throwIfAborted();
