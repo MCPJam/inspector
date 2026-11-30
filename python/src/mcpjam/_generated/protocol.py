@@ -170,6 +170,38 @@ class HttpServerConfigReconnectionOptions(_Model):
     max_retries: int = Field(alias="maxRetries")
 
 
+class OAuthClientProviderWireClientMetadata(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    redirect_uris: list[str]
+
+
+class OAuthClientProviderWireMethods(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tokens: Any
+    save_tokens: Any = Field(alias="saveTokens")
+    client_information: Any = Field(alias="clientInformation")
+    redirect_to_authorization: Any = Field(alias="redirectToAuthorization")
+    save_code_verifier: Any = Field(alias="saveCodeVerifier")
+    code_verifier: Any = Field(alias="codeVerifier")
+    state: Any | None = Field(default=None)
+    save_client_information: Any | None = Field(default=None, alias="saveClientInformation")
+    invalidate_credentials: Any | None = Field(default=None, alias="invalidateCredentials")
+    save_authorization_server_url: Any | None = Field(default=None, alias="saveAuthorizationServerUrl")
+    authorization_server_url: Any | None = Field(default=None, alias="authorizationServerUrl")
+    save_resource_url: Any | None = Field(default=None, alias="saveResourceUrl")
+    resource_url: Any | None = Field(default=None, alias="resourceUrl")
+    save_discovery_state: Any | None = Field(default=None, alias="saveDiscoveryState")
+    discovery_state: Any | None = Field(default=None, alias="discoveryState")
+
+
+class OAuthClientProviderWire(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    redirect_url: str | None = Field(default=None, alias="redirectUrl")
+    client_metadata_url: str | None = Field(default=None, alias="clientMetadataUrl")
+    client_metadata: OAuthClientProviderWireClientMetadata = Field(alias="clientMetadata")
+    methods: OAuthClientProviderWireMethods
+
+
 class HttpServerConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     timeout: int | None = Field(default=None)
@@ -197,6 +229,8 @@ class HttpServerConfig(_Model):
     mcp_protocol_version: Literal["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] | None = Field(default=None, alias="mcpProtocolVersion")
     version_negotiation: Literal["legacy-first"] | None = Field(default=None, alias="versionNegotiation")
     reconnection_options: HttpServerConfigReconnectionOptions | None = Field(default=None, alias="reconnectionOptions")
+    auth_provider: OAuthClientProviderWire | None = Field(default=None, alias="authProvider")
+    on_unauthorized: Any | None = Field(default=None, alias="onUnauthorized")
 
 
 class RequestOptions(_Model):

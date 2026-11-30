@@ -52,6 +52,8 @@ from ._runtime.errors import (
 )
 from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
+from .auth import OAuthClientProvider
+from .elicitation import select_elicitation_form_schema
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 from .results import assert_call_tool_result, is_call_tool_result
 
@@ -93,6 +95,7 @@ __all__ = [
     "MethodNotFoundError",
     "NodeVersionError",
     "NotInitializedError",
+    "OAuthClientProvider",
     "PromptOptions",
     "PromptResult",
     "ProtocolMismatchError",
@@ -106,6 +109,7 @@ __all__ = [
     "call_timeout",
     "close",
     "is_call_tool_result",
+    "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
 ]

@@ -15,6 +15,7 @@ import type {
 } from "../context.js";
 import type { CallbackRef } from "../protocol/common.js";
 import type { mcpClientManagerMethods } from "../protocol/mcp-client-manager.js";
+import { serverConfigFromWire } from "./server-config.js";
 
 const KIND = "MCPClientManager";
 
@@ -70,16 +71,18 @@ export const mcpClientManagerHandlers: MethodHandlers<
   keyof typeof mcpClientManagerMethods
 > = {
   async "MCPClientManager.new"({ servers, options }, ctx) {
-    const created = new MCPClientManager(
-      (servers ?? {}) as Record<string, MCPServerConfig>,
-      managerOptions(ctx, options)
-    );
+    const configs: Record<string, MCPServerConfig> = {};
+    for (const [serverId, config] of Object.entries(servers ?? {})) {
+      configs[serverId] = serverConfigFromWire(ctx, config);
+    }
+    const created = new MCPClientManager(configs, managerOptions(ctx, options));
     return { handle: ctx.handles.put(KIND, created) };
   },
   async "MCPClientManager.connectToServer"({ self, serverId, config }, ctx) {
-    await ctx
-      .get<MCPClientManager>(self, KIND)
-      .connectToServer(serverId, config as MCPServerConfig);
+    await manager(ctx, self).connectToServer(
+      serverId,
+      serverConfigFromWire(ctx, config)
+    );
     return null;
   },
   async "MCPClientManager.listServers"({ self }, ctx) {

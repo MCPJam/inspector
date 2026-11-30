@@ -8,6 +8,7 @@ import type {
   StdioServerConfig,
 } from "../../mcp-client-manager/types.js";
 import { VERSION_NEGOTIATION_PREFERENCES } from "../../mcp-client-manager/version-negotiation.js";
+import { oauthClientProvider, type AuthDriftChecks } from "./auth.js";
 import {
   callbackRef,
   handleRef,
@@ -41,8 +42,9 @@ const baseServerConfig = {
 };
 
 /**
- * Server-config fields not carried yet. Each is a later plan step (5 and 6),
- * or can't cross a process boundary (`baseFetch`).
+ * Server-config fields not carried: the events wire profile is plan step 17,
+ * the capability fields aren't documented, the loggers are undocumented
+ * callbacks, and `baseFetch` can't cross a process boundary.
  */
 type BaseOmitted =
   | "eventsWireProfile"
@@ -105,16 +107,17 @@ export const httpServerConfig = z
       })
       .strict()
       .optional(),
+    authProvider: oauthClientProvider.optional(),
+    onUnauthorized: callbackRef.optional(),
   })
   .strict()
   .meta({ id: "HttpServerConfig" });
 
 /**
- * HTTP fields not carried: the OAuth objects and callbacks are plan step 6;
- * `eventSourceInit` holds a JavaScript fetch override.
+ * HTTP fields not carried: `eventSourceInit` holds a JavaScript fetch
+ * override, and `onTokensRotated` isn't documented.
  */
-type HttpOmitted =
-  "eventSourceInit" | "authProvider" | "onTokensRotated" | "onUnauthorized";
+type HttpOmitted = "eventSourceInit" | "onTokensRotated";
 
 type _HttpKeys = Expect<
   KeysCovered<
@@ -124,7 +127,11 @@ type _HttpKeys = Expect<
   >
 >;
 type _HttpPasses = Expect<
-  PassesThrough<z.infer<typeof httpServerConfig>, HttpServerConfig>
+  PassesThrough<
+    z.infer<typeof httpServerConfig>,
+    HttpServerConfig,
+    "authProvider" | "onUnauthorized"
+  >
 >;
 
 export const serverConfig = z.union([stdioServerConfig, httpServerConfig]);
@@ -360,4 +367,5 @@ export type DriftChecks = [
   _RequestPasses,
   _ManagerKeys,
   _ManagerPasses,
+  ...AuthDriftChecks,
 ];

@@ -27,6 +27,7 @@ from ._generated.protocol import (
 from ._runtime.callbacks import is_async
 from ._runtime.driver import Driver
 from ._runtime.remote import Remote, coerce
+from .auth import prepare_server_config
 
 ServerConfig = StdioServerConfig | HttpServerConfig | Mapping[str, Any]
 
@@ -68,11 +69,16 @@ class MCPClientManager(MCPClientManagerMethods):
     def _new_params(self) -> dict[str, Any]:
         return {
             "servers": {
-                server_id: coerce(config, (StdioServerConfig, HttpServerConfig))
+                server_id: coerce(prepare_server_config(config), (StdioServerConfig, HttpServerConfig))
                 for server_id, config in self._servers.items()
             },
             "options": coerce(self._options, (MCPClientManagerOptions,)) if self._options else None,
         }
+
+    async def connect_to_server(self, server_id: str, config: ServerConfig) -> Any:
+        """Connects ``server_id``. An HTTP config may hold an ``auth_provider``
+        object and an ``on_unauthorized`` function (see ``mcpjam.auth``)."""
+        return await super().connect_to_server(server_id, prepare_server_config(config))
 
     async def get_tools(self, server_ids: list[str] | None = None) -> ToolList:
         result = await super().get_tools(server_ids)

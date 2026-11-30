@@ -1147,7 +1147,7 @@
 .:scrubMetaFromToolResult	app-internal
 .:sdkMatchOptionsFromPublic	not-applicable undocumented
 .:selectDecisionItems	app-internal
-.:selectElicitationFormSchema	deferred PS-1
+.:selectElicitationFormSchema	python
 .:selectLazyAuthProbeTools	not-applicable undocumented
 .:selectServerEvidence	not-applicable undocumented
 .:selectionConfigKey	app-internal
