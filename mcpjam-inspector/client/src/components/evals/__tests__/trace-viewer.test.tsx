@@ -1747,7 +1747,7 @@ describe("TraceViewer", () => {
     expect(screen.getByTestId("raw-payload-document").textContent).toContain("Hello");
   });
 
-  it("Raw Key inspector uses the full-height collapsible JsonEditor", () => {
+  it("Raw Key inspector uses the full-height line-numbered JsonEditor", () => {
     render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
@@ -1756,9 +1756,8 @@ describe("TraceViewer", () => {
       expect.objectContaining({
         height: "100%",
         viewOnly: true,
-        collapsible: true,
+        collapsible: false,
         showLineNumbers: true,
-        defaultExpandDepth: 3,
       }),
     );
   });
