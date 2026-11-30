@@ -1188,7 +1188,7 @@
 .:stageLanesFor	not-applicable undocumented
 .:startConformanceRun	not-applicable undocumented
 .:startEventsConformanceReceiver	deferred PS-1
-.:stepCountIs	not-applicable undocumented
+.:stepCountIs	python
 .:stripXMcpHeaderAnnotations	not-applicable undocumented
 .:structuredContentRuleOf	app-internal
 .:subscribableModes	app-internal

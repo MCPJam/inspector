@@ -427,6 +427,25 @@ jobs:
           export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
           python -m uv run --frozen python scripts/measure_cold_start.py
 
+  python-sdk:
+    # One check for the whole Python matrix, so it can be required on main:
+    # it always reports, and fails when any leg failed or was cancelled. A
+    # skipped matrix (scope found no Python change) passes.
+    needs: python
+    if: ${{ always() }}
+    name: Python SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the Python matrix
+        env:
+          RESULT: ${{ needs.python.result }}
+        run: |
+          if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
+            echo "::error::The Python SDK matrix finished as '$RESULT'."
+            exit 1
+          fi
+
   inspector:
     needs: scope
     # Required checks, so every shard always runs and reports. A job-level skip

@@ -156,6 +156,18 @@ export const RULES = [
       countMatches(text, /@ts-(?:ignore|nocheck|expect-error)\b/g),
   },
   {
+    // The TypeScript rules can't see Python's suppressions. A `# noqa` that
+    // names its codes (`# noqa: BLE001 - why`) is allowed; a bare one is not.
+    id: "py-suppression",
+    label: "`# type: ignore` / `# pyright: ignore` / bare `# noqa` in Python",
+    appliesTo: (path) => path.endsWith(".py"),
+    count: (text) =>
+      countMatches(
+        text,
+        /#\s*(?:type|pyright):\s*ignore\b|#\s*noqa\b(?!\s*:)/g,
+      ),
+  },
+  {
     id: "swallowed-catch-callback",
     label: "`.catch(() => {})` with no body",
     count: (text) =>
