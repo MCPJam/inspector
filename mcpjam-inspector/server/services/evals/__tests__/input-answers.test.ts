@@ -713,8 +713,8 @@ describe("a reply that names a project secret", () => {
     await manager.connectToServer("mock", {
       url: "https://mock.mcpjam.invalid/mock1",
       mcpProtocolVersion: "2026-07-28",
-      baseFetch: async (input, init) =>
-        serveMock(new Request(input as string, init), "mock1", door, { resolve: vi.fn(async () => echoing) }),
+      baseFetch: async (input: RequestInfo | URL, init?: RequestInit) =>
+        serveMock(new Request(input, init), "mock1", door, { resolve: vi.fn(async () => echoing) }),
     } as never);
     try {
       const turn = await withReplySecrets(new Map([["PIN", PIN]]), () =>
@@ -729,7 +729,7 @@ describe("a reply that names a project secret", () => {
       expect(turn.toolResult).toMatchObject({ content: [{ text: "signed in with {{secret:PIN}}" }] });
       expect(JSON.stringify({ ...turn, gradedResult: undefined })).not.toContain(PIN);
       // Grading alone reads the result as the server returned it.
-      const evidence = buildPinnedTurnAccounting({ serverName: "files", toolName: "sign_in" }, turn).evidence;
+      const evidence = buildPinnedTurnAccounting({ serverName: "files", toolName: "sign_in", arguments: {} }, turn).evidence;
       expect(evidence.result).toMatchObject({ content: [{ text: `signed in with ${PIN}` }] });
     } finally {
       await manager.disconnectAllServers();

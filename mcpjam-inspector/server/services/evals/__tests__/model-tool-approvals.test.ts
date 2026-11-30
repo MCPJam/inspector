@@ -210,7 +210,7 @@ describe("approval rules by tool", () => {
       agentCanApprove: true,
     }, async () => bindEvalModelToolApprovals(f.tools, 0));
     // No rule fits, so the running agent step is asked; with none running, the call is refused.
-    expect(await (await run(f)).save.execute!({ item: "bolt" }, { toolCallId: "call-0", messages: [] })).toEqual(DENIED);
+    expect(await (await run(f)).save.execute!({ item: "bolt" }, { toolCallId: "call-0", messages: [], context: {} })).toEqual(DENIED);
     expect(f.execute).not.toHaveBeenCalled();
     // Without a card the agent can't decide, so the tools are left as they were.
     expect(await run(undefined)).toBe(f.tools);

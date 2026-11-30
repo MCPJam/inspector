@@ -1259,8 +1259,8 @@ describe("the second pass keeps its contract with the run and the first pass", (
             authoredCase: {
               promptTurns: [{ id: "t1", prompt: "", expectedToolCalls: [], pinnedToolCall: pinned }],
               steps: [
-                { id: "c1", kind: "toolCall", ...pinned },
-                { id: "g1", kind: "agent", instruction: "Pick the cheapest flight" },
+                { id: "c1", kind: "toolCall" as const, ...pinned },
+                { id: "g1", kind: "agent" as const, instruction: "Pick the cheapest flight" },
               ],
             },
           })),
