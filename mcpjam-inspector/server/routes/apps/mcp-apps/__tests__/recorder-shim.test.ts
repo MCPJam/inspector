@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from "vitest";
+import { SECRET_SHAPE_RULES } from "@/shared/log-scrubber";
 import {
   RECORDER_SHIM_JS,
   eventToStep,
@@ -12,6 +13,17 @@ import {
 function mount(html: string): HTMLElement {
   document.body.innerHTML = html;
   return document.body;
+}
+
+/** The change event the browser fires when a person leaves a field they typed in. */
+function typeInto(html: string, value: string): Event {
+  mount(html);
+  const field = document.querySelector<HTMLInputElement>("input, textarea")!;
+  field.value = value;
+  let fired: Event | undefined;
+  field.addEventListener("change", (event) => (fired = event), { once: true });
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  return fired!;
 }
 
 describe("generateLocator", () => {
@@ -127,6 +139,36 @@ describe("eventToStep", () => {
       target: { testId: "name" },
       text: "Ada",
     });
+  });
+
+  it("types a placeholder, not the value, when the field or value reads as a secret", () => {
+    for (const [html, value] of [
+      [`<input type="password" data-testid="f" />`, "hunter2"],
+      [`<input name="api_key" data-testid="f" />`, "abc"],
+      [`<input aria-label="Access token" data-testid="f" />`, "abc"],
+      [`<input autocomplete="current-password" data-testid="f" />`, "abc"],
+      [`<input data-testid="f" />`, "sk-proj-abcdefghijklmnop1234"],
+      [`<textarea data-testid="f"></textarea>`, "Authorization: Bearer abc.def"],
+      [`<input type="email" name="email" data-testid="f" />`, "ada@example.com"],
+    ]) {
+      expect(eventToStep(typeInto(html, value), SECRET_SHAPE_RULES)).toEqual({
+        kind: "type",
+        target: { testId: "f" },
+        text: "{{secret:?}}",
+      });
+    }
+  });
+
+  it("keeps ordinary typing and skips a checkbox's change", () => {
+    expect(
+      eventToStep(typeInto(`<input name="city" />`, "Lima"), SECRET_SHAPE_RULES)
+    ).toMatchObject({ kind: "type", text: "Lima" });
+    expect(
+      eventToStep(typeInto(`<input name="email_domain" />`, "example.com"), SECRET_SHAPE_RULES)
+    ).toMatchObject({ text: "example.com" });
+    expect(
+      eventToStep(typeInto(`<input type="checkbox" />`, "on"), SECRET_SHAPE_RULES)
+    ).toBeNull();
   });
 
   it("ignores non-recordable events", () => {
@@ -293,7 +335,7 @@ describe("RECORDER_SHIM_JS", () => {
     expect(RECORDER_SHIM_JS).toContain("function resolveLocator");
     expect(RECORDER_SHIM_JS).toContain("runReplayStep");
     expect(RECORDER_SHIM_JS).toContain("recorder:replay-step");
-    expect(RECORDER_SHIM_JS).toContain("recorderBootstrap()");
+    expect(RECORDER_SHIM_JS).toContain("recorderBootstrap({");
     expect(RECORDER_SHIM_JS).toContain(
       "var __name = function(target) { return target; };"
     );
@@ -324,6 +366,31 @@ describe("RECORDER_SHIM_JS", () => {
       expect(readyCount()).toBeGreaterThan(1);
       vi.advanceTimersByTime(6000);
       expect(readyCount()).toBeGreaterThan(4);
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts a typed password as the placeholder only, so its value never leaves the app", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<label>Password <input type="password" data-testid="pw" /></label>`);
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = "hunter2-correct-horse";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "type", target: { testId: "pw" }, text: "{{secret:?}}" },
+      });
+      expect(JSON.stringify(posted)).not.toContain("hunter2");
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();

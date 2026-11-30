@@ -533,10 +533,14 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
-  /** Called after the person's answers to a suspended server question round are sent. */
+  /**
+   * Called after the person's answers to a suspended server question round are
+   * sent, with the chat and the messages as they were when the person submitted.
+   */
   onMrtrRoundAnswered?: (
     round: HostedMrtrRound,
     responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly UIMessage[] },
   ) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
@@ -791,12 +795,15 @@ export interface UseChatSessionReturn {
    * then. FIFO — surfaces render `[0]`.
    */
   pendingElicitations: HostedElicitationRequestEvent[];
-  /** Submit accept/decline/cancel. Resolves once the answer is durable. */
+  /**
+   * Submit accept/decline/cancel. Resolves once the answer is durable: `true`
+   * when the server took it, `false` when it was refused or couldn't be sent.
+   */
   respondToElicitation: (answer: {
     rendezvousId: string;
     action: HostedElicitationAction;
     content?: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   elicitationResponding: boolean;
   /** -32042 notices — display-only, anchored to the failed tool call. */
   urlElicitationRequired: HostedElicitationUrlRequiredEvent[];
@@ -1007,11 +1014,12 @@ export interface UseChatSessionReturn {
   // Tool approval
   requireToolApproval: boolean;
   setRequireToolApproval: (value: boolean) => void;
+  /** `true` once the response reached the chat, `false` when it couldn't be given. */
   addToolApprovalResponse: (options: {
     id: string;
     approved: boolean;
     reason?: string;
-  }) => void;
+  }) => Promise<boolean>;
 
   // Actions
   resetChat: () => void;
@@ -2472,7 +2480,7 @@ export function useChatSession(
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<void>)
+      ) => Promise<boolean>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2710,8 +2718,10 @@ export function useChatSession(
             // user's answers) rather than silently dropping a live round.
             throw new Error("Chat is not ready to resume this operation.");
           }
-          await send(round, responses);
-          onMrtrRoundAnsweredRef.current?.(round, responses);
+          // The chat the person answered in, in case they move to another
+          // before the answers are sent.
+          const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
+          if (await send(round, responses)) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -4884,13 +4894,14 @@ export function useChatSession(
       addToolApprovalResponse: sdkAddToolApprovalResponse,
       addToolOutput,
     });
-    return async (response: Parameters<typeof respond>[0]) => {
+    return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
-        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return; }
+        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
         const acknowledged: unknown = await result.json();
-        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return; }
-        return sdkAddToolApprovalResponse(response);
+        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return false; }
+        await sdkAddToolApprovalResponse(response);
+        return true;
       }
       const selection = restoredApprovalSelectionRef.current;
       if (reasoningEffortHarness && isHostedTransport && hostedEnsureServerIds &&
@@ -4905,14 +4916,17 @@ export function useChatSession(
           });
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not prepare the saved servers for this approval. Try approving again.");
-          return;
+          return false;
         }
       }
       // MCP Events agent tools are client-fulfilled: approving runs the call
       // here and supplies its output; denying lets the server settle it.
       const located = findPartByApprovalId(messagesRef.current, response.id);
       if (located && isEventAgentToolName(located.toolName)) {
-        if (!response.approved) return sdkAddToolApprovalResponse(response);
+        if (!response.approved) {
+          await sdkAddToolApprovalResponse(response);
+          return true;
+        }
         const executor = eventAgentToolsRef.current;
         const output = executor
           ? await executor.execute(
@@ -4930,9 +4944,10 @@ export function useChatSession(
           toolCallId: located.toolCallId,
           output,
         } as Parameters<typeof addToolOutput>[0]);
-        return;
+        return true;
       }
-      return respond(response);
+      respond(response);
+      return true;
     };
   }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
 
@@ -5274,7 +5289,7 @@ export function useChatSession(
         toast.error(
           "This chat no longer has the tool call that needed input, so the operation was cancelled.",
         );
-        return;
+        return false;
       }
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
@@ -5287,7 +5302,7 @@ export function useChatSession(
           const responsesBlobId = await answer.prepare(responses);
           void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
         }
-        return;
+        return true;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5300,6 +5315,7 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
+      return true;
     },
     [baseSendMessage],
   );
@@ -7206,9 +7222,11 @@ export function useChatSession(
               : "That request was already resolved.",
           );
         }
+        return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
         toast.error("Couldn't send your response. The request will time out.");
+        return false;
       } finally {
         setElicitationResponding(false);
       }
