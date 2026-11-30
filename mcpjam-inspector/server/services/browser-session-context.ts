@@ -1,3 +1,4 @@
+import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
@@ -272,6 +273,13 @@ export interface CreateBrowserSessionContextParams {
   onBrowserAction?: (frame: LiveBrowserFrame) => void;
 }
 
+export interface PersonaAppControl {
+  toolCallId: string;
+  role: string;
+  name: string;
+  scope?: "host";
+}
+
 export interface BrowserSessionContext {
   /** Text-only presentation; never installs another execution owner. */
   setWorkspacePresentation?: (read: () => HarnessPresentation) => void;
@@ -359,6 +367,8 @@ export interface BrowserSessionContext {
    * unambiguous by construction.
    */
   readonly mountedWidgetToolName: string | null;
+  listPersonaAppControls(): Promise<PersonaAppControl[]>;
+  clickPersonaAppControl(control: PersonaAppControl): Promise<WidgetStepOutcome>;
   /**
    * Replay one unified-model `interact` action against the currently-mounted
    * widget for `toolName`. FAILS CLOSED (`ok: false`) when no widget is mounted
@@ -406,6 +416,7 @@ export interface BrowserSessionContext {
    * from the shared finalize step.
    */
   collectVideo(): Promise<Buffer | null>;
+  performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void>;
   /** Tear down the harness (and Chromium, if launched). Always call. */
   dispose(): Promise<void>;
 }
@@ -436,6 +447,11 @@ export async function createBrowserSessionContext(
     (computerUseVersion !== null ||
       (await modelSupportsComputerUse(params.model)));
 
+  // Keep the decision document separate from every app iframe. Saved form
+  // values and approval gestures belong to the iteration, not the widget.
+  let controlHarness: McpAppBrowserHarness | undefined;
+  let controlTail = Promise.resolve();
+  let disposed = false;
   const widgetHarnessRef: { current: McpAppBrowserHarness | null } = {
     current: null,
   };
@@ -689,6 +705,7 @@ export async function createBrowserSessionContext(
               : {}),
             ...(videoOffsetMs !== undefined ? { videoOffsetMs } : {}),
             action: result.action.action,
+            actor: "model",
             coordinateX: result.action.coordinate?.[0],
             coordinateY: result.action.coordinate?.[1],
             text: result.action.text,
@@ -767,6 +784,7 @@ export async function createBrowserSessionContext(
           : {}),
         action: scriptedKindToAction(step),
         source: "scripted",
+        actor: "scripted",
         ...(locatorLabel ? { locatorLabel } : {}),
         ...(step.kind === "type" ? { text: step.text } : {}),
         ...(step.kind === "assert"
@@ -812,6 +830,7 @@ export async function createBrowserSessionContext(
   const replayWidgetScriptedStep = async (
     toolCallId: string,
     step: ScriptedStep,
+    personaTarget?: RunnerBrowserInteractionStep["target"],
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -840,7 +859,7 @@ export async function createBrowserSessionContext(
     const locatorLabel = describeScriptedStep(step);
     const ts = Date.now();
     const videoOffsetMs = videoOffsetFor(ts);
-    browserInteractionSteps.push({
+    const recorded: RunnerBrowserInteractionStep = {
       ...(res.pluginWorkspace ? { pluginWorkspace: res.pluginWorkspace } : {}),
       toolCallId,
       stepIndex,
@@ -849,6 +868,8 @@ export async function createBrowserSessionContext(
       ...(videoOffsetMs !== undefined ? { videoOffsetMs } : {}),
       action: scriptedKindToAction(step),
       source: "scripted",
+      actor: personaTarget ? "persona" : "scripted",
+      ...(personaTarget ? { target: personaTarget } : {}),
       ...(locatorLabel ? { locatorLabel } : {}),
       ...(step.kind === "type" ? { text: step.text } : {}),
       ...(step.kind === "assert"
@@ -869,7 +890,9 @@ export async function createBrowserSessionContext(
       elapsedMs: res.elapsedMs,
       ...(note ? { note } : {}),
       ts,
-    });
+    };
+    browserInteractionSteps.push(recorded);
+    if (personaTarget) queueLiveFrame(recorded);
     return {
       ok: res.ok,
       ...(res.reason ? { reason: res.reason } : {}),
@@ -1122,6 +1145,36 @@ export async function createBrowserSessionContext(
         ? mountedWidget.toolName
         : null;
     },
+    async listPersonaAppControls(): Promise<PersonaAppControl[]> {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = harness?.getMountedWidgetId();
+      if (!harness || !toolCallId) return [];
+      const hostControl = await harness.visibleHostAppControl();
+      if (hostControl === "Show app")
+        return [{ toolCallId, role: "button", name: hostControl, scope: "host" }];
+      const { elements } = await harness.captureSnapshot(toolCallId);
+      const controls: PersonaAppControl[] = elements
+        .flatMap(({ role, ambiguous }) => {
+          if (ambiguous || !role?.name || role.name.length > 200) return [];
+          if (!["button", "link", "checkbox", "radio", "switch", "menuitem", "tab"].includes(role.role)) {
+            return [];
+          }
+          return [{ toolCallId, role: role.role, name: role.name }];
+        })
+        .slice(0, hostControl ? 19 : 20);
+      if (hostControl) {
+        controls.push({ toolCallId, role: "button", name: hostControl, scope: "host" });
+      }
+      return controls;
+    },
+    async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl) {
+      const hostTarget = scope ? { scope } : {};
+      return replayWidgetScriptedStep(
+        toolCallId,
+        { kind: "click", target: { ...hostTarget, role: { role, name, exact: true } } },
+        { ...hostTarget, role, name },
+      );
+    },
     async replayInteractStep(
       toolName: string,
       action: InteractAction,
@@ -1183,8 +1236,28 @@ export async function createBrowserSessionContext(
     async collectVideo(): Promise<Buffer | null> {
       return (await widgetHarnessRef.current?.collectVideo()) ?? null;
     },
+    performClientAction(action, signal) {
+      const pending = controlTail.then(async () => {
+        signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        controlHarness ??= new McpAppBrowserHarness({
+          getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
+          callTool: async () => {
+            throw new Error("The client decision page has no widget tools.");
+          },
+          readResource: async () => {
+            throw new Error("The client decision page has no widget resources.");
+          },
+        });
+        await controlHarness.performClientAction(action, signal);
+      });
+      // A failed decision must not prevent the next queued request from running.
+      controlTail = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
     async dispose(): Promise<void> {
-      await widgetHarnessRef.current?.dispose();
+      disposed = true;
+      await Promise.all([widgetHarnessRef.current?.dispose(), controlHarness?.dispose()]);
       if (widgetRenderObservations.length > 0) {
         logger.debug(`[${scope}] widget render observations`, {
           count: widgetRenderObservations.length,

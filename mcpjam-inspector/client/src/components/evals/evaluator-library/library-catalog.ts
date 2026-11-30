@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { hostedCriterionId } from "@/shared/hosted-criterion-id";
+import type { CodeEvaluator } from "./code-evaluator-model";
 import type { BuiltFromPart, EvaluatorTone } from "./evaluator-library-types";
 
 /**
@@ -68,6 +69,8 @@ export type LibraryAddition = {
   checks: Predicate[];
   questions: RubricCheckQuestion[];
   judges: CustomJudge[];
+  /** Written with the Code card; no preset adds one. */
+  codeEvaluators?: CodeEvaluator[];
 };
 
 /** What this deployment can save. */
@@ -280,6 +283,13 @@ export function taggedQuestions(
     evaluator: { id: evaluator.id, version: evaluator.version },
   }));
 }
+
+// Score rows keep only the question ID, so authored questions must use other IDs.
+export const LIBRARY_QUESTION_IDS: ReadonlyMap<string, string> = new Map(
+  LIBRARY_EVALUATORS.flatMap((evaluator) =>
+    taggedQuestions(evaluator).map((question) => [question.id, evaluator.id]),
+  ),
+);
 
 /** The evaluator's judges, each with a stable id and its tag. */
 export function taggedJudges(evaluator: LibraryEvaluator): CustomJudge[] {

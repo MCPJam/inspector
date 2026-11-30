@@ -570,6 +570,9 @@ export async function rawHeadersProbe(
     response.headers.forEach((value, key) => {
       captured[key.toLowerCase()] = value;
     });
+    if (!options.url || options.url === ctx.serverUrl) {
+      ctx.recorder?.recordResponseHeaders(options.method ?? "GET", captured);
+    }
     // The verdict is in hand, so release the stream instead of reading it: an
     // accepted SSE stream never ends, and a probe that walks away without
     // closing leaves the server under test writing into a socket nobody

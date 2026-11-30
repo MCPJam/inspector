@@ -54,7 +54,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "capabilities-consistent": {
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
   },
   "tools-list": {
     title: "Tools List",
@@ -104,7 +104,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "notification-post-accepted": {
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -172,7 +172,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
-      "An unsupported envelope protocol version is rejected with JSON-RPC -32022 naming the supported versions.",
+      "An unsupported envelope protocol version is rejected with HTTP 400 and JSON-RPC -32022, whose data names the supported versions and the requested one.",
   },
   "modern-missing-method-header-rejected": {
     title: "Missing Mcp-Method Header Rejected",
@@ -188,10 +188,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Undeclared Client Capability",
     description:
       "A server that needs an undeclared client capability for input_required answers JSON-RPC -32021.",
-  },
-  "modern-no-session-id": {
-    title: "No Session Id Minted",
-    description: "A modern server never mints an Mcp-Session-Id.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -299,7 +295,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-shape": {
     title: "TTL And Poll Interval Shapes",
     description:
-      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl` / `pollInterval` on the legacy wire.",
+      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl: number|null` / `pollInterval` on the legacy wire.",
   },
   "tasks-inline-result": {
     title: "Completed Task Carries Its Result",
@@ -314,7 +310,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-invalid-task-id-rejected": {
     title: "Invalid Task Id Rejected",
     description:
-      "tasks/get for a task id the server never issued is rejected with -32602 (Invalid params); the same rejection on tasks/update and tasks/cancel is a SHOULD and is reported as advice.",
+      "A task id the server never issued is rejected with -32602 (Invalid params). On 2025-11-25 that is required on tasks/get, tasks/result and tasks/cancel. On the extension it is required on tasks/get, and on tasks/update and tasks/cancel it is a SHOULD, reported as advice.",
   },
   "tasks-status-payload-shape": {
     title: "Status Payload Shape",
@@ -372,6 +368,11 @@ export const READINESS_CATALOG = {
     title: "Server Identity",
     description:
       "Results carry the server's name and version, so a client can show which server answered.",
+  },
+  "readiness-no-session-id": {
+    title: "No Session Id",
+    description:
+      "A 2026-07-28 server sends no Mcp-Session-Id: that revision has no protocol-level sessions.",
   },
   "readiness-tool-name-conventions": {
     title: "Tool Name Conventions",
