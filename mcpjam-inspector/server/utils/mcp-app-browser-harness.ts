@@ -1,3 +1,4 @@
+import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
 import { PluginWorkspaceRecorder } from "./plugin-workspace-recorder.js";
@@ -59,7 +60,7 @@ import {
   buildSandboxProxyWidgetCsp,
 } from "./sandbox-proxy-csp";
 import { sanitizeDomain } from "./sandbox-csp-policy";
-import { HARNESS_PAGE_BUNDLE } from "./browser-harness/HarnessPageBundle.generated";
+import { HARNESS_CLIENT_CONTROL_BUNDLE, HARNESS_PAGE_BUNDLE } from "./browser-harness/HarnessPageBundle.generated";
 import type { ToolDataDelivery } from "./browser-harness/tool-data-delivery";
 import {
   ensureLocalChromiumInstalled,
@@ -777,6 +778,27 @@ export class McpAppBrowserHarness {
     this.launchPromise ??= this.launch();
     await this.launchPromise;
     if (this.closing) throw new Error("Widget browser is closing");
+  }
+
+  private clientControlReady = false;
+
+  async performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void> {
+    await this.ensureLaunched();
+    if (!this.page || this.mounted.size > 0) {
+      throw new Error("Client decisions require an isolated page.");
+    }
+    if (!this.clientControlReady) {
+      await this.page.addScriptTag({ content: HARNESS_CLIENT_CONTROL_BUNDLE });
+      this.clientControlReady = true;
+    }
+    const presentation = this.opts.getWorkspacePresentation?.();
+    if (presentation) {
+      await this.page.evaluate((value) => {
+        (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+          .__mcpjamHarness.updatePresentation(value);
+      }, presentation);
+    }
+    await driveClientControl(this.page, action, signal);
   }
 
   private async launch(): Promise<void> {
@@ -2174,4 +2196,5 @@ interface HarnessPageApi {
   renderWidget: (opts: unknown) => Promise<HarnessPageRenderResult>;
   dismissWidget: (widgetId: string) => boolean;
   isBlank: (widgetId: string) => boolean;
+  updatePresentation: (value: HarnessPresentation) => void;
 }
