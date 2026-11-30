@@ -97,8 +97,8 @@ async def test_runner_returns_a_prompt_result(api: Api, fixtures: dict[str, str]
     assert isinstance(result, api.ns.PromptResult)
     assert (result.text, result.prompt, result.get_error()) == ("confirmed", "please confirm", None)
     assert result.tools_called() == ["confirm"] and result.has_tool_call("confirm")
-    assert result.get_tool_calls()[0]["toolName"] == "confirm"
-    assert result.data["text"] == "confirmed"
+    assert result.get_tool_calls()[0].tool_name == "confirm"
+    assert result.data.text == "confirmed"
     assert "passed" in await api.call(result.to_eval_result)
     await api.call(manager.disconnect_all_servers)
 
@@ -157,6 +157,64 @@ async def test_a_lazy_manager_connects_on_first_use(api: Api) -> None:
     await api.call(manager.disconnect_all_servers)
 
 
+async def test_runner_options_stop_conditions_and_context(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    assert await api.call(runner.get_reasoning_effort) is None
+    clone = await api.call(runner.with_options, {"system_prompt": "Be brief."})
+    assert isinstance(clone, api.ns.HostRunner)
+    # The clone runs with this runner's manager callbacks, so it keeps this runner alive.
+    inner = getattr(clone, "_mcpjam_async", clone)
+    assert getattr(runner, "_mcpjam_async", runner) in inner._kept.values()  # noqa: SLF001
+    options = {"stop_when": mcpjam.has_tool_call("confirm"), "timeout": {"total_ms": 30_000}}
+    first = await api.call(clone.run, "please confirm", options)
+    assert first.tools_called() == ["confirm"]
+    assert first.get_tool_arguments("confirm") == {"topic": "tea"}
+    assert first.get_tool_arguments("missing") is None
+    assert isinstance(first.total_tokens(), int)
+    assert first.get_latency().e2e_ms == first.e2e_latency_ms() >= 0
+    assert first.get_user_messages()[0]["role"] == "user" and first.get_assistant_messages()
+    second = await api.call(runner.run, "please confirm", {"context": first})
+    assert second.text == "confirmed"
+    # One step: the model calls the tool and the run stops before its answer.
+    one_step = await api.call(runner.run, "please confirm", {"stop_when": mcpjam.step_count_is(1)})
+    assert one_step.tools_called() == ["confirm"] and one_step.text != "confirmed"
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_a_stop_condition_without_its_field_is_refused(api: Api, fixtures: dict[str, str]) -> None:
+    manager = await connected(api, fixtures)
+    runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
+    with pytest.raises(mcpjam.InvalidParamsError, match="stepCountIs needs stepCount"):
+        await api.call(runner.run, "please confirm", {"stop_when": {"kind": "stepCountIs"}})
+    await api.call(manager.disconnect_all_servers)
+
+
+async def test_an_error_result_converts_to_an_eval_result(api: Api) -> None:
+    result = api.ns.PromptResult.error("boom", 5, "hi")
+    assert result.has_error() and result.get_error() == "boom"
+    converted = await api.call(result.to_eval_result)
+    assert converted["passed"] is False
+
+
+async def test_engine_functions(api: Api) -> None:
+    assert await api.call(api.ns.parse_llm_string, "anthropic/claude-x") == {
+        "type": "builtin",
+        "provider": "anthropic",
+        "model": "claude-x",
+    }
+    provider = {"name": "lite", "protocol": "openai-compatible", "base_url": "http://x", "model_ids": "a, b"}
+    assert (await api.call(api.ns.create_custom_provider, provider))["modelIds"] == ["a", "b"]
+    efforts = await api.call(
+        api.ns.supported_reasoning_efforts, {"route": "direct", "provider_key": "openai", "model_id": "gpt-5"}
+    )
+    assert "high" in efforts
+    assert await api.call(api.ns.reasoning_effort_provider_options, "openai", "gpt-5", "high") == {
+        "openai": {"reasoningEffort": "high"}
+    }
+    assert await api.call(api.ns.release_mcpjam_model_leases) is None
+
+
 def public(cls: type) -> set[str]:
     """Public names, plus the iteration protocol when a class defines it."""
     dunders = {name for name in ("__iter__", "__len__") if getattr(cls, name, None) is not getattr(object, name, None)}
@@ -164,13 +222,21 @@ def public(cls: type) -> set[str]:
     return {name for name in set(dir(cls)) | annotated if not name.startswith("_")} | dunders
 
 
-@pytest.mark.parametrize("name", sync_api.__all__)
+@pytest.mark.parametrize("name", [name for name in sync_api.__all__ if inspect.isclass(getattr(sync_api, name))])
 def test_every_async_member_has_a_sync_twin(name: str) -> None:
     async_cls, sync_cls = getattr(mcpjam, name), getattr(sync_api, name)
     expected = public(async_cls) - public(Remote)
     assert public(sync_cls) - public(SyncObject) == expected
     for member in expected:
         assert not inspect.iscoroutinefunction(getattr(sync_cls, member)), f"sync_api.{name}.{member} is async"
+
+
+def test_every_engine_function_has_a_sync_twin() -> None:
+    from mcpjam._generated.protocol import FUNCTIONS
+
+    for name in FUNCTIONS:
+        assert inspect.iscoroutinefunction(getattr(mcpjam, name))
+        assert not inspect.iscoroutinefunction(getattr(sync_api, name)), name
 
 
 def test_a_sync_execute_must_be_a_plain_function() -> None:

@@ -3,6 +3,7 @@ import { createDriverContext, type MethodHandlers } from "./context.js";
 import { DriverError, DriverErrorCode } from "./errors.js";
 import { HandleTable } from "./handles.js";
 import { evalHandlers } from "./handlers/evals.js";
+import { functionHandlers } from "./handlers/functions.js";
 import { hostRunnerHandlers } from "./handlers/host-runner.js";
 import { mcpClientManagerHandlers } from "./handlers/mcp-client-manager.js";
 import {
@@ -50,6 +51,7 @@ export function serveDriver(connection: RpcConnection): {
     ...mcpClientManagerHandlers,
     ...hostRunnerHandlers,
     ...evalHandlers,
+    ...functionHandlers,
   };
 
   for (const method of Object.keys(protocolMethods) as ProtocolMethod[]) {

@@ -489,6 +489,221 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
+    "functions.createCustomProvider": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "config": {
+            "$ref": "#/$defs/CustomProviderInput"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "CustomProviderInput": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "anthropic-compatible"
+                ]
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "modelIds": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "apiKeyEnvVar": {
+                "type": "string"
+              },
+              "useChatCompletions": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "protocol",
+              "baseUrl",
+              "modelIds"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.parseLLMString": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "llmString": {
+            "type": "string"
+          },
+          "customProviderNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "llmString"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.reasoningEffortProviderOptions": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "providerKey": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        },
+        "required": [
+          "providerKey",
+          "modelId",
+          "effort"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.releaseMcpjamModelLeases": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "null"
+      }
+    },
+    "functions.supportedReasoningEfforts": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/SupportedReasoningEffortsInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "SupportedReasoningEffortsInput": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "hosted",
+                  "orgCloud",
+                  "org"
+                ]
+              },
+              "providerKey": {
+                "type": "string"
+              },
+              "modelId": {
+                "type": "string"
+              },
+              "catalogEfforts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "harness": {
+                "type": "string",
+                "enum": [
+                  "claude-code",
+                  "codex",
+                  "cursor",
+                  "copilot-cli",
+                  "opencode",
+                  "claude-web",
+                  "chatgpt-web"
+                ]
+              }
+            },
+            "required": [
+              "route",
+              "providerKey",
+              "modelId"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
+    },
     "HostExecutor.run": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -526,10 +741,60 @@
             "type": "object",
             "properties": {
               "context": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/HandleRef"
-                }
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/HandleRef"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/HandleRef"
+                    }
+                  }
+                ]
+              },
+              "stopWhen": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/StopCondition"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/StopCondition"
+                    }
+                  }
+                ]
+              },
+              "timeout": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "totalMs": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "stepMs": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "chunkMs": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
               },
               "timeoutMs": {
                 "type": "integer",
@@ -551,6 +816,30 @@
               }
             },
             "additionalProperties": false
+          },
+          "StopCondition": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "hasToolCall",
+                  "stepCountIs"
+                ]
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "stepCount": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -561,11 +850,230 @@
           "handle": {
             "type": "string"
           },
-          "data": {}
+          "data": {
+            "$ref": "#/$defs/PromptResultData"
+          }
         },
         "required": [
           "handle",
           "data"
+        ],
+        "$defs": {
+          "PromptResultData": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "toolCalls": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ToolCall"
+                }
+              },
+              "malformedToolCalls": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MalformedToolCall"
+                }
+              },
+              "usage": {
+                "$ref": "#/$defs/TokenUsage"
+              },
+              "latency": {
+                "$ref": "#/$defs/LatencyBreakdown"
+              },
+              "error": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "spans": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "recordedContext": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "prompt",
+              "text",
+              "messages",
+              "toolCalls",
+              "usage",
+              "latency"
+            ],
+            "additionalProperties": {}
+          },
+          "ToolCall": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "toolName",
+              "arguments"
+            ],
+            "additionalProperties": {}
+          },
+          "MalformedToolCall": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "toolName",
+              "input"
+            ],
+            "additionalProperties": {}
+          },
+          "TokenUsage": {
+            "type": "object",
+            "properties": {
+              "inputTokens": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "totalTokens": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "inputTokens",
+              "outputTokens",
+              "totalTokens"
+            ],
+            "additionalProperties": {}
+          },
+          "LatencyBreakdown": {
+            "type": "object",
+            "properties": {
+              "e2eMs": {
+                "type": "number"
+              },
+              "llmMs": {
+                "type": "number"
+              },
+              "mcpMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "e2eMs",
+              "llmMs",
+              "mcpMs"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      }
+    },
+    "HostRunner.getReasoningEffort": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          {
+            "type": "null"
+          }
         ]
       }
     },
@@ -688,6 +1196,182 @@
             "required": [
               "$handle"
             ],
+            "additionalProperties": false
+          },
+          "CustomProvider": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "anthropic-compatible"
+                ]
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "modelIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "apiKeyEnvVar": {
+                "type": "string"
+              },
+              "useChatCompletions": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "protocol",
+              "baseUrl",
+              "modelIds"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "HostRunner.withOptions": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/HostRunnerOptions"
+          }
+        },
+        "required": [
+          "self",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "HostRunnerOptions": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "tools": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "mcpClientManager": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "systemPrompt": {
+                "type": "string"
+              },
+              "temperature": {
+                "type": "number"
+              },
+              "reasoningEffort": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              "maxSteps": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "baseUrls": {
+                "type": "object",
+                "properties": {
+                  "ollama": {
+                    "type": "string"
+                  },
+                  "azure": {
+                    "type": "string"
+                  },
+                  "anthropic": {
+                    "type": "string"
+                  },
+                  "openai": {
+                    "type": "string"
+                  },
+                  "bedrock": {
+                    "type": "string"
+                  },
+                  "mcpjam": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "customProviders": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/CustomProvider"
+                }
+              },
+              "injectOpenAiCompat": {
+                "type": "boolean"
+              },
+              "toolDescriptionOverrides": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "progressiveToolDiscoveryWhenUnset": {
+                "type": "string",
+                "const": "auto"
+              }
+            },
             "additionalProperties": false
           },
           "CustomProvider": {
@@ -2465,6 +3149,75 @@
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "null"
+      }
+    },
+    "PromptResult.new": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "e2eMs": {
+                    "type": "number"
+                  },
+                  "llmMs": {
+                    "type": "number"
+                  },
+                  "mcpMs": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "e2eMs",
+                  "llmMs",
+                  "mcpMs"
+                ]
+              }
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
       }
     },
     "PromptResult.toEvalResult": {

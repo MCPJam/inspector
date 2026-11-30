@@ -12,7 +12,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any, Generic, Self, TypeVar
 
 from ._runtime.driver import Driver
-from ._runtime.remote import Remote
+from ._runtime.remote import Remote, default_driver_sync
 
 _Async = TypeVar("_Async", bound=Remote)
 _Result = TypeVar("_Result")
@@ -21,20 +21,23 @@ _Result = TypeVar("_Result")
 class SyncObject(Generic[_Async]):
     """Base of the sync classes. ``encode`` sends the wrapped async object."""
 
-    def __init__(self, inner: _Async, driver: Driver) -> None:
+    def __init__(self, inner: _Async, driver: Driver | None) -> None:
         # The attribute name is what ``encode`` looks for, so a sync object
         # nested in a config (a ToolList, a manager) still goes out as a handle.
         self._mcpjam_async = inner
         self._driver = driver
 
     @classmethod
-    def _wrap(cls, inner: _Async, driver: Driver) -> Self:
+    def _wrap(cls, inner: _Async, driver: Driver | None) -> Self:
         wrapped = cls.__new__(cls)
         wrapped._mcpjam_async = inner
         wrapped._driver = driver
         return wrapped
 
     def _run(self, coroutine: Coroutine[Any, Any, _Result]) -> _Result:
+        # An object a factory made (PromptResult.error) has no driver until used.
+        if self._driver is None:
+            self._driver = default_driver_sync()
         # Refused on a thread whose event loop is running (see Driver.block_on).
         return self._driver.block_on(coroutine)
 

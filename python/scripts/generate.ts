@@ -176,18 +176,27 @@ function emitModel(name: string, schema: Schema): void {
   modelOrder.push(name);
 }
 
+/** Module-level functions generated from `functions.*` methods. */
+const functionNames: string[] = [];
+
 function emitMethods(protocol: Protocol): string[] {
   const byClass = new Map<string, string[]>();
-  for (const [method, { params }] of Object.entries(protocol.methods).sort()) {
+  functionNames.length = 0;
+  for (const [method, { params, result }] of Object.entries(protocol.methods).sort()) {
     const [className, member] = method.split(".") as [string, string];
     // The runtime speaks `driver.*` itself; nothing user-facing to generate.
     if (className === "driver") continue;
-    for (const [name, schema] of Object.entries(params.$defs ?? {})) {
-      if (defs[name] && canonical(defs[name]) !== canonical(schema)) {
-        throw new Error(`Two methods define different schemas named ${name}; rename one.`);
+    for (const source of [params.$defs ?? {}, result?.$defs ?? {}]) {
+      for (const [name, schema] of Object.entries(source)) {
+        if (defs[name] && canonical(defs[name]) !== canonical(schema)) {
+          throw new Error(`Two methods define different schemas named ${name}; rename one.`);
+        }
+        defs[name] = schema;
       }
-      defs[name] = schema;
     }
+    // Named result schemas (`.meta({ id })`) become models the hand-written
+    // classes parse results into, such as PromptResultData.
+    for (const name of Object.keys(result?.$defs ?? {})) typeOf({ $ref: `#/$defs/${name}` }, name);
     // Models for every method's params, including constructors (`new`), which
     // the hand-written classes use.
     for (const [key, prop] of Object.entries(params.properties ?? {})) {
@@ -209,12 +218,27 @@ function emitMethods(protocol: Protocol): string[] {
       const value = coerceInto.length ? `coerce(${arg}, (${coerceInto.join(", ")},))` : arg;
       body.push(`            ${JSON.stringify(key)}: ${value},`);
     }
+    if (className === "functions") {
+      functionNames.push(snake(member));
+      const lines = [
+        `async def ${snake(member)}(${args.join(", ")}) -> Any:`,
+        `    """Calls \`\`${method}\`\` on the driver."""`,
+        `    return await call_function(`,
+        `        ${JSON.stringify(member)},`,
+        `        {`,
+        ...body.map((line) => line.slice(4)),
+        `        },`,
+        `    )`,
+      ];
+      byClass.set(className, [...(byClass.get(className) ?? []), lines.join("\n")]);
+      continue;
+    }
     const signature = ["self", ...args].join(", ");
     const lines = [
       `    async def ${snake(member)}(${signature}) -> Any:`,
       `        """Calls \`\`${method}\`\` on the driver."""`,
       `        return await self._invoke(`,
-      `            ${JSON.stringify(member)},`,
+      `            ${JSON.stringify(method)},`,
       `            {`,
       ...body,
       `            },`,
@@ -222,9 +246,10 @@ function emitMethods(protocol: Protocol): string[] {
     ];
     byClass.set(className, [...(byClass.get(className) ?? []), lines.join("\n")]);
   }
-  return [...byClass.entries()].map(
-    ([className, methods]) =>
-      `class ${className}Methods(Remote):\n    _kind = ${JSON.stringify(className)}\n\n${methods.join("\n\n")}`
+  return [...byClass.entries()].map(([className, methods]) =>
+    className === "functions"
+      ? methods.join("\n\n\n")
+      : `class ${className}Methods(Remote):\n    _kind = ${JSON.stringify(className)}\n\n${methods.join("\n\n")}`
   );
 }
 
@@ -245,7 +270,7 @@ export function generate(protocol: Protocol): string {
     "",
     "from pydantic import BaseModel, ConfigDict, Field",
     "",
-    "from .._runtime.remote import Remote, coerce",
+    "from .._runtime.remote import Remote, call_function, coerce",
     "",
     `PROTOCOL_VERSION = ${JSON.stringify(protocol.protocolVersion)}`,
     "",
@@ -256,6 +281,8 @@ export function generate(protocol: Protocol): string {
     "",
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
     ...methodClasses.map((source) => `${source}\n\n`),
+    "#: The module-level functions above; the sync API mirrors each one.",
+    `FUNCTIONS = (${functionNames.map((name) => JSON.stringify(name)).join(", ")}${functionNames.length === 1 ? "," : ""})`,
   ]
     .join("\n")
     .replace(/\n{3,}$/, "\n")

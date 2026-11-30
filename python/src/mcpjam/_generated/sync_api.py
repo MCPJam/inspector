@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any
+from typing import Any, Literal
 
 from .._api import EvalExecutionContext as AsyncEvalExecutionContext
 from .._api import EvalSuite as AsyncEvalSuite
@@ -15,19 +15,31 @@ from .._api import PromptResult as AsyncPromptResult
 from .._api import ToolList as AsyncToolList
 from .._api import ServerConfig
 from .._generated.protocol import (
+    CustomProviderInput,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
     EvalTestRunOptions,
     HostRunnerConfig,
+    HostRunnerOptions,
+    LatencyBreakdown,
     MCPClientManagerGetPromptParams,
     MCPClientManagerListPromptsParams,
     MCPClientManagerListResourcesParams,
     MCPClientManagerOptions,
     MCPClientManagerReadResourceParams,
     PromptOptions,
+    PromptResultData,
     RequestOptions,
+    SupportedReasoningEffortsInput,
+    TokenUsage,
+    ToolCall,
 )
+from .._generated.protocol import create_custom_provider as _async_create_custom_provider
+from .._generated.protocol import parse_llm_string as _async_parse_llm_string
+from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
+from .._generated.protocol import release_mcpjam_model_leases as _async_release_mcpjam_model_leases
+from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
 
@@ -83,9 +95,17 @@ class HostRunner(SyncObject[AsyncHostRunner]):
         driver = default_driver_sync()
         super().__init__(AsyncHostRunner(config, driver=driver), driver)
 
+    def get_reasoning_effort(self) -> Any:
+        """Calls ``HostRunner.getReasoningEffort`` on the driver."""
+        return self._run(self._mcpjam_async.get_reasoning_effort())
+
     def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> PromptResult:
         """Calls ``HostExecutor.run`` on the driver."""
         return PromptResult._wrap(self._run(self._mcpjam_async.run(message, options)), self._driver)
+
+    def with_options(self, options: HostRunnerOptions | Mapping[str, Any]) -> HostRunner:
+        """A new runner with ``options`` replacing this one's; this one is unchanged."""
+        return HostRunner._wrap(self._run(self._mcpjam_async.with_options(options)), self._driver)
 
 
 class MCPClientManager(SyncObject[AsyncMCPClientManager]):
@@ -192,10 +212,17 @@ class MCPClientManager(SyncObject[AsyncMCPClientManager]):
 
 
 class PromptResult(SyncObject[AsyncPromptResult]):
-    """One prompt's result. ``data`` holds everything the engine returned."""
+    """One prompt's result. Mirrors ``PromptResult``.
+
+    ``data`` holds everything the engine returned; the accessors read it in
+    Python, and ``to_eval_result`` asks the engine."""
+
+    def __init__(self, data: PromptResultData | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncPromptResult(data, driver=driver), driver)
 
     @property
-    def data(self) -> dict[str, Any]:
+    def data(self) -> PromptResultData:
         return self._mcpjam_async.data
 
     @property
@@ -206,14 +233,74 @@ class PromptResult(SyncObject[AsyncPromptResult]):
     def text(self) -> str:
         return self._mcpjam_async.text
 
+    def e2e_latency_ms(self) -> float:
+        return self._mcpjam_async.e2e_latency_ms()
+
+    @classmethod
+    def error(
+        cls,
+        error: str,
+        latency: LatencyBreakdown | Mapping[str, float] | float = 0,
+        prompt: str = "",
+        metadata: Mapping[str, str] | None = None,
+    ) -> PromptResult:
+        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests.
+
+        ``metadata`` takes ``provider`` and ``model``, the keys the engine keeps;
+        any other key raises ``ValueError`` here rather than on first use."""
+        return cls._wrap(AsyncPromptResult.error(error, latency, prompt, metadata), None)
+
+    def get_assistant_messages(self) -> list[dict[str, Any]]:
+        return self._mcpjam_async.get_assistant_messages()
+
     def get_error(self) -> str | None:
         return self._mcpjam_async.get_error()
 
-    def get_tool_calls(self) -> list[dict[str, Any]]:
+    def get_latency(self) -> LatencyBreakdown:
+        return self._mcpjam_async.get_latency()
+
+    def get_messages(self) -> list[dict[str, Any]]:
+        return self._mcpjam_async.get_messages()
+
+    def get_prompt(self) -> str:
+        return self._mcpjam_async.get_prompt()
+
+    def get_tool_arguments(self, tool_name: str) -> dict[str, Any] | None:
+        """The arguments of the first call to ``tool_name``, or None."""
+        return self._mcpjam_async.get_tool_arguments(tool_name)
+
+    def get_tool_calls(self) -> list[ToolCall]:
         return self._mcpjam_async.get_tool_calls()
+
+    def get_tool_messages(self) -> list[dict[str, Any]]:
+        return self._mcpjam_async.get_tool_messages()
+
+    def get_usage(self) -> TokenUsage:
+        return self._mcpjam_async.get_usage()
+
+    def get_user_messages(self) -> list[dict[str, Any]]:
+        return self._mcpjam_async.get_user_messages()
+
+    def get_widget_snapshots(self) -> list[dict[str, Any]]:
+        return self._mcpjam_async.get_widget_snapshots()
+
+    def has_error(self) -> bool:
+        return self._mcpjam_async.has_error()
 
     def has_tool_call(self, tool_name: str) -> bool:
         return self._mcpjam_async.has_tool_call(tool_name)
+
+    def input_tokens(self) -> int:
+        return self._mcpjam_async.input_tokens()
+
+    def llm_latency_ms(self) -> float:
+        return self._mcpjam_async.llm_latency_ms()
+
+    def mcp_latency_ms(self) -> float:
+        return self._mcpjam_async.mcp_latency_ms()
+
+    def output_tokens(self) -> int:
+        return self._mcpjam_async.output_tokens()
 
     def to_eval_result(self, options: dict[str, Any] | None = None) -> Any:
         """Calls ``PromptResult.toEvalResult`` on the driver."""
@@ -221,6 +308,9 @@ class PromptResult(SyncObject[AsyncPromptResult]):
 
     def tools_called(self) -> list[str]:
         return self._mcpjam_async.tools_called()
+
+    def total_tokens(self) -> int:
+        return self._mcpjam_async.total_tokens()
 
 
 class ToolList(SyncObject[AsyncToolList]):
@@ -240,6 +330,33 @@ class ToolList(SyncObject[AsyncToolList]):
         return self._mcpjam_async.names()
 
 
+def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.createCustomProvider`` on the driver."""
+    return default_driver_sync().block_on(_async_create_custom_provider(config))
+
+
+def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
+    """Calls ``functions.parseLLMString`` on the driver."""
+    return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
+
+
+def reasoning_effort_provider_options(
+    provider_key: str, model_id: str, effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+) -> Any:
+    """Calls ``functions.reasoningEffortProviderOptions`` on the driver."""
+    return default_driver_sync().block_on(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
+
+
+def release_mcpjam_model_leases() -> Any:
+    """Calls ``functions.releaseMcpjamModelLeases`` on the driver."""
+    return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
+
+
+def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.supportedReasoningEfforts`` on the driver."""
+    return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
+
+
 __all__ = [
     "EvalExecutionContext",
     "EvalSuite",
@@ -249,4 +366,9 @@ __all__ = [
     "MCPClientManager",
     "PromptResult",
     "ToolList",
+    "create_custom_provider",
+    "parse_llm_string",
+    "reasoning_effort_provider_options",
+    "release_mcpjam_model_leases",
+    "supported_reasoning_efforts",
 ]

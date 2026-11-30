@@ -19,3 +19,9 @@ def golden_cases(name: str) -> list[Any]:
     """The cases of ``<name>.json``, for ``pytest.mark.parametrize``."""
     fixture = json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
     return [pytest.param(case["input"], case["output"], id=case["name"]) for case in fixture["cases"]]
+
+
+def golden_probes(name: str) -> list[str]:
+    """The arguments every case of ``<name>.json`` is probed with."""
+    fixture = json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
+    return list(fixture.get("probes", []))
