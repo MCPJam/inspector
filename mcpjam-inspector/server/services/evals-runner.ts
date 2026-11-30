@@ -1,3 +1,4 @@
+import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -1247,6 +1248,16 @@ function getServerLabelForEvalError(
       entry.projectServerId?.toLowerCase() === serverId.toLowerCase(),
   );
   return binding?.serverName || serverId;
+}
+
+/** Each selected server's name from the run's bindings, for prompt headings. */
+function serverNamesForEval(
+  serverIds: readonly string[],
+  environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
+): Record<string, string> {
+  return Object.fromEntries(
+    serverIds.map((id) => [id, getServerLabelForEvalError(id, environment)]),
+  );
 }
 
 function isMissingRuntimeServerError(error: unknown): boolean {
@@ -5448,6 +5459,7 @@ const runLocalIteration = async ({
       prepared = await prepareChatV2({
         mcpClientManager,
         selectedServers,
+        serverNames: serverNamesForEval(selectedServers, environment),
         modelDefinition,
         systemPrompt: system,
         temperature,
@@ -5865,7 +5877,7 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
-    const stepOutcome = await executeSteps({
+    const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -5887,6 +5899,11 @@ const runLocalIteration = async ({
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      signal: abortSignal,
     });
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = stepState.skippedSteps;
@@ -7261,6 +7278,7 @@ const runHostedIterationWithBrowser = async (
     prepared = await prepareChatV2({
       mcpClientManager,
       selectedServers,
+      serverNames: serverNamesForEval(selectedServers, environment),
       modelDefinition,
       systemPrompt,
       temperature,
@@ -7775,7 +7793,7 @@ const runHostedIterationWithBrowser = async (
   const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   try {
-    result = await executeSteps({
+    result = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -7796,6 +7814,11 @@ const runHostedIterationWithBrowser = async (
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      signal: abortSignal,
     });
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.

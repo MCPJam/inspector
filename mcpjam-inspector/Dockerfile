@@ -8,7 +8,7 @@
 # fails on a fixable CRITICAL: this one for the Debian/Node base, and the npm
 # pin plus its overlays in the base stage for npm's bundled dependencies (the
 # node-tar fix for CVE-2026-59873 now comes from that npm pin).
-ARG NODE_VERSION=24.22.1
+ARG NODE_VERSION=24.22.3
 
 # Debian (glibc) base, not Alpine (musl): Playwright's Chromium is built
 # against glibc and will not launch on musl. Widget-probe rendering (synthetic
