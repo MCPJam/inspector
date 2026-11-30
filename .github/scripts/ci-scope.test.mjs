@@ -18,6 +18,7 @@ const workspaces = [
 const pr = (files) => ciScope({ isPullRequest: true, files, workspaces });
 const full = {
   inspector: "full",
+  inspector_shards: 6,
   rest: "full",
   code: true,
   build: true,
@@ -45,9 +46,10 @@ test("root files, .github and non-workspace directories test everything", () => 
   }
 });
 
-test("an Inspector-only change runs only the Inspector tests it affects", () => {
+test("an Inspector-only change runs the Inspector tests it affects on three shards", () => {
   assert.deepEqual(pr(["mcpjam-inspector/client/src/a.tsx"]), {
     inspector: "changed",
+    inspector_shards: 3,
     rest: "checks",
     code: true,
     build: true,
@@ -71,27 +73,31 @@ test("Inspector config and test setup run the whole Inspector suite", () => {
   }
 });
 
-test("a change to an Inspector dependency runs the whole Inspector suite", () => {
+test("a change to an Inspector dependency runs the Inspector tests it affects on six shards", () => {
   const scope = pr(["design-system/src/button.tsx"]);
-  assert.equal(scope.inspector, "full");
+  assert.equal(scope.inspector, "changed");
+  assert.equal(scope.inspector_shards, 6);
   assert.equal(scope.rest, "full");
 });
 
-test("a workspace the Inspector does not use skips the Inspector suite", () => {
+test("a workspace the Inspector does not use starts no Inspector shard", () => {
   const scope = pr(["slack-app/src/index.ts"]);
   assert.equal(scope.inspector, "skip");
+  assert.equal(scope.inspector_shards, 0);
   assert.equal(scope.rest, "full");
 });
 
-test("an SDK change runs everything that uses the SDK", () => {
-  const scope = pr(["sdk/src/index.ts"]);
-  assert.equal(scope.inspector, "full");
+test("an SDK change runs the Inspector tests it affects and every suite that uses the SDK", () => {
+  const scope = pr(["sdk/src/index.ts", "mcpjam-inspector/server/a.ts"]);
+  assert.equal(scope.inspector, "changed");
+  assert.equal(scope.inspector_shards, 6);
   assert.equal(scope.rest, "full");
 });
 
 test("docs-only runs the docs-reading tests and skips build", () => {
   assert.deepEqual(pr(["docs/guide.mdx", "internal-docs/x.md"]), {
     inspector: "docs",
+    inspector_shards: 1,
     rest: "full",
     code: false,
     build: false,
@@ -102,8 +108,10 @@ test("docs/style.css still runs the build's design check", () => {
   assert.equal(pr(["docs/style.css"]).build, true);
 });
 
-test("docs beside a workspace change keep the docs-reading Inspector tests", () => {
-  assert.equal(pr(["slack-app/a.ts", "docs/a.md"]).inspector, "docs");
+test("docs beside a workspace change keep the docs-reading Inspector tests on one shard", () => {
+  const scope = pr(["slack-app/a.ts", "docs/a.md"]);
+  assert.equal(scope.inspector, "docs");
+  assert.equal(scope.inspector_shards, 1);
 });
 
 test("dependency closure is transitive and survives cycles", () => {

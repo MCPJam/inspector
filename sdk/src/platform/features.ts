@@ -54,6 +54,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "github-checks",
   "scheduled-evals",
   "web-clients",
+  "export-destinations",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -86,6 +87,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "web-clients": "Claude web and ChatGPT web",
+  "export-destinations": "Export destinations",
 };
 
 /**
@@ -396,6 +398,17 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_chat_message: null,
   get_chat_session: null,
   get_chat_session_trace: null,
+  request_session_export: null,
+  get_session_export: null,
+  // Writing to a bucket needs the feature. Editing never does here: switching
+  // a destination off must stay possible, and the backend checks the feature
+  // on any other edit.
+  create_export_destination: "export-destinations",
+  test_export_destination: "export-destinations",
+  list_export_destinations: null,
+  get_export_destination: null,
+  update_export_destination: null,
+  delete_export_destination: null,
   compile_recorded_app_case: null,
   summarize_recorded_app_actions: null,
   list_clients: null,

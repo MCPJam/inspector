@@ -957,6 +957,27 @@
     "spendNotice": false
   },
   {
+    "name": "request_session_export",
+    "annotations": {
+      "title": "Request an MCPJam session export",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "get_session_export",
+    "annotations": {
+      "title": "Get an MCPJam session export",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "compile_recorded_app_case",
     "annotations": {
       "title": "Compile a recorded MCP App into an eval case",

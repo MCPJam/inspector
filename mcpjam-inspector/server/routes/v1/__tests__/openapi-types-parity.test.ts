@@ -95,6 +95,12 @@ const PAIRS: Readonly<Record<string, string>> = {
   ChatSessionTrace: "PlatformChatSessionTrace",
   ChatSessionTraceTurn: "PlatformChatSessionTraceTurn",
   ChatSessionTraceEvent: "PlatformChatSessionTraceEvent",
+  // `SessionExportRequested` is `SessionExport` plus `reused`, an `allOf` this
+  // file does not flatten, so it is unpaired like `ServerRevision`.
+  SessionExport: "PlatformSessionExport",
+  SessionExportPart: "PlatformSessionExportPart",
+  SessionExportSkip: "PlatformSessionExportSkip",
+  SessionExportError: "PlatformSessionExportError",
   EvalRun: "PlatformEvalRun",
   EvalRunEnvironment: "PlatformEvalRunEnvironment",
   EvalRunAccount: "PlatformEvalRunAccount",
@@ -297,6 +303,10 @@ const FIELD_EXEMPTIONS: Readonly<Record<string, Readonly<string[]>>> = {
   // the spec leaves them out the same way.
   EvalSuiteSettings: ["codeEvaluators", "scripts", "grading"],
   EvalSuiteSettingsV2: ["codeEvaluators", "scripts", "grading"],
+  // Export destinations are behind `export-destinations`: a destination
+  // export's fields, and the `private_session` skip only it produces.
+  SessionExport: ["destinationId", "manifestKey"],
+  SessionExportSkip: ["reason"],
 };
 // ── SDK type extraction ─────────────────────────────────────────────────────
 
@@ -359,6 +369,7 @@ function parseSdkInterfaces(): Map<string, SdkInterface> {
     [TYPES_PATH, resolve(dirname(TYPES_PATH), "readiness-start-types.ts"),
       resolve(dirname(TYPES_PATH), "widget-session-types.ts"),
       resolve(dirname(TYPES_PATH), "eval-run-account-types.ts"),
+      resolve(dirname(TYPES_PATH), "session-export-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-read-types.ts"),
       resolve(dirname(TYPES_PATH), "swarm-run-launch-types.ts")]
       .map(path => readFileSync(path, "utf8"))

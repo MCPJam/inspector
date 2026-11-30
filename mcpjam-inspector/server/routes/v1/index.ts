@@ -41,6 +41,7 @@ import goals from "./goals.js";
 import personas from "./personas.js";
 import secrets from "./secrets.js";
 import traceDestinations from "./trace-destinations.js";
+import exportDestinations from "./export-destinations.js";
 import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
@@ -62,6 +63,7 @@ import oauth from "./oauth.js";
 import serverAccounts from "./server-accounts.js";
 import catalog from "./catalog.js";
 import chatSessions from "./chat-sessions.js";
+import sessionExports from "./session-exports.js";
 import widgets from "./widgets.js";
 import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
@@ -262,6 +264,9 @@ v1.route("/", secrets);
 // same terms as secrets (`guest-allowed-paths.ts` is default-deny and there is
 // deliberately NO entry for `/trace-destinations`).
 v1.route("/", traceDestinations);
+// EXPORT DESTINATIONS: an organization's own bucket for session exports.
+// Credentials are write-only; guest-DENIED like trace destinations.
+v1.route("/", exportDestinations);
 // PLATFORM FEEDBACK (`send_feedback`) — a signed-in caller's report about
 // MCPJam itself, stored in MCPJam's own database and sent to the MCPJam team.
 // Guest-DENIED: `guest-allowed-paths.ts` is default-deny and there is
@@ -333,6 +338,9 @@ v1.route("/", serverAccounts);
 // allowlist entry is the exact-match `/^\/chat-sessions$/`, so no subpath
 // here matches it, and a turn spends hosted-model credits.
 v1.route("/", chatSessions);
+// Session exports: full transcripts as files to download, private to the
+// requester. Guest-DENIED by default (no GUEST_ALLOWED_V1_RULES entry).
+v1.route("/", sessionExports);
 // Headless MCP App widget render. Guest-DENIED by default (no
 // GUEST_ALLOWED_V1_RULES entry) — it launches a browser and executes the
 // caller's tool. Its own per-replica Chromium cap lives in the module.
