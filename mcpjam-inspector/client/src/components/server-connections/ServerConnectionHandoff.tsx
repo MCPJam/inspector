@@ -567,9 +567,12 @@ export function ServerConnectionHandoff() {
                 {state.projects.map((project) => (
                   <label
                     key={project.id}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border p-4 has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:bg-primary/5"
                   >
-                    <RadioGroupItem value={project.id} />
+                    <RadioGroupItem
+                      value={project.id}
+                      className="border-foreground text-foreground [&_svg]:fill-foreground"
+                    />
                     <Folder className="size-4 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 break-words text-sm font-medium">
                       {project.name}
