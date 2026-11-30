@@ -413,7 +413,7 @@ export function Thread({
           displayMode={displayMode}
           onDisplayModeChange={onDisplayModeChange}
           onToolApprovalResponse={
-            isLoading ? undefined : onToolApprovalResponse
+            isLoading ? onToolApprovalResponse : undefined
           }
           onForwardingToolApprovalResponse={onToolApprovalResponse}
           toolRenderOverrides={toolRenderOverrides}

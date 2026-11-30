@@ -120,13 +120,27 @@ describe("Thread", () => {
     expect(screen.getByTestId("thinking-indicator").parentElement).not.toHaveClass("pt-8", "pb-16");
   });
 
-  it("offers approval responses only after the stream has settled", () => {
+  it("keeps pending approvals actionable only while the turn is active", () => {
     const onToolApprovalResponse = vi.fn();
-    const messages = [createMessage({ role: "assistant" })];
+    const messages = [
+      createMessage({
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-invocation",
+            toolCallId: "record-marker",
+            toolName: "record_marker",
+            state: "approval-requested",
+            input: {},
+            approval: { id: "test-only-approval" },
+          } as any,
+        ],
+      }),
+    ];
     const view = renderWithHost(<Thread {...defaultProps} messages={messages} isLoading onToolApprovalResponse={onToolApprovalResponse} />);
-    expect(mockMessageView).toHaveBeenLastCalledWith(expect.objectContaining({ onToolApprovalResponse: undefined }));
-    view.rerender(<Thread {...defaultProps} messages={messages} isLoading={false} onToolApprovalResponse={onToolApprovalResponse} />);
     expect(mockMessageView).toHaveBeenLastCalledWith(expect.objectContaining({ onToolApprovalResponse }));
+    view.rerender(<Thread {...defaultProps} messages={messages} isLoading={false} onToolApprovalResponse={onToolApprovalResponse} />);
+    expect(mockMessageView).toHaveBeenLastCalledWith(expect.objectContaining({ onToolApprovalResponse: undefined }));
   });
 
   beforeEach(() => {
