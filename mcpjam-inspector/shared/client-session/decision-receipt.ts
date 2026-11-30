@@ -6,7 +6,11 @@ import {
   clientActionReceiptSchema,
   type ClientActionReceipt,
 } from "@mcpjam/sdk/contract";
+import { readsAsSecret } from "../log-scrubber";
 import type { ClientDecision } from "./types";
+
+/** What a reply keeps in place of a value that reads as a secret. */
+export const SECRET_PLACEHOLDER = "{{secret:?}}";
 
 /** What the person saw when they decided, as the Playground knows it. */
 export interface DecisionContext {
@@ -92,10 +96,17 @@ function replyFrom(content: Readonly<Record<string, unknown>> | undefined) {
   for (const [name, value] of Object.entries(content)) {
     if (!REPLY_FIELD_NAME.test(name) || name.length > CLIENT_ACTION_FIELD_NAME_CHARS) return undefined;
     if (!isReplyValue(value)) return undefined;
-    values[name] = value;
+    values[name] = withoutSecrets(name, value);
   }
   if (JSON.stringify(values).length > CLIENT_ACTION_REPLY_CHARS) return undefined;
   return { content: values };
+}
+
+/** A reply value that reads as a secret is kept as the placeholder a case asks the author to fill. */
+function withoutSecrets(name: string, value: ReplyValue): ReplyValue {
+  if (typeof value === "string") return readsAsSecret(name, value) ? SECRET_PLACEHOLDER : value;
+  if (Array.isArray(value)) return value.map((item) => (readsAsSecret(name, item) ? SECRET_PLACEHOLDER : item));
+  return value;
 }
 
 function isReplyValue(value: unknown): value is ReplyValue {

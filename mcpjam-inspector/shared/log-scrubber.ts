@@ -182,6 +182,20 @@ function isForbiddenKey(key: string): boolean {
   return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
 }
 
+/**
+ * Whether a value saved under `key` would keep a secret: the key names one
+ * (`password`, `apiKey`, `email`) or the value has a credential's or an
+ * address's shape. A recording keeps a placeholder in its place.
+ */
+export function readsAsSecret(key: string, value: string): boolean {
+  if (isForbiddenKey(key)) return true;
+  return [
+    authHeaderLike(), tokenLike(), localSessionProtocolLike(), jwtLike(),
+    urlBasicAuthLike(), skKeyLike(), providerTokenLike(), secretParamLike(),
+    new RegExp(EMAIL_LIKE.source, "i"),
+  ].some((shape) => shape.test(value)) || scrubCredentialsInText(value) !== value;
+}
+
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
 function keyWords(key: string): string[] {
   return key
