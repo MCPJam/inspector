@@ -1078,6 +1078,10 @@ export function IterationDetails({
       ),
     [snapshotSteps, iteration.metadata, blobEnvelope],
   );
+  const persistedStepResults =
+    (iteration.metadata as StepReplayMetadata | undefined)?.stepResults;
+  const hasPersistedStepResults =
+    Array.isArray(persistedStepResults) && persistedStepResults.length > 0;
 
   const predicatesSection =
     gateRows && gateRows.length > 0 ? (
@@ -1237,8 +1241,10 @@ export function IterationDetails({
                   : undefined
               }
               steps={snapshotSteps}
+              evaluateIterationEvidence
               stepPresentation={scorecard ? "scorecard" : "legacy"}
-              stepResults={scorecard ? stepReplayRows : undefined}
+              stepResults={stepReplayRows}
+              stepResultsAuthoritative={hasPersistedStepResults}
               verdictWord={scorecard ? trialVerdictWord : undefined}
               stepStatusById={
                 stepStatusById.size > 0 ? stepStatusById : undefined

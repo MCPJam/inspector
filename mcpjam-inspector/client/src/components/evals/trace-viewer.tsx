@@ -61,9 +61,15 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
+import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
+import {
+  buildStepRunEvidence,
+  type StepRunEvidence,
+} from "./step-run-evidence";
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
+import { TraceRawView } from "./trace-raw-view";
 import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
@@ -175,6 +181,10 @@ interface TraceViewerProps {
   stepPresentation?: StepPresentation;
   /** Per-step verdicts WITH reasons, so a failed row can say why. */
   stepResults?: ReadonlyArray<EvalStepReplay>;
+  /** Marks the rows as the authoritative persisted metadata.stepResults source. */
+  stepResultsAuthoritative?: boolean;
+  /** Opts the Evaluate iteration surface into its evidence inspectors. */
+  evaluateIterationEvidence?: boolean;
   /** The verdict word the page already computed, so this tab does not derive a second. */
   verdictWord?: string;
   /** Force a single mode (used when TraceViewer is embedded into a larger shell).
@@ -418,6 +428,8 @@ export function TraceViewer({
   onSyncStep,
   stepPresentation = "legacy",
   stepResults,
+  stepResultsAuthoritative = false,
+  evaluateIterationEvidence = false,
   verdictWord,
   forcedViewMode,
   hideToolbar = false,
@@ -464,6 +476,7 @@ export function TraceViewer({
   const [viewMode, setViewMode] = useState<
     "timeline" | "chat" | "raw" | "tools" | "browser" | "steps"
   >("chat");
+  const [toolsCompareLayout, setToolsCompareLayout] = useState<"diff" | "json">("diff");
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("all");
   const [expandedPromptIds, setExpandedPromptIds] = useState<Set<string>>(
     () => new Set()
@@ -480,8 +493,15 @@ export function TraceViewer({
     provider: "custom" as ModelProvider,
   };
   const traceMessages = getTraceMessages(trace);
-  const hasEvalToolCalls =
+  const hasToolCalls =
     expectedToolCalls.length > 0 || actualToolCalls.length > 0;
+  const stepEvidenceById = useMemo(
+    () =>
+      evaluateIterationEvidence
+        ? buildStepRunEvidence(steps ?? [], trace)
+        : new Map<string, StepRunEvidence>(),
+    [evaluateIterationEvidence, steps, trace],
+  );
   const effectiveViewMode = forcedViewMode ?? viewMode;
   const recordedSpans = useMemo(() => getRecordedSpans(trace), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
@@ -706,10 +726,10 @@ export function TraceViewer({
   }
 
   useEffect(() => {
-    if (!hasEvalToolCalls) {
+    if (!hasToolCalls) {
       setViewMode((mode) => (mode === "tools" ? "timeline" : mode));
     }
-  }, [hasEvalToolCalls]);
+  }, [hasToolCalls]);
 
   useEffect(() => {
     if (!hasBrowserArtifacts) {
@@ -794,7 +814,7 @@ export function TraceViewer({
     fillContent ||
     effectiveViewMode === "raw" ||
     effectiveViewMode === "browser" ||
-    (effectiveViewMode === "tools" && hasEvalToolCalls);
+    (effectiveViewMode === "tools" && hasToolCalls);
   const flatToolbar = compactChrome && flexFillChrome;
 
   const content = (
@@ -908,7 +928,7 @@ export function TraceViewer({
                       : effectiveViewMode
                   }
                   onModeChange={setViewMode}
-                  showToolsTab={hasEvalToolCalls}
+                  showToolsTab={hasToolCalls}
                   showStepsTab={hasSteps}
                   stepsActive={effectiveViewMode === "steps"}
                   onSelectSteps={() => setViewMode("steps")}
@@ -950,18 +970,33 @@ export function TraceViewer({
             )}
             data-testid="trace-viewer-raw-json"
           >
-            <EvalRawPayloadInspector
-              trace={trace}
-              requestPayloadHistory={
-                rawRequestPayloadHistory ??
-                (persistedRequestPayloads.length
-                  ? { entries: persistedRequestPayloads, hasUiMessages: false }
-                  : null)
-              }
-              harnessBuiltinTools={harnessBuiltinTools}
-              growWithContent={rawGrowWithContent}
-              fadeScrollEdges={rawFadeScrollEdges}
-            />
+            {evaluateIterationEvidence ? (
+              <EvalRawPayloadInspector
+                trace={trace}
+                requestPayloadHistory={
+                  rawRequestPayloadHistory ??
+                  (persistedRequestPayloads.length
+                    ? { entries: persistedRequestPayloads, hasUiMessages: false }
+                    : null)
+                }
+                harnessBuiltinTools={harnessBuiltinTools}
+                growWithContent={rawGrowWithContent}
+                fadeScrollEdges={rawFadeScrollEdges}
+              />
+            ) : (
+              <TraceRawView
+                trace={trace}
+                requestPayloadHistory={
+                  rawRequestPayloadHistory ??
+                  (persistedRequestPayloads.length
+                    ? { entries: persistedRequestPayloads, hasUiMessages: false }
+                    : null)
+                }
+                harnessBuiltinTools={harnessBuiltinTools}
+                growWithContent={rawGrowWithContent}
+                fadeScrollEdges={rawFadeScrollEdges}
+              />
+            )}
           </div>
         )}
 
@@ -1011,8 +1046,10 @@ export function TraceViewer({
               onSelectStep={onSyncStep}
               presentation={stepPresentation}
               stepResults={stepResults}
+              stepResultsAuthoritative={stepResultsAuthoritative}
+              stepEvidenceById={stepEvidenceById}
               verdictWord={verdictWord}
-              inlineInspector
+              inlineInspector={evaluateIterationEvidence}
             />
           </div>
         )}
@@ -1174,24 +1211,36 @@ export function TraceViewer({
             </div>
           ))}
 
-        {effectiveViewMode === "tools" && hasEvalToolCalls ? (
-          <div
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
-            data-testid="trace-viewer-tools-compare"
-          >
-            <ToolCallsPayloadInspector
+        {effectiveViewMode === "tools" && hasToolCalls ? (
+          evaluateIterationEvidence ? (
+            <div
+              className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
+              data-testid="trace-viewer-tools-compare"
+            >
+              <ToolCallsPayloadInspector
+                expected={expectedToolCalls}
+                actual={gradedActualToolCalls}
+                traceMessages={traceMessages}
+                excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
+                isLoading={isLoading}
+                argumentCheckPassed={argumentCheckPassed}
+              />
+              <RefusedToolCalls
+                calls={refusedToolCalls}
+                className="max-h-[40%] shrink-0 overflow-auto"
+              />
+            </div>
+          ) : (
+            <TraceViewerLegacyTools
               expected={expectedToolCalls}
               actual={gradedActualToolCalls}
-              traceMessages={traceMessages}
-              excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
+              rawActual={actualToolCalls}
+              refused={refusedToolCalls}
               isLoading={isLoading}
-              argumentCheckPassed={argumentCheckPassed}
+              layout={toolsCompareLayout}
+              onLayoutChange={setToolsCompareLayout}
             />
-            <RefusedToolCalls
-              calls={refusedToolCalls}
-              className="max-h-[40%] shrink-0 overflow-auto"
-            />
-          </div>
+          )
         ) : null}
       </div>
     </div>

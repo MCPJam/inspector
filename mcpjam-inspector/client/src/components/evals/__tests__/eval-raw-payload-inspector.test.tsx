@@ -43,7 +43,9 @@ describe("EvalRawPayloadInspector", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
 
     const search = screen.getByRole("textbox", { name: "Search full payload" });
+    scrollIntoView.mockClear();
     fireEvent.change(search, { target: { value: "needle" } });
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
     expect(screen.getAllByTestId("raw-payload-match")).toHaveLength(3);
     expect(screen.getByText("1 of 3")).toBeInTheDocument();
     expect(screen.getAllByTestId("raw-payload-match").filter((match) =>
@@ -72,5 +74,23 @@ describe("EvalRawPayloadInspector", () => {
     rerender(<EvalRawPayloadInspector trace={{ value: "needle" }} />);
     expect(screen.getByRole("textbox", { name: "Search full payload" })).toHaveValue("");
     expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
+  });
+
+  it("resets key selection when the stored payload changes", () => {
+    const { rerender } = render(
+      <EvalRawPayloadInspector trace={{ first: 1, second: { value: 2 } }} />,
+    );
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "second" }));
+    expect(screen.getByRole("tab", { name: "second" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    rerender(<EvalRawPayloadInspector trace={{ only: 3 }} />);
+    expect(screen.getByRole("tab", { name: "only" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("heading", { name: "only" })).toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Tabs,
@@ -56,6 +57,10 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
     }
   }, [rawPayload]);
   const hasPayload = rawPayload != null && source.length > 0;
+  const [selectedKey, setSelectedKey] = useState({ source, value: "key-0" });
+  const payloadChanged = selectedKey.source !== source;
+  if (payloadChanged) setSelectedKey({ source, value: "key-0" });
+  const selectedKeyValue = payloadChanged ? "key-0" : selectedKey.value;
 
   return (
     <Tabs
@@ -70,7 +75,12 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
       </TabsList>
       <TabsContent value="keys" className="flex min-h-0 min-w-0 flex-1 data-[state=inactive]:hidden">
         {entries.length ? (
-          <Tabs orientation="vertical" defaultValue="key-0" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:flex-row">
+          <Tabs
+            orientation="vertical"
+            value={selectedKeyValue}
+            onValueChange={(value) => setSelectedKey({ source, value })}
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:flex-row"
+          >
             <TabsList aria-label="Top-level payload keys" className="flex h-auto w-full shrink-0 flex-row overflow-x-auto sm:w-40 sm:flex-col sm:overflow-x-visible">
               {entries.map(([key], index) => (
                 <TabsTrigger key={`${key}-${index}`} value={`key-${index}`} className="w-full justify-start">
@@ -173,7 +183,12 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
           value={query}
           onChange={(event) => {
             const next = event.target.value;
-            setSearch({ source, query: next, index: 0 });
+            flushSync(() => setSearch({ source, query: next, index: 0 }));
+            if (next.trim()) {
+              documentRef.current
+                ?.querySelector<HTMLElement>('[data-match-index="0"]')
+                ?.scrollIntoView({ block: "nearest" });
+            }
           }}
           onKeyDown={handleSearchKey}
           className="h-8 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"

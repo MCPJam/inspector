@@ -33,6 +33,7 @@ import {
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 import type { EvalStepReplay } from "@/shared/eval-step-replay";
+import type { StepRunEvidence } from "./step-run-evidence";
 import type {
   EvalTraceBrowserInteractionStepView,
   EvalTraceWidgetRenderObservationView,
@@ -41,6 +42,10 @@ import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RenderObservationCard } from "./browser-artifacts-view";
 import { EVAL_WARN_BADGE_STRONG_CLASS } from "./constants";
 import { ArtifactImage } from "@/components/ui/artifact-image";
+import {
+  StepPromptEvidence,
+  StepToolEvidence,
+} from "./step-evidence-content";
 
 /** Settled (or in-flight) iteration verdict shown atop the step list. */
 export type StepVerdict = "passed" | "failed" | "pending" | "cancelled";
@@ -227,6 +232,8 @@ export function StepReplayView({
   className,
   presentation = "legacy",
   stepResults,
+  stepEvidenceById,
+  stepResultsAuthoritative = false,
   verdictWord,
   inlineInspector = false,
 }: {
@@ -252,6 +259,9 @@ export function StepReplayView({
    * is what lets the row say why.
    */
   stepResults?: ReadonlyArray<EvalStepReplay>;
+  /** `true` when rows come from persisted metadata.stepResults. */
+  stepResultsAuthoritative?: boolean;
+  stepEvidenceById?: ReadonlyMap<string, StepRunEvidence>;
   /**
    * The trial's verdict word, as the page already computes it. Supplying it
    * stops this header deriving a SECOND one: it reads raw `iteration.result`
@@ -269,6 +279,7 @@ export function StepReplayView({
       .filter((row) => row.reason)
       .map((row) => [row.stepId, row.reason as string]),
   );
+  const resultByStep = new Map((stepResults ?? []).map((row) => [row.stepId, row]));
   const intsByStep = bucketBy(interactionSteps);
 
   // Tally the authored assertions and how many passed, derived
@@ -285,7 +296,7 @@ export function StepReplayView({
       ? assertSteps.filter((step) => !isAdvisoryAssert(step))
       : assertSteps;
   const checkStatuses = gatingSteps.map((s) =>
-    resolveStatus(s, intsByStep.get(s.id), stepStatusById),
+    resolveStatus(s, intsByStep.get(s.id), stepStatusById, resultByStep, stepResultsAuthoritative),
   );
   const checkTotal = checkStatuses.length;
   const checksPassed = checkStatuses.filter((s) => s === "ok").length;
@@ -294,7 +305,7 @@ export function StepReplayView({
     presentation === "scorecard"
       ? assertSteps
           .filter(isAdvisoryAssert)
-          .map((s) => resolveStatus(s, intsByStep.get(s.id), stepStatusById))
+          .map((s) => resolveStatus(s, intsByStep.get(s.id), stepStatusById, resultByStep, stepResultsAuthoritative))
           .filter((status) => status === "fail").length
       : 0;
 
@@ -321,12 +332,22 @@ export function StepReplayView({
         const status = resolveStatus(
           step,
           intsByStep.get(step.id),
-          stepStatusById
+          stepStatusById,
+          resultByStep,
+          stepResultsAuthoritative,
         );
         const tone = statusTone(status);
         const sMeta = STATUS_META[tone];
+        const statusLabel = tone === "ok" && !isAssertStep(step)
+          ? "Executed"
+          : sMeta.label;
         const obs = obsByStep.get(step.id) ?? [];
         const ints = intsByStep.get(step.id) ?? [];
+        const runEvidence = stepEvidenceById?.get(step.id);
+        const stepResult = resultByStep.get(step.id);
+        const hasStepResult = Boolean(
+          stepResult && (stepResult.status !== "pending" || stepResult.reason),
+        );
         const active =
           selectedStepId === step.id || hoveredStepId === step.id;
         const expanded = inlineInspector && expandedStepId === step.id;
@@ -368,7 +389,18 @@ export function StepReplayView({
               onSelectStep && "cursor-pointer"
             )}
           >
-            <div className="flex items-center gap-2 px-3 py-2">
+            {inlineInspector ? (
+              <button
+                type="button"
+                aria-label={`${expanded ? "Collapse" : "Expand"} evidence for step ${i + 1}`}
+                aria-expanded={expanded}
+                aria-controls={`step-evidence-${i}`}
+                onClick={() => {
+                  setExpandedStepId(expanded ? null : step.id);
+                  onSelectStep?.(step.id);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
               <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">
                 {i + 1}
               </span>
@@ -385,32 +417,31 @@ export function StepReplayView({
                     "flex shrink-0 items-center gap-1 text-[11px]",
                     sMeta.cls
                   )}
-                  title={sMeta.label}
+                  title={statusLabel}
                 >
                   <sMeta.Icon className="h-3.5 w-3.5" />
                 </span>
               ) : (
                 <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />
               )}
-              {inlineInspector ? (
-                <button
-                  type="button"
-                  aria-label={`${expanded ? "Collapse" : "Expand"} evidence for step ${i + 1}`}
-                  aria-expanded={expanded}
-                  aria-controls={`step-evidence-${i}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setExpandedStepId(expanded ? null : step.id);
-                    onSelectStep?.(step.id);
-                  }}
-                  className="rounded p-1 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ChevronDown
-                    className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")}
-                  />
-                </button>
-              ) : null}
-            </div>
+              <ChevronDown
+                className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
+                aria-hidden
+              />
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 px-3 py-2">
+                <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
+                <span className="shrink-0 text-xs font-medium text-foreground">{meta.label}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{stepSummary(step, presentation)}</span>
+                {tone !== "unknown" ? (
+                <span className={cn("flex shrink-0 items-center gap-1 text-[11px]", sMeta.cls)} title={statusLabel}>
+                    <sMeta.Icon className="h-3.5 w-3.5" />
+                  </span>
+                ) : <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />}
+              </div>
+            )}
 
             {presentation === "scorecard" && isAdvisoryAssert(step) ? (
               <div className="px-3 pb-1 pl-9">
@@ -450,16 +481,41 @@ export function StepReplayView({
                   data-testid="step-inline-inspector"
                 >
                   <div className="border-b border-border/40 px-3 py-2 text-xs font-medium text-foreground">
-                    Outcome: {tone === "unknown" ? "Unavailable" : sMeta.label}
+                    Outcome: {tone === "unknown" ? "Unavailable" : statusLabel}
                   </div>
                   {presentation === "scorecard" &&
+                  !isAssertStep(step) &&
                   (tone === "fail" || tone === "skipped") &&
                   reasonByStep.get(step.id) ? (
                     <p className="px-3 pt-2 text-[11px] text-muted-foreground">
                       {reasonByStep.get(step.id)}
                     </p>
                   ) : null}
-                  {obs.length === 0 && ints.length === 0 ? (
+                  {isPromptStep(step) ? (
+                    <StepPromptEvidence step={step} evidence={runEvidence} />
+                  ) : null}
+                  {isToolCallStep(step) ? (
+                    <StepToolEvidence step={step} evidence={runEvidence} />
+                  ) : null}
+                  {isAssertStep(step) ? (
+                    <div className="space-y-2 border-t border-border/30 px-3 py-3 text-xs">
+                      <div>
+                        <div className="font-medium text-foreground">Expected assertion</div>
+                        <div className="mt-1 text-muted-foreground">{describeAssert(step, presentation)}</div>
+                        <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words text-muted-foreground">{JSON.stringify(step.assertion, null, 2)}</pre>
+                      </div>
+                      <div>
+                        <div className="font-medium text-foreground">Observed outcome</div>
+                        <div className="mt-1 text-muted-foreground">
+                          {stepResult && stepResult.status !== "pending"
+                            ? STATUS_META[statusTone(stepResult.status)].label
+                            : "Unavailable"}
+                        </div>
+                        {stepResult?.reason ? <p className="mt-1 text-muted-foreground">{stepResult.reason}</p> : null}
+                      </div>
+                    </div>
+                  ) : null}
+                  {obs.length === 0 && ints.length === 0 && !runEvidence && !hasStepResult ? (
                     <div className="px-3 py-2 text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
                       No recorded evidence for this step.
                     </div>
@@ -716,13 +772,19 @@ function bucketBy<T extends { authoredStepId?: string }>(
   return map;
 }
 
-/** Per-step verdict: prefer the live/persisted status; else derive from the
- *  step's own recorded artifacts (an assert's DOM verdict, an interact's ok). */
+/** Prefer authoritative persisted outcomes; otherwise use the live status or
+ *  legacy per-step artifacts. */
 function resolveStatus(
   step: TestStep,
   ints: EvalTraceBrowserInteractionStepView[] | undefined,
-  stepStatusById?: Map<string, EvalStepStatus>
+  stepStatusById?: Map<string, EvalStepStatus>,
+  stepResultsById?: Map<string, EvalStepReplay>,
+  stepResultsAuthoritative = false,
 ): EvalStepStatus | undefined {
+  if (stepResultsAuthoritative) {
+    const persisted = stepResultsById?.get(step.id);
+    return persisted && persisted.status !== "pending" ? persisted.status : undefined;
+  }
   const live = stepStatusById?.get(step.id);
   if (live) return live;
   const rows = ints ?? [];

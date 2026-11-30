@@ -125,7 +125,6 @@ export function TraceRawView({
   growWithContent = false,
   harnessBuiltinTools,
   fadeScrollEdges = false,
-  preserveFullPayload = false,
 }: {
   trace: TraceEnvelope | TraceMessage | TraceMessage[] | null;
   requestPayloadHistory?: TraceRawRequestPayloadHistory | null;
@@ -149,8 +148,6 @@ export function TraceRawView({
    * own, the page around them scrolls instead.
    */
   fadeScrollEdges?: boolean;
-  /** Do not collapse long strings in the Evaluate Full payload view. */
-  preserveFullPayload?: boolean;
   /**
    * Harness native built-in tools. When set (a harness host), Raw annotates the
    * request: the harness builds its OWN model request inside the sandbox, so the
@@ -220,7 +217,7 @@ export function TraceRawView({
                 value={displayPayload}
                 viewOnly
                 collapsible
-                collapseStringsAfterLength={preserveFullPayload ? undefined : 100}
+                collapseStringsAfterLength={100}
               />
             </div>
             {harnessAnnotation}
@@ -240,7 +237,7 @@ export function TraceRawView({
                 value={displayPayload}
                 viewOnly
                 collapsible
-                collapseStringsAfterLength={preserveFullPayload ? undefined : 100}
+                collapseStringsAfterLength={100}
                 className="min-h-0"
               />
             </div>
@@ -346,7 +343,7 @@ export function TraceRawView({
           value={trace}
           viewOnly
           collapsible
-          collapseStringsAfterLength={preserveFullPayload ? undefined : 100}
+          collapseStringsAfterLength={100}
         />
       </div>
     );
@@ -366,7 +363,7 @@ export function TraceRawView({
             value={trace}
             viewOnly
             collapsible
-            collapseStringsAfterLength={preserveFullPayload ? undefined : 100}
+            collapseStringsAfterLength={100}
             className="min-h-0"
           />
         </div>

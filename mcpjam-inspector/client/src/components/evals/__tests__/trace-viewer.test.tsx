@@ -544,9 +544,103 @@ describe("TraceViewer", () => {
     expect(screen.getAllByTestId("message-view").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByTitle("Raw JSON"));
     expect(screen.getByTestId("trace-viewer-raw-json")).toBeInTheDocument();
+    expect(screen.queryByTestId("eval-raw-payload-inspector")).not.toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Trace"));
     expect(await screen.findByText("Estimated total only")).toBeInTheDocument();
+  });
+
+  it("keeps iteration evidence tabs opt-in for other TraceViewer callers", () => {
+    const steps = [{ id: "prompt", kind: "prompt" as const, prompt: "Echo" }];
+    const { rerender } = render(
+      <TraceViewer
+        trace={simpleTextTrace}
+        expectedToolCalls={[{ toolName: "echo", arguments: {} }]}
+        actualToolCalls={[{ toolName: "echo", arguments: {} }]}
+      />,
+    );
+    expect(screen.getByTestId("trace-viewer-tools-tab")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("trace-viewer-tools-tab"));
+    expect(screen.getByTestId("trace-viewer-tools-layout-diff")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Request" })).not.toBeInTheDocument();
+
+    rerender(
+      <TraceViewer
+        trace={simpleTextTrace}
+        expectedToolCalls={[{ toolName: "echo", arguments: {} }]}
+        actualToolCalls={[{ toolName: "echo", arguments: {} }]}
+        evaluateIterationEvidence
+      />,
+    );
+    expect(screen.getByTestId("trace-viewer-tools-tab")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Request" })).toBeInTheDocument();
+
+    rerender(
+      <TraceViewer
+        trace={simpleTextTrace}
+        steps={steps}
+        forcedViewMode="steps"
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Expand evidence for step 1" })).not.toBeInTheDocument();
+
+    rerender(
+      <TraceViewer
+        trace={simpleTextTrace}
+        expectedToolCalls={[{ toolName: "echo", arguments: {} }]}
+        actualToolCalls={[{ toolName: "echo", arguments: {} }]}
+        steps={steps}
+        forcedViewMode="steps"
+        evaluateIterationEvidence
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Expand evidence for step 1" })).toBeInTheDocument();
+  });
+
+  it("renders stored prompt, tool request, and result data in the Evaluate Steps inspector", () => {
+    const trace = {
+      prompts: [
+        {
+          promptIndex: 0,
+          prompt: "Stored prompt",
+          expectedOutput: "One result",
+          expectedToolCalls: [{ toolName: "count", arguments: { key: "x" } }],
+          actualToolCalls: [{ toolName: "count", arguments: { key: "x" } }],
+        },
+      ],
+      spans: [{ id: "s-tool", name: "count", category: "tool", promptIndex: 0, toolCallId: "call-1", startMs: 0, endMs: 1 }],
+      messages: [
+        {
+          id: "message-call",
+          role: "assistant",
+          content: [{ type: "tool-call", toolCallId: "call-1", input: { key: "x" } }],
+        },
+        {
+          id: "message-result",
+          role: "tool",
+          content: [{ type: "tool-result", toolCallId: "call-1", output: { count: 1 } }],
+        },
+      ],
+    } as never;
+    const steps = [{ id: "prompt-1", kind: "prompt" as const, prompt: "Authored prompt" }];
+
+    render(
+      <TraceViewer
+        trace={trace}
+        steps={steps}
+        evaluateIterationEvidence
+        forcedViewMode="steps"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Expand evidence for step 1" }));
+
+    expect(screen.getByText("Stored prompt")).toBeInTheDocument();
+    expect(screen.getByText("Expected response")).toBeInTheDocument();
+    expect(screen.getByText("Expected tool calls")).toBeInTheDocument();
+    expect(screen.getByText("Recorded tool calls")).toBeInTheDocument();
+    expect(screen.getByText("Tool request")).toBeInTheDocument();
+    expect(screen.getByText("Tool result")).toBeInTheDocument();
+    expect(screen.getByText(/"count": 1/)).toBeInTheDocument();
   });
 
   it.each(["inset", "none"] as const)("keeps static replay unclipped with frame %s", (frame) => {
@@ -587,7 +681,7 @@ describe("TraceViewer", () => {
   });
 
   it("leaves Raw on Escape", async () => {
-    render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} />);
+    render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} evaluateIterationEvidence />);
     openTraceTab();
     expect(await screen.findByText("Estimated total only")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Raw JSON"));
@@ -615,6 +709,7 @@ describe("TraceViewer", () => {
       <TraceViewer
         trace={simpleTextTrace}
         estimatedDurationMs={100}
+        evaluateIterationEvidence
         expectedToolCalls={[{ toolName: "a", arguments: {} }]}
         actualToolCalls={[{ toolName: "b", arguments: { x: 1 } }]}
       />,
@@ -636,6 +731,7 @@ describe("TraceViewer", () => {
       <TraceViewer
         trace={simpleTextTrace}
         estimatedDurationMs={100}
+        evaluateIterationEvidence
         expectedToolCalls={[{ toolName: "a", arguments: {} }]}
         actualToolCalls={[]}
         forcedViewMode="tools"
@@ -681,6 +777,7 @@ describe("TraceViewer", () => {
           ],
         }}
         estimatedDurationMs={100}
+        evaluateIterationEvidence
         expectedToolCalls={[{ toolName: "read_me", arguments: { expected: true } }]}
         actualToolCalls={[{ toolName: "read_me", arguments: { shouldNotBeOutput: true } }]}
         forcedViewMode="tools"
@@ -708,6 +805,7 @@ describe("TraceViewer", () => {
       <TraceViewer
         trace={simpleTextTrace}
         estimatedDurationMs={100}
+        evaluateIterationEvidence
         expectedToolCalls={[{ toolName: "read_me", arguments: {} }]}
         actualToolCalls={[argsFirstEntry]}
         forcedViewMode="tools"
@@ -785,6 +883,7 @@ describe("TraceViewer", () => {
         <TraceViewer
           trace={refusalThenRetry(true)}
           estimatedDurationMs={100}
+          evaluateIterationEvidence
           expectedToolCalls={[getOrder]}
           actualToolCalls={[{ ...getOrder, toolCallId: "retry" }]}
           forcedViewMode="tools"
@@ -810,6 +909,7 @@ describe("TraceViewer", () => {
         <TraceViewer
           trace={refusalThenRetry(false)}
           estimatedDurationMs={100}
+          evaluateIterationEvidence
           expectedToolCalls={[getOrder]}
           actualToolCalls={[{ ...getOrder, toolCallId: "retry" }]}
           forcedViewMode="tools"
@@ -1499,7 +1599,13 @@ describe("TraceViewer", () => {
   });
 
   it("Raw tab exposes the complete JSON document and a full-payload copy action", () => {
-    render(<TraceViewer trace={simpleTextTrace} estimatedDurationMs={100} />);
+    render(
+      <TraceViewer
+        trace={simpleTextTrace}
+        estimatedDurationMs={100}
+        evaluateIterationEvidence
+      />,
+    );
     fireEvent.click(screen.getByTitle("Raw JSON"));
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
     expect(screen.getByTestId("raw-payload-document")).toBeInTheDocument();
@@ -1525,6 +1631,7 @@ describe("TraceViewer", () => {
           ],
         }}
         estimatedDurationMs={100}
+        evaluateIterationEvidence
       />,
     );
     fireEvent.click(within(withSpans.container).getByTitle("Raw JSON"));
@@ -1559,10 +1666,7 @@ describe("TraceViewer", () => {
     openChatTab();
     expect(screen.getByText("No transcript recorded")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Raw JSON"));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
-    expect(screen.getByTestId("raw-payload-document").textContent ?? "").toContain(
-      "spans",
-    );
+    expect(screen.getByTestId("trace-raw-view")).toBeInTheDocument();
   });
 
   it("passes prepared session messages and review policy through the real Thread", () => {
@@ -1618,7 +1722,7 @@ describe("TraceViewer", () => {
   // --- Chat mode ---
 
   it("chat tab renders MessageView entries", () => {
-    render(<TraceViewer trace={simpleTextTrace} />);
+    render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
     openChatTab();
 
     const messageViews = screen.getAllByTestId("message-view");
@@ -1631,7 +1735,7 @@ describe("TraceViewer", () => {
   });
 
   it("Raw defaults to Key inspector and exposes the complete Full payload tab", () => {
-    render(<TraceViewer trace={simpleTextTrace} />);
+    render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
     expect(screen.getByRole("tab", { name: "Key inspector" })).toHaveAttribute(
@@ -1644,7 +1748,7 @@ describe("TraceViewer", () => {
   });
 
   it("Raw Key inspector uses the full-height collapsible JsonEditor", () => {
-    render(<TraceViewer trace={simpleTextTrace} />);
+    render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
 
@@ -2025,7 +2129,7 @@ it.each(["array", "json"])(
         ? { requestPayloadsJson: JSON.stringify(entries) }
         : { requestPayloads: entries }),
     };
-    render(<TraceViewer trace={trace as any} forcedViewMode="raw" />);
+    render(<TraceViewer trace={trace as any} forcedViewMode="raw" evaluateIterationEvidence />);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
     await waitFor(() =>
       expect(screen.getByTestId("raw-payload-document").textContent).toContain(
