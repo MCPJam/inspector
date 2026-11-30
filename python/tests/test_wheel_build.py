@@ -131,6 +131,14 @@ def test_engine_version_reads_the_checkout(package: Path) -> None:
     assert locate.engine_version() == "1.2.3"
 
 
+def test_engine_version_reads_a_utf8_package_json_on_any_platform(package: Path) -> None:
+    # "\u201d" is UTF-8 e2 80 9d; Windows' default cp1252 can't decode 0x9d.
+    (package.parents[2] / "sdk").mkdir()
+    text = json.dumps({"version": "1.2.3", "description": "the \u201cengine\u201d"}, ensure_ascii=False)
+    (package.parents[2] / "sdk" / "package.json").write_bytes(text.encode("utf-8"))
+    assert locate.engine_version() == "1.2.3"
+
+
 def test_engine_version_falls_back(package: Path) -> None:
     assert locate.engine_version() == "0.0.0"
 

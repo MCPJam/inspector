@@ -37,7 +37,7 @@ def main() -> None:
     node, driver = node_path(), driver_path()
     assert "_driver" in node.parts, node
     assert driver.parent.name == "_driver", driver
-    bundled = (driver.parent / "NODE_VERSION").read_text().strip()
+    bundled = (driver.parent / "NODE_VERSION").read_text(encoding="utf-8").strip()
     reported = subprocess.run([str(node), "--version"], capture_output=True, text=True, check=True).stdout.strip()
     assert reported == f"v{bundled}", (reported, bundled)
     assert mcpjam.__engine_version__ == args.engine_version, mcpjam.__engine_version__
