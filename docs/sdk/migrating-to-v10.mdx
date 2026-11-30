@@ -36,7 +36,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 
     ```bash
     npm install -g @mcpjam/cli@6.0.0
-    npm install -D @mcpjam/vitest@0.3.0
+    npm install -D --save-exact @mcpjam/vitest@0.3.0
     ```
 
     <Check>
@@ -57,6 +57,8 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
       MCPJAM_API_KEY: ${{ secrets.MCPJAM_API_KEY }}
     ```
 
+    Runs go to your default project. To use another one, set `MCPJAM_PROJECT_ID` in the same job, or pass `mcpjam.project` in the run options.
+
     You can also pass a key in code with the `mcpjam.apiKey` run option. The SDK uses the first credential it finds, in this order:
 
     1. A credential passed in code.
@@ -70,7 +72,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     </Warning>
 
     <Check>
-      `mcpjam cloud login` finished without an error, or `test -n "$MCPJAM_API_KEY"` succeeds in the eval job. [Run one test](#run-one-test) confirms the credential has access.
+      With the CLI login, `mcpjam cloud login` finished without an error. With the environment variable, `test -n "$MCPJAM_API_KEY"` succeeds in the eval job. For every method, including a credential passed in code, [Run one test](#run-one-test) confirms access.
     </Check>
   </Step>
   <Step title="Declare tests that send more than one prompt" id="declare-billable-steps">
@@ -120,7 +122,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     ```bash
     npm install @mcpjam/sdk@^12
     npm install -g @mcpjam/cli@7.0.0
-    npm install -D @mcpjam/vitest@0.3.2
+    npm install -D --save-exact @mcpjam/vitest@0.3.2
     ```
 
     CLI 7 requires Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1`, a narrower range than the SDK's. Commit the updated lockfile.
