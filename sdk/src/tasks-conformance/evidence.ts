@@ -128,26 +128,39 @@ export function isDeclaredNonTaskResult(result: unknown): boolean {
   );
 }
 
-export function findRawTaskResponse(
-  messages: unknown[]
-): RawTaskResponse | undefined {
-  for (const message of messages) {
-    if (!isRecord(message)) continue;
-    const result = isRecord(message.result) ? message.result : undefined;
-    if (!result) continue;
-    if (typeof result.taskId !== "string" || result.taskId.length === 0) {
-      continue;
-    }
-    // A taskId on a result the server labels as something else is just a
-    // member of that result. Only an ABSENT discriminator is the violation.
-    if (isDeclaredNonTaskResult(result)) continue;
-    return {
-      taskId: result.taskId,
-      resultType: result.resultType,
-      discriminated: result.resultType === "task",
-    };
+/** A tool call can refresh tools/list and retry. Grade only its final attempt. */
+export function findToolCallResult(sent: unknown[], received: unknown[]) {
+  for (let index = sent.length - 1; index >= 0; index--) {
+    const request = sent[index];
+    if (!isRecord(request) || request.method !== "tools/call") continue;
+    const id = request.id;
+    if (typeof id !== "string" && typeof id !== "number") return undefined;
+    const response = received.find(
+      (message) => isRecord(message) && message.id === id && "result" in message
+    );
+    return isRecord(response) && isRecord(response.result)
+      ? response.result
+      : undefined;
   }
   return undefined;
+}
+
+export function readRawTaskResponse(
+  result: Record<string, unknown> | undefined
+): RawTaskResponse | undefined {
+  if (
+    !result ||
+    typeof result.taskId !== "string" ||
+    !result.taskId ||
+    isDeclaredNonTaskResult(result)
+  ) {
+    return undefined;
+  }
+  return {
+    taskId: result.taskId,
+    resultType: result.resultType,
+    discriminated: result.resultType === "task",
+  };
 }
 
 export function findRawTaskStates(
