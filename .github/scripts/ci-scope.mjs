@@ -9,9 +9,14 @@
  *
  * Outputs, one per CI job family:
  *   inspector  full | changed | docs | skip
- *              changed: only Inspector files moved, so Vitest runs the test
- *              files that import them (`--changed`). docs: only docs moved,
- *              so it runs the test files that mention `docs/`.
+ *              changed: Inspector files or a workspace it depends on (the
+ *              SDK, say) moved, so Vitest runs the test files that import
+ *              them (`--changed`). It follows an import into a dependency
+ *              only where Inspector's Vitest configs alias it to source (most
+ *              of the SDK, chat-ui, widget-react); a test that reaches one
+ *              through its built `dist` is left to Main Tests. docs: only
+ *              docs moved, so it runs the test files that mention `docs/`.
+ *   inspector_shards  6 | 3 | 1 | 0    how many Inspector Tests shards run
  *   rest       full | checks    the other workspaces' suites, or only the
  *                                repo guards when nothing else changed
  *   code       true | false      false when every file is documentation
@@ -35,6 +40,13 @@ const INSPECTOR_FULL_RUN = [
   /^mcpjam-inspector\/client\/src\/test\//,
   /^mcpjam-inspector\/server\/test\//,
 ];
+// Inspector Tests shards. Each one spends ~2 min on setup before its tests.
+// A change inside the Inspector reaches few test files, so three shards finish
+// about as fast as six. A dependency such as the SDK can reach most of the
+// suite, so it keeps all six.
+const ALL_SHARDS = 6;
+const CHANGED_SHARDS = 3;
+
 /** Every workspace each workspace depends on, directly or not. */
 export function dependencyClosure(workspaces) {
   const byName = new Map(workspaces.map((w) => [w.name, w]));
@@ -57,6 +69,7 @@ export function dependencyClosure(workspaces) {
 
 const FULL = {
   inspector: "full",
+  inspector_shards: ALL_SHARDS,
   rest: "full",
   code: true,
   build: true,
@@ -96,6 +109,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
     // docs nav), so the suites that can read them still run.
     return {
       inspector: "docs",
+      inspector_shards: 1,
       rest: "full",
       code: false,
       build: buildCheckedDocs,
@@ -107,18 +121,21 @@ export function ciScope({ isPullRequest, files, workspaces }) {
   const inspectorDepsChanged = [...changed].some((c) =>
     closure.get(INSPECTOR).has(c)
   );
-  const inspector = inspectorDepsChanged
-    ? "full"
-    : changed.has(INSPECTOR)
+  const inspector =
+    inspectorDepsChanged || changed.has(INSPECTOR)
       ? "changed"
       : docs
         ? "docs"
         : "skip";
+  const inspector_shards = inspectorDepsChanged
+    ? ALL_SHARDS
+    : { changed: CHANGED_SHARDS, docs: 1, skip: 0 }[inspector];
   const rest = [...dirs].some((d) => d !== INSPECTOR && affects(d))
     ? "full"
     : "checks";
   return {
     inspector,
+    inspector_shards,
     rest,
     code: true,
     build: true,
