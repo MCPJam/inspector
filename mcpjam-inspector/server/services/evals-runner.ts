@@ -4393,6 +4393,8 @@ export const runEvalSuiteWithAiSdk = async ({
     );
     const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
     for (const test of tests) {
+      // A refused case runs nothing, so its servers must not fail the run.
+      if (test.frozenRun?.refusal) continue;
       const base = baseManager(test);
       if (!needsReplyConnection(test, base) && !managerSetups.has(base)) {
         managerSetups.set(base, await setupFor(base));
@@ -4548,6 +4550,12 @@ export const runEvalSuiteWithAiSdk = async ({
       });
     };
     const runOne = async (test: EvalTestCase) => {
+      // No attempt takes a refused case's committed quick-run rows, so they
+      // are settled here; a suite run's rows are settled from the refusal.
+      const refusal = test.frozenRun?.refusal;
+      if (refusal && committedQuickRunIterationIds) {
+        await failCommittedQuickRun(convexClient, committedQuickRunIterationIds, refusal);
+      }
       assertFrozenRunnable(test);
       const base = baseManager(test);
       const setup = managerSetups.get(base);
