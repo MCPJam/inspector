@@ -42,11 +42,20 @@ async function fillQuestion(page: Page, content: SavedAnswer["content"]) {
       await input.click({ timeout: browserTimeout });
       await page.getByRole("option").nth(optionIndex).click({ timeout: browserTimeout });
     } else if (field.kind === "multi-enum" && Array.isArray(value)) {
+      // The form records selection order, including for defaults already checked.
       for (const option of options) {
         await page.locator(fieldSelector(`${field.name}-${option.value}`))
-          .setChecked(value.includes(option.value), { timeout: browserTimeout });
+          .setChecked(false, { timeout: browserTimeout });
+      }
+      for (const selected of value) {
+        await page.locator(fieldSelector(`${field.name}-${selected}`))
+          .setChecked(true, { timeout: browserTimeout });
       }
     } else if (field.kind === "boolean" && typeof value === "boolean") {
+      // An untouched optional checkbox sends no answer. Toggle it to record false.
+      if (!value && !(await input.isChecked({ timeout: browserTimeout }))) {
+        await input.check({ timeout: browserTimeout });
+      }
       await input.setChecked(value, { timeout: browserTimeout });
     } else {
       await input.fill(field.kind === "json" ? JSON.stringify(value) : String(value), {

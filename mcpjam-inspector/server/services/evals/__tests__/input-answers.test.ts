@@ -379,6 +379,46 @@ describe("a 2026-07-28 question from a stateless mock", () => {
     30_000,
   );
 
+  it.runIf(chromiumAvailable)(
+    "submits explicit false and preserves saved checkbox selection order",
+    async () => {
+      const harness = new McpAppBrowserHarness({ callTool: vi.fn(), readResource: vi.fn() });
+      try {
+        await harness.performClientAction({
+          control: {
+            kind: "question",
+            request: {
+              kind: "request",
+              rendezvousId: "saved-options",
+              serverId: "files",
+              message: "Choose which regions to check",
+              mode: "form",
+              expiresAt: Date.now() + 30_000,
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  includeArchives: { type: "boolean" },
+                  regions: {
+                    type: "array",
+                    items: { type: "string", enum: ["east", "west"] },
+                    default: ["east"],
+                  },
+                },
+              },
+            },
+          },
+          expected: {
+            action: "accept",
+            content: { includeArchives: false, regions: ["west", "east"] },
+          },
+        });
+      } finally {
+        await harness.dispose();
+      }
+    },
+    30_000,
+  );
+
   it("declines when no reply was set and says so", async () => {
     const { result, pinned, resolver } = await run([], 1);
     expect(result).toMatchObject({
