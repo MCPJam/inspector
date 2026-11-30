@@ -223,7 +223,7 @@ export function SuiteRunReviewContent({
     setError(null);
     setLaunchProblems([]);
     setCloudOnly(false);
-  }, [iterations, selected, runAccounts, matrix?.signature]);
+  }, [iterations, selected, runAccounts, mode, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;

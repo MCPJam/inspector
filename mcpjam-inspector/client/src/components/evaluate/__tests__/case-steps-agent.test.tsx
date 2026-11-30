@@ -108,11 +108,11 @@ describe("Agent step card", () => {
     render(<Harness steps={[prompt, agent]} />);
     expect(screen.getByLabelText("Max actions")).toHaveAttribute(
       "placeholder",
-      "10",
+      "Default 10",
     );
     expect(screen.getByLabelText("Time limit (seconds)")).toHaveAttribute(
       "placeholder",
-      "60",
+      "Default 60",
     );
     fireEvent.change(screen.getByLabelText("Max actions"), {
       target: { value: "25" },

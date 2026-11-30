@@ -50,7 +50,7 @@ export function frozenAvailability(
   return {
     blocked: null,
     note: refused.length
-      ? `${refused.length} of ${cases.length} cases have agent steps or no recorded tool calls, so they won't run frozen.`
+      ? `${refused.length} of ${cases.length} cases won't run frozen, because of an agent step or no recorded tool calls.`
       : null,
   };
 }

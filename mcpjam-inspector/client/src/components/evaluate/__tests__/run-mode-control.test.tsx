@@ -89,7 +89,7 @@ describe("frozen availability", () => {
       frozenAvailability([{ steps: recorded }, { steps: withAgent }]),
     ).toEqual({
       blocked: null,
-      note: "1 of 2 cases have agent steps or no recorded tool calls, so they won't run frozen.",
+      note: "1 of 2 cases won't run frozen, because of an agent step or no recorded tool calls.",
     });
   });
 });

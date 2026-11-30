@@ -62,7 +62,7 @@ function BudgetField({
         max={max}
         step={1}
         value={agentBudgetValue(step, budget)}
-        placeholder={String(fallback)}
+        placeholder={`Default ${fallback}`}
         readOnly={readOnly}
         aria-invalid={gap !== null}
         aria-describedby={gap ? `${id}-gap` : undefined}
