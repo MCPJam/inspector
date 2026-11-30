@@ -109,6 +109,12 @@ import {
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
@@ -178,6 +184,13 @@ import {
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  launchSwarmRunKeyedInput,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -330,8 +343,8 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   getServerSkillOperation,
   readServerSkillFileOperation,
   checkHostCompatibilityOperation,
-  // Directory readiness: in beta, yet listed for every caller. The backend refuses
-  // an organization outside the beta with the reason, and each description says so.
+  // Readiness runs: listed for every caller, since only a run that grades a
+  // directory submission is in the beta. The submission tools below are held.
   startClaudeReadinessRunOperation,
   startOpenAIReadinessRunOperation,
   startMuseReadinessRunOperation,
@@ -492,6 +505,16 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  // Session exports: the full, uncut transcripts the two reads above shorten,
+  // as files to download. The links are plain JSON fields in the result.
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  // Export destinations: the bucket a session export can be written into.
+  // The two writes that carry credentials are in EXCLUDED_FROM_CATALOG.
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
 
@@ -538,6 +561,12 @@ const CATALOG_OPERATIONS_INCLUDING_HELD: ReadonlyArray<
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -759,6 +788,11 @@ export const EXCLUDED_FROM_CATALOG: Readonly<Record<string, string>> = {
     "Same as list_trace_destinations: admin configuration. Available on REST, the SDK and the CLI.",
   list_trace_destination_backfills:
     "Operational detail for an admin diagnosing an export. Available on REST, the SDK and the CLI.",
+  // EXPORT DESTINATION credential writes, on create_secret's argument.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would transit model context and be written into chat transcripts before any approval could run. Available on REST, the SDK and the CLI, where the caller controls where the values come from.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments. Available on REST, the SDK and the CLI.",
 };
 
 const catalogOperationNames = new Set(
@@ -817,6 +851,17 @@ export const PLATFORM_TOOL_WIDGET_VIEWS: Readonly<
   [getStudyOperation.name]: "scenario",
 };
 
+/**
+ * Inputs this catalog takes in place of an operation's own schema. A model
+ * retries a call it believes failed, so a launch it can repeat must carry the
+ * key that makes the repeat answer with the same launch.
+ */
+export const MCP_INPUT_SCHEMAS: Readonly<
+  Partial<Record<string, PlatformOperation<any, any>["inputSchema"]>>
+> = {
+  [launchSwarmRunOperation.name]: launchSwarmRunKeyedInput,
+};
+
 export function registerPlatformCatalogTools(
   registrar: SessionToolRegistrar,
   context: PlatformToolContext
@@ -832,7 +877,8 @@ export function registerPlatformCatalogTools(
       {
         title: operation.title,
         description: operationDescription(operation),
-        inputSchema: operation.inputSchema,
+        inputSchema:
+          MCP_INPUT_SCHEMAS[operation.name] ?? operation.inputSchema,
         annotations: operationAnnotations(operation),
       },
       async (input) =>
