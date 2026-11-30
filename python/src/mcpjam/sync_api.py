@@ -9,7 +9,7 @@ The classes are generated from the async API (``scripts/generate_sync.py``),
 so every async method has a blocking twin with the same signature.
 """
 
-from ._api import has_tool_call
+from ._api import has_tool_call, step_count_is
 from ._generated.sync_api import (
     EvalExecutionContext,
     EvalSuite,
@@ -44,5 +44,6 @@ __all__ = [
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
     "resolve_match_options",
+    "step_count_is",
     "supported_reasoning_efforts",
 ]

@@ -17,6 +17,7 @@ from ._api import (
     PromptResult,
     ToolList,
     has_tool_call,
+    step_count_is,
 )
 from ._generated.protocol import (
     CustomProvider,
@@ -51,17 +52,23 @@ from ._runtime.driver import Driver
 from ._runtime.errors import (
     CallbackFailedError,
     CallbackPlacementError,
+    ConnectionClosedError,
     DriverError,
     DriverExitedError,
     DriverNotFoundError,
+    DriverProtocolError,
     DriverTimeoutError,
     EngineError,
     HandleNotFoundError,
     InvalidParamsError,
     MCPJamError,
+    MethodNotFoundError,
     NodeVersionError,
+    NotInitializedError,
     ProtocolMismatchError,
+    SyncCallInLoopError,
 )
+from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
 from .auth import OAuthClientProvider
 from .elicitation import select_elicitation_form_schema
@@ -87,11 +94,13 @@ except _metadata.PackageNotFoundError:
 __all__ = [
     "CallbackFailedError",
     "CallbackPlacementError",
+    "ConnectionClosedError",
     "CustomProvider",
     "Driver",
     "DriverError",
     "DriverExitedError",
     "DriverNotFoundError",
+    "DriverProtocolError",
     "DriverTimeoutError",
     "EngineError",
     "EvalExecutionContext",
@@ -116,7 +125,9 @@ __all__ = [
     "MCPClientManager",
     "MCPClientManagerOptions",
     "MCPJamError",
+    "MethodNotFoundError",
     "NodeVersionError",
+    "NotInitializedError",
     "OAuthClientProvider",
     "PromptOptions",
     "PromptResult",
@@ -126,11 +137,13 @@ __all__ = [
     "RetryPolicy",
     "StdioServerConfig",
     "StopCondition",
+    "SyncCallInLoopError",
     "TokenUsage",
     "ToolCall",
     "ToolList",
     "__version__",
     "assert_call_tool_result",
+    "call_timeout",
     "close",
     "create_custom_provider",
     "evaluate_tool_calls",
@@ -152,6 +165,7 @@ __all__ = [
     "select_elicitation_form_schema",
     "serve_in_process",
     "serve_in_process_sync",
+    "step_count_is",
     "supported_reasoning_efforts",
     "validators",
 ]

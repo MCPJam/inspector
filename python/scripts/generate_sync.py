@@ -124,8 +124,11 @@ class Emitter:
             value = parameter.name
             if annotation == "Remote":
                 value = f"self._remote({parameter.name})"
-            elif "Remote" in annotation:
-                raise SystemExit(f"{fn.__qualname__}: only a bare Remote parameter can be unwrapped.")
+            elif self.names_api(annotation):
+                raise SystemExit(
+                    f"{fn.__qualname__}: parameter {parameter.name} is typed {annotation}; "
+                    "only a bare Remote parameter can be unwrapped."
+                )
             arguments.append(f"{parameter.name}={value}" if keyword_only else value)
         return ", ".join(signature), ", ".join(arguments)
 
@@ -133,8 +136,19 @@ class Emitter:
         annotation = inspect.signature(fn).return_annotation
         return "Any" if annotation is inspect.Signature.empty else str(annotation)
 
-    def result(self, expression: str, annotation: str) -> str:
-        return f"{annotation}._wrap({expression}, self._driver)" if annotation in self.names else expression
+    def names_api(self, annotation: str) -> bool:
+        """Whether ``annotation`` mentions ``Remote`` or an API class."""
+        return any(name in self.names | {"Remote"} for name in IDENTIFIER.findall(annotation))
+
+    def result(self, expression: str, annotation: str, fn: Callable[..., Any]) -> str:
+        """``expression``, with an API-class result wrapped as its sync twin."""
+        if annotation in self.names:
+            return f"{annotation}._wrap({expression}, self._driver)"
+        if self.names_api(annotation):
+            raise SystemExit(
+                f"{fn.__qualname__} returns {annotation}; only a bare API class comes back as its sync twin."
+            )
+        return expression
 
     def classmethod(self, owner: str, name: str, fn: Callable[..., Any]) -> list[str]:
         """A factory such as ``PromptResult.error``. Its result gets a driver on first use."""
@@ -170,7 +184,7 @@ class Emitter:
         call = f"self._mcpjam_async.{name}({arguments})"
         if inspect.iscoroutinefunction(fn):
             call = f"self._run({call})"
-        lines.append(f"        return {self.result(call, returns)}")
+        lines.append(f"        return {self.result(call, returns, fn)}")
         return lines
 
     def klass(self, cls: type[Remote]) -> list[str]:
