@@ -53,7 +53,12 @@ export function withModelToolApprovals<T>(options: {
   /** The suite's name for a connection's server; a rule's `server` matches it. */
   serverName: (serverId: string) => string | undefined;
   requireToolApproval: boolean;
-  browser: Pick<BrowserSessionContext, "performClientAction">;
+  /**
+   * Shows each decision on the client's approval card. Absent where the
+   * workspace has no client interface to show one: the rule then decides the
+   * call on its own, so a deny rule still keeps its tool from running.
+   */
+  browser: Pick<BrowserSessionContext, "performClientAction"> | undefined;
   onDecision?: (span: EvalTraceSpan) => void;
   decisions?: ClientDecisionLog;
 }, run: () => T): T {
@@ -89,9 +94,14 @@ export function withModelToolApprovals<T>(options: {
       const inspectable = inspection.success && serialized !== undefined &&
         serialized.length <= 5000 && serialized === JSON.stringify(redactSensitiveValue(inspection.data));
       let approved = false;
-      let displayed = false;
+      // Whether the decision was taken: on the card, or by the rule alone
+      // where there is no card to show.
+      let decided = false;
       const id = randomUUID();
-      if (inspectable) {
+      if (!options.browser) {
+        decided = true;
+        approved = decision.action === "approve";
+      } else if (inspectable) {
         try {
           const expected = decision.action === "approve";
           await options.browser.performClientAction({
@@ -99,7 +109,7 @@ export function withModelToolApprovals<T>(options: {
             expected,
           }, signal);
           signal?.throwIfAborted();
-          displayed = true;
+          decided = true;
           approved = expected;
         } catch {
           // An unresolved or interrupted card cannot authorize tool execution.
@@ -112,7 +122,7 @@ export function withModelToolApprovals<T>(options: {
         category: "step",
         promptIndex,
         serverId,
-        status: displayed ? "ok" : "error",
+        status: decided ? "ok" : "error",
         startMs: ms,
         endMs: Date.now() - started,
       });
@@ -123,7 +133,9 @@ export function withModelToolApprovals<T>(options: {
         offRecording: "reason" in decision,
       }, Date.now() - askedAt);
       if (approved) return "approved";
-      return decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
+      // A deny card that never showed is not the person's denial replayed:
+      // the client failed, so the call fails as it would for an approval.
+      return decided && decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
     },
   };
   return driverScope.run(driver, run);
