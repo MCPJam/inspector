@@ -18,6 +18,7 @@ import {
   type GateReport,
   type GateWaiver,
 } from "@mcpjam/sdk";
+import type { SuiteGateReportV1 } from "@mcpjam/sdk/contract";
 import type {
   PlatformApiClient,
   PlatformEvalIteration,
@@ -594,7 +595,30 @@ export function mergeGateReports(
     // (base+compare) combined integrity is recorded separately in the
     // baseline provenance, not lost.
     scoreIntegrity: threshold.scoreIntegrity,
+    // The gated run's own count, for the same reason: the comparison's count
+    // adds the baseline's, and the line it prints tells THIS run's author to
+    // update the recording.
+    ...(threshold.leftRecording
+      ? { leftRecording: threshold.leftRecording }
+      : {}),
   };
+}
+
+/**
+ * This run's left-recording count as the stored suite gate saw it. Each
+ * comparative rule counts this run's side (`subject`) over the same
+ * iterations, so the largest is the count. Reads it for a run whose own
+ * report could not count them (no verdict summary, no iteration walk).
+ */
+export function suiteGateLeftRecording(
+  report: SuiteGateReportV1 | undefined
+): number {
+  return Math.max(
+    0,
+    ...(report?.conditions ?? []).map(
+      (condition) => condition.leftRecording?.subject ?? 0
+    )
+  );
 }
 
 /** Why one case does not belong to the comparable population. */
