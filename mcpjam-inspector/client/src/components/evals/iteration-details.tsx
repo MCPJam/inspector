@@ -425,7 +425,15 @@ export function IterationDetails({
   const [ownTraceMode, setOwnTraceMode] = useState<IterationReportMode>(
     scorecard ? "scorecard" : "chat",
   );
+  const traceModeSelectionRef = useRef({
+    iterationId: iteration._id,
+    manuallySelected: false,
+  });
   const setPreviewTraceMode = (mode: IterationReportMode) => {
+    traceModeSelectionRef.current = {
+      iterationId: iteration._id,
+      manuallySelected: true,
+    };
     setOwnTraceMode(mode);
     onTabChange?.(mode);
   };
@@ -530,9 +538,17 @@ export function IterationDetails({
     : "chat";
   useEffect(() => {
     if (layoutMode !== "full") return;
+    if (traceModeSelectionRef.current.iterationId !== iteration._id) {
+      traceModeSelectionRef.current = {
+        iterationId: iteration._id,
+        manuallySelected: false,
+      };
+    }
     setToolCallsSectionOpen(iteration.result !== "passed");
     if (activeTab) return;
-    setOwnTraceMode(defaultTraceMode);
+    if (!traceModeSelectionRef.current.manuallySelected) {
+      setOwnTraceMode(defaultTraceMode);
+    }
   }, [layoutMode, iteration._id, iteration.result, snapshotSteps]);
 
   useEffect(() => {

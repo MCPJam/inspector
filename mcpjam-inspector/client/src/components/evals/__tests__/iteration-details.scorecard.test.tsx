@@ -168,6 +168,54 @@ describe("IterationDetails — the scorecard layout", () => {
     expect(await screen.findByTestId("mock-scorecard")).toBeInTheDocument();
   });
 
+  it.each(["Tool Calls", "Trace", "Raw"] as const)(
+    "keeps the selected %s tab when the running iteration completes",
+    async (selectedTab) => {
+      const runningIteration: EvalIteration = {
+        ...iteration,
+        blob: undefined,
+        chatSessionId: "chat-session-1",
+        status: "running",
+        result: "pending",
+        updatedAt: 1,
+      };
+      const { rerender } = render(
+        <IterationDetails
+          iteration={runningIteration}
+          testCase={testCase}
+          layoutMode="full"
+          scorecard={scorecard}
+        />,
+      );
+      await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(1));
+
+      const selectedTabButton = () =>
+        screen.getByRole("button", { name: selectedTab, exact: true });
+      fireEvent.click(selectedTabButton());
+      expect(selectedTabButton()).toHaveClass("bg-background");
+
+      rerender(
+        <IterationDetails
+          iteration={{
+            ...runningIteration,
+            status: "completed",
+            result: "passed",
+            updatedAt: 2,
+          }}
+          testCase={testCase}
+          layoutMode="full"
+          scorecard={scorecard}
+        />,
+      );
+
+      await waitFor(() => expect(mockGetBlob).toHaveBeenCalledTimes(2));
+      expect(selectedTabButton()).toHaveClass("bg-background");
+      expect(screen.getByTestId("trace-viewer-scorecard-tab")).not.toHaveClass(
+        "bg-background",
+      );
+    },
+  );
+
   it("refreshes trace evidence when a live iteration completes", async () => {
     const runningIteration: EvalIteration = {
       ...iteration,
