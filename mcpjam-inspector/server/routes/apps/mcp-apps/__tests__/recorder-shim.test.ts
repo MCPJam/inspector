@@ -191,6 +191,72 @@ describe("secrets never leave the app through a step", () => {
       vi.useRealTimers();
     }
   });
+
+  /** Types `value` into a password field, clicks `target`, and returns what the shim posted. */
+  function recordEcho(value: string, targetHtml: string, target = "#target"): unknown[] {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<label for="pin">PIN</label><input id="pin" type="password" />${targetHtml}`);
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      document
+        .querySelector(target)!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return posted;
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+  const clickTarget = (posted: unknown[]) =>
+    (posted as Array<{ step?: { kind: string; target: unknown } }>)
+      .find((data) => data.step?.kind === "click")?.step?.target;
+
+  it("keeps a short withheld value out of a locator when it stands as a whole word", () => {
+    const posted = recordEcho("739", `<button id="target">Confirm 739</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toContain("739");
+  });
+
+  it("still locates by text that only contains a short withheld value inside a longer word", () => {
+    const posted = recordEcho("739", `<button id="target">Gate 7390</button>`);
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Gate 7390" } });
+  });
+
+  it("compares a withheld value's spacing collapsed, as locator text is read", () => {
+    const posted = recordEcho("blue  meadow", `<button id="target">Use blue meadow</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toMatch(/blue\s+meadow/);
+  });
+
+  it("does not locate by a test id that holds a withheld value", () => {
+    const posted = recordEcho(
+      "hunter2-correct-horse",
+      `<button id="target" data-testid="confirm-hunter2-correct-horse">Confirm</button>`
+    );
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Confirm" } });
+    expect(JSON.stringify(posted)).not.toContain("hunter2-correct-horse");
+  });
+
+  it("does not locate by an id that holds a withheld value, and the structural path finds the element", () => {
+    const posted = recordEcho(
+      "73914",
+      `<div><button>Hold</button><button id="hold-73914">Hold</button></div>`,
+      "#hold-73914"
+    );
+    const target = clickTarget(posted) as Parameters<typeof resolveLocator>[0];
+    expect(JSON.stringify(posted)).not.toContain("73914");
+    expect(target).toHaveProperty("css");
+    expect(resolveLocator(target)).toBe(document.getElementById("hold-73914"));
+  });
 });
 
 describe("eventToStep", () => {
