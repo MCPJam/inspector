@@ -110,7 +110,6 @@ beta; they are listed [after the table](#held-tools).
 | `build_eval_run_findings` | Build a settled eval run's findings from its recorded evidence: no model call, no quota. On a run never analyzed, a finished build starts the analysis. | — |
 | `request_eval_run_insights` | Start the findings analysis the app's run page runs. Included with MCPJam (no credits); counts against the daily insight quota. Read the result from `get_eval_run`'s `insights.findings`. | — |
 | `cancel_eval_run_insights` | Stop a running eval run analysis, the recovery path for a run stuck pending. | — |
-| `list_project_environments` | List the project environments in an MCPJam project. | — |
 | `get_project_environment` | Show one project environment: its host, optional standalone server group, pinned skill selection, pinned plugin versions, and its current `revision` (which you pass as `expectedRevision` when updating it). | — |
 | `resolve_project_environment` | Resolve a project environment to the exact execution inputs a run would use right now: the host's current config, the closed server set (including servers contributed by pinned plugin versions), and the resolved plugin versions. | — |
 | `ensure_adhoc_environment` | Get or create an unnamed, content-addressed environment for a composed stack (host plus optional model, sandbox image, server group, and pinned skills). Repeating the same stack reuses one row. Promote it with `name_environment` only when the user asks to keep it. | — |
@@ -120,6 +119,8 @@ beta; they are listed [after the table](#held-tools).
 | `send_chat_message` | Send one message to a project's MCP servers and get the reply plus the raw tool calls, per-call latency and token usage. SPENDS model credits. Send `browser: {policy: …}` initially and `browser: {}` on later browser turns. Pass the returned `sessionId` back to continue. Tools default to `read_only`; `toolMode=auto` may cause real side effects. `idempotencyKey` is required and must be stable across retries. | — |
 | `get_chat_session` | Read a session's metadata and a window of its raw messages, indexed by absolute transcript position — the same indices the trace spans reference. | — |
 | `get_chat_session_trace` | Read a session's per-turn spans: tool latency, token usage, transcript indices. Returns the latest turn by default; page older turns with `afterPromptIndex`, or pass `includeSpans=false` for summaries. | — |
+| `request_session_export` | Export the full, uncut transcripts of a finished swarm run, a finished eval run or up to 500 listed sessions as JSON Lines parts. Pass `waitSeconds` (up to 25) to wait for it. Exports served as links are private to you and deleted after 24 hours; with `destinationId` the parts go into your bucket and follow its policy. | — |
+| `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
 | `compile_recorded_app_case` | Compile a recorded persona interaction into eval steps and checks. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
@@ -143,6 +144,12 @@ beta; they are listed [after the table](#held-tools).
 | `list_goal_run_sessions` | List the chat sessions a goal run produced, with readiness, goal scores and a first-message preview. | — |
 | `launch_goal_run` | Launch a goal run and return immediately with its id. Spends model credits across the whole fan-out; pass an idempotency key. | — |
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
+| `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
+| `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
+| `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
+| `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
+| `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |
@@ -195,101 +202,18 @@ beta; they are listed [after the table](#held-tools).
      output unreviewed, while a test lets a human write the row and fails when
      the row stops being true. -->
 
-### Held tools
+### Betas are listed per caller
 
-The catalog is one static list for every caller, so a tool whose feature is in
-beta would be offered to organizations that cannot use it. Until the tool list
-is resolved per caller, these are held off this surface for **everyone**
-(`HELD_WHILE_IN_BETA` in `sdk/src/internal/mcp-surface/hold.ts`;
-`src/tools/platformTools.ts` writes their `EXCLUDED_FROM_CATALOG` reasons).
-REST, the SDK and the CLI are unaffected.
+Some tools belong to a beta that is on for some organizations only. On each
+request the worker reads which betas are on for the caller
+(`GET /api/v1/me/features`, cached for a minute per token) and lists a beta's
+tools only to a caller whose organization has it. Calling an unlisted tool
+gets the unknown-tool error. Anonymous and guest callers, and any caller whose
+report can't be read, are listed released tools only. Which beta each tool
+belongs to is `OPERATION_FEATURES` in `sdk/src/platform/features.ts`; the
+backend still refuses each call on its own.
 
-- Unified sessions: `search_sessions`
-- Registry directory: `search_registry_directory`,
-  `get_registry_directory_server`, `list_registry_directory_sources`,
-  `install_registry_directory_server`
-- Hosted browser: `drive_chat_session_browser`, `observe_chat_session_browser`
-- Cloud Skills: `list_project_skills`, `get_project_skill`
-- Computers: `list_sandbox_images`, `get_sandbox_image`
-- Agent Plugins: `list_project_plugins`, `get_plugin_version`
-- GitHub checks: `list_eval_github_repos`, `connect_eval_github_repo`,
-  `list_eval_check_repos`, `connect_eval_check_repo`
-- Description experiments: `propose_eval_description_rewrite`,
-  `start_eval_description_experiment`, `get_eval_description_experiment`
-- Scheduled runs: `set_eval_suite_schedule`
-- Mock servers: `create_mock_server`, `update_mock_server`, `get_mock_server`,
-  `patch_mock_server`, `refresh_mock_server`, `open_mock_run`,
-  `reset_mock_run`, `close_mock_run`, `get_mock_forwarding_policy`,
-  `set_mock_forwarding_policy`
-- Directory submissions, their flows and reviewer sign-in attempts (the
-  readiness-run tools stay listed): `list_directory_flows`,
-  `get_directory_flow`, `create_directory_submission`,
-  `list_directory_submissions`, `get_directory_submission`,
-  `update_directory_submission`, `delete_directory_submission`,
-  `start_directory_submission_run`, `get_directory_submission_results`,
-  `create_reviewer_attempt`, `list_reviewer_attempts`,
-  `get_reviewer_attempt`, `resume_reviewer_attempt`,
-  `cancel_reviewer_attempt`, `get_directory_submission_handoff`,
-  `list_directory_submission_findings`, `get_directory_submission_finding`,
-  `export_directory_submission`, `list_directory_submission_events`,
-  `record_directory_submission_status`,
-  `record_directory_submission_snapshot`, `import_directory_finding`,
-  `get_directory_submission_test_plan`,
-  `draft_directory_submission_test_plan`,
-  `save_directory_submission_test_plan`,
-  `get_directory_submission_tool_tests`, `get_directory_submission_evals`,
-  `set_directory_submission_evals`,
-  `import_directory_submission_test_cases`,
-  `export_directory_submission_test_cases`
-
-**The MCP Apps widgets are PAUSED.** `PLATFORM_WIDGETS_ENABLED` in
-`src/shared/platform-widgets.ts` is `false`, so every widget-backed tool —
-including `show_servers`, which stays registered as a plain tool — advertises
-no `_meta.ui`, serves no `ui://` resource, and returns an untagged payload.
-Everything below describes what comes back when that constant is flipped to
-`true`; the view map, resource URIs, payload guards and bundle are untouched
-and still tested, so re-enabling is that one edit.
-
-Widget-backed tools always advertise their MCP Apps `_meta` and always serve
-their `ui://` resource. Statelessly there is no memory of the client's
-`initialize` capabilities when a later request arrives, so per-request gating
-is impossible; always-advertise is a SHOULD deviation from SEP-1865 that leaves
-the MUST (a meaningful `content` array) intact, and `_meta.ui` is inert for
-hosts that do not render apps (see `src/tools/sessionToolRegistrar.ts`). All
-widgets ship in **one** Vite-bundled single-file app (`src/ui/app.tsx`):
-each tool registers its own `ui://mcpjam/...` resource URI (hosts cache
-templates per URI) serving the same HTML, and the worker tags the tool's
-structured content with `widget: <view>` so the app routes the result to
-the right view. The non-widget tools stay plain deliberately:
-`list_projects`/`list_project_servers` defer to the richer `show_servers`,
-`run_eval_suite` returns a receipt the run widgets supersede, and
-`get_eval_iteration_trace`/`list_chat_sessions` and the project-environment
-tools are agent-oriented payloads with no visual form.
-
-Listing tools take an optional `project` (name or ID) and default to the most
-recently updated accessible project. The eval-run polling tools
-(`get_eval_run`, `list_eval_run_iterations`, `get_eval_iteration_trace`)
-require the project the run belongs to — `run_eval_suite` and
-`list_eval_suite_runs` return it, so the loop is self-contained.
-Every tool carries `annotations.title` (Claude's directory reads the title
-there, not from the top-level `title`) and an explicit hint: reads are
-`readOnlyHint: true`, and writes announce `destructiveHint: true` unless they
-are purely additive (create a row or start new work) — updates, replacements,
-cancels, revokes, forced regenerations and anything that runs a third party's
-tool all say destructive. `idempotentHint: true` is claimed only where an
-identical retry was verified to land on the same outcome. The lists live in
-`src/tools/platformTools.ts` (`ADDITIVE_WRITE_NAMES`,
-`IDEMPOTENT_WRITE_NAMES`), and both are opt-in so an unreviewed write gets the
-conservative claim. Two of them SPEND: `run_eval_suite` and `run_eval_case`
-start LLM iterations against the organization's credits.
-`generate_eval_cases` and `import_eval_cases` also call a model, but those are
-on MCPJam — no credits are consumed; generation counts against the
-organization's daily generation quota. By default the
-platform connects the suite's saved server selection — the exact set the run
-snapshot references; `servers` is an explicit override. Naming a disabled
-server runs it (the platform authorizes eval runs by project membership; the
-`enabled` toggle only shapes default connection sets), but stdio servers
-never run hosted, explicitly named or not.
+The table above lists released tools only.
 
 ### Project environments
 

@@ -147,6 +147,12 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   create_swarm: { command: "cloud swarms create" },
   update_swarm: { command: "cloud swarms update" },
   archive_swarm: { command: "cloud swarms archive" },
+  get_swarm_run: { command: "cloud swarms status" },
+  list_swarm_run_sessions: { command: "cloud swarms sessions" },
+  plan_swarm_run: { command: "cloud swarms plan" },
+  launch_swarm_run: { command: "cloud swarms run" },
+  stop_swarm_run: { command: "cloud swarms stop" },
+  resume_swarm_run: { command: "cloud swarms resume" },
 
   // ── Capabilities ────────────────────────────────────────────────────────
   // Nested under projects: the answer is project-scoped (role, org betas,
@@ -336,6 +342,14 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   observe_chat_session_browser: { command: "cloud sessions browser observe" },
   get_chat_session: { command: "cloud sessions show" },
   get_chat_session_trace: { command: "cloud sessions trace" },
+  request_session_export: { command: "cloud sessions export" },
+  get_session_export: { command: "cloud sessions export-status" },
+  list_export_destinations: { command: "cloud export-destinations list" },
+  get_export_destination: { command: "cloud export-destinations get" },
+  create_export_destination: { command: "cloud export-destinations create" },
+  update_export_destination: { command: "cloud export-destinations update" },
+  delete_export_destination: { command: "cloud export-destinations delete" },
+  test_export_destination: { command: "cloud export-destinations test" },
   compile_recorded_app_case: { command: "cloud sessions compile-app-case" },
   summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
 
