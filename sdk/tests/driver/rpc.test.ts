@@ -65,18 +65,27 @@ describe("RpcConnection", () => {
 
   it("rejects a reply with neither a result nor an error, or with error null", async () => {
     const { connection, send } = rawPeer();
-    const first = connection.request("callback.invoke", {});
-    const second = connection.request("callback.invoke", {});
+    // The assertions attach first: a rejection nobody handles yet fails the run.
+    const first = expect(
+      connection.request("callback.invoke", {})
+    ).rejects.toThrow(/neither a result nor an error/);
+    const second = expect(
+      connection.request("callback.invoke", {})
+    ).rejects.toThrow(/neither a result nor an error/);
     await send(JSON.stringify({ jsonrpc: "2.0", id: 1 }));
     await send(JSON.stringify({ jsonrpc: "2.0", id: 2, error: null }));
-    await expect(first).rejects.toThrow(/neither a result nor an error/);
-    await expect(second).rejects.toThrow(/neither a result nor an error/);
+    await first;
+    await second;
   });
 
   it("still settles well-formed replies", async () => {
     const { connection, send } = rawPeer();
-    const ok = connection.request("callback.invoke", {});
-    const failed = connection.request("callback.invoke", {});
+    const ok = expect(
+      connection.request("callback.invoke", {})
+    ).resolves.toBeNull();
+    const failed = expect(
+      connection.request("callback.invoke", {})
+    ).rejects.toThrow("boom");
     await send(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
     await send(
       JSON.stringify({
@@ -85,8 +94,20 @@ describe("RpcConnection", () => {
         error: { code: -32012, message: "boom" },
       })
     );
-    await expect(ok).resolves.toBeNull();
-    await expect(failed).rejects.toThrow("boom");
+    await ok;
+    await failed;
+  });
+
+  it("ignores an error reply with no id instead of answering it", async () => {
+    const { replies, send } = rawPeer();
+    await send(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: DriverErrorCode.ParseError, message: "Invalid JSON." },
+      })
+    );
+    expect(replies).toEqual([]);
   });
 });
 
