@@ -329,6 +329,24 @@ export function registerEnvironmentsCommands(program: Command): void {
         // no reason to pay for a round-trip.
         const resolved = resolveEnvironmentProject(options, body);
         const project = projectFields(resolved);
+        const input = validateInput(createEnvironmentOperation, {
+          ...body,
+          ...project,
+          ...(options.name !== undefined ? { name: options.name } : {}),
+          ...(options.hostId !== undefined ? { hostId: options.hostId } : {}),
+          ...(options.description !== undefined
+            ? { description: options.description }
+            : {}),
+          ...(options.model !== undefined ? { modelId: options.model } : {}),
+          ...(options.modelSelection !== undefined
+            ? {
+                modelSelection: parseModelSelectionFlag(options.modelSelection),
+              }
+            : {}),
+          ...(options.sandboxImage !== undefined
+            ? { sandboxImageId: options.sandboxImage }
+            : {}),
+        });
         await assertModelOverridesSupported(
           platformOptionsOf(command),
           globalOptions.timeout,
@@ -348,24 +366,6 @@ export function registerEnvironmentsCommands(program: Command): void {
             ...project,
           },
         );
-        const input = validateInput(createEnvironmentOperation, {
-          ...body,
-          ...project,
-          ...(options.name !== undefined ? { name: options.name } : {}),
-          ...(options.hostId !== undefined ? { hostId: options.hostId } : {}),
-          ...(options.description !== undefined
-            ? { description: options.description }
-            : {}),
-          ...(options.model !== undefined ? { modelId: options.model } : {}),
-          ...(options.modelSelection !== undefined
-            ? {
-                modelSelection: parseModelSelectionFlag(options.modelSelection),
-              }
-            : {}),
-          ...(options.sandboxImage !== undefined
-            ? { sandboxImageId: options.sandboxImage }
-            : {}),
-        });
         const result = await runPlatformCommand(
           platformOptionsOf(command),
           globalOptions.timeout,
@@ -621,28 +621,6 @@ export function registerEnvironmentsCommands(program: Command): void {
         }
         const resolved = resolveEnvironmentProject(options, body);
         const project = projectFields(resolved);
-        await assertModelOverridesSupported(
-          platformOptionsOf(command),
-          globalOptions.timeout,
-          {
-            supplied:
-              options.model !== undefined ||
-              options.clearModel === true ||
-              "modelId" in body,
-            ...project,
-          },
-        );
-        // `secretSelection: null` is a REVOKE, which the same old deployment
-        // cannot accept either — so the probe keys on the field being present,
-        // not on it being truthy.
-        await assertSecretGrantsSupported(
-          platformOptionsOf(command),
-          globalOptions.timeout,
-          {
-            supplied: suppliesSecretSelection(body),
-            ...project,
-          },
-        );
         const input = validateInput(updateEnvironmentOperation, {
           ...body,
           ...project,
@@ -667,6 +645,28 @@ export function registerEnvironmentsCommands(program: Command): void {
             ? { sandboxImageId: options.sandboxImage }
             : {}),
         });
+        await assertModelOverridesSupported(
+          platformOptionsOf(command),
+          globalOptions.timeout,
+          {
+            supplied:
+              options.model !== undefined ||
+              options.clearModel === true ||
+              "modelId" in body,
+            ...project,
+          },
+        );
+        // `secretSelection: null` is a REVOKE, which the same old deployment
+        // cannot accept either — so the probe keys on the field being present,
+        // not on it being truthy.
+        await assertSecretGrantsSupported(
+          platformOptionsOf(command),
+          globalOptions.timeout,
+          {
+            supplied: suppliesSecretSelection(body),
+            ...project,
+          },
+        );
         const result = await runPlatformCommand(
           platformOptionsOf(command),
           globalOptions.timeout,

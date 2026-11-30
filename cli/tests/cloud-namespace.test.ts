@@ -270,6 +270,42 @@ test("environment writes reject malformed revisions before making requests", asy
   }
 });
 
+test("environment writes validate local input before capability requests", async () => {
+  const fixture = await startEnvironmentFixture();
+  try {
+    for (const action of ["create", "update"] as const) {
+      const actionArgs =
+        action === "create"
+          ? ["--name", "Env", "--host-id", "host-1"]
+          : ["--environment", "env-1", "--expected-revision", "1"];
+      const run = await runCli([
+        "--format",
+        "json",
+        "--quiet",
+        "cloud",
+        "environments",
+        action,
+        ...actionArgs,
+        "--project",
+        "proj-enabled",
+        "--model",
+        "model-1",
+        "--model-selection",
+        "{invalid",
+        "--api-key",
+        "sk_test",
+        "--api-url",
+        fixture.baseUrl,
+      ]);
+      assert.equal(run.exitCode, 2, run.stderr);
+      assert.match(run.stderr, /model-selection/);
+      assert.deepEqual(fixture.requestUrls, [], action);
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("root help groups local testing, Cloud, and CLI commands", async () => {
   const run = await runCli(["--help"]);
   assert.equal(run.exitCode, 0, run.stderr);
