@@ -291,6 +291,31 @@ function readErrorReason(error: unknown): string | undefined {
   return typeof reason === "string" && reason.trim() ? reason : undefined;
 }
 
+function isReplacedViewError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    error.message === "View replaced; list view tools again"
+  );
+}
+
+async function dismissCarriedWidgetWithReplacementRecovery(
+  browser: BrowserSessionContext,
+  runId: string,
+  chatSessionId: string,
+): Promise<void> {
+  try {
+    await browser.dismissCarriedWidget();
+  } catch (error) {
+    if (!isReplacedViewError(error)) throw error;
+    logger.debug(
+      "[sessionSimulation.runner] deferred carried widget cleanup after view replacement",
+      { runId, chatSessionId },
+    );
+  }
+}
+
 // `errorMessage` rides along on failures so the batch loop can persist the
 // first one onto the run record (RunRecord.error) — previously the message
 // only reached server logs and the dialog rendered a bare "Failed".
@@ -1313,7 +1338,11 @@ export async function runSyntheticHostSession(
       // (same per-turn hygiene as the eval runners).
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
-      await browser.dismissCarriedWidget();
+      await dismissCarriedWidgetWithReplacementRecovery(
+        browser,
+        runId,
+        chatSessionId,
+      );
 
       emit?.({
         type: "turn_start",
@@ -1514,7 +1543,13 @@ export async function runSyntheticHostSession(
       // Capture the execution deadline before persistence can consume more time.
       drainedTurnTimedOut = turnDeadline.firedClock() === "turn";
       if (!drainedTurnTimedOut) {
-        if (!enablePersonaAppClicks) await browser.dismissCarriedWidget();
+        if (!enablePersonaAppClicks) {
+          await dismissCarriedWidgetWithReplacementRecovery(
+            browser,
+            runId,
+            chatSessionId,
+          );
+        }
         emit?.({ type: "turn_finish", turnIndex: turn });
       }
       // Track the first turn's modelSource for the per-session persist

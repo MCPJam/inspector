@@ -16,6 +16,10 @@
  * capture-before-teardown ordering is only correct if the CORE owns it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  RunAssistantTurnOptions,
+  RunAssistantTurnResult,
+} from "../../../utils/assistant-turn.js";
 import type { PersonaClientDriver } from "../persona-client-driver.js";
 import type { ModelMessage } from "ai";
 
@@ -130,6 +134,7 @@ vi.mock("convex/browser", async () => {
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
+  type SyntheticHostSessionAdapter,
 } from "../runner.js";
 import { SPONSORED_CAPACITY_MESSAGE } from "../../../../shared/swarm-sponsorship.js";
 import { preparedTargetSkills } from "../../../test/support/skill-delivery.js";
@@ -386,6 +391,105 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     );
     expect(clickPersonaAppControl).toHaveBeenCalledExactlyOnceWith(control);
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
+  });
+
+  it("defers repeated replaced-view cleanup results and discovers the new view", async () => {
+    const replacedView = () => new Error("View replaced; list view tools again");
+    const listViewTools = vi.fn()
+      .mockResolvedValueOnce({ viewId: "view-a", tools: [{ name: "save" }] })
+      .mockResolvedValueOnce({ viewId: "view-a", tools: [{ name: "save" }] })
+      .mockRejectedValueOnce(replacedView())
+      .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "open" }] })
+      .mockRejectedValueOnce(replacedView())
+      .mockRejectedValueOnce(replacedView())
+      .mockResolvedValueOnce({ viewId: "view-c", tools: [{ name: "continue" }] })
+      .mockResolvedValueOnce({ viewId: "view-c", tools: [{ name: "continue" }] });
+    const replayViewAction = vi.fn();
+    const context = {
+      ...buildFakeBrowserContext({ computerUse: true }),
+      viewTools: {
+        widget_tools: { execute: listViewTools },
+        widget_call_tool: { execute: replayViewAction },
+      },
+      dismissCarriedWidget: vi.fn(async () => {
+        callOrder.push("dismissCarriedWidget");
+        await listViewTools();
+      }),
+    };
+    createBrowserSessionContextMock.mockReturnValue(context);
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "first turn", endSession: false })
+      .mockResolvedValueOnce({ message: "second turn", endSession: false })
+      .mockResolvedValueOnce({ message: "third turn", endSession: false });
+    const discoveredViews: string[] = [];
+    let assistantTurn = 0;
+    runAssistantTurnMock.mockImplementation(async (
+      opts: RunAssistantTurnOptions,
+    ): Promise<RunAssistantTurnResult> => {
+      callOrder.push("runAssistantTurn");
+      assistantTurn++;
+      if (assistantTurn > 1) {
+        const widgetTools = opts.tools.widget_tools;
+        if (!widgetTools?.execute) throw new Error("widget_tools is unavailable");
+        const view = await widgetTools.execute({}, {
+          toolCallId: `widget-tools-${assistantTurn}`,
+          messages: opts.messages,
+        });
+        if (!view || typeof view !== "object" || !("viewId" in view)) {
+          throw new Error("widget_tools did not return a view ID");
+        }
+        const viewId = view.viewId;
+        if (typeof viewId !== "string") throw new Error("widget_tools returned an invalid view ID");
+        discoveredViews.push(viewId);
+      }
+      return {
+        messages: [
+          ...opts.messages,
+          { role: "assistant", content: "continued" } satisfies ModelMessage,
+        ],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+      };
+    });
+
+    const result = await runSyntheticHostSession({
+      ...args,
+      maxTurns: 3,
+    } satisfies SyntheticHostSessionAdapter);
+
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.outcome).toBe("succeeded");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(3);
+    expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(6);
+    expect(listViewTools).toHaveBeenCalledTimes(8);
+    expect(discoveredViews).toEqual(["view-b", "view-c"]);
+    expect(replayViewAction).not.toHaveBeenCalled();
+  });
+
+  it("still fails on unrelated carried-view cleanup errors", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    context.dismissCarriedWidget
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("browser bridge failed"));
+    createBrowserSessionContextMock.mockReturnValue(context);
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "first turn", endSession: false })
+      .mockResolvedValueOnce({ message: "second turn", endSession: false });
+
+    const result = await runSyntheticHostSession({
+      ...args,
+      maxTurns: 3,
+    } satisfies SyntheticHostSessionAdapter);
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorMessage: "browser bridge failed",
+    });
+    expect(runAssistantTurnMock).toHaveBeenCalledOnce();
   });
 
   it("refreshes host controls after each persona click without another assistant turn", async () => {
