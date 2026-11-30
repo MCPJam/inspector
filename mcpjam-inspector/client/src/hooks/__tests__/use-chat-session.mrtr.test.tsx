@@ -446,6 +446,20 @@ describe("useChatSession hosted MRTR", () => {
 });
 
 
+it("reports an approval no pending call takes, or one the SDK refuses, as not applied", async () => {
+  mockState.messages = [{
+    id: "a1", role: "assistant",
+    parts: [{ type: "tool-book_flight", toolCallId: "c1", state: "approval-requested", input: {}, approval: { id: "ap-1" } }],
+  }];
+  const { result } = renderHook(() => useChatSession({ selectedServers: ["server-1"] }));
+
+  await expect(result.current.addToolApprovalResponse({ id: "gone", approved: true })).resolves.toBe(false);
+  mockState.addToolApprovalResponse.mockRejectedValueOnce(new Error("not applied"));
+  await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(false);
+  mockState.addToolApprovalResponse.mockResolvedValueOnce(undefined);
+  await expect(result.current.addToolApprovalResponse({ id: "ap-1", approved: true })).resolves.toBe(true);
+});
+
 it("recovers only persistence from a failed receipt, deduplicates chunks and preserves the chat turn", async () => {
   vi.mocked(authFetch).mockResolvedValue(Response.json({ outcome: "saved", chatSessionId: "unused", turnId: "turn", version: 4 }));
   const rendered = renderHook(() => useChatSession({ selectedServers: [], hostedContext: { projectId: "project" } }));
