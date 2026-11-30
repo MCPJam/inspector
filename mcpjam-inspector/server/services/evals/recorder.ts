@@ -8,7 +8,7 @@ import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import { inputAnswersSchema, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, type EvalRunMode, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -33,7 +33,10 @@ import { rerunRefusalError } from "./rerun-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
-import type { IterationStatus as ContractIterationStatus } from "@mcpjam/sdk/contract";
+import type {
+  IterationEffort,
+  IterationStatus as ContractIterationStatus,
+} from "@mcpjam/sdk/contract";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { ConvexError } from "convex/values";
@@ -189,6 +192,8 @@ export type SuiteRunRecorder = {
     convexAuthToken?: string;
     /** Explicit harness lifecycle status; never infer it from the verdict. */
     status: IterationStatus;
+    /** What the person's side took. Pure pass-through to `finalizeEvalIteration`. */
+    effort?: IterationEffort;
     startedAt?: number;
     error?: string;
     errorDetails?: string;
@@ -600,6 +605,7 @@ export const startSuiteRunWithRecorder = async ({
   useCurrentSuiteConfig,
   rerunOfRunId,
   rerunScope,
+  mode,
   environmentOverride,
   githubCheckServerOverride,
   toolSnapshot,
@@ -646,6 +652,8 @@ export const startSuiteRunWithRecorder = async ({
    */
   rerunOfRunId?: string;
   rerunScope?: "failed_cases";
+  /** Stored on the run; absent is live. Sent only when set, like `rerunScope`. */
+  mode?: EvalRunMode;
   environmentOverride?: {
     servers: string[];
     serverBindings?: Array<{
@@ -819,6 +827,7 @@ export const startSuiteRunWithRecorder = async ({
       useCurrentSuiteConfig,
       ...(rerunOfRunId ? { rerunOfRunId } : {}),
       ...(rerunScope ? { rerunScope } : {}),
+      ...(mode ? { mode } : {}),
       ...(environmentOverride ? { environmentOverride } : {}),
       ...(githubCheckServerOverride ? { githubCheckServerOverride } : {}),
       toolSnapshot: sanitizeForConvexTransport(toolSnapshot),
@@ -1102,9 +1111,14 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
-      const inputAnswers = tc.inputAnswers === undefined
-        ? {}
-        : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) };
+      const savedDecisions = {
+        ...(tc.inputAnswers !== undefined && {
+          inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),
+        }),
+        // Validated by the approval driver, so a bad rule fails only its
+        // case's iterations rather than the whole run.
+        ...(tc.toolApprovals !== undefined && { toolApprovals: tc.toolApprovals }),
+      };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1120,7 +1134,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1152,7 +1166,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1174,7 +1188,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
-            ...inputAnswers,
+            ...savedDecisions,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,

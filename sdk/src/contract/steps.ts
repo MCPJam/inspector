@@ -149,6 +149,15 @@ export const recordedToolCallSchema = z
   .strict();
 export type RecordedToolCall = z.infer<typeof recordedToolCallSchema>;
 
+/**
+ * How a run executes its cases, stored on the run. Absent is `live`: prompts
+ * go to the model. `frozen` replays each prompt's recorded tool calls instead,
+ * with no model at all.
+ */
+export const EVAL_RUN_MODES = ["live", "frozen"] as const;
+export const evalRunModeSchema = z.enum(EVAL_RUN_MODES);
+export type EvalRunMode = z.infer<typeof evalRunModeSchema>;
+
 export const promptStepSchema = z
   .object({
     id: z.string(),

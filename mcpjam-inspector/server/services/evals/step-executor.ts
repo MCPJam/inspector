@@ -42,6 +42,7 @@ import type {
 } from "@/shared/eval-trace";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import {
+  isAgentStep,
   isAssertStep,
   isInteractStep,
   isPromptStep,
@@ -67,6 +68,10 @@ import type { PinnedCallEvidence } from "./pinned-turn";
 import { extractTranscriptEvidence } from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
+import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
+import type { AgentStepModel } from "./agent-step/model";
+import type { AgentStepSecrets } from "./agent-step/secrets";
+import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
 export interface UsageSummary {
@@ -153,6 +158,8 @@ export interface StepExecutionState {
   declarationsCaptured?: "complete" | "partial" | "absent";
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
+  /** The decisions channel so far (live); absent where the runner can't see it. */
+  clientDecisionLog?: ClientDecisionLog;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -285,6 +292,9 @@ export interface StepExecutorHandlers {
     stepIndex: number;
     turnOrdinal: number;
   }): Promise<StepEngineOutcome>;
+  /** An `agent` step's model, on the path prompt steps use. Absent ⇒ the
+   *  iteration has no model, and an agent step fails saying so. */
+  onAgentModel?: AgentStepModel;
 }
 
 export interface StepExecutorResult {
@@ -304,11 +314,11 @@ export interface StepExecutorResult {
   setupFailure: boolean;
 }
 
-/** True when the case has any `interact`/widget-`assert` step needing a live widget. */
+/** True when the case has any `interact`/`agent`/widget-`assert` step needing a live widget. */
 export function hasWidgetDrivingStep(steps: TestStep[]): boolean {
   return steps.some(
     (s) =>
-      isInteractStep(s) || (isAssertStep(s) && isWidgetAssertion(s.assertion)),
+      isInteractStep(s) || isAgentStep(s) || (isAssertStep(s) && isWidgetAssertion(s.assertion)),
   );
 }
 
@@ -362,7 +372,7 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  return buildIterationTranscript({
+  const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
@@ -386,6 +396,9 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
+  return state.clientDecisionLog
+    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
+    : transcript;
 }
 
 async function runInteractStep(
@@ -566,9 +579,13 @@ export async function executeSteps(args: {
     | "setActiveAuthoredStepId"
     | "widgetRenderObservations"
     | "drainFollowUps"
+    | keyof AgentStepBrowser
   >;
   handlers: StepExecutorHandlers;
-  /** Records a client decision made by the executor rather than a turn handler. */
+  /** Project secrets an agent step types. Absent ⇒ this run can't read them. */
+  agentSecrets?: AgentStepSecrets;
+  /** Records a span the executor made rather than a turn handler: a client
+   *  decision, or an agent step's action. */
   onClientDecision?: (span: EvalTraceSpan) => void;
   onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
@@ -865,14 +882,43 @@ export async function executeSteps(args: {
       continue;
     }
 
-    if (step.kind === "agent") {
-      // Fail closed rather than skip: an instruction nobody carried out must
-      // never read as a step that passed.
-      const iterationError = "This runner can't carry out agent steps yet.";
+    if (isAgentStep(step)) {
+      emitStatus(stepIndex, "running");
+      const followUp: { failed?: StepExecutorResult } = {};
+      const agent = await runAgentStep({
+        step,
+        turnOrdinal,
+        browser,
+        model: handlers.onAgentModel,
+        secrets: args.agentSecrets,
+        now: () => Date.now() - startedAt,
+        onSpan: (span) => {
+          state.spans.push(span);
+          args.onClientDecision?.(span);
+        },
+        // Follow-up turns run inside the step, so the agent decides their questions and approvals.
+        afterAction: async () =>
+          (followUp.failed = await runFollowUps("agent step", stepIndex, turnOrdinal)) !== undefined,
+        isAborted,
+      });
+      recordToolCalls(state, turnOrdinal, agent.appToolCalls.map(widgetCallToToolCall));
+      applyOutcome(state, { usage: agent.usage }, turnOrdinal);
+      if (followUp.failed) return followUp.failed;
+      if (agent.stopped) return { state, cancelled: true, setupFailure: false };
+      const failure = agent.modelError ?? agent.failure;
+      if (!failure) {
+        emitStatus(stepIndex, "ok");
+        continue;
+      }
       emitStatus(stepIndex, "fail");
-      recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+      recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
       emitSkipped(stepIndex + 1);
-      return { state, iterationError, setupFailure: false };
+      if (agent.modelError) {
+        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false };
+      }
+      // Fail closed: an instruction nobody carried out never reads as passed.
+      state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });
+      break;
     }
 
     if (isAssertStep(step)) {

@@ -925,6 +925,7 @@ export type EvalRunFileKnobs = {
   matchOptions?: RunEvalSuiteInput["matchOptions"];
   idempotencyKey?: string;
   compose?: RunEvalSuiteInput["compose"];
+  mode?: RunEvalSuiteInput["mode"];
   /**
    * Per-run approval of `approximated` imported cases, by AUTHORED case id.
    *
@@ -1280,6 +1281,7 @@ export async function executeEvalRunFromFile(
           : {}),
         ...(knobs.matchOptions ? { matchOptions: knobs.matchOptions } : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
+        ...(knobs.mode ? { mode: knobs.mode } : {}),
         ...(importApprovals ? { importApprovals } : {}),
       },
       {
