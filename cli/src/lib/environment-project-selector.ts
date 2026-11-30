@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolveCloudProjectArgs } from "./cloud-scope.js";
 import { JsonInputContext } from "./json-input.js";
 import { usageError } from "./output.js";
@@ -94,6 +94,13 @@ function inputProject(args: readonly string[]): EnvironmentProjectSelector {
     json === "-"
   ) {
     return { valid: false };
+  }
+  if (file !== undefined) {
+    try {
+      if (!statSync(file).isFile()) return { valid: false };
+    } catch {
+      return { valid: false };
+    }
   }
 
   try {

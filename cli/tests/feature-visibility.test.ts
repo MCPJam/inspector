@@ -1,5 +1,10 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Command } from "commander";
 import { registerCloudCommands } from "../src/commands/cloud.js";
 import { registerReadinessCommands } from "../src/commands/readiness.js";
@@ -10,6 +15,7 @@ import {
 } from "../src/lib/feature-visibility.js";
 import {
   environmentProjectSelectorFromArgv,
+  loadJsonObject,
 } from "../src/lib/environment-project-selector.js";
 
 function buildProgram(): Command {
@@ -210,5 +216,44 @@ describe("commands hidden by the features report", () => {
       ]),
       /^\s+environments\b/m,
     );
+  });
+
+  test("help selection does not consume a streamed --file input", async (t) => {
+    if (process.platform === "win32") {
+      t.skip("named pipes require a POSIX host");
+      return;
+    }
+    const directory = mkdtempSync(path.join(tmpdir(), "mcpjam-project-file-"));
+    const file = path.join(directory, "input");
+    execFileSync("mkfifo", [file]);
+    const writer = spawn(
+      process.execPath,
+      [
+        "-e",
+        "const fs = require('node:fs'); const fd = fs.openSync(process.argv[1], 'w'); fs.writeSync(fd, JSON.stringify({ project: 'proj-enabled' })); fs.closeSync(fd);",
+        file,
+      ],
+      { stdio: "ignore" },
+    );
+    const writerExit = once(writer, "exit");
+
+    try {
+      assert.deepEqual(
+        environmentProjectSelectorFromArgv(
+          ["node", "mcpjam", "cloud", "environments", "create", "--file", file],
+          {},
+        ),
+        { valid: false },
+      );
+      assert.deepEqual(loadJsonObject({ file }), {
+        project: "proj-enabled",
+      });
+      const [exitCode] = await writerExit;
+      assert.equal(exitCode, 0);
+    } finally {
+      if (writer.exitCode === null) writer.kill();
+      await writerExit;
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
