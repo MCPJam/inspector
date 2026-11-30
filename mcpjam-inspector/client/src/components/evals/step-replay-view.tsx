@@ -331,7 +331,7 @@ export function StepReplayView({
       className={cn("flex flex-col gap-2 p-3", className)}
       data-testid="step-replay-view"
     >
-      {verdict ? (
+      {verdict && !inlineInspector ? (
         <StepsVerdictHeader
           verdict={verdict}
           verdictWord={verdictWord}

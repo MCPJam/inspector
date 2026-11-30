@@ -85,12 +85,12 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     expect(within(cards[0]).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Expected",
-      "Actual",
-      "Tool output",
+      "Expected arguments ",
+      "Actual arguments ",
+      "Tool output ",
     ]);
     expect(within(cards[0]).getAllByRole("tab")[0]).toHaveClass("h-8", "flex-none");
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected" }));
+    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected arguments" }));
     expect(within(cards[0]).getByText("Expected arguments · read")).toBeInTheDocument();
     expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
       "data-line-numbers",
@@ -255,10 +255,10 @@ describe("ToolCallsPayloadInspector", () => {
     expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Mismatch");
     expect(within(cards[0]).getByText("Execution succeeded")).toBeInTheDocument();
     expect(within(cards[0]).queryByText("Mismatch")).toBeNull();
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected" }));
+    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected arguments" }));
     expect(within(cards[0]).getByText("Expected arguments · expected-search")).toBeInTheDocument();
     expect(within(cards[1]).queryByText("Failed")).toBeNull();
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected" }));
+    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected arguments" }));
     expect(within(cards[1]).getByText("Expected arguments · expected-repeat")).toBeInTheDocument();
   });
 
@@ -280,7 +280,7 @@ describe("ToolCallsPayloadInspector", () => {
     const cards = screen.getAllByTestId("tool-call-payload-card");
     expect(cards).toHaveLength(2);
     expect(within(cards[1]).getByText("search")).toBeInTheDocument();
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected" }));
+    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected arguments" }));
     expect(within(cards[1]).getByText("Expected arguments · No expectation")).toBeInTheDocument();
     expect(within(cards[1]).getByText("No expectation recorded for this call.")).toBeInTheDocument();
   });

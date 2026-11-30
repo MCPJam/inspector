@@ -573,7 +573,7 @@ describe("TraceViewer", () => {
       />,
     );
     expect(screen.getByTestId("trace-viewer-tools-tab")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Actual" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Actual arguments" })).toBeInTheDocument();
 
     rerender(
       <TraceViewer
@@ -720,8 +720,8 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Actual" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Expected" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Actual arguments" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Expected arguments" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Tool output" })).toBeInTheDocument();
   });
 
@@ -740,7 +740,7 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expected" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Expected arguments" }));
     expect(screen.getByText("Expected call was not recorded.")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
     expect(screen.getByText("No output recorded for this call.")).toBeInTheDocument();
@@ -814,7 +814,7 @@ describe("TraceViewer", () => {
     expect(
       screen.getByTestId("trace-viewer-tools-compare"),
     ).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Actual" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Actual arguments" }));
     expect(screen.getByText("Actual arguments · read_me")).toBeInTheDocument();
     expect(screen.getByTestId("json-editor")).toHaveTextContent("/x");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Tool output" }));
@@ -1746,7 +1746,7 @@ describe("TraceViewer", () => {
     expect(screen.getByTestId("raw-payload-document").textContent).toContain("Hello");
   });
 
-  it("Raw Key inspector uses a full-height tree excerpt without line numbers", () => {
+  it("Raw Key inspector uses a JSON excerpt without line numbers", () => {
     render(<TraceViewer trace={simpleTextTrace} evaluateIterationEvidence />);
 
     fireEvent.click(screen.getByTitle("Raw JSON"));
@@ -1755,8 +1755,7 @@ describe("TraceViewer", () => {
       expect.objectContaining({
         height: "100%",
         viewOnly: true,
-        collapsible: true,
-        defaultExpandDepth: 3,
+        collapsible: false,
         showLineNumbers: false,
       }),
     );

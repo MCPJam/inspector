@@ -1,4 +1,5 @@
 import { JsonEditor } from "@/components/ui/json-editor";
+import { ChevronRight } from "lucide-react";
 import {
   Tabs,
   TabsContent,
@@ -21,7 +22,7 @@ function PayloadEditor({ value }: { value: unknown }) {
   const height = Math.min(Math.max(lines * 18 + 16, 64), 224);
   return (
     <div
-      className="min-w-0 overflow-hidden rounded-md border border-border/40 bg-background/80"
+      className="min-w-0 overflow-hidden rounded-sm bg-background/80"
       style={{ height: `${height}px` }}
     >
       <JsonEditor
@@ -59,7 +60,7 @@ function PayloadPane({
   empty: string;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 rounded-md border border-border/40 p-2">
       <div className="mb-2 text-xs font-medium text-foreground">{title}</div>
       {hasValue ? <PayloadEditor value={value} /> : <NoPayload>{empty}</NoPayload>}
     </div>
@@ -109,20 +110,14 @@ export function ToolCallsPayloadInspector({
       : argumentCheckPassed === false
         ? "Failed"
         : "Unavailable";
-  const argumentBadge =
-    argumentSummary === "Passed"
-      ? "Matched"
-      : argumentSummary === "Failed"
-        ? "Mismatch"
-        : "Unavailable";
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
+    <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-auto">
       <div
-        className="sticky top-0 z-10 flex min-h-8 items-center gap-2 bg-background pb-2"
+        className="sticky top-0 z-10 flex min-h-5 flex-wrap items-center gap-1.5 bg-background"
         data-testid="tool-call-payload-summary"
       >
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+        <span className="min-w-0 truncate text-xs font-medium text-foreground">
           {calls.length === 1
             ? (() => {
                 const call = calls[0]!;
@@ -154,7 +149,7 @@ export function ToolCallsPayloadInspector({
                 : "shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] text-muted-foreground"
           }
         >
-          {argumentBadge}
+          {argumentSummary === "Passed" ? "Matched" : argumentSummary === "Failed" ? "Mismatch" : "Unavailable"}
         </span>
       </div>
       {calls.map((call) => {
@@ -203,13 +198,13 @@ export function ToolCallsPayloadInspector({
                 className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-56 sm:flex-col sm:items-stretch sm:self-start sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
               >
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="expectation">
-                  Expected
+                  Expected arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="request">
-                  Actual
+                  Actual arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="output">
-                  Tool output
+                  Tool output <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="expectation" className="mt-0 min-w-0 flex-1">
@@ -228,8 +223,8 @@ export function ToolCallsPayloadInspector({
                   empty="No request recorded."
                 />
               </TabsContent>
-              <TabsContent value="output" className="mt-0 min-w-0 flex-1">
-                <div className="mb-2 text-sm font-medium text-foreground">
+              <TabsContent value="output" className="mt-0 min-w-0 flex-1 rounded-md border border-border/40 p-2">
+                <div className="mb-2 text-xs font-medium text-foreground">
                   Tool output
                 </div>
                 {call.outputSections.length ? (

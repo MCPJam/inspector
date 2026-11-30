@@ -56,9 +56,8 @@ describe("EvalRawPayloadInspector", () => {
     );
     expect(screen.getByTestId("key-value-editor")).toHaveAttribute(
       "data-collapsible",
-      "true",
+      "false",
     );
-    expect(screen.getByTestId("key-value-editor")).toHaveAttribute("data-expand-depth", "3");
     const keyRail = screen.getByRole("tablist", { name: "Top-level payload keys" });
     expect(keyRail).toHaveClass("gap-[3px]");
     expect(screen.getByRole("tab", { name: "needle" })).toHaveClass("h-8", "flex-none");

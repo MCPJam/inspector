@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { Braces, ListTree, ChevronRight, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   Tabs,
@@ -16,6 +16,7 @@ type Props = Parameters<typeof TraceRawView>[0];
 type Match = { lineNumber: number; start: number; end: number };
 const compactRailTriggerClass =
   "h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full";
+const viewTriggerClass = "h-[33px] flex-none rounded-none border-0 border-b-2 border-transparent px-2.5 text-xs shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent";
 
 function findMatches(source: string, query: string): Match[] {
   if (!query) return [];
@@ -69,14 +70,14 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
     <Tabs
       value={view}
       onValueChange={setView}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
+      className="flex min-h-0 min-w-0 flex-col gap-2"
       data-testid="eval-raw-payload-inspector"
     >
-      <TabsList aria-label="Raw payload views" className="w-fit">
-        <TabsTrigger value="keys">Key inspector</TabsTrigger>
-        <TabsTrigger value="full">Full payload</TabsTrigger>
+      <TabsList aria-label="Raw payload views" className="h-[34px] w-full shrink-0 justify-start rounded-none border-b border-border bg-transparent p-0">
+        <TabsTrigger value="keys" className={viewTriggerClass}><ListTree aria-hidden />Key inspector</TabsTrigger>
+        <TabsTrigger value="full" className={viewTriggerClass}><Braces aria-hidden />Full payload</TabsTrigger>
       </TabsList>
-      <TabsContent value="keys" className="flex min-h-0 min-w-0 flex-1 data-[state=inactive]:hidden">
+      <TabsContent value="keys" className="flex min-h-0 min-w-0 flex-none data-[state=inactive]:hidden">
         {entries.length ? (
           <Tabs
             orientation="vertical"
@@ -94,24 +95,23 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
                   value={`key-${index}`}
                   className={compactRailTriggerClass}
                 >
-                  {key}
+                  {key}<ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
                 </TabsTrigger>
               ))}
             </TabsList>
             {entries.map(([key, value], index) => (
               <TabsContent key={`${key}-${index}`} value={`key-${index}`} className="min-h-0 min-w-0 flex-1 data-[state=inactive]:hidden">
-                <section className="flex h-full min-h-0 min-w-0 flex-col rounded-md border border-border/40 bg-background/50">
-                  <header className="flex items-center justify-between gap-3 border-b border-border/40 px-3 py-2">
-                    <h3 className="min-w-0 truncate text-sm font-medium text-foreground">{key}</h3>
-                    <CopyValueButton value={jsonText(value)} subject={`value for ${key}`} />
+                <section className="flex min-w-0 flex-col rounded-md border border-border/40 p-2">
+                  <header className="mb-2 flex items-center justify-between gap-3">
+                    <h3 className="min-w-0 truncate text-xs font-medium text-foreground">{key}</h3>
+                    <CopyValueButton value={jsonText(value)} subject={`value for ${key}`} label="Copy JSON" />
                   </header>
-                  <div className="min-h-0 min-w-0 flex-1">
+                  <div className="min-w-0" style={{ height: Math.min(Math.max(jsonText(value).split("\n").length * 18 + 16, 64), 270) }}>
                     <JsonEditor
                       value={value}
                       viewOnly
                       showLineNumbers={false}
-                      collapsible
-                      defaultExpandDepth={3}
+                      collapsible={false}
                       height="100%"
                     />
                   </div>
@@ -125,7 +125,7 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
           </div>
         )}
       </TabsContent>
-      <TabsContent value="full" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 data-[state=inactive]:hidden">
+      <TabsContent value="full" className="flex min-h-0 min-w-0 flex-none flex-col gap-2 data-[state=inactive]:hidden">
         <FullPayloadPane source={source} hasPayload={hasPayload} />
       </TabsContent>
     </Tabs>
@@ -227,13 +227,13 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
         <span className="min-w-14 text-center text-xs text-muted-foreground" aria-live="polite">
           {matches.length ? `${activeIndex + 1} of ${matches.length}` : query.trim() ? "0 matches" : ""}
         </span>
-        <Button variant="outline" size="sm" className="h-9 w-9 p-0" disabled={!matches.length} onClick={() => move(-1)} aria-label="Previous match" title="Previous match">
+        <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={!matches.length} onClick={() => move(-1)} aria-label="Previous match" title="Previous match">
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
         </Button>
-        <Button variant="outline" size="sm" className="h-9 w-9 p-0" disabled={!matches.length} onClick={() => move(1)} aria-label="Next match" title="Next match">
+        <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={!matches.length} onClick={() => move(1)} aria-label="Next match" title="Next match">
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </Button>
-        {hasPayload ? <CopyValueButton value={source} subject="full payload" /> : null}
+        {hasPayload ? <CopyValueButton value={source} subject="full payload" label="Copy JSON" /> : null}
       </div>
       {hasPayload ? (
         <div
@@ -241,7 +241,7 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
           role="region"
           aria-label="Full JSON payload"
           tabIndex={0}
-          className="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-border/40 bg-background/50 p-3 font-mono text-xs leading-5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-[270px] min-h-0 min-w-0 flex-none overflow-auto rounded-md bg-background/80 p-2 font-mono text-xs leading-[18px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="raw-payload-document"
         >
           {lines.map((line, index) => (

@@ -128,7 +128,7 @@ export function StepAssertionEvidence({ step, evidence, result }: {
 
   return (
     <div className="space-y-1 text-xs">
-      {toolCalledWith && result?.reason ? <p className="line-clamp-1 text-muted-foreground">{result.reason}</p> : null}
+      {toolCalledWith && result ? <p className="text-muted-foreground" title={result.reason}>The tool-call assertion {result.status === "ok" ? "passed" : result.status === "fail" ? "failed" : "has no recorded outcome"}.</p> : null}
       <dl className="divide-y divide-border/30">
         <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 py-1">
           <dt className="text-muted-foreground">Expected</dt>

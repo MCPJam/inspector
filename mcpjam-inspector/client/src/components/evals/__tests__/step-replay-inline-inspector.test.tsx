@@ -137,7 +137,7 @@ describe("StepReplayView inline inspector", () => {
     expect(within(panel).getByText("Observed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-delayed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-ready")).toBeInTheDocument();
-    expect(within(panel).getByText("The message argument differed from the run's expectation.")).toBeInTheDocument();
+    expect(within(panel).getByTitle("The message argument differed from the run's expectation.")).toHaveTextContent("The tool-call assertion failed.");
   });
 
   it("shows unavailable outcome and missing evidence without treating it as a pass", () => {
