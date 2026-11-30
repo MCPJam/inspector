@@ -40,6 +40,45 @@ export function currentRequestId(): RpcId | undefined {
   return currentRequest.getStore()?.requestId;
 }
 
+function isRpcId(value: unknown): value is RpcId {
+  return typeof value === "number" || typeof value === "string";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Settles a request with its reply, refusing one with neither a result nor an error. */
+function settleReply(
+  entry: Pending,
+  id: RpcId,
+  reply: Record<string, unknown>
+): void {
+  const { error } = reply;
+  if (isRecord(error)) {
+    entry.reject(
+      new DriverError(
+        (typeof error.code === "number"
+          ? error.code
+          : DriverErrorCode.CallbackFailed) as DriverErrorCode,
+        typeof error.message === "string"
+          ? error.message
+          : "The peer answered with an error.",
+        isRecord(error.data) ? error.data : undefined
+      )
+    );
+  } else if (error === undefined && "result" in reply) {
+    entry.resolve(reply.result);
+  } else {
+    entry.reject(
+      new DriverError(
+        DriverErrorCode.InvalidRequest,
+        `The reply to request ${String(id)} had neither a result nor an error.`
+      )
+    );
+  }
+}
+
 export class RpcConnection {
   private nextId = 1;
   private readonly pending = new Map<RpcId, Pending>();
@@ -124,23 +163,29 @@ export class RpcConnection {
 
   private receive(line: string): void {
     if (line.trim() === "") return;
-    let message: Record<string, unknown>;
+    let decoded: unknown;
     try {
-      message = JSON.parse(line) as Record<string, unknown>;
+      decoded = JSON.parse(line);
     } catch {
-      this.send({
-        jsonrpc: "2.0",
-        id: null,
-        error: {
-          code: DriverErrorCode.InvalidRequest,
-          message: "Invalid JSON.",
-        },
-      });
+      this.sendError(null, DriverErrorCode.ParseError, "Invalid JSON.");
       return;
     }
-    const id = message.id as RpcId | undefined;
-    if (typeof message.method === "string") {
-      void this.dispatch(message.method, message.params, id);
+    const rawId = isRecord(decoded) ? decoded.id : undefined;
+    if (
+      !isRecord(decoded) ||
+      decoded.jsonrpc !== "2.0" ||
+      (rawId !== undefined && !isRpcId(rawId))
+    ) {
+      this.sendError(
+        isRpcId(rawId) ? rawId : null,
+        DriverErrorCode.InvalidRequest,
+        "Not a JSON-RPC 2.0 message."
+      );
+      return;
+    }
+    const id = isRpcId(rawId) ? rawId : undefined;
+    if (typeof decoded.method === "string") {
+      void this.dispatch(decoded.method, decoded.params, id);
       return;
     }
     if (id === undefined) return;
@@ -148,22 +193,15 @@ export class RpcConnection {
     if (!entry) return;
     this.pending.delete(id);
     if (entry.timer) clearTimeout(entry.timer);
-    if (message.error !== undefined) {
-      const error = message.error as {
-        code?: number;
-        message?: string;
-        data?: Record<string, unknown>;
-      };
-      entry.reject(
-        new DriverError(
-          (error.code ?? DriverErrorCode.CallbackFailed) as DriverErrorCode,
-          error.message ?? "The peer answered with an error.",
-          error.data
-        )
-      );
-    } else {
-      entry.resolve(message.result);
-    }
+    settleReply(entry, id, decoded);
+  }
+
+  private sendError(
+    id: RpcId | null,
+    code: DriverErrorCode,
+    message: string
+  ): void {
+    this.send({ jsonrpc: "2.0", id, error: { code, message } });
   }
 
   private async dispatch(

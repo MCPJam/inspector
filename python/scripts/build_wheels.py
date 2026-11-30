@@ -123,7 +123,7 @@ def checksums(version: str, keyring: Path | None, workdir: Path) -> dict[str, st
     signed.write_bytes(fetch(f"https://nodejs.org/dist/v{version}/SHASUMS256.txt.asc"))
     if keyring is None:
         print("warning: --skip-signature, so the checksum list's signature isn't checked", file=sys.stderr)
-        return parse_sums(signed.read_text())
+        return parse_sums(signed.read_text(encoding="utf-8"))
     return parse_sums(verified_text(signed, keyring))
 
 
@@ -145,6 +145,11 @@ def node_binary(version: str, node_platform: str, sums: dict[str, str]) -> tuple
         return binary.read(), license_file.read()
 
 
+def write_notices(bundle: Path, packages: list[Package], version: str, node_license: str) -> None:
+    """Writes ``THIRD_PARTY_NOTICES`` as UTF-8: license texts aren't all ASCII."""
+    (bundle / "THIRD_PARTY_NOTICES").write_text(notices(packages, version, node_license), encoding="utf-8")
+
+
 def stage(platform: str, version: str, sums: dict[str, str], packages: list[Package]) -> None:
     shutil.rmtree(BUNDLE, ignore_errors=True)
     node_dir = BUNDLE / "node"
@@ -154,11 +159,11 @@ def stage(platform: str, version: str, sums: dict[str, str], packages: list[Pack
     target.write_bytes(binary)
     target.chmod(0o755)
     (node_dir / "LICENSE").write_bytes(license_text)
-    (BUNDLE / "THIRD_PARTY_NOTICES").write_text(notices(packages, version, license_text.decode()))
+    write_notices(BUNDLE, packages, version, license_text.decode())
     shutil.copy2(DRIVER, BUNDLE / "driver.mjs")
-    (BUNDLE / "NODE_VERSION").write_text(version + "\n")
-    engine = json.loads((REPO / "sdk" / "package.json").read_text())["version"]
-    (BUNDLE / "ENGINE_VERSION").write_text(engine + "\n")
+    (BUNDLE / "NODE_VERSION").write_text(version + "\n", encoding="utf-8")
+    engine = json.loads((REPO / "sdk" / "package.json").read_text(encoding="utf-8"))["version"]
+    (BUNDLE / "ENGINE_VERSION").write_text(engine + "\n", encoding="utf-8")
 
 
 def build(platform: str, out: Path) -> Path:
@@ -194,7 +199,7 @@ def main() -> None:
             "These packages bundled into driver.mjs have a license outside third_party.ALLOWED_LICENSES:\n  "
             + "\n  ".join(problems)
         )
-    version = (PYTHON / ".node-version").read_text().strip().lstrip("v")
+    version = (PYTHON / ".node-version").read_text(encoding="utf-8").strip().lstrip("v")
     args.out.mkdir(parents=True, exist_ok=True)
     work = args.out / ".node-download"
     work.mkdir(exist_ok=True)
@@ -212,7 +217,7 @@ def main() -> None:
     package_version = wheels[0].name.split("-")[1]
     args.sbom.parent.mkdir(parents=True, exist_ok=True)
     document = sbom(package_version, version, packages, python_dependencies(PYTHON / "uv.lock"))
-    args.sbom.write_text(json.dumps(document, indent=2) + "\n")
+    args.sbom.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     print(f"SBOM: {args.sbom} ({len(document['components'])} components)")
 
 
