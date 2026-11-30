@@ -95,6 +95,8 @@ export function useCaseRecording({
         recordCapable: true,
         // The case is proposed from the session, so its clicks must be saved there.
         savePersonSteps: true,
+        // A click that picks a check is a check, not a step of the journey.
+        claimsStep: (event) => live.current.picking && (event.step as ScriptedStep).kind === "click",
         onRecorderStep: (event) => {
           const step = event.step as ScriptedStep;
           if (!live.current.picking || step.kind !== "click") return;

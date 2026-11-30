@@ -195,6 +195,18 @@ describe("combineRecorders", () => {
     expect(combined).toMatchObject({ recordCapable: true, savePersonSteps: true });
   });
 
+  it("keeps a step the caller claims, such as a click picked as a check, from the Playground's recorder", () => {
+    const own = { onRecorderStep: vi.fn() };
+    const outer = { onRecorderStep: vi.fn(), claimsStep: (event: RecorderStepEvent) => event.promptIndex === 1 };
+    const combined = combineRecorders(outer, own)!;
+    const picked = { toolCallId: "call-1", toolName: "search_flights", promptIndex: 1, step: { kind: "click" } };
+    const clicked = { ...picked, promptIndex: 0 };
+    combined.onRecorderStep?.(picked);
+    combined.onRecorderStep?.(clicked);
+    expect(own.onRecorderStep).toHaveBeenCalledExactlyOnceWith(clicked);
+    expect(outer.onRecorderStep).toHaveBeenCalledTimes(2);
+  });
+
   it("returns whichever recorder there is when there is one", () => {
     const own = { recordCapable: true };
     expect(combineRecorders(undefined, own)).toBe(own);
