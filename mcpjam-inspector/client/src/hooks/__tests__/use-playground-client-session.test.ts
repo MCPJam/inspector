@@ -159,16 +159,22 @@ describe("Playground decision recording", () => {
       respondToElicitation: vi.fn(async () => true), decisionRecorder: { add, flush: vi.fn(async () => undefined) },
       pendingElicitations: [{
         kind: "request", mode: "form", rendezvousId: "q1", serverId: "srv", message: "Sign in", expiresAt: 99_999,
-        requestedSchema: { type: "object", properties: { user: { type: "string" }, password: { type: "string" }, note: { type: "string" } } },
+        requestedSchema: { type: "object", properties: {
+          user: { type: "string" }, password: { type: "string" }, note: { type: "string" },
+          secret_code: { type: "number" }, seats: { type: "number" }, token: { type: "boolean" },
+        } },
       }],
     });
     await adapter.decide(playgroundSelection("chat"), "question", "q1", (request) => ({
       kind: "answer", request, action: "accept",
-      content: { user: "ada", password: "hunter2", note: "sk-live-0123456789abcdefghijklmnop" },
+      content: { user: "ada", password: "hunter2", note: "sk-live-0123456789abcdefghijklmnop", secret_code: 123456, seats: 2, token: true },
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(add.mock.calls[0]![2].reply).toEqual({
-      content: { user: "ada", password: "{{secret:?}}", note: "{{secret:?}}" },
+      content: {
+        user: "ada", password: "{{secret:?}}", note: "{{secret:?}}",
+        secret_code: "{{secret:?}}", seats: 2, token: "{{secret:?}}",
+      },
     });
   });
 });
