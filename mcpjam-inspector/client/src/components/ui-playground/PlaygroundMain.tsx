@@ -146,7 +146,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
-import { useDecisionRecording } from "@/hooks/use-decision-recording";
+import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -2468,6 +2468,8 @@ export function PlaygroundMain({
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
   const decisionRecording = useDecisionRecording(isConvexAuthenticated);
+  // An eval preview brings its own recorder; a study's tester doesn't own the chat.
+  const appStepRecording = useAppStepRecording(isConvexAuthenticated && !recorder && !tester);
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
@@ -2475,8 +2477,9 @@ export function PlaygroundMain({
       sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
       profile: previewedHost?.config, messages, status, pendingElicitations,
       respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
+      appStepRecorder: appStepRecording,
     });
-  }, [addToolApprovalResponse, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
     playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
@@ -7254,7 +7257,7 @@ export function PlaygroundMain({
                     }
                     showSenderAvatars={showSenderAvatars}
                     resolveSenderAvatar={resolveSenderAvatar}
-                    recorder={recorderWithResolver}
+                    recorder={recorderWithResolver ?? (appStepRecording && playgroundSession.appRecorder)}
                   />
                   {/* Invoking indicator while tool execution is in progress */}
                   {isExecuting && executingToolName && (

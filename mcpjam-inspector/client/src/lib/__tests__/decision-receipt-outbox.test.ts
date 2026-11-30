@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
-import { createDecisionReceiptOutbox } from "../decision-receipt-outbox";
+import { createDecisionReceiptOutbox, createTurnOutbox } from "../decision-receipt-outbox";
 
 const receipt = (order: number): ClientActionReceipt => ({
   id: `12345678-1234-4234-a234-00000000000${order}`, order, actor: "person", surface: "client",
@@ -51,6 +51,17 @@ describe("decision receipt outbox", () => {
     await outbox.flush();
     expect(onDropped.mock.calls.map(([reason]) => reason)).toEqual([
       "Invalid client action sequence", "the turn was not saved",
+    ]);
+    expect(outbox.pending("chat")).toBe(0);
+  });
+
+  it("splits a turn's items across writes at the per-write cap", async () => {
+    const write = vi.fn(async (_chat: string, _prompt: number, items: number[]) => ({ steps: items.length }));
+    const outbox = createTurnOutbox<number>({ write, maxPerWrite: 120 });
+    for (let step = 0; step < 250; step++) outbox.add("chat", 3, step);
+    await outbox.flush();
+    expect(write.mock.calls.map(([, promptIndex, items]) => [promptIndex, items.length, items[0]])).toEqual([
+      [3, 120, 0], [3, 120, 120], [3, 10, 240],
     ]);
     expect(outbox.pending("chat")).toBe(0);
   });

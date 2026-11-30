@@ -3,9 +3,11 @@
 // (`Function.toString()`) and run in the browser guest, never in Node.
 /**
  * Tier 2 recorder — guest-injected click/type recorder for "Widget interaction
- * checks". The widget renders in a cross-origin sandboxed iframe, so the host
- * can't read the guest DOM; instead the sandbox proxy injects this shim INTO the
- * guest (when `recordMode` is on). The shim captures clicks/typing, builds an
+ * checks", and for every Playground app while `eval-recorded-cases` is on (so
+ * a chat can be saved as a test case with its clicks). The widget renders in a
+ * cross-origin sandboxed iframe, so the host can't read the guest DOM; instead
+ * the sandbox proxy injects this shim INTO the guest (when `recordMode` is
+ * on). The shim captures clicks/typing, builds an
  * `ElementLocator` bundle, and posts `recorder:step` out to the proxy, which
  * relays it to the host.
  *
@@ -16,6 +18,10 @@
  * the tested code never drift. The functions MUST stay self-contained (no
  * module-scope refs; only each other + DOM globals) for serialization to work.
  */
+import {
+  SECRET_SHAPE_RULES,
+  type SecretShapeRules,
+} from "@/shared/log-scrubber";
 import type {
   ElementLocator,
   ScriptedStep,
@@ -158,21 +164,56 @@ export function generateLocator(el: Element): ElementLocator {
   return loc;
 }
 
-/** Map a DOM event to a scripted step, or null if it's not a recordable action. */
-export function eventToStep(event: Event): ScriptedStep | null {
+/**
+ * Map a DOM event to a scripted step, or null if it's not a recordable action.
+ *
+ * Typing becomes `{{secret:?}}` when the field is a password, or its name, id,
+ * autocomplete, label or placeholder reads as a secret, or the value is shaped
+ * like one, by the log scrubber's rules (`secrets`). The check runs here, in
+ * the app's iframe, so the value itself is never posted out.
+ */
+export function eventToStep(
+  event: Event,
+  secrets?: SecretShapeRules
+): ScriptedStep | null {
   const target = event.target as Element | null;
   if (!target || target.nodeType !== 1) return null;
   if (event.type === "click") {
     return { kind: "click", target: generateLocator(target) };
   }
-  if (event.type === "change") {
-    const t = target as HTMLInputElement | HTMLTextAreaElement;
-    const tag = target.tagName.toLowerCase();
-    if (tag === "input" || tag === "textarea") {
-      return { kind: "type", target: generateLocator(target), text: t.value };
-    }
-  }
-  return null;
+  if (event.type !== "change") return null;
+  const tag = target.tagName.toLowerCase();
+  const inputType = (target.getAttribute("type") || "text").toLowerCase();
+  // Only fields a person types into: a checkbox's change is its click.
+  const untyped = [
+    "checkbox", "radio", "button", "submit", "reset",
+    "file", "image", "range", "color", "hidden",
+  ].includes(inputType);
+  if (tag !== "textarea" && (tag !== "input" || untyped)) return null;
+  const value = (target as HTMLInputElement | HTMLTextAreaElement).value;
+  const secretKey = (attr: string): boolean => {
+    const key = (target.getAttribute(attr) || "")
+      .toLowerCase()
+      .replace(/[-_\s]/g, "");
+    return (
+      !!key &&
+      !!secrets &&
+      !secrets.allowedKeys.includes(key) &&
+      (secrets.keySuffixes.some((word) => key.endsWith(word)) ||
+        secrets.keySubstrings.some((word) => key.includes(word)))
+    );
+  };
+  const secret =
+    inputType === "password" ||
+    ["name", "id", "autocomplete", "aria-label", "placeholder"].some(secretKey) ||
+    (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+      new RegExp(source, flags).test(value)
+    );
+  return {
+    kind: "type",
+    target: generateLocator(target),
+    text: secret ? "{{secret:?}}" : value,
+  };
 }
 
 /**
@@ -445,7 +486,7 @@ export async function runReplayStep(
  * as a string factory referencing the two functions by name (they're serialized
  * alongside).
  */
-function recorderBootstrap(): void {
+function recorderBootstrap(secrets?: SecretShapeRules): void {
   // These names are resolved from the serialized IIFE scope (see RECORDER_SHIM_JS).
   const toStep = eventToStep;
   const replayStep = runReplayStep;
@@ -466,7 +507,7 @@ function recorderBootstrap(): void {
     }
   };
   const handler = (event: Event) => {
-    const step = toStep(event);
+    const step = toStep(event, secrets);
     if (step) {
       debug("step", {
         type: event.type,
@@ -549,6 +590,7 @@ export const RECORDER_SHIM_JS: string = [
   resolveLocator.toString(),
   runReplayStep.toString(),
   recorderBootstrap.toString(),
-  "recorderBootstrap();",
+  // The scrubber's rules travel as data: the guest can't import them.
+  `recorderBootstrap(${JSON.stringify(SECRET_SHAPE_RULES)});`,
   "})();",
 ].join("\n");
