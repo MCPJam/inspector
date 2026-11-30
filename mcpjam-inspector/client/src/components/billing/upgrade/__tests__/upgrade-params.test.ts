@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildUpgradeSearch, readUpgradeParams } from "../upgrade-params";
+import {
+  buildUpgradeHref,
+  buildUpgradeSearch,
+  readReturnTo,
+  readUpgradeParams,
+} from "../upgrade-params";
 
 describe("readUpgradeParams", () => {
   it("reads plan, interval, source and the Stripe return flag", () => {
@@ -40,5 +45,31 @@ describe("readUpgradeParams", () => {
       source: "plans",
       returned: false,
     });
+  });
+});
+
+describe("buildUpgradeHref", () => {
+  it("links to /upgrade with the org and an in-app return path", () => {
+    expect(
+      buildUpgradeHref({
+        tier: "team",
+        interval: "monthly",
+        source: "evals",
+        organizationId: "org 1",
+        returnTo: "/evals?upgrade=return",
+      }),
+    ).toBe(
+      "/upgrade?plan=team&interval=monthly&source=evals&org=org+1&return=%2Fevals%3Fupgrade%3Dreturn",
+    );
+  });
+
+  it("drops a return path that points off the app", () => {
+    expect(
+      readReturnTo(new URLSearchParams("return=//evil.example")),
+    ).toBeNull();
+    expect(
+      readReturnTo(new URLSearchParams("return=https://evil.example")),
+    ).toBeNull();
+    expect(readReturnTo(new URLSearchParams("return=/evals"))).toBe("/evals");
   });
 });

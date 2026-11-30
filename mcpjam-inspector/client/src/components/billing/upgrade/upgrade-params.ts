@@ -36,3 +36,37 @@ export function buildUpgradeSearch(
   if (params.returned) search.set("done", "1");
   return `?${search.toString()}`;
 }
+
+/** Where "Go back" lands after paying: an in-app path, never another origin. */
+export function readReturnTo(search: URLSearchParams): string | null {
+  const value = search.get("return");
+  return value && value.startsWith("/") && !value.startsWith("//")
+    ? value
+    : null;
+}
+
+/** Keeps the org and return path when /upgrade rewrites its own query. */
+export function carryUpgradeContext(
+  from: URLSearchParams,
+  to: URLSearchParams,
+): URLSearchParams {
+  const org = from.get("org");
+  const returnTo = readReturnTo(from);
+  if (org) to.set("org", org);
+  if (returnTo) to.set("return", returnTo);
+  return to;
+}
+
+/** The one link every "Upgrade to X" entry point opens. */
+export function buildUpgradeHref(args: {
+  tier: UpgradeTier;
+  interval: BillingInterval;
+  source: string;
+  organizationId?: string | null;
+  returnTo?: string | null;
+}): string {
+  const search = new URLSearchParams(buildUpgradeSearch(args));
+  if (args.organizationId) search.set("org", args.organizationId);
+  if (args.returnTo) search.set("return", args.returnTo);
+  return `/upgrade?${search.toString()}`;
+}

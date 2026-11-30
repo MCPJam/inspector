@@ -11,7 +11,11 @@ import {
   type CheckoutSessionState,
 } from "./checkout-elements";
 import { buildStripeAppearance } from "./stripe-appearance";
-import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
+import {
+  buildUpgradeSearch,
+  carryUpgradeContext,
+  type UpgradeTier,
+} from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
 
 const createCheckout = makeFunctionReference<
@@ -66,12 +70,14 @@ export function NewSubscriptionCheckout(props: {
       let cancelled = false;
       const { organizationId, tier, interval, source, onTotals } =
         latest.current;
-      const returnUrl = `${window.location.origin}/upgrade${buildUpgradeSearch({
-        tier,
-        interval,
-        source,
-        returned: true,
-      })}&org=${encodeURIComponent(organizationId)}`;
+      const back = carryUpgradeContext(
+        new URLSearchParams(window.location.search),
+        new URLSearchParams(
+          buildUpgradeSearch({ tier, interval, source, returned: true }),
+        ),
+      );
+      back.set("org", organizationId);
+      const returnUrl = `${window.location.origin}/upgrade?${back.toString()}`;
       void (async () => {
         try {
           const session = await create({

@@ -113,7 +113,7 @@ describe("shared settings access", () => {
         screen.getByRole("button", { name: "Role-restricted save" }),
       ).toBeDisabled();
       expect(
-        screen.queryByRole("link", { name: "Review Team upgrade" }),
+        screen.queryByRole("link", { name: "Upgrade to Team" }),
       ).not.toBeInTheDocument();
     },
   );
@@ -136,7 +136,7 @@ describe("shared settings access", () => {
       screen.getByText("Upgrade to Team to edit a teammate’s eval suite."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Next: review plans and pricing"),
+      screen.getByText("Next: see what Team includes and pay"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -144,8 +144,13 @@ describe("shared settings access", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Review Team upgrade" }),
-    ).toHaveAttribute("href", "/organizations/org/plans");
+      screen.getByRole("link", { name: "Upgrade to Team" }),
+    ).toHaveAttribute(
+      "href",
+      expect.stringMatching(
+        /^\/upgrade\?plan=team&interval=annual&source=shared_settings&org=org&return=/,
+      ),
+    );
     expect(
       screen.getByRole("button", { name: "Save settings" }),
     ).toBeDisabled();
@@ -169,7 +174,7 @@ describe("shared settings access", () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole("link")).not.toBeInTheDocument();
       expect(
-        screen.queryByText("Next: review plans and pricing"),
+        screen.queryByText("Next: see what Team includes and pay"),
       ).not.toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Save settings" }),
@@ -253,7 +258,7 @@ describe("shared settings access", () => {
       ).not.toBeInTheDocument();
     },
   );
-  it("encodes the organization in the existing plans destination", () => {
+  it("encodes the organization in the upgrade link", () => {
     state.organizationId = "org/with spaces";
     render(
       <SharedSettingsGate
@@ -265,8 +270,11 @@ describe("shared settings access", () => {
       </SharedSettingsGate>,
     );
     expect(
-      screen.getByRole("link", { name: "Review Team upgrade" }),
-    ).toHaveAttribute("href", "/organizations/org%2Fwith%20spaces/plans");
+      screen.getByRole("link", { name: "Upgrade to Team" }),
+    ).toHaveAttribute(
+      "href",
+      expect.stringContaining("&org=org%2Fwith+spaces&"),
+    );
   });
   it("does not show an upsell while access is unresolved", () => {
     expect(sharedSettingsAccess(undefined, "owner", undefined)).toBe("loading");

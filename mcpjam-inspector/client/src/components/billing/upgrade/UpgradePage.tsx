@@ -20,7 +20,12 @@ import {
 } from "./NewSubscriptionCheckout";
 import { PaidPlanChange } from "./PaidPlanChange";
 import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
-import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
+import {
+  buildUpgradeSearch,
+  carryUpgradeContext,
+  readReturnTo,
+  readUpgradeParams,
+} from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
 
@@ -91,8 +96,7 @@ export function UpgradePage() {
       const nextSearch = new URLSearchParams(
         buildUpgradeSearch({ tier, interval: next, source }),
       );
-      if (search.get("org")) nextSearch.set("org", search.get("org") ?? "");
-      setSearch(nextSearch, { replace: true });
+      setSearch(carryUpgradeContext(search, nextSearch), { replace: true });
     },
     [interval, search, setSearch, source, tier, track],
   );
@@ -101,16 +105,16 @@ export function UpgradePage() {
     const nextSearch = new URLSearchParams(
       buildUpgradeSearch({ tier, interval, source, returned: true }),
     );
-    if (search.get("org")) nextSearch.set("org", search.get("org") ?? "");
-    setSearch(nextSearch, { replace: true });
+    setSearch(carryUpgradeContext(search, nextSearch), { replace: true });
   }, [interval, search, setSearch, source, tier]);
 
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
   const dueToday =
     totals?.total ?? (price != null ? formatCents(price, currency) : "");
+  const returnTo = readReturnTo(search) ?? "/";
   const backToApp = (
-    <Button variant="outline" onClick={() => navigate("/")}>
+    <Button variant="outline" onClick={() => navigate(returnTo)}>
       Back to MCPJam
     </Button>
   );
@@ -176,7 +180,7 @@ export function UpgradePage() {
         body="Your new plan is active and its features are ready to use."
         action={
           <>
-            <Button onClick={() => navigate("/")}>Go to MCPJam</Button>
+            <Button onClick={() => navigate(returnTo)}>Go to MCPJam</Button>
             <TrackImpression
               onShow={() => {
                 completedRef.current = true;

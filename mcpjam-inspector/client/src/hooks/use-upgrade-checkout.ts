@@ -5,20 +5,15 @@ import {
   useOrganizationBilling,
   type BillingInterval,
 } from "@/hooks/useOrganizationBilling";
-import {
-  formatPlanName,
-  getAnnualDiscountPercent,
-} from "@/lib/billing-entitlements";
+import { getAnnualDiscountPercent } from "@/lib/billing-entitlements";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 /** Which wall the user was standing at. Drives the return confirmation copy. */
-export type UpgradeOrigin =
-  | "evals"
-  | "credits"
-  | "native_harness"
-  | "sidebar";
+export type UpgradeOrigin = "evals" | "credits" | "native_harness" | "sidebar";
 
 /**
  * Marks a hosted-checkout return so the confirmation lands on the surface the
@@ -163,14 +158,6 @@ export function clearUpgradeReturnToken(userId: string): void {
   }
 }
 
-/**
- * The desktop shell cancels in-app navigation to an external origin and hands
- * the URL to the system browser, so checkout can never complete in place.
- */
-function isDesktopApp(): boolean {
-  return typeof window !== "undefined" && window.isElectron === true;
-}
-
 function formatMoney(cents: number, currency: string): string {
   return new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -210,7 +197,7 @@ interface UseUpgradeCheckoutParams {
 
 /**
  * Every `start()` path reports the same two facts: whether the browser is on
- * its way to Stripe, and whether the caller should close its dialog.
+ * its way to /upgrade, and whether the caller should close its dialog.
  */
 export interface UpgradeStartResult {
   redirected: boolean;
@@ -230,9 +217,9 @@ export function resolveUpgradeInterval(
 }
 
 /**
- * Shared upgrade path for the free-plan limit walls. Starts hosted checkout
- * directly instead of routing through the billing page, and returns the user
- * to the surface they were blocked on.
+ * Shared upgrade path for the free-plan limit walls. Opens /upgrade on the
+ * chosen plan and interval, and its "Go to MCPJam" returns the user to the
+ * surface they were blocked on.
  */
 export function useUpgradeCheckout({
   organizationId,
@@ -242,7 +229,6 @@ export function useUpgradeCheckout({
   const {
     billingStatus,
     planCatalog,
-    startPlanChange,
     isStartingPlanChange,
     isLoadingBilling,
     isLoadingPlanCatalog,
@@ -366,105 +352,39 @@ export function useUpgradeCheckout({
       return { redirected: false, shouldDismiss: false };
     }
 
-    const url = new URL(window.location.href);
-    url.searchParams.set(UPGRADE_RETURN_PARAM, "return");
-    url.searchParams.set(UPGRADE_RETURN_ORG_PARAM, organizationId);
-    url.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
+    const back = new URL(window.location.href);
+    back.searchParams.set(UPGRADE_RETURN_PARAM, "return");
+    back.searchParams.set(UPGRADE_RETURN_ORG_PARAM, organizationId);
+    back.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
 
-    try {
-      // Start the real checkout work before emitting analytics. We never await
-      // analytics, and track() is failure-isolated.
-      const resultPromise = startPlanChange(
-        url.toString(),
-        targetPlan,
-        checkoutInterval,
-        {
-          confirmPaidPlanChange: false,
-        },
-      );
-      track("plan_limit_upgrade_clicked", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        billing_interval: checkoutInterval,
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-        can_manage_billing: canManageBilling,
-        annual_supported: annualSupported,
-        monthly_supported: monthlySupported,
-      });
-      const result = await resultPromise;
-      // The user is about to change plan, or has: a swarm wave that ran out
-      // before this and runs out again after it is news, not a repeat (a
-      // create-flow Retry reuses its wave). A change that only takes effect at
-      // renewal lifts nothing yet, and it is this organization's waves only.
-      if (result.kind !== "scheduled") {
-        useMCPJamLimitDialogStore
-          .getState()
-          .forgetNotifiedWaves(organizationId);
-      }
-      if (result.kind === "checkout" || result.kind === "portal") {
-        const nextUrl =
-          result.kind === "checkout" ? result.checkoutUrl : result.portalUrl;
-        if (isDesktopApp()) {
-          // Return-in-place is impossible here: the shell opens Stripe in the
-          // system browser, so the return URL lands in a different session.
-          // Say where checkout went and release the dialog, rather than
-          // leaving it open behind a page that will never navigate.
-          window.open(nextUrl, "_blank", "noopener,noreferrer");
-          toast.info(
-            "Finish checkout in your browser. Your new plan unlocks here automatically.",
-          );
-          return { redirected: true, shouldDismiss: true };
-        }
-        // Same tab, so the return URL brings the user back in place. The token
-        // is what makes that return trustworthy on the way back.
-        if (userId) stashUpgradeReturnToken(organizationId, origin, userId);
-        window.location.assign(nextUrl);
-        return { redirected: true, shouldDismiss: false };
-      }
-
-      if (result.kind === "updated") {
-        toast.success(
-          `Plan updated to ${formatPlanName(
-            result.subscription.plan ?? "team",
-          )}.`,
-        );
-      } else {
-        toast.success("Plan change scheduled for renewal.");
-      }
-      track("plan_limit_upgrade_resolved", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        result_kind: result.kind,
-        billing_interval: checkoutInterval,
-        resulting_plan: result.subscription.plan ?? "team",
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-      });
-      return { redirected: false, shouldDismiss: true };
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Couldn't start checkout. Please try again.",
-      );
-      track("plan_limit_upgrade_failed", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        error_kind: "start_plan_change_failed",
-        billing_interval: checkoutInterval,
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-        can_manage_billing: canManageBilling,
-      });
-      return { redirected: false, shouldDismiss: false };
-    }
+    track("plan_limit_upgrade_clicked", {
+      location: "plan_limit_dialog",
+      organization_id: organizationId,
+      limit_kind: limitKind,
+      origin,
+      billing_interval: checkoutInterval,
+      current_plan: currentPlan,
+      effective_plan: effectivePlan,
+      can_manage_billing: canManageBilling,
+      annual_supported: annualSupported,
+      monthly_supported: monthlySupported,
+    });
+    // The user is about to change plan: a swarm wave that ran out before this
+    // and runs out again after it is news, not a repeat (a create-flow Retry
+    // reuses its wave). It is this organization's waves only.
+    useMCPJamLimitDialogStore.getState().forgetNotifiedWaves(organizationId);
+    // The token is what makes the way back from /upgrade trustworthy.
+    if (userId) stashUpgradeReturnToken(organizationId, origin, userId);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: targetPlan,
+        interval: checkoutInterval,
+        source: origin,
+        organizationId,
+        returnTo: `${back.pathname}${back.search}${back.hash}`,
+      }),
+    );
+    return { redirected: true, shouldDismiss: false };
   }, [
     annualSupported,
     canManageBilling,
@@ -476,7 +396,6 @@ export function useUpgradeCheckout({
     monthlySupported,
     organizationId,
     origin,
-    startPlanChange,
     teamEntry,
     targetPlan,
     userId,

@@ -1,10 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { SidebarUpgradePrompt } from "../sidebar-upgrade-prompt";
 import { AccountCreatedToast } from "../sidebar-guest-signup-prompt";
-import { SidebarProConfirmDialog } from "../sidebar-pro-upgrade-prompt";
 import { markPendingSignUpToast } from "@/lib/pending-signup-toast";
 
 const mocks = vi.hoisted(() => ({
@@ -81,26 +79,6 @@ vi.mock("@/hooks/use-upgrade-request-recipients", () => ({
     isLoading: false,
   }),
 }));
-vi.mock("@/components/organization/PlanChangeConfirmDialog", () => ({
-  PlanChangeConfirmDialog: ({
-    plan,
-    onConfirm,
-    onIntervalChange,
-    onOpenChange,
-  }: {
-    plan: string;
-    onConfirm: () => void;
-    onIntervalChange: (interval: "monthly" | "annual") => void;
-    onOpenChange: (open: boolean) => void;
-  }) => (
-    <div data-testid="plan-confirm-dialog" data-plan={plan}>
-      <button onClick={() => onOpenChange(false)}>Close</button>
-      <button onClick={() => onIntervalChange("annual")}>Annual</button>
-      <button onClick={onConfirm}>Continue to checkout</button>
-    </div>
-  ),
-}));
-
 function freeStatus(overrides: Record<string, unknown> = {}) {
   return {
     organizationName: "Acme",
@@ -120,15 +98,8 @@ function renderPrompt(props: { isGuest: boolean; organizationId?: string }) {
         isGuest={props.isGuest}
         organizationId={props.organizationId ?? null}
       />
-      <SidebarProConfirmDialog
-        organizationId={props.organizationId ?? "org-1"}
-      />
     </SidebarProvider>,
   );
-}
-
-function onPage(pathname: string) {
-  vi.stubGlobal("location", { ...window.location, pathname });
 }
 
 describe("SidebarUpgradePrompt", () => {
@@ -230,11 +201,8 @@ describe("SidebarUpgradePrompt", () => {
     expect(screen.queryByTestId("sidebar-prompt-owner_request")).toBeNull();
   });
 
-  it("opens the Plans page with the Pro confirm dialog for a Free owner", async () => {
-    const { rerender } = renderPrompt({
-      isGuest: false,
-      organizationId: "org-1",
-    });
+  it("opens /upgrade on Pro for a Free owner", () => {
+    renderPrompt({ isGuest: false, organizationId: "org-1" });
 
     const card = screen.getByTestId("sidebar-prompt-pro_upgrade");
     expect(card).toHaveTextContent(
@@ -251,61 +219,8 @@ describe("SidebarUpgradePrompt", () => {
         page: "/servers",
       }),
     );
-    expect(mocks.navigate).toHaveBeenCalledWith("/organizations/org-1/plans");
-    onPage("/organizations/org-1/plans");
-    // The Plans page hides the sidebar; the dialog must outlive the card.
-    rerender(
-      <SidebarProvider>
-        <SidebarProConfirmDialog organizationId="org-1" />
-      </SidebarProvider>,
-    );
-    expect(screen.getByTestId("plan-confirm-dialog")).toHaveAttribute(
-      "data-plan",
-      "pro",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Annual" }));
-    expect(mocks.setInterval).toHaveBeenCalledWith("annual");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Continue to checkout" }),
-    );
-    expect(mocks.track).toHaveBeenCalledWith(
-      "plans_upgrade_confirm_submitted",
-      expect.objectContaining({ location: "sidebar_prompt" }),
-    );
-    expect(mocks.start).toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByTestId("plan-confirm-dialog")).toBeNull();
-  });
-
-  it("keeps the offer through a StrictMode re-mount on the Plans page", () => {
-    renderPrompt({ isGuest: false, organizationId: "org-1" });
-    fireEvent.click(screen.getByTestId("sidebar-prompt-pro_upgrade"));
-    onPage("/organizations/org-1/plans");
-    const { unmount } = render(
-      <StrictMode>
-        <SidebarProConfirmDialog organizationId="org-1" />
-      </StrictMode>,
-    );
-    expect(screen.getAllByTestId("plan-confirm-dialog")).toHaveLength(2);
-    unmount();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  });
-
-  it("drops the Pro offer once the user leaves the Plans page", () => {
-    const { unmount } = renderPrompt({
-      isGuest: false,
-      organizationId: "org-1",
-    });
-    fireEvent.click(screen.getByTestId("sidebar-prompt-pro_upgrade"));
-    expect(screen.getByTestId("plan-confirm-dialog")).toBeInTheDocument();
-
-    onPage("/servers");
-    unmount();
-    renderPrompt({ isGuest: false, organizationId: "org-1" });
-    expect(screen.queryByTestId("plan-confirm-dialog")).toBeNull();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it.each(["control", undefined])(
@@ -322,19 +237,25 @@ describe("SidebarUpgradePrompt", () => {
   );
 
   it("asks the owners instead of opening checkout for a member", () => {
-    mocks.billingStatus.mockReturnValue(freeStatus({ canManageBilling: false, isOwner: false }));
+    mocks.billingStatus.mockReturnValue(
+      freeStatus({ canManageBilling: false, isOwner: false }),
+    );
     renderPrompt({ isGuest: false, organizationId: "org-1" });
 
     fireEvent.click(screen.getByTestId("sidebar-prompt-owner_request"));
 
     expect(screen.queryByTestId("plan-confirm-dialog")).not.toBeInTheDocument();
     expect(mocks.assign).toHaveBeenCalledWith(
-      expect.stringMatching(/^mailto:owner%40example\.com|^mailto:owner@example\.com/),
+      expect.stringMatching(
+        /^mailto:owner%40example\.com|^mailto:owner@example\.com/,
+      ),
     );
   });
 
   it("hides the member card when the org has no owner to ask", () => {
-    mocks.billingStatus.mockReturnValue(freeStatus({ canManageBilling: false, isOwner: false }));
+    mocks.billingStatus.mockReturnValue(
+      freeStatus({ canManageBilling: false, isOwner: false }),
+    );
     mocks.recipients.mockReturnValue([]);
     renderPrompt({ isGuest: false, organizationId: "org-1" });
 

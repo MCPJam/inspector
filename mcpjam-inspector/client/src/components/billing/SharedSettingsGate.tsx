@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { Button } from "@mcpjam/design-system/button";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -110,15 +111,19 @@ function SharedSettingsAccess({
                     className="h-auto min-h-9 max-w-full whitespace-normal text-center"
                   >
                     <a
-                      href={`/organizations/${encodeURIComponent(
+                      href={buildUpgradeHref({
+                        tier: "team",
+                        interval: "annual",
+                        source: "shared_settings",
                         organizationId,
-                      )}/plans`}
+                        returnTo: `${window.location.pathname}${window.location.search}`,
+                      })}
                     >
-                      Review Team upgrade
+                      Upgrade to Team
                     </a>
                   </Button>
                   <p className="text-xs text-foreground">
-                    Next: review plans and pricing
+                    Next: see what Team includes and pay
                   </p>
                 </>
               ) : (

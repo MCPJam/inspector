@@ -1,3 +1,5 @@
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import {
   isV2PlanCatalog,
   isLegacyTeamEntry,
@@ -74,7 +76,6 @@ import { cn } from "@/lib/utils";
 import { buildComparePlanSectionsFromCatalog } from "@/components/organization/billing-compare-view-model";
 import { type ComparePlanCell } from "@/components/organization/compare-plan-marketing";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
-import { SidebarProConfirmDialog } from "@/components/sidebar/sidebar-pro-upgrade-prompt";
 import { BillingIntervalToggle } from "@/components/organization/BillingIntervalToggle";
 import { CreditBalanceCard } from "@/components/billing/CreditBalanceCard";
 import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySection";
@@ -986,21 +987,17 @@ export function OrganizationBillingSection({
       return;
     }
 
-    // The deep link pre-selects the plan; the buyer still confirms it (and
-    // may switch interval) before anything reaches Stripe.
-    setBillingInterval(checkoutIntent.interval);
-    setPendingPlanChange({
-      plan: checkoutIntent.plan,
-      interval: checkoutIntent.interval,
-    });
-    track("plans_upgrade_confirm_shown", {
-      location: "billing_deep_link",
-      organization_id: organizationId,
-      target_plan: checkoutIntent.plan,
-      billing_interval: checkoutIntent.interval,
-      current_plan: billingStatus.plan ?? "free",
-    });
+    // A pricing-page link lands on /upgrade: the checklist and payment sit
+    // side by side, and the buyer can still switch interval there.
     onCheckoutIntentConsumed?.();
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+        source: "pricing_page",
+        organizationId,
+      }),
+    );
   }, [
     billingStatus,
     checkoutIntent,
@@ -1256,7 +1253,6 @@ export function OrganizationBillingSection({
 
       {showPlanComparison ? (
         <>
-          <SidebarProConfirmDialog organizationId={organizationId} />
           {checkoutIntent ? (
             <div
               className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
