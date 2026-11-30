@@ -43,11 +43,13 @@ export function comparePublishingDrafts(before: PublishingPackDraft, after: Publ
     .filter(path => beforeFiles[path] !== afterFiles[path]).sort();
   const listingFields = (Object.keys(after.listing) as Array<keyof typeof after.listing>)
     .filter(key => stableStringifyJson(before.listing[key]) !== stableStringifyJson(after.listing[key]));
+  const answers = changes(before.directoryAnswers ?? [], after.directoryAnswers ?? [], answer => answer.key);
   const rerunCases = after.cases.filter(c => endpointChanged || authenticationChanged ||
     changedCases.includes(c.id) || c.tools.some(tool => changedTools.has(tool))).map(c => c.id);
   const proofTool = before.evidence.reviewer?.toolName;
   return {
-    tools, toolFields, authenticationChanged, endpointChanged, listingFields, changedCases, rerunCases,
+    tools, toolFields, authenticationChanged, endpointChanged,
+    listingFields: [...listingFields, ...answers.added, ...answers.changed, ...answers.removed], changedCases, rerunCases,
     skills: paths.filter(path => path.startsWith("skills/")),
     assets: paths.filter(path => path.startsWith("assets/")),
     rerunReviewer: authenticationChanged || endpointChanged || Boolean(proofTool && changedTools.has(proofTool)),
