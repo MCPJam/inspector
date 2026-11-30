@@ -25,7 +25,10 @@ export function mountHarnessWorkspace(container: HTMLElement) {
   let appOpen = true;
   let currentPresentation: HarnessPresentation = {};
   const root = createRoot(container);
-  function update(presentation: HarnessPresentation = currentPresentation) {
+  function update(
+    presentation: HarnessPresentation = currentPresentation,
+    controlsOnly = false,
+  ) {
     currentPresentation = presentation;
     const messages = Array.isArray(presentation.messages)
       ? presentation.messages
@@ -53,10 +56,10 @@ export function mountHarnessWorkspace(container: HTMLElement) {
             className="run-host-shell"
           >
             <RunHostWorkspace
-              appOpen={appOpen}
+              appOpen={appOpen && !controlsOnly}
               transcript={
                 <div className="run-conversation">
-                  {!appOpen && (
+                  {!appOpen && !controlsOnly && (
                     <div data-app-host-chrome>
                       <button type="button" onClick={() => openApp()}>Show app</button>
                     </div>
@@ -64,9 +67,11 @@ export function mountHarnessWorkspace(container: HTMLElement) {
                   <div className="run-transcript">
                     {messages.map((message, index) =>
                       message.role === "app" ? (
-                        <p key={index} data-widget-placeholder="true">
-                          App is displayed in the workspace.
-                        </p>
+                        controlsOnly ? null : (
+                          <p key={index} data-widget-placeholder="true">
+                            App is displayed in the workspace.
+                          </p>
+                        )
                       ) : (
                         <div
                           key={index}
@@ -85,9 +90,11 @@ export function mountHarnessWorkspace(container: HTMLElement) {
                         </div>
                       ),
                     )}
-                    <span data-widget-placeholder="true">
-                      App is displayed in the workspace.
-                    </span>
+                    {!controlsOnly && (
+                      <span data-widget-placeholder="true">
+                        App is displayed in the workspace.
+                      </span>
+                    )}
                   </div>
                   <div className="run-composer" data-app-host-chrome>
                     <div
