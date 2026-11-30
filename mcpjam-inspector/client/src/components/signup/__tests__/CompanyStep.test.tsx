@@ -132,7 +132,7 @@ describe("CompanyStep", () => {
     await act(async () => fireEvent.click(button("Ask to join")));
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't send your request. Try again, or continue in Personal and ask from Home later.",
+      "Couldn't send your request. Try again, or continue in Personal.",
     );
     expect(button("Ask to join")).toBeEnabled();
     expect(button("Continue in Personal")).toBeEnabled();

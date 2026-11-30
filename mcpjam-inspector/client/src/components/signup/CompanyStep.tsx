@@ -144,8 +144,7 @@ export function CompanyStep({
             </div>
             {failed ? (
               <p role="alert" className="mt-2 text-[13px] text-destructive">
-                Couldn't send your request. Try again, or continue in Personal
-                and ask from Home later.
+                Couldn't send your request. Try again, or continue in Personal.
               </p>
             ) : null}
             {owner ? null : (

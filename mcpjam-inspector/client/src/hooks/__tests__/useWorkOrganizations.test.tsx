@@ -9,7 +9,7 @@ import type {
 
 const convex = vi.hoisted(() => ({
   answer: undefined as SignupCompanyAnswer | Error | undefined,
-  requests: undefined as OrganizationAccessRequestRow[] | undefined,
+  requests: undefined as OrganizationAccessRequestRow[] | Error | undefined,
   stepRequests: [] as unknown[],
   listArgs: [] as unknown[],
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -22,20 +22,18 @@ vi.mock("convex/react", async () => {
     useQueries: (queries: Record<string, { query: never; args: unknown }>) =>
       Object.fromEntries(
         Object.entries(queries).map(([key, { query, args }]) => {
-          if (nameOf(query) !== "workOrganizations:getSignupCompanyStep") {
+          const name = nameOf(query);
+          if (name === "projectAccessRequests:listForOrganization") {
+            convex.listArgs.push(args);
+            return [key, convex.requests];
+          }
+          if (name !== "workOrganizations:getSignupCompanyStep") {
             return [key, undefined];
           }
           convex.stepRequests.push(args);
           return [key, convex.answer];
         }),
       ),
-    useQuery: (ref: never, args: unknown) => {
-      if (nameOf(ref) === "projectAccessRequests:listForOrganization") {
-        convex.listArgs.push(args);
-        return args === "skip" ? undefined : convex.requests;
-      }
-      return undefined;
-    },
     useMutation: (ref: never) => {
       const name = nameOf(ref);
       if (!convex.mutations.has(name)) convex.mutations.set(name, vi.fn());
@@ -290,7 +288,21 @@ describe("useOrganizationJoinRequests", () => {
         enabled: false,
       }),
     );
-    expect(convex.listArgs).toEqual(["skip"]);
+    expect(convex.listArgs).toEqual([]);
+    expect(result.current.requests).toEqual([]);
+  });
+
+  it("shows no requests when the read fails, as before the backend ships", () => {
+    convex.requests = new Error(
+      "Could not find public function for 'projectAccessRequests:listForOrganization'",
+    );
+    const { result } = renderHook(() =>
+      useOrganizationJoinRequests({
+        organizationId: "org_acme",
+        enabled: true,
+      }),
+    );
+    expect(convex.listArgs).toContainEqual({ organizationId: "org_acme" });
     expect(result.current.requests).toEqual([]);
   });
 

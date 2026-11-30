@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import {
   decideProjectAccessRequestRef,
@@ -78,7 +78,7 @@ export type SignupCompanyGate =
       finish: () => void;
     };
 
-/** A pending or declined request shows no step: Home tells them where it stands. */
+/** A pending or declined request shows no step: they already answered it once. */
 export function shownStepOf(
   answer: SignupCompanyAnswer | undefined,
 ): ShownCompanyStep | null {
@@ -193,7 +193,10 @@ export function useSignupCompanyStep({
   };
 }
 
-/** Join requests for Members & sharing; skipped for members and guests. */
+/**
+ * Join requests for Members & sharing; skipped for members and guests. Soft:
+ * the page is correct without them, so a failed read shows no requests.
+ */
 export function useOrganizationJoinRequests({
   organizationId,
   enabled,
@@ -201,8 +204,8 @@ export function useOrganizationJoinRequests({
   organizationId: string;
   enabled: boolean;
 }) {
-  const rows = useQuery(
-    listOrganizationAccessRequestsRef,
+  const { data: rows } = useSoftQuery<OrganizationAccessRequestRow[]>(
+    getFunctionName(listOrganizationAccessRequestsRef),
     enabled ? { organizationId } : "skip",
   );
   const decideRequest = useMutation(decideProjectAccessRequestRef);
