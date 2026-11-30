@@ -795,6 +795,7 @@ export {
   DIRECTORY_DIAL_CLIENT_INFO,
   DIRECTORY_DIAL_DEFAULTS,
   DIRECTORY_DIAL_PROTOCOL_VERSION,
+  callJsonRpc as callDirectoryJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,

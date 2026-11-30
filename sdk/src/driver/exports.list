@@ -512,6 +512,7 @@
 .:buildXaaJwtBearerRequest	app-internal
 .:calculateLatencyStats	app-internal
 .:calculatePercentile	not-applicable undocumented
+.:callDirectoryJsonRpc	app-internal
 .:canDeclareTasksExtension	app-internal
 .:canRunConformance	app-internal
 .:cancellationLeafForVersion	not-applicable undocumented
