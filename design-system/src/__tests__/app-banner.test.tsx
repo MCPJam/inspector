@@ -8,13 +8,14 @@ import { AppBanner } from "../components/app-banner";
 afterEach(cleanup);
 
 describe("AppBanner", () => {
-  it("announces a prominent banner as an alert with a warning rail", () => {
+  it("announces a prominent banner as an alert with a warning tint", () => {
     render(
       <AppBanner actions={<button>Update card</button>}>Failed</AppBanner>,
     );
 
     const banner = screen.getByRole("alert");
-    expect(banner).toHaveClass("border-l-warning", "bg-warning/10");
+    expect(banner).toHaveClass("bg-warning/10");
+    expect(banner).not.toHaveClass("border-l-2");
     expect(screen.getByRole("button", { name: "Update card" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
@@ -27,7 +28,9 @@ describe("AppBanner", () => {
       </AppBanner>,
     );
 
-    expect(screen.getByRole("status")).not.toHaveClass("bg-warning/10");
+    const banner = screen.getByRole("status");
+    expect(banner).toHaveClass("rounded-md", "border");
+    expect(banner).not.toHaveClass("bg-warning/10");
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onDismiss).toHaveBeenCalledOnce();
   });

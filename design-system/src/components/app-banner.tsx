@@ -11,12 +11,12 @@ import { Button } from "./button";
  * to act; `quiet` only informs and should be dismissible. Text stays left
  * aligned and actions sit at the right edge, like every other toolbar.
  */
-const appBannerVariants = cva("flex shrink-0 items-center border-b", {
+const appBannerVariants = cva("flex shrink-0 items-center", {
   variants: {
     emphasis: {
-      prominent: "gap-3 border-l-2 py-2 pl-3.5 pr-3 text-sm",
+      prominent: "gap-3 border-b py-2 pl-4 pr-3 text-sm",
       quiet:
-        "gap-2 border-border/60 py-1 pl-4 pr-3 text-xs text-muted-foreground",
+        "mx-3 mt-2 gap-2 rounded-md border border-border bg-background py-1.5 pl-3 pr-1.5 text-sm text-foreground",
     },
     tone: {
       warning: "",
@@ -27,12 +27,12 @@ const appBannerVariants = cva("flex shrink-0 items-center border-b", {
     {
       emphasis: "prominent",
       tone: "warning",
-      className: "border-b-warning/30 border-l-warning bg-warning/10",
+      className: "border-warning/30 bg-warning/10",
     },
     {
       emphasis: "prominent",
       tone: "neutral",
-      className: "border-b-border border-l-foreground/40 bg-background",
+      className: "border-border bg-background",
     },
   ],
   defaultVariants: { emphasis: "prominent", tone: "warning" },
@@ -81,7 +81,7 @@ function AppBanner({
           )}
         />
       )}
-      <span className={cn("text-pretty", !isQuiet && "text-foreground")}>
+      <span className="text-pretty text-foreground">
         {children}
       </span>
       {actions || onDismiss ? (
@@ -92,7 +92,7 @@ function AppBanner({
               size="icon"
               variant="ghost"
               aria-label="Dismiss"
-              className="size-6"
+              className="size-6 text-muted-foreground"
               onClick={onDismiss}
             >
               <X className="size-3.5" />
