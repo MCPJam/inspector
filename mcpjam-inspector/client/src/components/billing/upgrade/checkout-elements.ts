@@ -1,23 +1,8 @@
+import { loadStripeJs } from "@/lib/seat-payment-stripe";
+
 type CheckoutElement = {
   mount: (target: HTMLElement) => void;
   destroy?: () => void;
-};
-
-export type CheckoutElementsSession = {
-  createPaymentElement: () => CheckoutElement;
-  createBillingAddressElement?: () => CheckoutElement;
-  loadActions?: () => Promise<
-    | {
-        type: "success";
-        actions: { confirm: () => Promise<CheckoutConfirmResult> };
-      }
-    | { type: "error"; error: { message?: string } }
-  >;
-  confirm?: () => Promise<CheckoutConfirmResult>;
-  on?: (
-    event: "change",
-    handler: (session: CheckoutSessionState) => void,
-  ) => void;
 };
 
 /** The parts of Stripe's live session state the summary reads. */
@@ -28,52 +13,46 @@ export type CheckoutSessionState = {
   };
 };
 
+type CheckoutConfirmResult =
+  { type: "success" } | { type: "error"; error: { message?: string } };
+
+export type CheckoutActions = {
+  confirm: () => Promise<CheckoutConfirmResult>;
+  getSession: () => CheckoutSessionState;
+};
+
+/** Clover's `stripe.initCheckout` result (Checkout Sessions, custom UI). */
+export type CheckoutElementsSession = {
+  createBillingAddressElement: () => CheckoutElement;
+  createTaxIdElement: () => CheckoutElement;
+  createPaymentElement: () => CheckoutElement;
+  loadActions: () => Promise<
+    | { type: "success"; actions: CheckoutActions }
+    | { type: "error"; error: { message?: string } }
+  >;
+  on: (
+    event: "change",
+    handler: (session: CheckoutSessionState) => void,
+  ) => void;
+};
+
 export type CheckoutAppearance = {
   theme: "stripe" | "night";
   variables: Record<string, string>;
 };
 
-type InitOptions = {
-  clientSecret: string;
-  elementsOptions?: { appearance: CheckoutAppearance };
-};
-
-type CheckoutConfirmResult =
-  { type?: string; error?: { message?: string } } | undefined;
-
 type CheckoutStripe = {
-  initCheckout?: (
-    options: InitOptions,
-  ) => CheckoutElementsSession | Promise<CheckoutElementsSession>;
-  initCheckoutElementsSdk?: (options: InitOptions) => CheckoutElementsSession;
+  initCheckout?: (options: {
+    clientSecret: string;
+    elementsOptions?: { appearance: CheckoutAppearance };
+  }) => CheckoutElementsSession;
 };
 
-type CheckoutStripeFactory = (publishableKey: string) => CheckoutStripe | null;
+const START_FAILED = "Couldn't start Stripe. Reload the page and try again.";
 
-const CHECKOUT_SCRIPT = "https://js.stripe.com/clover/stripe.js";
-let scriptPromise: Promise<void> | null = null;
-
-function loadCheckoutScript(): Promise<void> {
-  if (scriptPromise) return scriptPromise;
-  scriptPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = CHECKOUT_SCRIPT;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      scriptPromise = null;
-      reject(
-        new Error(
-          "Couldn't load Stripe. Check your connection and reload the page.",
-        ),
-      );
-    };
-    document.head.appendChild(script);
-  });
-  return scriptPromise;
-}
-
-function isCheckoutFactory(value: unknown): value is CheckoutStripeFactory {
+function isCheckoutFactory(
+  value: unknown,
+): value is (publishableKey: string) => CheckoutStripe | null {
   return typeof value === "function";
 }
 
@@ -81,48 +60,32 @@ export async function initCheckoutElements(args: {
   publishableKey: string;
   clientSecret: string;
   appearance?: CheckoutAppearance;
-}): Promise<CheckoutElementsSession> {
-  await loadCheckoutScript();
+}): Promise<{ checkout: CheckoutElementsSession; actions: CheckoutActions }> {
+  await loadStripeJs();
   const factory: unknown = window.Stripe;
   const stripe = isCheckoutFactory(factory)
     ? factory(args.publishableKey)
     : null;
-  if (!stripe)
-    throw new Error("Couldn't start Stripe. Reload the page and try again.");
-  const options: InitOptions = {
+  if (!stripe?.initCheckout) throw new Error(START_FAILED);
+  const checkout = stripe.initCheckout({
     clientSecret: args.clientSecret,
     ...(args.appearance
       ? { elementsOptions: { appearance: args.appearance } }
       : {}),
-  };
-  if (stripe.initCheckoutElementsSdk)
-    return stripe.initCheckoutElementsSdk(options);
-  if (!stripe.initCheckout)
-    throw new Error("Couldn't start Stripe. Reload the page and try again.");
-  return await stripe.initCheckout(options);
+  });
+  const loaded = await checkout.loadActions();
+  if (loaded.type !== "success")
+    throw new Error(loaded.error.message || START_FAILED);
+  return { checkout, actions: loaded.actions };
 }
 
 export async function confirmCheckoutElements(
-  checkout: CheckoutElementsSession,
+  actions: CheckoutActions,
 ): Promise<void> {
-  let result: CheckoutConfirmResult;
-  if (checkout.loadActions) {
-    const loaded = await checkout.loadActions();
-    if (loaded.type !== "success") {
-      throw new Error(
-        loaded.error.message ||
-          "Couldn't start Stripe. Reload the page and try again.",
-      );
-    }
-    result = await loaded.actions.confirm();
-  } else if (checkout.confirm) {
-    result = await checkout.confirm();
-  } else {
-    throw new Error("Couldn't start Stripe. Reload the page and try again.");
-  }
-  if (result?.type === "error" || result?.error) {
+  const result = await actions.confirm();
+  if (result.type === "error") {
     throw new Error(
-      result.error?.message ||
+      result.error.message ||
         "Your payment didn't go through. Check your card details and try again.",
     );
   }

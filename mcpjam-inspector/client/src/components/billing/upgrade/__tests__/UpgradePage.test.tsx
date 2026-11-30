@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { UpgradePage } from "../UpgradePage";
+import { saveUpgradeReturnTicket } from "../upgrade-storage";
 
 const mockTrack = vi.fn();
 vi.mock("@/lib/analytics", () => ({
@@ -12,6 +13,14 @@ vi.mock("@/lib/analytics", () => ({
 let routeContext: Record<string, unknown>;
 vi.mock("@/lib/app-route-context", () => ({
   useAppRouteContext: () => routeContext,
+}));
+
+let organizations: {
+  sortedOrganizations: Array<{ _id: string }>;
+  isLoading: boolean;
+};
+vi.mock("@/hooks/useOrganizations", () => ({
+  useOrganizationQueries: () => organizations,
 }));
 
 vi.mock("../NewSubscriptionCheckout", () => ({
@@ -46,6 +55,7 @@ const proEntry = {
 let billing: {
   billingStatus: Record<string, unknown> | undefined;
   planCatalog: Record<string, unknown> | undefined;
+  queryError?: unknown;
 };
 
 vi.mock("@/hooks/useOrganizationBilling", () => ({
@@ -73,6 +83,11 @@ function renderPage(search: string) {
 describe("UpgradePage", () => {
   beforeEach(() => {
     mockTrack.mockClear();
+    window.sessionStorage.clear();
+    organizations = {
+      sortedOrganizations: [{ _id: "org-1" }],
+      isLoading: false,
+    };
     routeContext = { activeOrganizationId: "org-1", isAuthenticated: true };
     billing = {
       billingStatus: freeStatus(),
@@ -91,9 +106,7 @@ describe("UpgradePage", () => {
     expect(checklist).toHaveTextContent("Run on every PR");
     expect(checklist).not.toHaveTextContent("SSO");
     expect(screen.getByTestId("upgrade-due-today")).toHaveTextContent("$288");
-    expect(screen.getByRole("radio", { name: /Annual/ })).toHaveTextContent(
-      "Save 17%",
-    );
+    expect(screen.getByText("Save 17%")).toBeInTheDocument();
     expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
       "annual $288",
     );
@@ -147,6 +160,11 @@ describe("UpgradePage", () => {
   });
 
   it("waits for the webhook after Stripe returns, then confirms the plan", () => {
+    saveUpgradeReturnTicket({
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "free",
+    });
     const view = renderPage("?plan=pro&interval=annual&done=1");
     expect(screen.getByText("Updating your plan")).toBeInTheDocument();
     expect(mockTrack).not.toHaveBeenCalledWith(
@@ -203,8 +221,11 @@ describe("UpgradePage", () => {
   });
   it("moves between intervals with arrow keys", async () => {
     renderPage("?plan=pro&interval=annual");
-    screen.getByRole("radio", { name: /annual/i }).focus();
-    await userEvent.keyboard("{ArrowRight}");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: /annual/i }));
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: /monthly/i })).toHaveFocus();
+    await user.keyboard(" ");
     expect(screen.getByTestId("location")).toHaveTextContent(
       "interval=monthly",
     );
@@ -214,5 +235,45 @@ describe("UpgradePage", () => {
     billing = { billingStatus: undefined, planCatalog: undefined };
     renderPage("?plan=pro");
     expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
+  });
+  it("ignores done=1 when this tab didn't start a payment", () => {
+    billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
+    renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.queryByText("You're on Pro")).toBeNull();
+    expect(mockTrack).not.toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.anything(),
+    );
+  });
+  it("shows an error instead of loading forever when billing fails to load", () => {
+    billing = {
+      billingStatus: undefined,
+      planCatalog: undefined,
+      queryError: new Error("boom"),
+    };
+    renderPage("?plan=pro");
+    expect(
+      screen.getByText("Couldn't load your billing details"),
+    ).toBeInTheDocument();
+  });
+  it("refuses an org the user isn't in", () => {
+    renderPage("?plan=pro&org=org-2");
+    expect(
+      screen.getByText("You aren't in this organization"),
+    ).toBeInTheDocument();
+  });
+  it("tells a staff-plan org to contact support", () => {
+    billing.billingStatus = freeStatus({ staffPlan: { expiresAt: null } });
+    renderPage("?plan=pro");
+    expect(screen.getByText("MCPJam manages your plan")).toBeInTheDocument();
+    expect(screen.queryByTestId("new-subscription-checkout")).toBeNull();
+  });
+  it("sends per-seat plans to support instead of quoting one seat", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: { pro: { ...proEntry, billingModel: "per_seat" } },
+    };
+    renderPage("?plan=pro");
+    expect(screen.getByText("Contact us for this plan")).toBeInTheDocument();
   });
 });

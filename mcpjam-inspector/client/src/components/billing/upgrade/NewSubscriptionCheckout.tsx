@@ -7,9 +7,15 @@ import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 import {
   confirmCheckoutElements,
   initCheckoutElements,
-  type CheckoutElementsSession,
+  type CheckoutActions,
   type CheckoutSessionState,
 } from "./checkout-elements";
+import {
+  clearCheckoutSession,
+  readCheckoutSession,
+  saveCheckoutSession,
+  saveUpgradeReturnTicket,
+} from "./upgrade-storage";
 import { buildStripeAppearance } from "./stripe-appearance";
 import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
@@ -41,16 +47,17 @@ export function NewSubscriptionCheckout(props: {
   interval: BillingInterval;
   source: string;
   dueToday: string;
+  /** The org's plan before paying, recorded in the return ticket. */
+  currentPlan: string;
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
 }) {
   const { track } = props;
   const create = useAction(createCheckout);
   const addressRef = useRef<HTMLDivElement>(null);
+  const taxIdRef = useRef<HTMLDivElement>(null);
   const paymentRef = useRef<HTMLDivElement>(null);
-  const [checkout, setCheckout] = useState<CheckoutElementsSession | null>(
-    null,
-  );
+  const [checkout, setCheckout] = useState<CheckoutActions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -58,8 +65,8 @@ export function NewSubscriptionCheckout(props: {
   latest.current = props;
 
   // Stripe can't swap prices on a live session, so the parent keys this
-  // component by interval and each mount starts its own session. Child refs
-  // attach before this one, so both mount targets exist here.
+  // component by interval. Child refs attach before this one, so every
+  // mount target exists here.
   const startCheckout = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
@@ -72,24 +79,50 @@ export function NewSubscriptionCheckout(props: {
         source,
         returned: true,
       })}&org=${encodeURIComponent(organizationId)}`;
-      void (async () => {
-        try {
-          const session = await create({
+      const key = { organizationId, tier, interval };
+      // Reuse the open session: the checkout limiter allows 5 a minute, and
+      // each interval switch remounts this component.
+      const start = async (fresh: boolean) => {
+        const reused = fresh ? null : readCheckoutSession(key);
+        const session =
+          reused ??
+          (await create({
             organizationId,
             returnUrl,
             tier,
             billingInterval: interval,
             uiMode: "custom",
-          });
-          const elements = await initCheckoutElements({
+          }));
+        if (!reused) saveCheckoutSession(key, session);
+        try {
+          return await initCheckoutElements({
             ...session,
             appearance: buildStripeAppearance(),
           });
-          if (cancelled || !addressRef.current || !paymentRef.current) return;
-          elements.createBillingAddressElement?.().mount(addressRef.current);
+        } catch (cause) {
+          // A stored session may have expired or completed since.
+          clearCheckoutSession(key);
+          if (reused) return await start(true);
+          throw cause;
+        }
+      };
+      void (async () => {
+        try {
+          const { checkout: elements, actions } = await start(false);
+          if (
+            cancelled ||
+            !addressRef.current ||
+            !taxIdRef.current ||
+            !paymentRef.current
+          )
+            return;
+          elements.createBillingAddressElement().mount(addressRef.current);
+          // Collects the business name and tax ID the session asks for.
+          elements.createTaxIdElement().mount(taxIdRef.current);
           elements.createPaymentElement().mount(paymentRef.current);
-          elements.on?.("change", (state) => onTotals(totalsFrom(state)));
-          setCheckout(elements);
+          onTotals(totalsFrom(actions.getSession()));
+          elements.on("change", (state) => onTotals(totalsFrom(state)));
+          setCheckout(actions);
         } catch (cause) {
           if (cancelled) return;
           setError(
@@ -112,6 +145,11 @@ export function NewSubscriptionCheckout(props: {
     setSubmitting(true);
     setError(null);
     track("upgrade_payment_submitted");
+    saveUpgradeReturnTicket({
+      organizationId: props.organizationId,
+      tier: props.tier,
+      fromPlan: props.currentPlan,
+    });
     try {
       // On success Stripe redirects to the return URL.
       await confirmCheckoutElements(checkout);
@@ -145,6 +183,7 @@ export function NewSubscriptionCheckout(props: {
       ) : null}
       <div className="space-y-4" hidden={!checkout}>
         <div ref={addressRef} data-testid="upgrade-address" />
+        <div ref={taxIdRef} data-testid="upgrade-tax-id" />
         <div ref={paymentRef} data-testid="upgrade-payment" />
       </div>
       {error ? (

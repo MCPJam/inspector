@@ -9,8 +9,14 @@ import {
   type BillingInterval,
 } from "@/hooks/useOrganizationBilling";
 import { UpgradeLayout } from "./UpgradeLayout";
+import { formatMinorAmount } from "@/lib/currency";
+import { getAnnualDiscountPercent } from "@/lib/billing-entitlements";
+import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import {
-  formatCents,
+  clearUpgradeReturnTicket,
+  readUpgradeReturnTicket,
+} from "./upgrade-storage";
+import {
   UpgradeChecklist,
   UpgradeIntervalChoice,
   UpgradeTotals,
@@ -56,7 +62,23 @@ export function UpgradePage() {
   const { activeOrganizationId, isAuthLoading, isAuthenticated } =
     useAppRouteContext();
   const organizationId = search.get("org") ?? activeOrganizationId ?? null;
-  const { billingStatus, planCatalog } = useOrganizationBilling(organizationId);
+  const { billingStatus, planCatalog, queryError } =
+    useOrganizationBilling(organizationId);
+  const { sortedOrganizations, isLoading: isLoadingOrganizations } =
+    useOrganizationQueries({ isAuthenticated });
+  const isMember =
+    !organizationId ||
+    isLoadingOrganizations ||
+    sortedOrganizations.some((org) => org._id === organizationId);
+  // `done=1` only counts when this tab started the payment for this org/plan.
+  const [ticket] = useState(() => {
+    const stored = returned ? readUpgradeReturnTicket() : null;
+    return stored &&
+      stored.organizationId === organizationId &&
+      stored.tier === tier
+      ? stored
+      : null;
+  });
   const [totals, setTotals] = useState<StripeTotals | null>(null);
 
   const entry = planCatalog?.plans[tier];
@@ -77,7 +99,10 @@ export function UpgradePage() {
     orgState,
     source,
   });
-  const completed = returned && billingStatus?.plan === tier;
+  const completed =
+    ticket !== null &&
+    billingStatus?.plan === tier &&
+    billingStatus.plan !== ticket.fromPlan;
 
   const completedRef = useRef(false);
 
@@ -97,7 +122,7 @@ export function UpgradePage() {
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
   const dueToday =
-    totals?.total ?? (price != null ? formatCents(price, currency) : "");
+    totals?.total ?? (price != null ? formatMinorAmount(price, currency) : "");
   const backToApp = (
     <Button variant="outline" onClick={() => navigate("/")}>
       Back to MCPJam
@@ -126,7 +151,8 @@ export function UpgradePage() {
           available={available}
           interval={interval}
           currency={currency}
-          disabled={returned}
+          savingsPercent={getAnnualDiscountPercent(planCatalog, tier)}
+          disabled={ticket !== null}
           onChange={changeInterval}
         />
       </section>
@@ -146,6 +172,24 @@ export function UpgradePage() {
         title="Sign in to upgrade"
         body="Sign in to MCPJam, then open this upgrade link again."
         action={<Button onClick={() => navigate("/")}>Go to MCPJam</Button>}
+      />
+    );
+  } else if (!isMember) {
+    payment = (
+      <Notice
+        title="You aren't in this organization"
+        body="This upgrade link is for an organization you don't belong to. Open it from an organization you own."
+        action={backToApp}
+      />
+    );
+  } else if (queryError !== undefined) {
+    payment = (
+      <Notice
+        title="Couldn't load your billing details"
+        body="Reload the page to try again. If it keeps failing, email support@mcpjam.com."
+        action={
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+        }
       />
     );
   } else if (!organizationId || !billingStatus || !planCatalog) {
@@ -169,6 +213,7 @@ export function UpgradePage() {
             <TrackImpression
               onShow={() => {
                 completedRef.current = true;
+                clearUpgradeReturnTicket();
                 track("upgrade_completed");
               }}
             />
@@ -176,11 +221,20 @@ export function UpgradePage() {
         }
       />
     );
-  } else if (returned) {
+  } else if (ticket) {
     payment = (
       <Notice
         title="Updating your plan"
-        body="Payment received. Your plan updates in a few seconds; keep this page open."
+        body="We're confirming your payment, which usually takes a few seconds. Bank payments can take a few days; we'll email you when your plan changes."
+        action={backToApp}
+      />
+    );
+  } else if (billingStatus.staffPlan) {
+    payment = (
+      <Notice
+        title="MCPJam manages your plan"
+        body="Your organization is on a plan set up by MCPJam. Email support@mcpjam.com to change it."
+        action={backToApp}
       />
     );
   } else if (!billingStatus.canManageBilling) {
@@ -207,6 +261,14 @@ export function UpgradePage() {
         }
       />
     );
+  } else if (entry.billingModel === "per_seat") {
+    payment = (
+      <Notice
+        title="Contact us for this plan"
+        body="Per-seat plans are set up by support. Email support@mcpjam.com and we'll get you started."
+        action={backToApp}
+      />
+    );
   } else {
     payment = (
       <NewSubscriptionCheckout
@@ -216,6 +278,7 @@ export function UpgradePage() {
         interval={interval}
         source={source}
         dueToday={dueToday}
+        currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
       />
