@@ -115,12 +115,26 @@ export function PackRehearsal({
         ...scope,
         number,
         kind: "plugin",
+        checkBinding: true,
       });
-      const staged = await imports.startImport({
-        projectId: scope.projectId,
-        bundle: await readPublishingPackFile(file),
-        sourceLabel: file.filename,
-      });
+      if (file.boundPluginVersionId) return file.boundPluginVersionId;
+      const staged = await imports
+        .startImport({
+          projectId: scope.projectId,
+          bundle: await readPublishingPackFile(file),
+          sourceLabel: file.filename,
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            /requires project admin access/i.test(error.message)
+          ) {
+            throw new Error(
+              "Ask a project admin to bind this revision’s ZIP in the publishing pack. Reopen the same submission to continue your rehearsal.",
+            );
+          }
+          throw error;
+        });
       if (staged.inspect.status !== "preview_ready")
         throw new Error(
           "Inspector could not validate this plugin ZIP. Review the pack gaps and retry.",
