@@ -3215,7 +3215,9 @@ export default function App() {
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
   // Public pages render without the app's startup screens.
-  const skipsAppStartup = isHostedChatRoute || isCaniuseSite;
+  const skipsAppStartup =
+    isHostedChatRoute ||
+    (isCaniuseSite && isCaniuseLandingHost(window.location.hostname));
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;

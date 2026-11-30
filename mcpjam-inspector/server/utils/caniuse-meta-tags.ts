@@ -32,6 +32,9 @@ export function getCaniuseTitleTag(): string {
 
 export function getCaniuseMetaTagsHtml(): string {
   return [
+    // Paint the page black before the app loads, so there is no white flash.
+    `<meta name="color-scheme" content="dark" />`,
+    `<style>html,body{background:#000}</style>`,
     `<meta name="description" content="${CANIUSE_DESCRIPTION}" />`,
     `<meta property="og:site_name" content="Can I Use MCP" />`,
     `<meta property="og:type" content="website" />`,
@@ -45,8 +48,5 @@ export function getCaniuseMetaTagsHtml(): string {
     `<meta name="twitter:title" content="${CANIUSE_PAGE_TITLE}" />`,
     `<meta name="twitter:description" content="${CANIUSE_DESCRIPTION}" />`,
     `<meta name="twitter:image" content="${CANIUSE_OG_IMAGE_URL}" />`,
-    // Paint the page black before the app loads, so there is no white flash.
-    `<meta name="color-scheme" content="dark" />`,
-    `<style>html,body{background:#000}</style>`,
   ].join("\n");
 }
