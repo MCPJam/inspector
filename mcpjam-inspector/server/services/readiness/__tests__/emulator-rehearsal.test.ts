@@ -104,7 +104,7 @@ describe("reviewer emulator checks", () => {
           contents: `import { App } from "@modelcontextprotocol/ext-apps";
         const app = new App({ name: "fixture", version: "1.0.0" });
         app.ontoolresult = () => { const el = document.createElement("p"); el.textContent = "Fixture result"; document.body.appendChild(el);
-          void fetch("https://only-resource.invalid/data").catch(() => {}); };
+          void fetch("https://127.0.0.1:43140/data").catch(() => {}); };
         void app.connect();`,
           resolveDir: process.cwd(),
         },
@@ -117,6 +117,7 @@ describe("reviewer emulator checks", () => {
       const uri = "ui://example/widget";
       const collection: RehearsalCollection = { widgets: [] };
       const methods: string[] = [];
+      let repaired = false;
       const fetchFn: typeof fetch = async (_url, init) => {
         const { method, id } = JSON.parse(String(init?.body));
         methods.push(method);
@@ -127,7 +128,7 @@ describe("reviewer emulator checks", () => {
           method === "tools/call"
             ? {
                 content: [{ type: "text", text: "Blue" }],
-                structuredContent: { count: "bad" },
+                structuredContent: { count: repaired ? 1 : "bad" },
                 _meta: { local: 5 },
               }
             : {
@@ -142,7 +143,17 @@ describe("reviewer emulator checks", () => {
                     _meta: {
                       ui: {
                         csp: {
-                          resourceDomains: ["https://only-resource.invalid"],
+                          ...(repaired
+                            ? {
+                                connectDomains: [
+                                  "https://127.0.0.1:43140",
+                                ],
+                              }
+                            : {
+                                resourceDomains: [
+                                  "https://127.0.0.1:43140",
+                                ],
+                              }),
                         },
                       },
                     },
@@ -151,32 +162,34 @@ describe("reviewer emulator checks", () => {
               };
         return Response.json({ id, jsonrpc: "2.0", result });
       };
-      await runEmulatorReviewerCase({
-        testCase: {
-          tool: "show",
-          id: "draw",
-          kind: "valid",
-          expectedVisibleValue: "Blue",
-        },
-        tool: {
-          name: "show",
-          annotations: { readOnlyHint: true },
-          _meta: { ui: { resourceUri: uri } },
-          outputSchema: {
-            type: "object",
-            properties: { count: { type: "integer" } },
+      const run = () =>
+        runEmulatorReviewerCase({
+          testCase: {
+            tool: "show",
+            id: "draw",
+            kind: "valid",
+            expectedVisibleValue: "Blue",
           },
-        },
-        args: {},
-        capture: [],
-        id: 18,
-        sessionId: "fixture-session",
-        dial: { enteredUrl: "https://fixture.invalid/mcp", fetchFn },
-        scope: "anonymous",
-        signal: new AbortController().signal,
-        selected: true,
-        collection,
-      });
+          tool: {
+            name: "show",
+            annotations: { readOnlyHint: true },
+            _meta: { ui: { resourceUri: uri } },
+            outputSchema: {
+              type: "object",
+              properties: { count: { type: "integer" } },
+            },
+          },
+          args: {},
+          capture: [],
+          id: 18,
+          sessionId: "fixture-session",
+          dial: { enteredUrl: "https://fixture.invalid/mcp", fetchFn },
+          scope: "anonymous",
+          signal: new AbortController().signal,
+          selected: true,
+          collection,
+        });
+      await run();
       expect(methods).toEqual(["tools/call", "resources/read"]);
       expect(collection.widgets[0]?.renderStatus).toBe("rendered");
       expect(collection.widgets[0]).toMatchObject({
@@ -184,12 +197,30 @@ describe("reviewer emulator checks", () => {
         withoutWidget: "passed",
         network: {
           violations: [
-            { directive: "connect", origin: "https://only-resource.invalid" },
+            { directive: "connect", origin: "https://127.0.0.1:43140" },
           ],
         },
       });
+      repaired = true;
+      await run();
+      expect(methods).toEqual([
+        "tools/call",
+        "resources/read",
+        "tools/call",
+        "resources/read",
+      ]);
+      expect(collection.widgets[1]).toMatchObject({
+        outputSchema: "passed",
+        withoutWidget: "passed",
+        network: {
+          observed: [
+            { directive: "connect", origin: "https://127.0.0.1:43140" },
+          ],
+          violations: [],
+        },
+      });
     },
-    45_000,
+    90_000,
   );
 
   it.skipIf(!browserAvailable)(
@@ -264,6 +295,6 @@ describe("reviewer emulator checks", () => {
       expect(collection.selected?.status).toBe("failed");
       expect(calls).toBe(2);
     },
-    45_000,
+    90_000,
   );
 });
