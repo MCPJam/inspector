@@ -7,9 +7,10 @@ runs is the bundled one:
 
     python scripts/smoke_wheel.py --engine-version 11.0.0
 
-It checks that the bundled Node and driver are the ones used, that
-``mcpjam.__engine_version__`` matches, and runs one case: an official-SDK
-server served in process, reached through the driver.
+It checks that the bundled Node and driver are the ones used, that the
+wheel carries ``THIRD_PARTY_NOTICES``, that ``mcpjam.__engine_version__``
+matches, and runs one case: an official-SDK server served in process,
+reached through the driver.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ def main() -> None:
     bundled = (driver.parent / "NODE_VERSION").read_text().strip()
     reported = subprocess.run([str(node), "--version"], capture_output=True, text=True, check=True).stdout.strip()
     assert reported == f"v{bundled}", (reported, bundled)
+    notices = (driver.parent / "THIRD_PARTY_NOTICES").read_text()
+    assert f"Node.js {bundled}" in notices, "THIRD_PARTY_NOTICES doesn't credit the bundled Node"
     assert mcpjam.__engine_version__ == args.engine_version, mcpjam.__engine_version__
     assert re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?", mcpjam.__version__), mcpjam.__version__
 

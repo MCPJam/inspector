@@ -66,7 +66,7 @@ from .._generated.protocol import (
     ToolCall,
     UploadEvalArtifactInput,
 )
-from .._generated.protocol import all_gating_scorers_passed as _async_all_gating_scorers_passed
+from .._generated.protocol import all_gating_evaluators_passed as _async_all_gating_evaluators_passed
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
@@ -381,10 +381,6 @@ class HostRunner(SyncObject[AsyncHostRunner]):
     def __init__(self, config: HostRunnerConfig | Mapping[str, Any]) -> None:
         driver = default_driver_sync()
         super().__init__(AsyncHostRunner(config, driver=driver), driver)
-
-    def get_host_snapshot(self) -> Any:
-        """Calls ``HostRunner.getHostSnapshot`` on the driver."""
-        return self._run(self._mcpjam_async.get_host_snapshot())
 
     def get_reasoning_effort(self) -> Any:
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
@@ -741,14 +737,14 @@ class ToolList(SyncObject[AsyncToolList]):
         return self._mcpjam_async.names()
 
 
-def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[str, Any]) -> Any:
-    """Calls ``functions.allGatingScorersPassed`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_all_gating_scorers_passed(scores, config)).result()
+def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
+    return default_driver_sync().block_on(_async_all_gating_evaluators_passed(results, config))
 
 
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_create_custom_provider(config)).result()
+    return default_driver_sync().block_on(_async_create_custom_provider(config))
 
 
 def evaluate_tool_calls(
@@ -757,38 +753,34 @@ def evaluate_tool_calls(
     options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.evaluateToolCalls`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_evaluate_tool_calls(expected, actual, options)).result()
+    return default_driver_sync().block_on(_async_evaluate_tool_calls(expected, actual, options))
 
 
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_parse_llm_string(llm_string, custom_provider_names)).result()
+    return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
 
 
 def reasoning_effort_provider_options(
     provider_key: str, model_id: str, effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 ) -> Any:
     """Calls ``functions.reasoningEffortProviderOptions`` on the driver."""
-    return (
-        default_driver_sync()
-        .run_coroutine(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
-        .result()
-    )
+    return default_driver_sync().block_on(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
 
 
 def release_mcpjam_model_leases() -> Any:
     """Calls ``functions.releaseMcpjamModelLeases`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_release_mcpjam_model_leases()).result()
+    return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
 
 
 def report_eval_results(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResults`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results(input))
 
 
 def report_eval_results_safely(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResultsSafely`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results_safely(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results_safely(input))
 
 
 def resolve_match_options(
@@ -797,13 +789,13 @@ def resolve_match_options(
     run_override: EvalMatchOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.resolveMatchOptions`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_resolve_match_options(suite, test_case, run_override)).result()
+    return default_driver_sync().block_on(_async_resolve_match_options(suite, test_case, run_override))
 
 
 def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> dict[str, Any]:
     """Runs the requested suites and pools their reports. ``result["reports"]``
     maps each suite to its ``ConformanceReport``."""
-    return default_driver_sync().run_coroutine(_async_run_conformance(config)).result()
+    return default_driver_sync().block_on(_async_run_conformance(config))
 
 
 def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
@@ -812,17 +804,17 @@ def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str,
     For MCPJam-hosted inference, pass ``inference={"resolve_mcpjam": fn}``: ``fn``
     returns ``{"base_url", "project_id", "get_auth"}``, where ``get_auth`` returns
     the current API key and is called for every model lease."""
-    return default_driver_sync().run_coroutine(_async_run_suite_file(source_text, options)).result()
+    return default_driver_sync().block_on(_async_run_suite_file(source_text, options))
 
 
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_supported_reasoning_efforts(input)).result()
+    return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
 
 
 def trace_message_part_indicates_tool_failure(part: Any) -> Any:
     """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_trace_message_part_indicates_tool_failure(part)).result()
+    return default_driver_sync().block_on(_async_trace_message_part_indicates_tool_failure(part))
 
 
 def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
@@ -830,7 +822,7 @@ def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> 
 
     For ``format="custom"``, ``custom_parser`` turns the artifact into results;
     it may be ``async def``."""
-    return default_driver_sync().run_coroutine(_async_upload_eval_artifact(input)).result()
+    return default_driver_sync().block_on(_async_upload_eval_artifact(input))
 
 
 __all__ = [
@@ -853,7 +845,7 @@ __all__ = [
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
-    "all_gating_scorers_passed",
+    "all_gating_evaluators_passed",
     "create_custom_provider",
     "evaluate_tool_calls",
     "parse_llm_string",
