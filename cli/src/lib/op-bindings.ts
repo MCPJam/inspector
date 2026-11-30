@@ -341,6 +341,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   drive_chat_session_browser: { command: "cloud sessions browser open" },
   observe_chat_session_browser: { command: "cloud sessions browser observe" },
   get_chat_session: { command: "cloud sessions show" },
+  get_chat_turn_approvals: { excluded: "Durable chat turns use the initiating caller’s REST or SDK credential." },
   get_chat_session_trace: { command: "cloud sessions trace" },
   request_session_export: { command: "cloud sessions export" },
   get_session_export: { command: "cloud sessions export-status" },

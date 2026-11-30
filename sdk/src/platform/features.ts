@@ -372,6 +372,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_chat_sessions: null,
   send_chat_message: null,
   get_chat_session: null,
+  get_chat_turn_approvals: null,
   get_chat_session_trace: null,
   request_session_export: null,
   get_session_export: null,
