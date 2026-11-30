@@ -2709,6 +2709,15 @@ function blamedOnDiscover(
   });
 }
 
+// These checks use discovery to decide whether there is anything to test.
+const capabilityGatedChecks = new Set<ModernCheckId>([
+  "tools-x-mcp-header-declarations-valid",
+  "modern-cache-scope-stable-across-pages",
+  "modern-resource-not-found-invalid-params",
+  "modern-subscription-ack-precedes-notifications",
+  "modern-subscription-filter-and-tagging",
+]);
+
 async function runModernCheck(
   id: ModernCheckId,
   ctx: RawHttpCheckContext,
@@ -2721,6 +2730,16 @@ async function runModernCheck(
   >
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
+  if (capabilityGatedChecks.has(id)) {
+    const discover = await discoverOnce(ctx, state);
+    if (discover.status === 401) {
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        discoveryErrorMessage(discover.status, jsonRpcError(discover)),
+        { httpStatus: discover.status }
+      );
+    }
+  }
   switch (id) {
     case "modern-server-discover":
       return await runServerDiscoverCheck(ctx, state);
