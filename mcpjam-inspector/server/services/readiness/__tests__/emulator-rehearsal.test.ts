@@ -278,6 +278,7 @@ describe("reviewer emulator checks", () => {
       expect(calls).toBe(1);
       expect(collection.selected).toMatchObject({
         status: "passed",
+        redactedResult: { expectedValueMatched: true, toolReturnedError: false },
         scope: "organization",
         engine: "mcpjam-emulator",
         caseId: "read-reviewer",
@@ -292,7 +293,7 @@ describe("reviewer emulator checks", () => {
         expectedVisibleValue: "private-rehearsal",
       };
       await runEmulatorReviewerCase({ ...input, testCase: fixed });
-      expect(collection.selected?.status).toBe("failed");
+      expect(collection.selected).toMatchObject({ status: "failed", redactedResult: { expectedValueMatched: false, toolReturnedError: false } });
       expect(calls).toBe(2);
     },
     90_000,

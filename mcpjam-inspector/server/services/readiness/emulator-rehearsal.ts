@@ -37,6 +37,8 @@ export interface PublishingRehearsal {
   scope: "anonymous" | "organization" | "account" | "unverified";
   status: "passed" | "failed" | "unverified";
   observation: string;
+  /** Only the outcome of matching is stored. Tool text and identity values remain private. */
+  redactedResult?: { expectedValueMatched: boolean | null; toolReturnedError: boolean | null };
 }
 export interface RehearsalMedia {
   screenshot: Uint8Array;
@@ -218,7 +220,7 @@ export async function runEmulatorReviewerCase(options: {
         );
         return {
           text: raw ? visibleReviewerText(raw, collection.marketplace) : "",
-          successful: !!raw,
+          successful: !!raw && raw.isError !== true,
         };
       },
       signal,
@@ -330,7 +332,13 @@ export async function runEmulatorReviewerCase(options: {
       scope: options.scope,
       status,
       observation,
-      ...(call && { evidenceSource: "emulator-case" }),
+      ...(call && {
+        evidenceSource: "emulator-case",
+        redactedResult: {
+          expectedValueMatched: hidden === "unverified" ? null : hidden === "passed",
+          toolReturnedError: call.rpcError ? true : (call.result?.isError ?? null),
+        },
+      }),
       ...(call &&
         options.reviewerAccountId && {
           reviewerAccountId: options.reviewerAccountId,
