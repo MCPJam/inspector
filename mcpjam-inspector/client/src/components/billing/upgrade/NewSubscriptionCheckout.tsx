@@ -149,6 +149,7 @@ export function NewSubscriptionCheckout(props: {
       organizationId: props.organizationId,
       tier: props.tier,
       fromPlan: props.currentPlan,
+      paid: totalsFrom(checkout.getSession()) ?? undefined,
     });
     try {
       // On success Stripe redirects to the return URL.
