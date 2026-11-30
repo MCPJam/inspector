@@ -12,6 +12,8 @@ const {
   resolveMock,
   attachmentsRef,
   hostsRef,
+  projectDefaultRef,
+  previewedHostIdRef,
   toastError,
 } = vi.hoisted(() => ({
   flagState: { environments: true },
@@ -24,12 +26,22 @@ const {
     ] as Array<{ _id: string; name: string; serverIds: string[] }>,
   },
   hostsRef: {
-    current: [{ hostId: "host-1", name: "Claude", modelId: "gpt-4" }] as Array<{
+    current: [
+      {
+        hostId: "host-1",
+        name: "Claude",
+        modelId: "gpt-4",
+        hostConfigId: "cfg-1",
+      },
+    ] as Array<{
       hostId: string;
       name: string;
       modelId: string;
+      hostConfigId: string;
     }>,
   },
+  projectDefaultRef: { current: null as { id?: string } | null | undefined },
+  previewedHostIdRef: { current: null as string | null },
   toastError: vi.fn(),
 }));
 
@@ -71,10 +83,11 @@ vi.mock("@/hooks/useClients", () => ({
   useHostList: () => ({ hosts: hostsRef.current, isLoading: false }),
 }));
 vi.mock("@/hooks/use-previewed-client-id", () => ({
-  usePreviewedHostId: () => [null, vi.fn()],
+  usePreviewedHostId: () => [previewedHostIdRef.current, vi.fn()],
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
+  useQuery: () => projectDefaultRef.current,
 }));
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: toastError },
@@ -156,6 +169,16 @@ describe("CreateSuitePage", () => {
     flagState.environments = true;
     capability.matrix = true;
     environmentsRef.current = [];
+    hostsRef.current = [
+      {
+        hostId: "host-1",
+        name: "Claude",
+        modelId: "gpt-4",
+        hostConfigId: "cfg-1",
+      },
+    ];
+    projectDefaultRef.current = null;
+    previewedHostIdRef.current = null;
     attachmentsRef.current = [
       { _id: "att-1", name: "Excalidraw", serverIds: ["srv-a"] },
     ];
@@ -627,6 +650,52 @@ describe("CreateSuitePage", () => {
       );
     });
     expect(resolveMock).not.toHaveBeenCalled();
+  });
+
+  it("seeds a local suite from the project default, not Connect's preview", async () => {
+    capability.matrix = false;
+    hostsRef.current = [
+      {
+        hostId: "codex",
+        name: "Codex",
+        modelId: "gpt-4",
+        hostConfigId: "cfg-codex",
+      },
+      {
+        hostId: "opencode",
+        name: "OpenCode",
+        modelId: "gpt-4",
+        hostConfigId: "cfg-opencode",
+      },
+    ];
+    previewedHostIdRef.current = "codex";
+    projectDefaultRef.current = { id: "cfg-opencode" };
+
+    render(
+      <CreateSuitePage
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        hostsEnabled
+        projectId="proj-1"
+      />,
+    );
+    fireEvent.change(screen.getByTestId("create-suite-name"), {
+      target: { value: "OpenCode suite" },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("create-suite-continue")).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByTestId("create-suite-continue"));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hostAttachments: [
+            { namedHostId: "opencode", enabledOptionalServerIds: [] },
+          ],
+        }),
+      );
+    });
   });
 
   it("never pins the empty-hero server into the host attachment", async () => {
