@@ -181,9 +181,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
 
     // Legacy-only checks appear (not filtered out) and are era-skipped.
     for (const id of LEGACY_ONLY) {
@@ -245,13 +243,6 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
-    const gracefulClose = byId(
-      result.checks,
-      "modern-subscription-graceful-close"
-    );
-    expect(gracefulClose.status).toBe("skipped");
-    expect(gracefulClose.error?.message).toMatch(/stayed open/);
-    expect(gracefulClose.skipReason).toBe("not-applicable");
 
     // §15.4: any readiness advice is reported but never changes the verdict.
     for (const item of result.readiness) {
@@ -316,9 +307,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-logs-require-log-level",
       "modern-undeclared-capability-error",
     ]);
-    expect(
-      byId(result.checks, "modern-subscription-graceful-close").skipReason,
-    ).toBe("not-applicable");
+    expect(result.readiness.some((item) => item.id === "readiness-subscription-graceful-close")).toBe(false);
     for (const id of LEGACY_ONLY) {
       const check = byId(result.checks, id);
       expect(check.status).toBe("skipped");
