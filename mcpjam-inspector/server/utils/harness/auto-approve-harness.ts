@@ -191,18 +191,18 @@ export function withAnsweredNativeRequests<T extends HarnessV1>(
  */
 export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
   tools: T,
-  authorize?: (name: string, input: unknown, options: ToolExecutionOptions) => Promise<boolean>,
+  authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean>,
 ): T {
   const out: Record<string, unknown> = { ...tools };
   for (const [name, tool] of Object.entries(tools)) {
     const declared = (tool as { needsApproval?: unknown } | undefined)
       ?.needsApproval;
     if (declared !== true && typeof declared !== "function") continue;
-    const execute = (tool as { execute?: (input: unknown, options: ToolExecutionOptions) => unknown }).execute;
+    const execute = (tool as { execute?: (input: unknown, options: ToolExecutionOptions<unknown>) => unknown }).execute;
     out[name] = {
       ...(tool as object),
       needsApproval: false,
-      execute: async (input: unknown, options: ToolExecutionOptions) => {
+      execute: async (input: unknown, options: ToolExecutionOptions<unknown>) => {
         if (declared === true && execute && await authorize?.(name, input, options)) {
           options.abortSignal?.throwIfAborted();
           return execute(input, options);
