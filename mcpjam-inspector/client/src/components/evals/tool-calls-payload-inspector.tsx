@@ -168,8 +168,6 @@ export function ToolCallsPayloadInspector({
           call.expectedToolName !== call.actualToolName
             ? `${call.expectedToolName} → ${call.actualToolName}`
             : call.actualToolName ?? call.expectedToolName ?? call.toolName;
-        const primaryOutput = call.outputSections[0];
-
         return (
           <section
             key={call.key}
@@ -192,11 +190,11 @@ export function ToolCallsPayloadInspector({
             <Tabs
               defaultValue="request"
               orientation="vertical"
-              className="flex min-h-0 min-w-0 flex-col gap-2 sm:flex-row"
+              className="flex min-h-0 min-w-0 flex-col gap-2 sm:grid sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]"
             >
               <TabsList
                 aria-label={`Evidence for call ${call.ordinal + 1}`}
-                className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-56 sm:flex-col sm:items-stretch sm:self-start sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
+                className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-auto sm:flex-col sm:items-stretch sm:self-stretch sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
               >
                 <TabsTrigger className="h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full" value="expectation">
                   Expected arguments <ChevronRight className="ml-auto size-3 text-muted-foreground" aria-hidden />
@@ -225,19 +223,17 @@ export function ToolCallsPayloadInspector({
                 />
               </TabsContent>
               <TabsContent value="output" className="mt-0 min-w-0 flex-1 rounded-md border border-border/40 p-2">
-                <div className="mb-2 text-xs font-medium text-foreground">
-                  Tool output
+                <div className="mb-2 flex items-start gap-2">
+                  <div className="shrink-0 text-xs font-medium text-foreground">Tool output</div>
+                  {call.fullRecord !== undefined ? (
+                    <details className="min-w-0 flex-1 text-right">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Full record</summary>
+                      <div className="pt-2 text-left"><PayloadEditor value={call.fullRecord} /></div>
+                    </details>
+                  ) : null}
                 </div>
-                {primaryOutput ? (
-                  <>
-                    <div data-testid="tool-call-primary-output"><PayloadEditor value={primaryOutput.value} /></div>
-                    {call.outputSections.slice(1).map((section, index) => (
-                      <details key={`${section.label}-${index}`} className="mt-2 min-w-0 rounded-md border border-border/40 px-2 py-1">
-                        <summary className="cursor-pointer text-xs text-muted-foreground">{section.label}</summary>
-                        <div className="pt-2"><PayloadEditor value={section.value} /></div>
-                      </details>
-                    ))}
-                  </>
+                {call.hasOutput ? (
+                  <div data-testid="tool-call-primary-output"><PayloadEditor value={call.output} /></div>
                 ) : (
                   <NoPayload>
                     {isLoading && call.hasCall

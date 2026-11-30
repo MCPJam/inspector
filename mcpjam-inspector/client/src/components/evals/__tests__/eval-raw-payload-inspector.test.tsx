@@ -67,6 +67,8 @@ describe("EvalRawPayloadInspector", () => {
     );
     const keyRail = screen.getByRole("tablist", { name: "Top-level payload keys" });
     expect(keyRail).toHaveClass("gap-[3px]");
+    expect(keyRail.parentElement).toHaveClass("sm:grid", "sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]");
+    expect(keyRail).not.toHaveClass("sm:w-52");
     expect(screen.getByRole("tab", { name: "needle" })).toHaveClass("h-8", "flex-none");
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "nested" }));

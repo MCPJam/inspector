@@ -7,11 +7,6 @@ export type ToolCallPayloadSource = {
 
 type TracePart = Record<string, unknown>;
 
-type PayloadSection = {
-  label: string;
-  value: unknown;
-};
-
 export type ToolCallPayloadItem = {
   key: string;
   ordinal: number;
@@ -25,7 +20,9 @@ export type ToolCallPayloadItem = {
   expectation: unknown;
   failed: boolean;
   hasResult: boolean;
-  outputSections: PayloadSection[];
+  hasOutput: boolean;
+  output: unknown;
+  fullRecord?: unknown;
 };
 
 function asRecord(value: unknown): TracePart | undefined {
@@ -54,30 +51,34 @@ function getTraceParts(
   return parts;
 }
 
-function resultSections(result: TracePart | undefined): PayloadSection[] {
-  if (!result) return [];
-  const output = asRecord(result.output);
-  const isWrappedJson = output?.type === "json" && hasOwn(output, "value");
-  const primary = hasOwn(result, "result")
-    ? "result"
-    : isWrappedJson
-      ? "value"
+function prioritizeResultContent(value: unknown): unknown {
+  const record = asRecord(value);
+  if (!record || (!hasOwn(record, "content") && !hasOwn(record, "structuredContent"))) return value;
+  const priority = (key: string) =>
+    key === "content" || key === "structuredContent" ? 0 : 1;
+  return Object.fromEntries(
+    Object.entries(record).sort(([a], [b]) => priority(a) - priority(b)),
+  );
+}
+
+function resultData(result?: TracePart) {
+  const output = asRecord(result?.output);
+  const value = hasOwn(result, "result")
+    ? result?.result
+    : output?.type === "json" && hasOwn(output, "value")
+      ? output.value
       : hasOwn(result, "output")
-        ? "output"
+        ? result?.output
         : hasOwn(result, "error")
-          ? "error"
-          : "errorText";
-  const sections: PayloadSection[] = [];
-  if (primary === "result") sections.push({ label: "Raw result", value: result.result });
-  else if (primary === "value") sections.push({ label: "Output", value: output?.value });
-  else if (primary === "output") sections.push({ label: "Output", value: result.output });
-  else if (primary === "error") sections.push({ label: "Error", value: result.error });
-  else if (hasOwn(result, "errorText")) sections.push({ label: "Error", value: result.errorText });
-  if (hasOwn(result, "output") && primary !== "output") sections.push({ label: "Output", value: result.output });
-  if (hasOwn(result, "result") && primary !== "result") sections.push({ label: "Raw result", value: result.result });
-  if (hasOwn(result, "error") && primary !== "error") sections.push({ label: "Error", value: result.error });
-  if (hasOwn(result, "errorText") && primary !== "errorText") sections.push({ label: "Error", value: result.errorText });
-  return sections;
+          ? result?.error
+          : result?.errorText;
+  return {
+    value: prioritizeResultContent(value),
+    hasOutput: ["result", "output", "error", "errorText"].some((key) =>
+      hasOwn(result, key),
+    ),
+    fullRecord: result,
+  };
 }
 
 function isErrorPayload(value: unknown): boolean {
@@ -164,7 +165,7 @@ export function resolveToolCallPayloads({
 
     const hasTraceRequest = hasOwn(traceCall, "input");
     const hasActualRequest = hasOwn(asRecord(actualCall), "arguments");
-    const outputSections = resultSections(traceResult);
+    const recorded = resultData(traceResult);
     const callId = identity ?? `ordinal-${traceIndex}`;
 
     return {
@@ -186,7 +187,9 @@ export function resolveToolCallPayloads({
       expectation: expectedCall?.arguments,
       failed: actualCall?.failed === true || isFailedResult(traceResult),
       hasResult: Boolean(traceResult),
-      outputSections,
+      hasOutput: recorded.hasOutput,
+      output: recorded.value,
+      fullRecord: recorded.fullRecord,
     };
   });
 }

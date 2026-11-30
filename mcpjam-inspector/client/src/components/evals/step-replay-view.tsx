@@ -286,7 +286,9 @@ export function StepReplayView({
   /** Adds the selected prototype's expandable, inline evidence inspector. */
   inlineInspector?: boolean;
 }) {
-  const [expandedStepId, setExpandedStepId] = useState<string | null>(null);
+  const [expandedStepId, setExpandedStepId] = useState<string | null>(
+    () => inlineInspector ? steps.find(isAssertStep)?.id ?? null : null,
+  );
   const obsByStep = bucketBy(renderObservations);
   const reasonByStep = new Map(
     (stepResults ?? [])

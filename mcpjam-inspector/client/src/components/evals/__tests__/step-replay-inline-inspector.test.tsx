@@ -130,7 +130,7 @@ describe("StepReplayView inline inspector", () => {
 
     const rows = screen.getAllByTestId("step-replay-row");
     expect(within(rows[1]).getByText("Failed")).toBeInTheDocument();
-    fireEvent.click(within(rows[1]).getByRole("button", { name: "Expand evidence for step 2" }));
+    expect(within(rows[1]).getByRole("button", { name: "Collapse evidence for step 2" })).toHaveAttribute("aria-expanded", "true");
     const panel = within(rows[1]).getByTestId("step-inline-inspector");
     expect(within(rows[1]).getByText("Exact argument match")).toBeInTheDocument();
     expect(within(panel).getByText("Expected")).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe("StepReplayView inline inspector", () => {
   it("shows unavailable outcome and missing evidence without treating it as a pass", () => {
     render(<StepReplayView steps={steps} inlineInspector />);
     const row = screen.getAllByTestId("step-replay-row")[1];
-    fireEvent.click(within(row).getByRole("button", { name: "Expand evidence for step 2" }));
+    expect(within(row).getByRole("button", { name: "Collapse evidence for step 2" })).toHaveAttribute("aria-expanded", "true");
     expect(within(row).getByRole("button", { name: "Collapse evidence for step 2" })).toHaveTextContent("Unavailable");
     expect(within(row).getByTestId("step-inline-missing")).toHaveTextContent(
       "No recorded evidence for this step.",
@@ -174,8 +174,31 @@ describe("StepReplayView inline inspector", () => {
     );
 
     const row = screen.getByTestId("step-replay-row");
-    fireEvent.click(within(row).getByRole("button", { name: "Expand evidence for step 1" }));
+    expect(within(row).getByRole("button", { name: "Collapse evidence for step 1" })).toHaveAttribute("aria-expanded", "true");
     expect(within(row).getByRole("button", { name: "Collapse evidence for step 1" })).toHaveTextContent("Unavailable");
     expect(within(row).getByText("Observed")).toBeInTheDocument();
+  });
+
+  it("opens the first passed assertion by default and keeps legacy rows unchanged", () => {
+    const { rerender } = render(
+      <StepReplayView
+        steps={[steps[1]]}
+        inlineInspector
+        stepResults={[{ stepId: "assert-1", stepIndex: 0, kind: "assert", status: "ok" }]}
+        stepResultsAuthoritative
+      />,
+    );
+    const row = screen.getByTestId("step-replay-row");
+    const toggle = within(row).getByRole("button", { name: "Collapse evidence for step 1" });
+    expect(toggle).toHaveTextContent("Passed");
+    expect(within(row).getByTestId("step-inline-inspector")).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(within(row).getByRole("button", { name: "Expand evidence for step 1" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(within(row).getByRole("button", { name: "Expand evidence for step 1" }));
+    expect(within(row).getByTestId("step-inline-inspector")).toBeInTheDocument();
+
+    rerender(<StepReplayView steps={[steps[1]]} />);
+    expect(screen.getByTestId("step-replay-row")).toBeInTheDocument();
+    expect(screen.queryByTestId("step-inline-inspector")).toBeNull();
   });
 });

@@ -75,6 +75,9 @@ describe("ToolCallsPayloadInspector", () => {
 
     const cards = screen.getAllByTestId("tool-call-payload-card");
     expect(cards).toHaveLength(2);
+    const rail = within(cards[0]).getByRole("tablist", { name: "Evidence for call 1" });
+    expect(rail.parentElement).toHaveClass("sm:grid", "sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]");
+    expect(rail).not.toHaveClass("sm:w-56");
     expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
       "data-line-numbers",
       "true",
@@ -112,9 +115,9 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(primaryOutput).getByTestId("json-editor")).not.toHaveTextContent(
       "second output",
     );
-    const wrapperDetails = within(cards[0]).getByText("Output", { selector: "summary" }).parentElement!;
-    expect(wrapperDetails).not.toHaveAttribute("open");
-    expect(within(wrapperDetails).getByTestId("json-editor")).toHaveTextContent('"type":"json"');
+    const fullRecord = within(cards[0]).getByText("Full record", { selector: "summary" }).parentElement!;
+    expect(fullRecord).not.toHaveAttribute("open");
+    expect(within(fullRecord).getByTestId("json-editor")).toHaveTextContent('"type":"tool-result"');
 
     fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Tool output" }));
     expect(within(cards[1]).getByTestId("tool-call-primary-output")).toHaveTextContent(
@@ -122,7 +125,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
   });
 
-  it("shows the stored result first and keeps its full output wrapper available", () => {
+  it("shows the canonical result and preserves the full record in the same pane", () => {
     const wrapper = {
       type: "json",
       value: { _meta: { source: "wrapper" }, content: [{ type: "text", text: "wrapped copy" }] },
@@ -132,13 +135,20 @@ describe("ToolCallsPayloadInspector", () => {
       content: [{ type: "text", text: "canonical result" }],
       structuredContent: { answer: "recorded" },
     };
+    const record = {
+      type: "tool-result",
+      toolCallId: "call-1",
+      output: wrapper,
+      result,
+      error: "stored server error",
+    };
     render(
       <ToolCallsPayloadInspector
         expected={[]}
         actual={[{ toolName: "read", arguments: {}, toolCallId: "call-1" }]}
         traceMessages={[
           { role: "assistant", content: [{ type: "tool-call", toolCallId: "call-1", toolName: "read", input: {} }] },
-          { role: "tool", content: [{ type: "tool-result", toolCallId: "call-1", output: wrapper, result }] },
+          { role: "tool", content: [record] },
         ]}
       />,
     );
@@ -146,14 +156,15 @@ describe("ToolCallsPayloadInspector", () => {
     const card = screen.getByTestId("tool-call-payload-card");
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
     const primary = within(card).getByTestId("tool-call-primary-output");
-    expect(primary).toHaveTextContent("canonical result");
-    expect(primary).toHaveTextContent('"source":"result"');
-    const wrapperDetails = within(card).getByText("Output", { selector: "summary" }).parentElement!;
-    expect(wrapperDetails).not.toHaveAttribute("open");
-    fireEvent.click(within(wrapperDetails).getByText("Output", { selector: "summary" }));
-    expect(wrapperDetails).toHaveAttribute("open");
-    expect(within(wrapperDetails).getByTestId("json-editor")).toHaveTextContent('"type":"json"');
-    expect(within(wrapperDetails).getByTestId("json-editor")).toHaveTextContent("wrapped copy");
+    const primaryText = within(primary).getByTestId("json-editor").textContent ?? "";
+    expect(primaryText).toContain("canonical result");
+    expect(primaryText.indexOf('"content"')).toBeLessThan(primaryText.indexOf('"structuredContent"'));
+    expect(primaryText.indexOf('"structuredContent"')).toBeLessThan(primaryText.indexOf('"_meta"'));
+    expect(within(card).queryByText("Output", { selector: "summary" })).toBeNull();
+    const fullRecord = within(card).getByText("Full record", { selector: "summary" }).parentElement!;
+    expect(fullRecord).not.toHaveAttribute("open");
+    fireEvent.click(within(fullRecord).getByText("Full record", { selector: "summary" }));
+    expect(within(fullRecord).getByTestId("json-editor")).toHaveTextContent(JSON.stringify(record));
   });
 
   it("uses the stored call ordinal when trace identities are absent", () => {
@@ -178,7 +189,7 @@ describe("ToolCallsPayloadInspector", () => {
 
     const card = screen.getByTestId("tool-call-payload-card");
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
-    expect(within(card).getByTestId("json-editor")).toHaveTextContent(
+    expect(within(card).getByTestId("tool-call-primary-output")).toHaveTextContent(
       "ordinal output",
     );
   });
@@ -265,10 +276,10 @@ describe("ToolCallsPayloadInspector", () => {
     fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool output" }));
     const primary = within(card).getByTestId("tool-call-primary-output");
     expect(primary).toHaveTextContent("stored failure payload");
-    const errorDetails = within(card).getByText("Error", { selector: "summary" }).parentElement!;
-    expect(errorDetails).not.toHaveAttribute("open");
-    fireEvent.click(within(errorDetails).getByText("Error", { selector: "summary" }));
-    expect(within(errorDetails).getByTestId("json-editor")).toHaveTextContent("stored server error");
+    const fullRecord = within(card).getByText("Full record", { selector: "summary" }).parentElement!;
+    expect(fullRecord).not.toHaveAttribute("open");
+    fireEvent.click(within(fullRecord).getByText("Full record", { selector: "summary" }));
+    expect(within(fullRecord).getByTestId("json-editor")).toHaveTextContent("stored server error");
   });
 
   it("shows expected and actual names and makes an unrecorded expected call explicit", () => {

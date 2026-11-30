@@ -83,11 +83,11 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
             orientation="vertical"
             value={selectedKeyValue}
             onValueChange={(value) => setSelectedKey({ source, value })}
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:flex-row"
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]"
           >
             <TabsList
               aria-label="Top-level payload keys"
-              className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-52 sm:flex-col sm:items-stretch sm:self-start sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
+              className="flex h-auto w-fit max-w-full shrink-0 flex-row items-center justify-start gap-[3px] overflow-x-auto rounded-none bg-transparent p-0 sm:w-auto sm:flex-col sm:items-stretch sm:self-stretch sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-border/40 sm:pr-2"
             >
               {entries.map(([key], index) => (
                 <TabsTrigger
