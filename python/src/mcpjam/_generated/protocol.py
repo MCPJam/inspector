@@ -599,8 +599,9 @@ class PromptResultData(_Model):
 
 class StopCondition(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    kind: Literal["hasToolCall"]
-    tool_name: str = Field(alias="toolName")
+    kind: Literal["hasToolCall", "stepCountIs"]
+    tool_name: str | None = Field(default=None, alias="toolName")
+    step_count: int | None = Field(default=None, alias="stepCount")
 
 
 class PromptOptionsTimeout1(_Model):
@@ -3227,14 +3228,6 @@ class HostExecutorMethods(Remote):
 class HostRunnerMethods(Remote):
     _kind = "HostRunner"
 
-    async def get_host_snapshot(self) -> Any:
-        """Calls ``HostRunner.getHostSnapshot`` on the driver."""
-        return await self._invoke(
-            "HostRunner.getHostSnapshot",
-            {
-            },
-        )
-
     async def get_reasoning_effort(self) -> Any:
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
         return await self._invoke(
@@ -3613,12 +3606,12 @@ class StructuredRunReportMethods(Remote):
         )
 
 
-async def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[str, Any]) -> Any:
-    """Calls ``functions.allGatingScorersPassed`` on the driver."""
+async def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
     return await call_function(
-        "allGatingScorersPassed",
+        "allGatingEvaluatorsPassed",
         {
-        "scores": scores,
+        "results": results,
         "config": config,
         },
     )
@@ -4017,4 +4010,4 @@ STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"S
 
 
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("all_gating_scorers_passed", "apply_subscription_patch", "build_muse_classification_sheet", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_oauth_emulation", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "finalize_passed_for_eval", "format_muse_classification_sheet", "gather_muse_readiness_evidence", "grade_muse_readiness", "is_invalid_redirect_uri_rejection", "is_muse_readiness_result", "parse_llm_string", "plan_completion_safe_redirects", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_emulated_oauth_preflight", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_indicates_tool_execution_failure", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_evaluators_passed", "apply_subscription_patch", "build_muse_classification_sheet", "compute_binding_key", "create_custom_provider", "create_manager_push_port", "derive_oauth_emulation", "derive_server_requirements", "detect_host_compat_bridge_from_meta", "evaluate_all_hosts", "evaluate_host_compat", "evaluate_tool_calls", "finalize_passed_for_eval", "format_muse_classification_sheet", "gather_muse_readiness_evidence", "grade_muse_readiness", "is_invalid_redirect_uri_rejection", "is_muse_readiness_result", "parse_llm_string", "plan_completion_safe_redirects", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_conformance", "run_emulated_oauth_preflight", "run_event_step", "run_events_conformance", "run_suite_file", "scan_widget_meta", "scan_widget_source", "start_events_conformance_receiver", "supported_reasoning_efforts", "trace_indicates_tool_execution_failure", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")

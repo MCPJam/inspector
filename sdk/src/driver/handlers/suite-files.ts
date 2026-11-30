@@ -4,8 +4,9 @@ import type { MCPClientManager } from "../../mcp-client-manager/MCPClientManager
 import { z } from "zod";
 
 import {
-  allGatingScorersPassed,
+  allGatingEvaluatorsPassed,
   evaluationConfigSnapshotSchema,
+  evaluatorResultSchema,
   scoreResultSchema,
 } from "../../contract/index.js";
 import type { EvalTraceInput } from "../../eval-reporting-types.js";
@@ -141,14 +142,13 @@ export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
         ...(trace !== undefined && { trace: trace as EvalTraceInput }),
       });
     },
-    async "functions.allGatingScorersPassed"({ scores, config }) {
-      return allGatingScorersPassed(
-        z.array(scoreResultSchema).parse(scores),
+    async "functions.allGatingEvaluatorsPassed"({ results, config }) {
+      return allGatingEvaluatorsPassed(
+        z
+          .array(z.union([evaluatorResultSchema, scoreResultSchema]))
+          .parse(results),
         evaluationConfigSnapshotSchema.parse(config)
       );
-    },
-    async "HostRunner.getHostSnapshot"({ self }, ctx) {
-      return runner(ctx, self).getHostSnapshot() ?? null;
     },
     async "HostRunner.getServerReplayConfigs"({ self }, ctx) {
       return runner(ctx, self).getServerReplayConfigs() ?? null;
