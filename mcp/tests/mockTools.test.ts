@@ -32,6 +32,7 @@ const context: PlatformToolContext = {
     PLATFORM_API_URL: "https://staging.example.com/api/v1",
     MCPJAM_APP_ORIGIN: "https://staging.example.com",
   },
+  features: { "mock-servers": true },
 };
 
 const PROJECT = {

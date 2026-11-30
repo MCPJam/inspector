@@ -1,6 +1,7 @@
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { MockServerClient } from "./mock-client.js";
+import { ExportDestinationClient } from "./export-destination-client.js";
+import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
   PlatformWidgetSessionCreateBody,
@@ -721,7 +722,7 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends MockServerClient {
+export class PlatformApiClient extends ExportDestinationClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
@@ -877,6 +878,15 @@ export class PlatformApiClient extends MockServerClient {
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformOrganization>> {
     return this.request("GET", "/organizations", {}, options);
+  }
+
+  /**
+   * The gated features on for the caller, per organization. Surfaces read it
+   * to hide what the caller can't use; the backend still refuses each call
+   * on its own. See `featureAvailabilityFromReport`.
+   */
+  getMyFeatures(options?: RequestOptions): Promise<PlatformFeatureReport> {
+    return this.request("GET", "/me/features", {}, options);
   }
 
   listProjects(

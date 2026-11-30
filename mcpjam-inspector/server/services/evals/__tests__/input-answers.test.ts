@@ -7,6 +7,7 @@ vi.mock("../../../routes/web/auth.js", () => ({
   createAuthorizedManager: vi.fn(),
 }));
 
+import { McpAppBrowserHarness, isChromiumInstalled } from "../../../utils/mcp-app-browser-harness";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { exchangeSpan } from "../../../../shared/eval-input-exchange.js";
@@ -18,6 +19,7 @@ import {
   loadInputAnswers,
   loadPinnedInputAnswers,
   withToolCallScope,
+  withQuestionPresenter,
   withInputAnswerResolverScope,
 } from "../input-answers.js";
 import { runPinnedTurn } from "../pinned-turn.js";
@@ -280,6 +282,8 @@ const asking = resolvedMock({
   },
 });
 
+const chromiumAvailable = await isChromiumInstalled();
+
 describe("a 2026-07-28 question from a stateless mock", () => {
   async function run(replies: InputAnswer[], expectedQuestions?: number) {
     const resolver = createInputAnswerResolver({ answers: replies });
@@ -298,7 +302,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
         serveMock(new Request(input as string, init), "mock1", door, deps),
     } as never);
     try {
-      const pinned = await runPinnedTurn({
+      const pinned = await withInputAnswerResolverScope(resolver, () => runPinnedTurn({
         pinned: {
           serverName: "files",
           toolName: "cleanup",
@@ -309,7 +313,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
         browser: { renderPinnedToolResult: vi.fn() },
         promptIndex: 0,
         expectedQuestions,
-      });
+      }));
       return { result: pinned.toolResult, pinned, resolver };
     } finally {
       await manager.disconnectAllServers();
@@ -332,6 +336,88 @@ describe("a 2026-07-28 question from a stateless mock", () => {
       }),
     ]);
   });
+
+  it.runIf(chromiumAvailable)(
+    "keeps the server waiting until Chromium submits the production dialog",
+    async () => {
+      const harness = new McpAppBrowserHarness({
+        callTool: vi.fn(),
+        readResource: vi.fn(),
+      });
+      const opened = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const present = vi.fn<NonNullable<Parameters<typeof withQuestionPresenter>[0]>>(
+        async (request, expected) => {
+          opened.resolve();
+          await release.promise;
+          await harness.performClientAction({
+            control: { kind: "question", request },
+            expected,
+          });
+        },
+      );
+      const received = vi.fn();
+      const running = withQuestionPresenter(present, () => run(answers, 1))
+        .then((result) => {
+          received();
+          return result;
+        });
+      try {
+        await Promise.race([opened.promise, running]);
+        expect(present).toHaveBeenCalledTimes(1);
+        expect(received).not.toHaveBeenCalled();
+        release.resolve();
+        const { result, pinned, resolver } = await running;
+        expect(pinned.iterationError).toBeUndefined();
+        expect(result).toMatchObject({ content: [{ type: "text", text: "accept true" }] });
+        expect(resolver.exchanges).toHaveLength(1);
+      } finally {
+        release.resolve();
+        await harness.dispose();
+      }
+    },
+    30_000,
+  );
+
+  it.runIf(chromiumAvailable)(
+    "submits explicit false and preserves saved checkbox selection order",
+    async () => {
+      const harness = new McpAppBrowserHarness({ callTool: vi.fn(), readResource: vi.fn() });
+      try {
+        await harness.performClientAction({
+          control: {
+            kind: "question",
+            request: {
+              kind: "request",
+              rendezvousId: "saved-options",
+              serverId: "files",
+              message: "Choose which regions to check",
+              mode: "form",
+              expiresAt: Date.now() + 30_000,
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  includeArchives: { type: "boolean" },
+                  regions: {
+                    type: "array",
+                    items: { type: "string", enum: ["east", "west"] },
+                    default: ["east"],
+                  },
+                },
+              },
+            },
+          },
+          expected: {
+            action: "accept",
+            content: { includeArchives: false, regions: ["west", "east"] },
+          },
+        });
+      } finally {
+        await harness.dispose();
+      }
+    },
+    30_000,
+  );
 
   it("declines when no reply was set and says so", async () => {
     const { result, pinned, resolver } = await run([], 1);
