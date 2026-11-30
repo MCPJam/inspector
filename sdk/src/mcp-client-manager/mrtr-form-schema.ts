@@ -1,17 +1,13 @@
 /**
- * Lets an `ElicitationFormSchemaSelector` answer asynchronously.
- * `executeInputRequiredLeg` resolves every selector result for the round
- * before it validates content; `validateRoundResponses` stays synchronous
- * because it is a public export.
+ * Helpers for validating a round's accepted form answers. A form-schema
+ * selector may answer asynchronously: `executeInputRequiredLeg` awaits it,
+ * one request at a time; `validateRoundResponses` stays synchronous because
+ * it is a public export.
  */
 
 import type { InputResponses } from "@modelcontextprotocol/client";
 
-import type {
-  ElicitationFormSchemaSelector,
-  FormSchemaForKey,
-  MrtrOperationState,
-} from "./mrtr-driver.js";
+import type { MrtrOperationState } from "./mrtr-driver.js";
 
 export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
@@ -21,43 +17,33 @@ export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-type ResolvedSchema =
-  | { ok: true; value: unknown }
-  | { ok: false; error: unknown };
+/** An accepted form elicitation: its request params and the answered content. */
+export interface AcceptedForm {
+  key: string;
+  params: Record<string, unknown> | undefined;
+  content: unknown;
+}
 
 /**
- * Runs the selector once for every accepted form elicitation this round and
- * awaits any promises, then returns a synchronous lookup that replays each
- * request's own result by its key. A selector failure is replayed at the
- * point validation reaches that request. Call after `checkResponseKeys`.
+ * The round's accepted form elicitations, in pending-request order. Declined
+ * and cancelled answers are responses, not errors, and carry no content to
+ * validate. Call after `checkResponseKeys`.
  */
-export async function resolveFormSchemas(
+export function acceptedForms(
   state: MrtrOperationState,
-  responses: InputResponses,
-  selectFormSchema: ElicitationFormSchemaSelector
-): Promise<FormSchemaForKey> {
-  const resolved = new Map<string, ResolvedSchema>();
+  responses: InputResponses
+): AcceptedForm[] {
   const pending = state.pendingInputRequests;
-  await Promise.all(
-    Object.keys(pending).map(async (key) => {
-      const req = pending[key] as {
-        method?: string;
-        params?: Record<string, unknown>;
-      };
-      if (req?.method !== "elicitation/create") return;
-      const res = responses[key] as { action?: string } | undefined;
-      if (res?.action !== "accept") return;
-      try {
-        resolved.set(key, { ok: true, value: await selectFormSchema(req.params) });
-      } catch (error) {
-        resolved.set(key, { ok: false, error });
-      }
-    })
-  );
-  return (key, params) => {
-    const entry = resolved.get(key);
-    if (entry === undefined) return selectFormSchema(params);
-    if (!entry.ok) throw entry.error;
-    return entry.value;
-  };
+  return Object.keys(pending).flatMap((key) => {
+    const req = pending[key] as {
+      method?: string;
+      params?: Record<string, unknown>;
+    };
+    const res = responses[key] as
+      { action?: string; content?: unknown } | undefined;
+    if (req?.method !== "elicitation/create" || res?.action !== "accept") {
+      return [];
+    }
+    return [{ key, params: req.params, content: res.content ?? {} }];
+  });
 }

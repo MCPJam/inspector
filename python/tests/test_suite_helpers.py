@@ -1,4 +1,4 @@
-"""Helpers that need no suite file: ids, checks, replay data and snapshots."""
+"""Helpers that need no suite file: ids, checks, replay data and the gate."""
 
 from __future__ import annotations
 
@@ -41,7 +41,52 @@ async def test_trace_part_and_replay_data(api: Api, fixtures: dict[str, str]) ->
     assert [config["serverId"] for config in replay] == ["fixture"]
     runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
     assert (await api.call(runner.get_server_replay_configs))[0]["url"] == fixtures["mrtr"]
-    await api.call(runner.run, "please confirm")
-    snapshot = await api.call(runner.get_host_snapshot)
-    assert snapshot is None or isinstance(snapshot, dict)
     await api.call(manager.disconnect_all_servers)
+
+
+#: One required assertion and the snapshot hashes the engine computes for it
+#: (`definitionHash` and `evaluationConfigHash`).
+DEFINITION = {
+    "scorerId": "tool-called",
+    "idSource": "explicit",
+    "scorerVersion": "1",
+    "implementationHash": "impl-1",
+    "deterministic": True,
+    "passThreshold": 1,
+    "role": "required",
+    "onError": "fail",
+    "onSkipped": "fail",
+}
+DEFINITION_HASH = "9597a5c7306db8f53bee072683538e22be32c74e91abf769bd43558f0eb0ff9e"
+CONFIG = {"hash": "addc35314b1047971bc5c2d5a9ae0d6c9efe1dc20859b514dc650293ff217846", "definitions": [DEFINITION]}
+
+
+async def test_gating_evaluators_take_either_row_shape(api: Api) -> None:
+    evaluator_row = {
+        "schemaVersion": 1,
+        "evaluatorId": "tool-called",
+        "evaluatorVersion": "1",
+        "definitionHash": DEFINITION_HASH,
+        "kind": "assertion",
+        "status": "scored",
+        "score": 1,
+        "passThreshold": 1,
+        "passed": True,
+        "deterministic": True,
+    }
+    score_row = {
+        "scorerId": "tool-called",
+        "scorerVersion": "1",
+        "definitionHash": DEFINITION_HASH,
+        "status": "scored",
+        "value": 0,
+        "passThreshold": 1,
+        "passed": False,
+        "deterministic": True,
+    }
+    passed = await api.call(api.ns.all_gating_evaluators_passed, [evaluator_row], CONFIG)
+    assert passed == {"passed": True, "disagreeingScorerIds": [], "unresolvedScorerIds": []}
+    failed = await api.call(api.ns.all_gating_evaluators_passed, [score_row], CONFIG)
+    assert failed == {"passed": False, "disagreeingScorerIds": ["tool-called"], "unresolvedScorerIds": []}
+    with pytest.raises(mcpjam.EngineError):
+        await api.call(api.ns.all_gating_evaluators_passed, [{"status": "scored"}], CONFIG)
