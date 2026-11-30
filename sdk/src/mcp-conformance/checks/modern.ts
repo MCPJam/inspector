@@ -1842,6 +1842,8 @@ async function runToolOutputSchemaCheck(
 
   const { schemas: declared, complete } = await toolOutputSchemas(ctx, state);
   return await gradeToolOutputSchemas(meta, startedAt, {
+    signal: ctx.config.signal,
+    era: ctx.config.era,
     fixtures,
     declared,
     complete,
