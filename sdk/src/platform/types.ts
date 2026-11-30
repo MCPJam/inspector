@@ -166,6 +166,7 @@ export type PlatformSessionBrowserOperationResult =
   | { ok: boolean };
 import type { CaseSource } from "../contract/case-source.js";
 import type { InputAnswer } from "../contract/input-answers.js";
+import type { ToolApproval } from "../contract/tool-approvals.js";
 /**
  * Wire DTOs for the MCPJam Platform API (`/api/v1`).
  *
@@ -2501,6 +2502,8 @@ export interface PlatformEvalCaseBase {
   source?: CaseSource;
   /** What the run answers when a server asks a question mid-run. */
   inputAnswers?: InputAnswer[];
+  /** What the run decides when the model calls a tool that needs approval. */
+  toolApprovals?: ToolApproval[];
   createdAt: number | null;
   updatedAt: number | null;
 }
