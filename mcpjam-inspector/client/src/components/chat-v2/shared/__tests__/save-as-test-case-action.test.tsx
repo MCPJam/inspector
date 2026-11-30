@@ -33,6 +33,7 @@ vi.mock("convex/react", () => ({
         ? recorded.suites
         : [{ suite: { _id: "suite-1", name: "Excalidraw suite", source: "chat" } }],
   useAction: () => saveAction,
+  useMutation: () => vi.fn(),
 }));
 vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: () => recorded.on,

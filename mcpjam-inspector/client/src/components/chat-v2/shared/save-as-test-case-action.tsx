@@ -42,6 +42,7 @@ import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { buildServerBasedSuiteName } from "@/components/evals/suite-environment-utils";
 import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
+import { seedTitleFromPrompt } from "@/components/chat-v2/shared/case-title";
 
 type SaveAsTestCaseActionProps = {
   /**
@@ -548,10 +549,4 @@ export function SaveAsTestCaseAction({
       />
     </>
   );
-}
-
-function seedTitleFromPrompt(prompt: string | undefined): string {
-  if (!prompt) return "";
-  const trimmed = prompt.replace(/\s+/g, " ").trim();
-  return trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed;
 }
