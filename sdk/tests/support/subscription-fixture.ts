@@ -3,7 +3,7 @@
  *
  * The base dual-era fixture advertises no `listChanged` / `subscribe`
  * capability, so a `subscriptions/listen` stream against it would carry
- * nothing — the three subscription checks correctly skip there. This fixture
+ * nothing — the subscription checks correctly skip there. This fixture
  * is the server that actually DOES the thing: it advertises every subscribable
  * capability and, whenever a listen stream opens, publishes real change events
  * onto the handler's bus so the stream carries the ack, then notifications
@@ -54,8 +54,7 @@ export interface SubscriptionFixtureOptions {
   emitAfterMs?: number;
   /**
    * Complete every open subscription this long after a stream opens (the
-   * server-initiated graceful close). Omitted ⇒ the stream stays open, which
-   * is the ordinary case and makes the graceful-close check skip.
+   * server-initiated graceful close). Omitted ⇒ the stream stays open, so the graceful-close advice has nothing to report.
    */
   gracefulCloseAfterMs?: number;
   /**
@@ -218,7 +217,8 @@ export function createSubscriptionFixtureHandler(
 
 /**
  * The ways a hand-rolled listen stream differs from the conforming one. The
- * first four each violate one of the three subscription MUSTs. The two `ack-`
+ * first three violate subscription MUSTs. A missing final result exercises
+ * graceful-close advice. The two `ack-`
  * modes violate none: they acknowledge a filter other than the requested one.
  */
 export type MisbehavingSubscriptionMode =

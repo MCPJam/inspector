@@ -224,11 +224,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:
@@ -383,6 +378,11 @@ export const READINESS_CATALOG = {
     title: "Log Level Filtering",
     description:
       "A tool called at a log level sends logs at or above that level.",
+  },
+  "readiness-subscription-graceful-close": {
+    title: "Subscription Graceful Close",
+    description:
+      "The server should send a final result before it closes a subscription.",
   },
 } as const satisfies Record<MCPReadinessId, ConformanceCheckInfo>;
 
