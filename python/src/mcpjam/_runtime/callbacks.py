@@ -48,24 +48,40 @@ def _running_loop() -> asyncio.AbstractEventLoop | None:
         return None
 
 
-def _is_async(fn: Callable[..., Any]) -> bool:
+def is_async(fn: Callable[..., Any]) -> bool:
     call: object = getattr(fn, "__call__", None)  # noqa: B004 - an instance with an async __call__ counts
     return inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(call)
 
 
 class CallbackRegistry:
+    """Callbacks the driver may call, each kept until its owner (a handle) goes."""
+
     def __init__(self) -> None:
         self._ids = itertools.count(1)
         self._entries: dict[str, _Entry] = {}
+        self._owned: dict[object, set[str]] = {}
         self._lock = threading.Lock()
         self._threads = ThreadPoolExecutor(_MAX_CALLBACK_THREADS, thread_name_prefix="mcpjam-callback")
 
-    def register(self, fn: Callable[..., Any]) -> dict[str, str]:
-        """Returns the wire reference for ``fn``."""
+    def register(self, fn: Callable[..., Any], owner: object = None) -> dict[str, str]:
+        """Returns the wire reference for ``fn``, kept until ``owner`` is released."""
         with self._lock:
             callback_id = f"py{next(self._ids)}"
             self._entries[callback_id] = _Entry(fn, _running_loop())
+            if owner is not None:
+                self._owned.setdefault(owner, set()).add(callback_id)
         return {"$callback": callback_id}
+
+    def rebind(self, owner: object, new_owner: object) -> None:
+        with self._lock:
+            moved = self._owned.pop(owner, set())
+            if moved:
+                self._owned.setdefault(new_owner, set()).update(moved)
+
+    def release_owner(self, owner: object) -> None:
+        with self._lock:
+            for callback_id in self._owned.pop(owner, set()):
+                self._entries.pop(callback_id, None)
 
     def release(self, ref: dict[str, str]) -> None:
         with self._lock:
@@ -76,7 +92,7 @@ class CallbackRegistry:
         entry = self._entries.get(callback_id)
         if entry is None:
             raise KeyError(f"Unknown callback {callback_id}; it was released.")
-        if _is_async(entry.fn):
+        if is_async(entry.fn):
             target = next(
                 (
                     loop

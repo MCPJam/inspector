@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -13,7 +15,16 @@ import mcpjam
 import server_under_test
 from conftest import runner_config
 from mcpjam import sync_api
-from mcpjam.in_process import TOKEN_HEADER, InProcessServerError, serve_in_process, serve_in_process_sync
+from mcpjam.in_process import (
+    TOKEN_HEADER,
+    InProcessServer,
+    InProcessServerError,
+    serve_in_process,
+    serve_in_process_sync,
+)
+
+#: Leaving a block waits at most uvicorn's graceful shutdown (3 s) plus slack.
+LEAVE_LIMIT = 20
 
 
 def _text(result: dict[str, Any]) -> str:
@@ -23,20 +34,24 @@ def _text(result: dict[str, Any]) -> str:
 async def test_monkeypatch_inside_the_server_changes_what_the_driver_sees(monkeypatch: pytest.MonkeyPatch) -> None:
     async with serve_in_process(server_under_test.mcp) as server:
         manager = mcpjam.MCPClientManager()
-        await manager.connect_to_server("local", server.config)
-        assert _text(await manager.execute_tool("local", "forecast", {"city": "Lima"})) == "sunny in Lima"
-        monkeypatch.setattr(server_under_test, "weather", lambda city: f"rain in {city}")
-        assert _text(await manager.execute_tool("local", "forecast", {"city": "Lima"})) == "rain in Lima"
-        await manager.disconnect_all_servers()
+        try:
+            await manager.connect_to_server("local", server.config)
+            assert _text(await manager.execute_tool("local", "forecast", {"city": "Lima"})) == "sunny in Lima"
+            monkeypatch.setattr(server_under_test, "weather", lambda city: f"rain in {city}")
+            assert _text(await manager.execute_tool("local", "forecast", {"city": "Lima"})) == "rain in Lima"
+        finally:
+            await manager.disconnect_all_servers()
 
 
 def test_monkeypatch_works_from_a_sync_test(monkeypatch: pytest.MonkeyPatch) -> None:
     with serve_in_process_sync(server_under_test.mcp) as server:
         manager = sync_api.MCPClientManager()
-        manager.connect_to_server("local", server.config)
-        monkeypatch.setattr(server_under_test, "weather", lambda city: f"snow in {city}")
-        assert _text(manager.execute_tool("local", "forecast", {"city": "Quito"})) == "snow in Quito"
-        manager.disconnect_all_servers()
+        try:
+            manager.connect_to_server("local", server.config)
+            monkeypatch.setattr(server_under_test, "weather", lambda city: f"snow in {city}")
+            assert _text(manager.execute_tool("local", "forecast", {"city": "Quito"})) == "snow in Quito"
+        finally:
+            manager.disconnect_all_servers()
 
 
 @pytest.fixture
@@ -57,22 +72,24 @@ async def test_fixture_objects_work_in_the_server_and_in_async_callbacks(
 ) -> None:
     async with serve_in_process(server_under_test.mcp) as server:
         manager = mcpjam.MCPClientManager()
-        await manager.connect_to_server("local", server.config)
-        runner = mcpjam.HostRunner(runner_config(fixtures, await manager.get_tools(), manager))
-        seen: list[str] = []
+        try:
+            await manager.connect_to_server("local", server.config)
+            runner = mcpjam.HostRunner(runner_config(fixtures, await manager.get_tools(), manager))
+            seen: list[str] = []
 
-        async def execute(executor: mcpjam.HostExecutor, _context: mcpjam.EvalExecutionContext) -> None:
-            seen.append(await loop_bound["future"])  # bound to this loop: fails anywhere else
-            result = await executor.run("please count")
-            assert result.has_tool_call("guarded_count")
-            seen.append(result.text)
+            async def execute(executor: mcpjam.HostExecutor, _context: mcpjam.EvalExecutionContext) -> None:
+                seen.append(await loop_bound["future"])  # bound to this loop: fails anywhere else
+                result = await executor.run("please count")
+                assert result.has_tool_call("guarded_count")
+                seen.append(result.text)
 
-        result = await mcpjam.EvalTest({"id": "count", "name": "count", "execute": execute}).run(
-            runner, {"iterations": 2, "concurrency": 2}
-        )
-        assert result["successes"] == 2, result
-        assert seen.count("from-fixture") == 2 and seen.count("counted") == 2
-        await manager.disconnect_all_servers()
+            result = await mcpjam.EvalTest({"id": "count", "name": "count", "execute": execute}).run(
+                runner, {"iterations": 2, "concurrency": 2}
+            )
+            assert result["successes"] == 2, result
+            assert seen.count("from-fixture") == 2 and seen.count("counted") == 2
+        finally:
+            await manager.disconnect_all_servers()
 
 
 async def test_the_guard_needs_the_token_and_the_bound_host() -> None:
@@ -128,18 +145,22 @@ async def test_an_official_sdk_server_and_its_bare_asgi_app_serve_in_process() -
     for app in (official_sdk_server(), official_sdk_server().streamable_http_app()):
         async with serve_in_process(app) as server:
             manager = mcpjam.MCPClientManager()
-            await manager.connect_to_server("official", server.config)
-            assert _text(await manager.execute_tool("official", "shout", {"text": "hi"})) == "HI"
-            await manager.disconnect_all_servers()
+            try:
+                await manager.connect_to_server("official", server.config)
+                assert _text(await manager.execute_tool("official", "shout", {"text": "hi"})) == "HI"
+            finally:
+                await manager.disconnect_all_servers()
 
 
 def test_an_official_sdk_server_serves_from_a_sync_test() -> None:
     with serve_in_process_sync(official_sdk_server()) as server:
         assert server.loop is not None and not server.loop.is_closed()
         manager = sync_api.MCPClientManager()
-        manager.connect_to_server("official", server.config)
-        assert _text(manager.execute_tool("official", "shout", {"text": "hey"})) == "HEY"
-        manager.disconnect_all_servers()
+        try:
+            manager.connect_to_server("official", server.config)
+            assert _text(manager.execute_tool("official", "shout", {"text": "hey"})) == "HEY"
+        finally:
+            manager.disconnect_all_servers()
 
 
 def lifespan_app(events: list[str], *, fail: bool = False) -> Any:
@@ -190,3 +211,59 @@ def test_a_failed_lifespan_startup_raises_in_sync_code() -> None:
     with pytest.raises(InProcessServerError, match="lifespan startup failed"):
         with serve_in_process_sync(lifespan_app([], fail=True)):
             pass
+
+
+def _initialize(server: InProcessServer) -> tuple[dict[str, Any], dict[str, str]]:
+    """An initialize request, and headers for an MCP session on ``server``."""
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
+    }
+    return request, {TOKEN_HEADER: server.token, "Accept": "application/json, text/event-stream"}
+
+
+def _stream_headers(headers: dict[str, str], session_id: str | None) -> dict[str, str]:
+    session = {"mcp-session-id": session_id} if session_id else {}
+    return {**headers, **session, "mcp-protocol-version": "2025-06-18", "Accept": "text/event-stream"}
+
+
+async def test_leaving_the_block_while_a_client_holds_an_sse_stream_returns() -> None:
+    async with httpx.AsyncClient(timeout=None) as client, contextlib.AsyncExitStack() as streams:
+
+        async def serve_and_leave() -> None:
+            async with serve_in_process(server_under_test.mcp) as server:
+                request, headers = _initialize(server)
+                initialized = await client.post(server.url, json=request, headers=headers)
+                stream_headers = _stream_headers(headers, initialized.headers.get("mcp-session-id"))
+                notify = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                await client.post(server.url, json=notify, headers={**stream_headers, "Accept": headers["Accept"]})
+                stream = await streams.enter_async_context(client.stream("GET", server.url, headers=stream_headers))
+                assert stream.status_code == 200
+                # Leave with the stream still open.
+
+        started = time.monotonic()
+        await asyncio.wait_for(serve_and_leave(), LEAVE_LIMIT * 2)
+        assert time.monotonic() - started < LEAVE_LIMIT
+
+
+def test_leaving_the_sync_block_while_a_client_holds_an_sse_stream_returns() -> None:
+    with httpx.Client(timeout=None) as client, contextlib.ExitStack() as streams:
+        started = time.monotonic()
+        with serve_in_process_sync(server_under_test.mcp) as server:
+            request, headers = _initialize(server)
+            initialized = client.post(server.url, json=request, headers=headers)
+            stream_headers = _stream_headers(headers, initialized.headers.get("mcp-session-id"))
+            notify = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+            client.post(server.url, json=notify, headers={**stream_headers, "Accept": headers["Accept"]})
+            stream = streams.enter_context(client.stream("GET", server.url, headers=stream_headers))
+            assert stream.status_code == 200
+        assert time.monotonic() - started < LEAVE_LIMIT
+
+
+async def test_the_sync_api_refuses_a_thread_whose_loop_is_running() -> None:
+    manager = sync_api.MCPClientManager()
+    # Blocking here would stall this loop, and a server on it could never answer.
+    with pytest.raises(mcpjam.SyncCallInLoopError, match="await the call"):
+        manager.get_tools()

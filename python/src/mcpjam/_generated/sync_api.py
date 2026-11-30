@@ -94,7 +94,7 @@ from .._generated.protocol import (
     functionsApplySubscriptionPatchOutcome,
 )
 from ..host_compat import HostCompatBridge
-from .._generated.protocol import all_gating_scorers_passed as _async_all_gating_scorers_passed
+from .._generated.protocol import all_gating_evaluators_passed as _async_all_gating_evaluators_passed
 from .._generated.protocol import apply_subscription_patch as _async_apply_subscription_patch
 from .._generated.protocol import compute_binding_key as _async_compute_binding_key
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
@@ -510,10 +510,6 @@ class HostRunner(SyncObject[AsyncHostRunner]):
         driver = default_driver_sync()
         super().__init__(AsyncHostRunner(config, driver=driver), driver)
 
-    def get_host_snapshot(self) -> Any:
-        """Calls ``HostRunner.getHostSnapshot`` on the driver."""
-        return self._run(self._mcpjam_async.get_host_snapshot())
-
     def get_reasoning_effort(self) -> Any:
         """Calls ``HostRunner.getReasoningEffort`` on the driver."""
         return self._run(self._mcpjam_async.get_reasoning_effort())
@@ -921,36 +917,32 @@ class ToolList(SyncObject[AsyncToolList]):
         return self._mcpjam_async.names()
 
 
-def all_gating_scorers_passed(scores: list[dict[str, Any]], config: dict[str, Any]) -> Any:
-    """Calls ``functions.allGatingScorersPassed`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_all_gating_scorers_passed(scores, config)).result()
+def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
+    return default_driver_sync().block_on(_async_all_gating_evaluators_passed(results, config))
 
 
 def apply_subscription_patch(
     record: SubscriptionRecord | Mapping[str, Any], outcome: functionsApplySubscriptionPatchOutcome | Mapping[str, Any]
 ) -> Any:
     """Calls ``functions.applySubscriptionPatch`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_apply_subscription_patch(record, outcome)).result()
+    return default_driver_sync().block_on(_async_apply_subscription_patch(record, outcome))
 
 
 def compute_binding_key(binding: EventBinding | Mapping[str, Any]) -> Any:
     """Calls ``functions.computeBindingKey`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_compute_binding_key(binding)).result()
+    return default_driver_sync().block_on(_async_compute_binding_key(binding))
 
 
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_create_custom_provider(config)).result()
+    return default_driver_sync().block_on(_async_create_custom_provider(config))
 
 
 def create_manager_push_port(manager: SyncObject[Any], server_id: str) -> EventsPushPort:
     """The push port over ``manager``'s connection to ``server_id``."""
     driver = default_driver_sync()
-    return wrap(
-        EventsPushPort,
-        driver.run_coroutine(_async_create_manager_push_port(unwrap(manager), server_id)).result(),
-        driver,
-    )
+    return wrap(EventsPushPort, driver.block_on(_async_create_manager_push_port(unwrap(manager), server_id)), driver)
 
 
 def derive_server_requirements(
@@ -959,16 +951,12 @@ def derive_server_requirements(
     connection_facts: ConnectionFacts | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.deriveServerRequirements`` on the driver."""
-    return (
-        default_driver_sync()
-        .run_coroutine(_async_derive_server_requirements(tools_data, widget_usage, connection_facts))
-        .result()
-    )
+    return default_driver_sync().block_on(_async_derive_server_requirements(tools_data, widget_usage, connection_facts))
 
 
 def detect_host_compat_bridge_from_meta(tool_meta: Mapping[str, Any] | None = None) -> HostCompatBridge | None:
     """The bridge a tool's ``_meta`` declares, or ``None`` for a tool without a widget."""
-    return default_driver_sync().run_coroutine(_async_detect_host_compat_bridge_from_meta(tool_meta)).result()
+    return default_driver_sync().block_on(_async_detect_host_compat_bridge_from_meta(tool_meta))
 
 
 def evaluate_all_hosts(
@@ -977,14 +965,14 @@ def evaluate_all_hosts(
     options: EvaluateAllHostsOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Requirements and one report per profile, in the order of ``profiles``."""
-    return default_driver_sync().run_coroutine(_async_evaluate_all_hosts(tools_data, profiles, options)).result()
+    return default_driver_sync().block_on(_async_evaluate_all_hosts(tools_data, profiles, options))
 
 
 def evaluate_host_compat(
     requirements: ServerRequirements | Mapping[str, Any], profile: HostCompatProfile | Mapping[str, Any]
 ) -> Any:
     """Calls ``functions.evaluateHostCompat`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_evaluate_host_compat(requirements, profile)).result()
+    return default_driver_sync().block_on(_async_evaluate_host_compat(requirements, profile))
 
 
 def evaluate_tool_calls(
@@ -993,38 +981,34 @@ def evaluate_tool_calls(
     options: EvaluateToolCallsOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.evaluateToolCalls`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_evaluate_tool_calls(expected, actual, options)).result()
+    return default_driver_sync().block_on(_async_evaluate_tool_calls(expected, actual, options))
 
 
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_parse_llm_string(llm_string, custom_provider_names)).result()
+    return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
 
 
 def reasoning_effort_provider_options(
     provider_key: str, model_id: str, effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 ) -> Any:
     """Calls ``functions.reasoningEffortProviderOptions`` on the driver."""
-    return (
-        default_driver_sync()
-        .run_coroutine(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
-        .result()
-    )
+    return default_driver_sync().block_on(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
 
 
 def release_mcpjam_model_leases() -> Any:
     """Calls ``functions.releaseMcpjamModelLeases`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_release_mcpjam_model_leases()).result()
+    return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
 
 
 def report_eval_results(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResults`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results(input))
 
 
 def report_eval_results_safely(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.reportEvalResultsSafely`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_report_eval_results_safely(input)).result()
+    return default_driver_sync().block_on(_async_report_eval_results_safely(input))
 
 
 def resolve_match_options(
@@ -1033,24 +1017,24 @@ def resolve_match_options(
     run_override: EvalMatchOptions | Mapping[str, Any] | None = None,
 ) -> Any:
     """Calls ``functions.resolveMatchOptions`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_resolve_match_options(suite, test_case, run_override)).result()
+    return default_driver_sync().block_on(_async_resolve_match_options(suite, test_case, run_override))
 
 
 def run_conformance(config: RunConformanceConfig | Mapping[str, Any]) -> dict[str, Any]:
     """Runs the requested suites and pools their reports. ``result["reports"]``
     maps each suite to its ``ConformanceReport``."""
-    return default_driver_sync().run_coroutine(_async_run_conformance(config)).result()
+    return default_driver_sync().block_on(_async_run_conformance(config))
 
 
 def run_event_step(executor: SyncObject[Any], step: EventStepInput | Mapping[str, Any]) -> PromptResult:
     """Runs an event through ``executor``, with the event in an untrusted data block."""
     driver = default_driver_sync()
-    return wrap(PromptResult, driver.run_coroutine(_async_run_event_step(unwrap(executor), step)).result(), driver)
+    return wrap(PromptResult, driver.block_on(_async_run_event_step(unwrap(executor), step)), driver)
 
 
 def run_events_conformance(config: EventsConformanceConfig | Mapping[str, Any]) -> Any:
     """Calls ``functions.runEventsConformance`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_run_events_conformance(config)).result()
+    return default_driver_sync().block_on(_async_run_events_conformance(config))
 
 
 def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
@@ -1059,17 +1043,17 @@ def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str,
     For MCPJam-hosted inference, pass ``inference={"resolve_mcpjam": fn}``: ``fn``
     returns ``{"base_url", "project_id", "get_auth"}``, where ``get_auth`` returns
     the current API key and is called for every model lease."""
-    return default_driver_sync().run_coroutine(_async_run_suite_file(source_text, options)).result()
+    return default_driver_sync().block_on(_async_run_suite_file(source_text, options))
 
 
 def scan_widget_meta(meta: Any | None = None) -> Any:
     """Calls ``functions.scanWidgetMeta`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_scan_widget_meta(meta)).result()
+    return default_driver_sync().block_on(_async_scan_widget_meta(meta))
 
 
 def scan_widget_source(source: str) -> Any:
     """Calls ``functions.scanWidgetSource`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_scan_widget_source(source)).result()
+    return default_driver_sync().block_on(_async_scan_widget_source(source))
 
 
 def start_events_conformance_receiver(
@@ -1077,21 +1061,17 @@ def start_events_conformance_receiver(
 ) -> EventsConformanceReceiver:
     """Starts the receiver; pass ``tls`` or ``public_origin`` for https, which a passing run needs."""
     driver = default_driver_sync()
-    return wrap(
-        EventsConformanceReceiver,
-        driver.run_coroutine(_async_start_events_conformance_receiver(options)).result(),
-        driver,
-    )
+    return wrap(EventsConformanceReceiver, driver.block_on(_async_start_events_conformance_receiver(options)), driver)
 
 
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_supported_reasoning_efforts(input)).result()
+    return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
 
 
 def trace_message_part_indicates_tool_failure(part: Any) -> Any:
     """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_trace_message_part_indicates_tool_failure(part)).result()
+    return default_driver_sync().block_on(_async_trace_message_part_indicates_tool_failure(part))
 
 
 def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
@@ -1099,7 +1079,7 @@ def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> 
 
     For ``format="custom"``, ``custom_parser`` turns the artifact into results;
     it may be ``async def``."""
-    return default_driver_sync().run_coroutine(_async_upload_eval_artifact(input)).result()
+    return default_driver_sync().block_on(_async_upload_eval_artifact(input))
 
 
 __all__ = [
@@ -1128,7 +1108,7 @@ __all__ = [
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
-    "all_gating_scorers_passed",
+    "all_gating_evaluators_passed",
     "apply_subscription_patch",
     "compute_binding_key",
     "create_custom_provider",

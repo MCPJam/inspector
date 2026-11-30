@@ -190,11 +190,17 @@ def error_from_rpc(error: dict[str, Any]) -> DriverError:
 class DriverExitedError(MCPJamError):
     """The driver process exited. ``stderr_tail`` holds its last output, redacted."""
 
-    def __init__(self, exit_code: int | None, stderr_tail: str) -> None:
+    def __init__(self, exit_code: int | None, stderr_tail: str, problem: str | None = None) -> None:
         detail = f" Last output:\n{stderr_tail}" if stderr_tail else ""
-        super().__init__(f"The mcpjam driver exited with code {exit_code}.{detail}")
+        what = f"broke the protocol ({problem}), so it was stopped" if problem else f"exited with code {exit_code}"
+        super().__init__(f"The mcpjam driver {what}.{detail}")
         self.exit_code = exit_code
         self.stderr_tail = stderr_tail
+        self.problem = problem
+
+
+class DriverProtocolError(DriverExitedError):
+    """The driver wrote something that isn't JSON-RPC, so it was stopped."""
 
 
 class DriverNotFoundError(MCPJamError):
@@ -212,3 +218,10 @@ class NodeVersionError(MCPJamError):
 
 class CallbackPlacementError(MCPJamError):
     """An ``async def`` callback had no running event loop to run on."""
+
+
+class SyncCallInLoopError(MCPJamError, RuntimeError):
+    """A ``mcpjam.sync_api`` call came from a thread whose event loop is
+    running. Blocking would stall that loop, and with it any in-process
+    server or async callback that lives on it, so the call is refused, as
+    ``asyncio.run`` refuses to start inside a running loop."""

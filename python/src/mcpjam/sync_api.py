@@ -11,7 +11,7 @@ so every async method has a blocking twin with the same signature.
 
 from typing import Any
 
-from ._api import has_tool_call
+from ._api import has_tool_call, step_count_is
 from ._generated.protocol import EvalRunReporterInput, OAuthReportOptions, RunConformanceConfig, RunSuiteFileOptions
 from ._generated.sync_api import (
     ConformanceReport,
@@ -39,7 +39,7 @@ from ._generated.sync_api import (
     PromptResult,
     StructuredRunReport,
     ToolList,
-    all_gating_scorers_passed,
+    all_gating_evaluators_passed,
     apply_subscription_patch,
     compute_binding_key,
     create_custom_provider,
@@ -146,7 +146,7 @@ __all__ = [
     "PromptResult",
     "StructuredRunReport",
     "ToolList",
-    "all_gating_scorers_passed",
+    "all_gating_evaluators_passed",
     "apply_subscription_patch",
     "compute_binding_key",
     "create_custom_provider",
@@ -179,6 +179,7 @@ __all__ = [
     "scan_widget_meta",
     "scan_widget_source",
     "start_events_conformance_receiver",
+    "step_count_is",
     "supported_reasoning_efforts",
     "to_conformance_report",
     "trace_message_part_indicates_tool_failure",
