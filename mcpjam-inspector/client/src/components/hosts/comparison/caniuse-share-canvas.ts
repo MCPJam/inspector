@@ -6,6 +6,19 @@ export const CARD_HEIGHT = 630;
 export const CARD_INSET = 48;
 export const CARD_RIGHT = CARD_WIDTH - CARD_INSET;
 
+export function fitText(value: string, width: number, measure: (shown: string) => number, keepOffset = 0) {
+  if (measure(value) <= width) return value;
+  let shown = value;
+  if (measure(value.slice(0, keepOffset + 1) + "…") > width) {
+    shown = "…" + value.slice(Math.max(0, keepOffset - 4));
+    if (measure(shown) <= width) return shown;
+  }
+  do {
+    shown = shown.slice(0, -1);
+  } while (shown && measure(shown + "…") > width);
+  return shown + "…";
+}
+
 async function loadImage(src: string) {
   const image = new Image();
   image.src = src;
@@ -35,7 +48,8 @@ export async function prepareShareCanvas(
   ])];
   const [images] = await Promise.all([
     Promise.all(sources.map(async (src) => [src, await loadImage(src)] as const)),
-    document.fonts.load?.('700 32px "Caniuse Instrument Sans"'),
+    // Canvas falls back to sans-serif when the brand font can't load.
+    Promise.allSettled([document.fonts.load?.('700 32px "Caniuse Instrument Sans"')]),
     document.fonts.ready,
   ]);
   if (signal.aborted) return null;
@@ -60,17 +74,7 @@ export async function prepareShareCanvas(
   }
   function fit(value: string, x: number, y: number, width: number, size: number, weight = 600, token = "--foreground", keepOffset = 0) {
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
-    let shown = value;
-    if (ctx.measureText(shown).width > width) {
-      if (ctx.measureText(value.slice(0, keepOffset + 1) + "…").width > width) {
-        shown = "…" + value.slice(Math.max(0, keepOffset - 4));
-      }
-      do {
-        shown = shown.slice(0, -1);
-      } while (shown && ctx.measureText(shown + "…").width > width);
-      shown += "…";
-    }
-    text(shown, x, y, size, weight, token);
+    text(fitText(value, width, (shown) => ctx.measureText(shown).width, keepOffset), x, y, size, weight, token);
   }
   function image(src: string, x: number, y: number, width: number, height: number) {
     const asset = bySource.get(src);

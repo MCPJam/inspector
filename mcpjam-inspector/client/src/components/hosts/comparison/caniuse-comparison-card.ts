@@ -79,16 +79,17 @@ export async function drawCaniuseComparisonCard(
   const { text, fit, rect, divider, clientImage } = card;
   const muted = "--muted-foreground";
   text("MCP capability comparison", CARD_INSET, 155, 52, 700);
-  const difference = rows.some((row) => row.difference);
+  const difference = rows.some((row) => row.difference === 2);
   const subtitle = difference
     ? "Where the clients differ"
     : rows.length && clients.length > 1
-      ? rows.every((row) => row.support)
+      ? rows.every((row) => row.support && !row.difference)
         ? "Matching support across these clients"
         : "Matching results across these clients"
       : "Capability support";
   text(subtitle, CARD_INSET, 193, 26, 600, "--primary");
-  if (query) fit(`Search: ${query}`, 593, 193, 559, 23, 500, muted);
+  // `q` comes from the URL; capping it keeps fit's per-character trim short.
+  if (query) fit(`Search: ${query.slice(0, 120)}`, 593, 193, 559, 23, 500, muted);
   const fieldWidth = 326;
   const clientWidth = (CARD_RIGHT - CARD_INSET - fieldWidth) / clients.length;
   const clientX = (i: number) => CARD_INSET + fieldWidth + i * clientWidth;

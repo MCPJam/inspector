@@ -1,8 +1,13 @@
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
-import { describe, expect, it } from "vitest";
-import { hostConfigField } from "@/lib/host-config-field-schema";
-import { comparisonImageRows, measuredDifferenceOffset } from "../caniuse-comparison-card";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { hostConfigField, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
+import {
+  comparisonImageRows,
+  drawCaniuseComparisonCard,
+  measuredDifferenceOffset,
+} from "../caniuse-comparison-card";
 import { buildCaniuseMatrixFields } from "../caniuse-matrix-fields";
+import { fitText } from "../caniuse-share-canvas";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
 const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
@@ -76,5 +81,65 @@ describe("comparison image rows", () => {
         ],
       }),
     ]);
+  });
+});
+
+describe("comparison image text", () => {
+  it("keeps a difference in the last character when the value is clipped", () => {
+    const measure = (shown: string) => shown.length * 10;
+    const value = "abcdefghij1234A";
+    const offset = measuredDifferenceOffset(value, ["abcdefghij1234B"]);
+
+    expect(fitText(value, 60, measure, offset)).toBe("…1234A");
+    expect(fitText("abcdefghij1234B", 60, measure, offset)).toBe("…1234B");
+  });
+});
+
+describe("comparison image card", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, "fonts");
+  });
+
+  async function cardText(
+    fields: readonly HostConfigFieldDef[],
+    { query = "", load = () => Promise.resolve([]) } = {},
+  ) {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load, ready: Promise.resolve() },
+    });
+    const canvas = document.createElement("canvas");
+    const fillText = vi.fn<(text: string) => void>();
+    canvas.getContext("2d")!.fillText = fillText;
+    await drawCaniuseComparisonCard(canvas, clients, fields, query, new AbortController().signal);
+    return fillText.mock.calls.map(([text]) => text);
+  }
+
+  it("draws the card when the brand font fails to load", async () => {
+    const labels = await cardText([events], {
+      load: () => Promise.reject(new Error("font unavailable")),
+    });
+
+    expect(labels).toContain("MCP capability comparison");
+  });
+
+  it("does not call coverage gaps differences", async () => {
+    const gaps = { ...events, read: (config: Parameters<typeof events.read>[0]) =>
+      config === clients[0].config ? ["poll"] : undefined };
+    const fields = Array.from({ length: 6 }, () => gaps);
+    expect(comparisonImageRows(fields, clients).every(({ difference }) => difference === 1)).toBe(true);
+
+    const labels = await cardText(fields);
+
+    expect(labels).toContain("Matching results across these clients");
+    expect(labels).not.toContain("Where the clients differ");
+    expect(labels.some((label) => /^5 of \d+ results shown$/.test(label))).toBe(true);
+  });
+
+  it("caps a long search query before measuring it", async () => {
+    const labels = await cardText([events], { query: "x".repeat(30_000) });
+    const search = labels.find((label) => label.startsWith("Search: "));
+
+    expect(search!.length).toBeLessThanOrEqual("Search: ".length + 120);
   });
 });
