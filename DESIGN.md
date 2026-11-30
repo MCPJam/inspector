@@ -17,6 +17,8 @@ colors:
   popover-foreground: "oklch(0.2671 0.0196 98.939)"
   primary: "oklch(0.6832 0.1382 38.744)"
   primary-foreground: "oklch(1 0 0)"
+  primary-strong: "oklch(0.55 0.1382 38.744)"
+  primary-strong-foreground: "oklch(1 0 0)"
   secondary: "oklch(0.9245 0.0138 92.9892)"
   secondary-foreground: "oklch(0.4334 0.0177 98.6048)"
   muted: "oklch(0.9341 0.0153 90.239)"
@@ -97,6 +99,8 @@ colors:
   popover-foreground-dark: "oklch(0.9211 0.004 106.4781)"
   primary-dark: "oklch(0.6724 0.1308 38.7559)"
   primary-foreground-dark: "oklch(1 0 0)"
+  primary-strong-dark: "oklch(0.55 0.1308 38.7559)"
+  primary-strong-foreground-dark: "oklch(1 0 0)"
   secondary-dark: "oklch(0.9818 0.0054 95.0986)"
   secondary-foreground-dark: "oklch(0.3085 0.0035 106.6039)"
   muted-dark: "oklch(0.2213 0.0038 106.707)"
@@ -192,6 +196,11 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
+    rounded: "{rounded.lg}"
+    typography: "{typography.sans}"
+  button-primary-strong:
+    backgroundColor: "{colors.primary-strong}"
+    textColor: "{colors.primary-strong-foreground}"
     rounded: "{rounded.lg}"
     typography: "{typography.sans}"
   button-secondary:
@@ -299,6 +308,7 @@ solid fill.
 | `info` | 3.75 — Large text only | 3.75 — Large text only |
 | `destructive` | 3.93 — Large text only | 3.76 — Large text only |
 | `diagram-view` | 3.94 — Large text only | 9.55 — AA, any text |
+| `primary-strong` | 5.16 — AA, any text | 5.14 — AA, any text |
 | `secondary` | 6.39 — AA, any text | 12.55 — AA, any text |
 | `background` | 10.98 — AA, any text | 8.33 — AA, any text |
 | `popover` | 15.18 — AA, any text | 10.48 — AA, any text |

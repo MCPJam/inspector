@@ -537,9 +537,9 @@ it("reviews the account and project, then continues to the provider in one actio
     ).toBeInTheDocument();
     expect(confirm).toBeDisabled();
     expect(screen.getByText("owner@mcpjam.com").closest("p")).toHaveTextContent(
-      "Save Target in MCPJam. Signed in as owner@mcpjam.com.",
+      "Signed in as owner@mcpjam.com.",
     );
-    expect(screen.getByText("target.example.com")).toBeVisible();
+    expect(screen.queryByText("target.example.com")).not.toBeInTheDocument();
     expect(screen.getByText(/If authorization is needed/)).toBeVisible();
     expect(
       screen.getByText("Connection details").closest("details"),

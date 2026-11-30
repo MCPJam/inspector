@@ -88,20 +88,30 @@ describe("continuing from a project to the server", () => {
     expect(
       await screen.findByRole("heading", { name: "Choose a project" }),
     ).toBeVisible();
-    expect(screen.getByText("mcp.notion.com")).toBeVisible();
+    expect(screen.getByAltText("Notion")).toBeVisible();
   });
 
-  it("keeps the domain, brands and redacted details clear before continuing", async () => {
+  it("explains authorization before account context and puts optional details after actions", async () => {
     fixture();
     render(<ServerConnectionHandoff />);
-    expect(await screen.findByText("mcp.notion.com")).toBeVisible();
+    await screen.findByRole("heading", { name: "Choose a project" });
+    expect(screen.queryByText("mcp.notion.com")).not.toBeInTheDocument();
     expect(screen.getByAltText("MCPJam")).toBeVisible();
     expect(screen.getByAltText("Notion")).toBeVisible();
     expect(screen.getByText(/key=REDACTED/)).not.toBeVisible();
     expect(screen.getByText(/If authorization is needed/)).toBeVisible();
+    const cancel = screen.getByRole("button", { name: "Cancel this request" });
+    expect(cancel).toHaveClass("text-destructive");
     expect(
-      screen.getByRole("button", { name: "Cancel this request" }),
-    ).toHaveClass("bg-destructive/10");
+      cancel.compareDocumentPosition(screen.getByText("Connection details")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByText(/If authorization is needed/)
+        .compareDocumentPosition(screen.getByText(/Signed in as/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Continue to Notion" }),
     ).toHaveClass("font-medium", "text-base");
@@ -167,6 +177,13 @@ describe("continuing from a project to the server", () => {
       screen.getByRole("heading", { name: "Notion is connected" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Connected")).toHaveClass("text-success");
+    expect(screen.queryByText("Connection details")).not.toBeInTheDocument();
+    expect(
+      screen
+        .getByLabelText("Connected")
+        .compareDocumentPosition(screen.getByAltText("MCPJam")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(api.calls).not.toContain("/authorize");
   });
 

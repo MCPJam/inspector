@@ -16,6 +16,14 @@ export function ConnectionIdentity({
 
   return (
     <>
+      {state.status === "ready" && (
+        <div className="flex size-14 items-center justify-center rounded-full bg-success/10">
+          <CircleCheck
+            className="size-8 text-success brightness-75 dark:brightness-100"
+            aria-label="Connected"
+          />
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <img src="/mcp_jam.svg" alt="MCPJam" className="size-10" />
         <ArrowRight
@@ -36,14 +44,6 @@ export function ConnectionIdentity({
         )}
       </div>
       <div className="space-y-2">
-        {state.status === "ready" && (
-          <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-success/10">
-            <CircleCheck
-              className="size-8 text-success brightness-75 dark:brightness-100"
-              aria-label="Connected"
-            />
-          </div>
-        )}
         <h1 className="break-words text-2xl font-semibold tracking-tight">
           {state.status === "awaiting_project"
             ? "Choose a project"
@@ -55,40 +55,49 @@ export function ConnectionIdentity({
                   ? `Connecting ${name ?? "your server"}`
                   : "Connection request ended"}
         </h1>
-        {(state.status === "awaiting_project" ||
-          (!state.isGuestOwner && email)) && (
-          <p className="break-words text-sm text-foreground/80">
-            {state.status === "awaiting_project" &&
-              `Save ${name ?? "this server"} in MCPJam. `}
-            {!state.isGuestOwner && email && (
-              <>
-                Signed in as{" "}
-                <span className="font-medium text-foreground">{email}</span>.
-              </>
-            )}
+        {state.status === "awaiting_project" && (
+          <div className="space-y-2 break-words text-sm text-foreground/80">
+            <p>Save {name ?? "this server"} in MCPJam.</p>
+            <p>
+              If authorization is needed, you’ll review what MCPJam is asking to
+              access on {name ?? "this server"} and decide whether to allow it.
+            </p>
+          </div>
+        )}
+        {!state.isGuestOwner && email && (
+          <p className="break-words pt-2 text-sm text-foreground/80">
+            Signed in as{" "}
+            <span className="font-medium text-foreground">{email}</span>.
           </p>
         )}
         {state.isGuestOwner && (
           <p className="text-sm text-foreground/80">Guest connection</p>
         )}
-        {host && <p className="break-all text-sm font-medium">{host}</p>}
       </div>
-      <details className="text-sm">
-        <summary className="cursor-pointer font-medium">
-          Connection details
-        </summary>
-        <div className="space-y-2 pt-3">
-          <p className="break-words font-medium">{name ?? "MCP server"}</p>
-          <p className="break-all font-mono text-xs text-foreground/80">
-            {state.displayUrl}
-          </p>
-          {state.hasQuery && (
-            <p className="text-xs text-foreground/80">
-              Query values are hidden to protect credentials.
-            </p>
-          )}
-        </div>
-      </details>
     </>
+  );
+}
+
+/** Optional endpoint verification at the provider decision, below actions. */
+export function ConnectionDetails({ state }: { state: HandoffState }) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">
+        Connection details
+      </summary>
+      <div className="space-y-2 pt-3">
+        <p className="break-words font-medium">
+          {state.requestedName ?? state.serverName ?? "MCP server"}
+        </p>
+        <p className="break-all font-mono text-xs text-foreground/80">
+          {state.displayUrl}
+        </p>
+        {state.hasQuery && (
+          <p className="text-xs text-foreground/80">
+            Query values are hidden to protect credentials.
+          </p>
+        )}
+      </div>
+    </details>
   );
 }

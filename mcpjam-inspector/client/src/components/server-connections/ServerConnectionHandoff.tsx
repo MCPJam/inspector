@@ -57,7 +57,7 @@ import {
 } from "@/shared/server-connection-claim-refusal";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { ClaimRefusal } from "./ClaimRefusal";
-import { ConnectionIdentity } from "./ConnectionIdentity";
+import { ConnectionDetails, ConnectionIdentity } from "./ConnectionIdentity";
 import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
 import {
   bestEffortAccessToken,
@@ -616,10 +616,6 @@ export function ServerConnectionHandoff() {
                   </label>
                 ))}
               </RadioGroup>
-              <p className="break-words text-sm text-foreground/80">
-                If authorization is needed, you’ll review what MCPJam is asking
-                to access on {serverName} and decide whether to allow it.
-              </p>
               <HandoffPrimaryButton
                 type="button"
                 disabled={busy || !selectedProject}
@@ -644,13 +640,9 @@ export function ServerConnectionHandoff() {
               </HandoffPrimaryButton>
             </>
           ) : (
-            <div className="space-y-3 text-sm text-foreground/80">
-              <p>Create a project to continue.</p>
-              <p className="break-words">
-                If authorization is needed, you’ll review what MCPJam is asking
-                to access on {serverName} and decide whether to allow it.
-              </p>
-            </div>
+            <p className="text-sm text-foreground/80">
+              Create a project to continue.
+            </p>
           )}
           <CreateProjectButton
             type="button"
@@ -741,13 +733,17 @@ export function ServerConnectionHandoff() {
       {!isTerminalHandoffStatus(state.status) && (
         <Button
           type="button"
-          variant="destructive"
+          variant="ghost"
           disabled={busy}
-          className="w-full bg-destructive/10 text-foreground shadow-none hover:bg-destructive/20 focus-visible:ring-destructive dark:focus-visible:ring-destructive"
+          className="min-h-11 w-full text-destructive brightness-75 hover:bg-transparent hover:text-destructive focus-visible:ring-destructive dark:brightness-125"
           onClick={() => void cancel()}
         >
           Cancel this request
         </Button>
+      )}
+      {(state.status === "awaiting_project" ||
+        (state.status === "awaiting_authorization" && !continuing)) && (
+        <ConnectionDetails state={state} />
       )}
     </Shell>
   );
