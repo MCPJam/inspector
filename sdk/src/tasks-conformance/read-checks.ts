@@ -50,34 +50,39 @@ export async function runReadChecks(context: TaskCheckContext) {
   } = context;
   if (selected.has("tasks-ttl-shape")) {
     const stepStartedAt = Date.now();
-    if (!finalTask) {
+    const tasks = [...context.inputSnapshots];
+    if (finalTask) tasks.push(finalTask);
+    if (wire === "legacy" && createdTaskId) {
+      if (context.legacyCreatedTask) tasks.push(context.legacyCreatedTask);
+      const getIds = sentRequestIds(sent, "tasks/get");
+      tasks.push(...findRawTaskStates(received, createdTaskId, getIds));
+    }
+    const observed = tasks.map((task) => validateTaskTtlShape(wire, task));
+    const violations = [
+      ...new Set(observed.flatMap((result) => result.violations)),
+    ];
+    if (violations.length) {
+      checks.push(
+        failed(
+          "tasks-ttl-shape",
+          Date.now() - stepStartedAt,
+          `${violations.length} TTL shape violation(s)`,
+          { violations }
+        )
+      );
+    } else if (!finalTask) {
       checks.push(noTask("tasks-ttl-shape"));
     } else {
-      const observed = [...context.inputSnapshots, finalTask].map((task) =>
-        validateTaskTtlShape(wire, task)
-      );
-      const verdict = {
-        violations: [
-          ...new Set(observed.flatMap((result) => result.violations)),
-        ],
-        warnings: [
-          ...new Set(observed.flatMap((result) => result.warnings ?? [])),
-        ],
-      };
+      const warnings = [
+        ...new Set(observed.flatMap((result) => result.warnings)),
+      ];
       checks.push(
-        verdict.violations.length === 0
-          ? passed(
-              "tasks-ttl-shape",
-              Date.now() - stepStartedAt,
-              undefined,
-              verdict.warnings
-            )
-          : failed(
-              "tasks-ttl-shape",
-              Date.now() - stepStartedAt,
-              `${verdict.violations.length} TTL shape violation(s)`,
-              { violations: verdict.violations }
-            )
+        passed(
+          "tasks-ttl-shape",
+          Date.now() - stepStartedAt,
+          undefined,
+          warnings
+        )
       );
     }
   }
