@@ -36,6 +36,7 @@ import {
   MODERN_CHECK_METADATA,
   probeServerDiscover,
   runModernChecks,
+  subscriptionCloseAdvice,
 } from "./checks/modern.js";
 import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
@@ -749,6 +750,7 @@ export class MCPConformanceTest {
         ? new Set()
         : selectedCheckIds;
 
+    const modernState = { toolsRelisted: 0 };
     const runSessionAdvice =
       !clientRun.versionRefused &&
       rawContext.config.era === "modern" &&
@@ -765,7 +767,7 @@ export class MCPConformanceTest {
         runProtocolChecks(rawContext, rawSelection),
         runSecurityChecks(rawContext, rawSelection),
         runTransportChecks(rawContext, rawSelection),
-        runModernChecks(rawContext, rawSelection),
+        runModernChecks(rawContext, rawSelection, modernState),
         // No advice about a version the server refused.
         clientRun.versionRefused
           ? Promise.resolve<MCPReadinessOutcome[]>([])
@@ -775,6 +777,19 @@ export class MCPConformanceTest {
       this.config.signal
     );
     this.config.signal?.throwIfAborted();
+
+    if (
+      !clientRun.authorizationRefused &&
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, "readiness-subscription-graceful-close")
+    ) {
+      const advice = await awaitWithSignal(
+        subscriptionCloseAdvice(rawContext, modernState),
+        this.config.signal
+      );
+      if (advice) rawReadiness.push(advice);
+    }
 
     // LAST, and deliberately not inside the `Promise.all` above: its subject is
     // everything the other families made the server say, so it has to run after
