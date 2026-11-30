@@ -125,7 +125,13 @@ class PromptResult(PromptResultMethods):
         prompt: str = "",
         metadata: Mapping[str, str] | None = None,
     ) -> PromptResult:
-        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests."""
+        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests.
+
+        ``metadata`` takes ``provider`` and ``model``, the keys the engine keeps;
+        any other key raises ``ValueError`` here rather than on first use."""
+        unknown = sorted(set(metadata or {}) - {"provider", "model"})
+        if unknown:
+            raise ValueError(f"PromptResult.error metadata takes provider and model, not {', '.join(unknown)}.")
         if isinstance(latency, (int, float)):
             breakdown = {"e2eMs": latency, "llmMs": 0, "mcpMs": 0}
         else:
@@ -249,6 +255,8 @@ class HostRunner(HostRunnerMethods, _RunsPrompts):
         runner = HostRunner.__new__(HostRunner)
         Remote.__init__(runner, driver=self._driver, handle=result["handle"])
         runner._config = {}
+        # The clone shares this runner's manager and callbacks, which this runner keeps alive.
+        runner._kept[id(self)] = self
         return runner
 
 
@@ -272,7 +280,8 @@ class EvalTest(EvalTestMethods):
         _adapter: Callable[[Any], Callable[[dict[str, Any]], Any]] | None = None,
     ) -> None:
         super().__init__(driver=driver)
-        self._config = config
+        # A copy, so a later edit to the caller's config can't rename a registered test.
+        self._config = dict(config) if isinstance(config, Mapping) else config.model_copy()
         self._adapter = _adapter
 
     @property
