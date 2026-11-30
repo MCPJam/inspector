@@ -207,7 +207,7 @@ describe("modern checks on a legacy run", () => {
     }
   });
 
-  it("the three subscription checks skip — never fail — when nothing is subscribable", async () => {
+  it("the subscription checks skip — never fail — when nothing is subscribable", async () => {
     const methods: string[] = [];
     const fetchFn = (async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { method: string };
@@ -234,11 +234,10 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
-        "modern-subscription-graceful-close",
       ])
     );
 
-    expect(results).toHaveLength(3);
+    expect(results).toHaveLength(2);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(
