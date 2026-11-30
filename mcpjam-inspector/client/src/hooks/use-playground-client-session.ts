@@ -10,6 +10,8 @@ import type { ClientDecision, PendingItem, SessionView } from "@/shared/client-s
 import { isForwardingApprovalId } from "@/shared/forwarding-approval";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import type { HostedElicitationRequestEvent } from "@/shared/hosted-elicitation";
+import type { MrtrElicitationResponse } from "@/shared/mrtr-continuation";
+import type { HostedMrtrRound } from "@/stores/hosted-mrtr-store";
 import type { UseChatSessionReturn } from "./use-chat-session";
 
 type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingElicitations" |
@@ -153,8 +155,44 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
     await session.dispatch({ ...makeDecision(matches[0]), target: expected, id });
   }
 
+  /**
+   * A server question answered through a suspended multi-round request
+   * (MCP 2026-07-28). Those rounds have their own form host rather than the
+   * question dialog, so the chat reports them here once the answers are sent.
+   */
+  function recordQuestionRound(round: HostedMrtrRound, responses: Record<string, MrtrElicitationResponse>) {
+    const recorder = source?.decisionRecorder;
+    if (!recorder || !source?.sessionId) return;
+    const startedAt = Date.parse(round.timestamp);
+    const decidedAt = now();
+    const promptIndex = currentPromptIndex(source.messages);
+    for (const request of round.requests) {
+      const response = responses[request.key];
+      if (!response || request.mode !== "form") continue;
+      lastOrder = Math.max(decidedAt, lastOrder + 1);
+      const receipt = buildDecisionReceipt({
+        id: crypto.randomUUID(), order: lastOrder,
+        startedAt: Number.isFinite(startedAt) ? startedAt : decidedAt, decidedAt,
+        decision: {
+          kind: "answer", request: { ownerId: round.serverId, requestId: request.key },
+          action: response.action, ...(response.content && { content: response.content }),
+        },
+        context: {
+          serverId: round.serverId,
+          ...(round.serverName && { serverName: round.serverName }),
+          ...(round.method === "tools/call" && round.operationLabel && { toolName: round.operationLabel }),
+          message: request.message,
+          fields: formFieldNames(request.requestedSchema),
+        },
+      });
+      if (receipt) recorder.add(source.sessionId, promptIndex, receipt);
+    }
+    if (isTurnOver(source.status)) void recorder.flush();
+  }
+
   return {
     session,
+    recordQuestionRound,
     update(next: ChatSource) {
       source = next;
       // Notes when each request first showed, for the receipt's elapsed time.

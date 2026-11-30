@@ -533,6 +533,11 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  /** Called after the person's answers to a suspended server question round are sent. */
+  onMrtrRoundAnswered?: (
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+  ) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
   selectionIntent?: "picked" | "inherit";
@@ -2462,6 +2467,7 @@ export function useChatSession(
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
   useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
@@ -2705,6 +2711,7 @@ export function useChatSession(
             throw new Error("Chat is not ready to resume this operation.");
           }
           await send(round, responses);
+          onMrtrRoundAnsweredRef.current?.(round, responses);
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -5297,6 +5304,7 @@ export function useChatSession(
     [baseSendMessage],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
+  onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
 
   // SEP-2350: hold chat-triggered scope step-ups for the duration of the turn.
   //

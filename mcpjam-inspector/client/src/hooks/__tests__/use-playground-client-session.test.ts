@@ -132,3 +132,30 @@ describe("Playground decision recording", () => {
   });
 });
 
+describe("Playground multi-round question recording", () => {
+  it("records each answered form question of a round, with the asking tool", () => {
+    const adapter = createPlaygroundClientSession(() => 5_000);
+    const add = vi.fn();
+    adapter.update({
+      sessionId: "chat", status: "streaming", pendingElicitations: [],
+      addToolApprovalResponse: vi.fn(), respondToElicitation: vi.fn(),
+      decisionRecorder: { add, flush: vi.fn(async () => undefined) },
+      messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "Plan my trip" }] }],
+    });
+    adapter.recordQuestionRound({
+      key: "cont:0", continuationId: "cont", round: 0, serverId: "srv-1", serverName: "flights-qa",
+      method: "tools/call", operationLabel: "plan_trip", expiresAt: 9_999, timestamp: new Date(4_000).toISOString(),
+      requests: [
+        { key: "city", mode: "form", message: "Which city?", requestedSchema: { type: "object", properties: { city: { type: "string" } } } },
+        { key: "docs", mode: "url", message: "Open the docs", url: "https://example.com" },
+      ],
+    }, { city: { action: "accept", content: { city: "Lima" } }, docs: { action: "accept" } });
+    expect(add).toHaveBeenCalledOnce();
+    expect(add).toHaveBeenCalledWith("chat", 0, expect.objectContaining({
+      actor: "person", kind: "question", outcome: "accepted", startedAt: 4_000, elapsedMs: 1_000,
+      serverId: "srv-1", serverName: "flights-qa", toolName: "plan_trip",
+      asked: { message: "Which city?", fields: ["city"] }, reply: { content: { city: "Lima" } },
+    }));
+  });
+});
+
