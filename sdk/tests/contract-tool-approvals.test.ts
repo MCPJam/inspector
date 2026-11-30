@@ -30,6 +30,22 @@ describe("toolApprovals", () => {
     expect(createToolApprovalLedger(rules).decide({ tool: "book_flight", arguments: {} }).action).toBe("approve");
   });
 
+  it("passes a call on from a used-up rule to the next rule that fits", () => {
+    // The person approved one booking, then denied the next.
+    const ledger = createToolApprovalLedger([
+      { server: "flights", tool: "book_flight", action: "approve", times: 1 },
+      { server: "flights", tool: "book_flight", action: "deny", times: 1 },
+    ]);
+    const call = { server: "flights", tool: "book_flight", arguments: {} };
+    expect(ledger.decide(call)).toEqual({ action: "approve", index: 0 });
+    expect(ledger.decide(call)).toEqual({ action: "deny", index: 1 });
+    expect(ledger.decide(call)).toEqual({
+      action: "deny",
+      reason: "over-cap",
+      index: 0,
+    });
+  });
+
   it("matches nested objects partially and arrays exactly", () => {
     expect(partialArgumentsMatch({ trip: { to: "LIM" } }, { trip: { to: "LIM", from: "SCL" } })).toBe(true);
     expect(partialArgumentsMatch({ seats: ["1A"] }, { seats: ["1A", "1B"] })).toBe(false);
