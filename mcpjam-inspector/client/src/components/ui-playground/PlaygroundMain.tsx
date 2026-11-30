@@ -145,6 +145,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  * which manages PiP/fullscreen at the widget level.
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
+import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
 
 import {
   FormEvent,
@@ -2464,9 +2465,17 @@ export function PlaygroundMain({
   // whether its project is still open. A layout effect, so the ref is current
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
+  const playgroundSession = usePlaygroundClientSession();
+  const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
-  }, [multiHostProjectId]);
+    playgroundSession.update({
+      sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
+      profile: previewedHost?.config, messages, status, pendingElicitations,
+      respondToElicitation, addToolApprovalResponse,
+    });
+  }, [addToolApprovalResponse, chatSessionId, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -7145,7 +7154,9 @@ export function PlaygroundMain({
                     }
                     onToolApprovalResponse={(response) => {
                       if (!conversationSendBlockedRef.current)
-                        return addToolApprovalResponse(response);
+                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                          ...response, kind: "decide", request,
+                        }));
                     }}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
@@ -8196,7 +8207,9 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={respondToElicitation}
+        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+          kind: "answer", request, action: answer.action, content: answer.content,
+        }))}
         loading={elicitationResponding}
       />
       <UrlElicitationRequiredDialog
