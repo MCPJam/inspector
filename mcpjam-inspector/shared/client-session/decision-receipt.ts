@@ -106,7 +106,8 @@ function replyFrom(content: Readonly<Record<string, unknown>> | undefined) {
 function withoutSecrets(name: string, value: ReplyValue): ReplyValue {
   if (typeof value === "string") return readsAsSecret(name, value) ? SECRET_PLACEHOLDER : value;
   if (Array.isArray(value)) return value.map((item) => (readsAsSecret(name, item) ? SECRET_PLACEHOLDER : item));
-  return value;
+  // A number or flag under a secret's name is kept back too.
+  return readsAsSecret(name, String(value)) ? SECRET_PLACEHOLDER : value;
 }
 
 function isReplyValue(value: unknown): value is ReplyValue {
