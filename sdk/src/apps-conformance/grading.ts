@@ -139,6 +139,8 @@ export interface MCPAppsGradingInput {
   tools: MCPListedTool[];
   /** Why `tools/list` failed, when it did. */
   toolsError?: unknown;
+  /** The last recovered tool page advertised another page. */
+  partialToolList?: boolean;
   /** The `resources/list` result; empty when it failed. */
   resources: MCPResource[];
   /** Why `resources/list` failed, when it did. */
@@ -728,7 +730,17 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   }
 
   return {
-    checks,
+    checks: checks.map((check) => {
+      if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
+      // Presence needs only one witness. Other checks can prove a violation
+      // from received pages, but cannot establish a pass across unseen tools.
+      const conclusive = check.id === "ui-tools-present"
+        ? uiTools.length > 0
+        : check.status === "failed";
+      return conclusive ? check : skippedResult(
+        check.id, "could-not-run", "tools/list stopped before the final page"
+      );
+    }),
     readiness,
     passedAdvice,
     discovery: {

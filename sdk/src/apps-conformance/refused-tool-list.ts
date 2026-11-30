@@ -29,7 +29,7 @@ export class RpcTranscript {
 export function toolsFromRefusedList(
   error: unknown,
   transcript: RpcTranscript
-): MCPListedTool[] | undefined {
+): { tools: MCPListedTool[]; partial: boolean } | undefined {
   if ((error as { code?: unknown } | null)?.code !== INVALID_RESULT_CODE) {
     return undefined;
   }
@@ -57,14 +57,17 @@ export function toolsFromRefusedList(
       isPlainObject(message.result) &&
       Array.isArray(message.result.tools)
     ) {
-      return [message.result.tools];
+      return [{ tools: message.result.tools, nextCursor: message.result.nextCursor }];
     }
     return [];
   });
   if (!pages.length) return undefined;
-  return pages.flat().filter(
-    (tool): tool is MCPListedTool => isPlainObject(tool) && typeof tool.name === "string"
-  );
+  return {
+    tools: pages.flatMap((page) => page.tools).filter(
+      (tool): tool is MCPListedTool => isPlainObject(tool) && typeof tool.name === "string"
+    ),
+    partial: pages[pages.length - 1].nextCursor !== undefined,
+  };
 }
 
 function parseIssues(

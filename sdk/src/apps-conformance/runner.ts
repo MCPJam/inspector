@@ -173,6 +173,7 @@ export class MCPAppsConformanceTest {
           signal?.throwIfAborted();
           let tools: MCPListedTool[] = [];
           let resources: MCPResource[] = [];
+          let partialToolList = false;
           let toolsError: unknown;
           let resourcesError: unknown;
 
@@ -184,8 +185,12 @@ export class MCPAppsConformanceTest {
           } catch (error) {
             signal?.throwIfAborted();
             const refusedTools = toolsFromRefusedList(error, transcript);
-            if (refusedTools) tools = refusedTools;
-            else toolsError = error;
+            if (refusedTools) {
+              tools = refusedTools.tools;
+              partialToolList = refusedTools.partial;
+            } else {
+              toolsError = error;
+            }
           }
 
           signal?.throwIfAborted();
@@ -223,6 +228,7 @@ export class MCPAppsConformanceTest {
           signal?.throwIfAborted();
           const { checks, readiness, passedAdvice, discovery } = gradeMCPApps({
             tools,
+            partialToolList,
             toolsError,
             resources,
             resourcesError,

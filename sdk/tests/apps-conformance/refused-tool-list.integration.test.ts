@@ -73,6 +73,20 @@ describe("Apps discovery after the client refuses a tool entry", () => {
     expect(verdict(result, "ui-tools-present")).toBe("passed");
   });
 
+  it("reports incomplete when a refused page points to an unread page", async () => {
+    const result = await runApps((cursor) => {
+      if (!cursor) return { tools: [rawUiTool()], nextCursor: "second" };
+      if (cursor === "second") return { tools: [{ name: "plain" }], nextCursor: "third" };
+      return { tools: [rawUiTool("last")] };
+    });
+
+    expect(result.outcome).toBe("incomplete");
+    expect(verdict(result, "ui-tools-present")).toBe("passed");
+    expect(verdict(result, "ui-tool-metadata-valid")).toBe("could-not-run");
+    expect(verdict(result, "ui-resources-readable")).toBe("could-not-run");
+    expect(verdict(result, "ui-listed-resources-valid")).toBe("passed");
+  });
+
   it("still reports tools/list as failed when the refusal is not about a tool entry", async () => {
     const result = await runApps({ tools: "not a list" });
 
