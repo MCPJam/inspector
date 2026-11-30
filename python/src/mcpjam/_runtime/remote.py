@@ -1,0 +1,203 @@
+"""Python objects that stand for engine objects living in the driver.
+
+A ``Remote`` creates its driver object lazily, on the first call, so
+constructors stay synchronous like their TypeScript counterparts:
+``MCPClientManager()`` returns at once, and the first ``await`` creates it.
+
+When the last Python object for a handle is collected, its handle and callbacks are released; a
+``Remote`` keeps the ``Remote``s passed to its methods, which the engine may hold (a suite, its tests).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import atexit
+import contextlib
+import threading
+import weakref
+from collections.abc import Generator, Iterator, Mapping
+from contextvars import ContextVar
+from typing import Any, ClassVar, cast
+
+from pydantic import BaseModel, ValidationError
+
+from .driver import Driver
+
+_default: Driver | None = None
+_default_lock = threading.Lock()
+
+#: The timeout for driver calls in this context; ``...`` is the driver's.
+_timeout: ContextVar[float | None | object] = ContextVar("mcpjam_call_timeout", default=...)
+
+
+@contextlib.contextmanager
+def call_timeout(seconds: float | None | object) -> Generator[None, None, None]:
+    """Caps the block's calls at ``seconds`` (``None``: no cap); a call Python stops waiting on goes on."""
+    token = _timeout.set(seconds)
+    try:
+        yield
+    finally:
+        _timeout.reset(token)
+
+
+async def default_driver() -> Driver:
+    """The process-wide driver, started on first use, replaced once it exits."""
+    global _default
+    if _default is not None and _default.exited is None:
+        return _default
+    with _default_lock:
+        # Another caller may have replaced it since the check above.
+        if _default is not None and _default.exited is None:
+            return _default
+        dead, _default = _default, None
+    if dead is not None:
+        atexit.unregister(dead.close)
+        await asyncio.get_running_loop().run_in_executor(None, dead.close)
+    driver = await Driver.start()
+    with _default_lock:
+        if _default is not None and _default.exited is None:
+            driver.close()
+            return _default
+        _default = driver
+    atexit.register(driver.close)
+    return driver
+
+
+def close_default_driver() -> None:
+    """Stops the process-wide driver; the next call starts a new one."""
+    global _default
+    with _default_lock:
+        driver, _default = _default, None
+    if driver is not None:
+        atexit.unregister(driver.close)
+        driver.close()
+
+
+def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
+    """Validates a mapping against the first matching model and dumps it by alias.
+
+    Remote objects and callables inside are left as they are; ``encode``
+    turns them into wire references.
+    """
+    if isinstance(value, BaseModel):
+        return value.model_dump(by_alias=True, exclude_none=True)
+    if isinstance(value, Mapping) and models:
+        mapping = cast(Mapping[str, Any], value)
+        errors: list[ValidationError] = []
+        for model in models:
+            try:
+                return model.model_validate(mapping).model_dump(by_alias=True, exclude_none=True)
+            except ValidationError as error:
+                errors.append(error)
+        raise errors[0]
+    return cast(Any, value)
+
+
+async def encode(value: Any, driver: Driver, owner: object = None) -> Any:
+    """Turns Remote objects into handle refs and functions into callback refs,
+    each kept until ``owner`` (a handle) is released, or with none, for good."""
+    if isinstance(value, Remote):
+        return await value.wire_ref(driver)
+    if isinstance(value, BaseModel):
+        return await encode(value.model_dump(by_alias=True, exclude_none=True), driver, owner)
+    if isinstance(value, Mapping):
+        mapping = cast(Mapping[Any, Any], value)
+        return {str(key): await encode(item, driver, owner) for key, item in mapping.items() if item is not None}
+    if isinstance(value, (list, tuple)):
+        items = cast(list[Any] | tuple[Any, ...], value)
+        return [await encode(item, driver, owner) for item in items]
+    if callable(value):
+        return driver.callbacks.register(value, owner)
+    return value
+
+
+def _remotes(value: Any) -> Iterator[Remote]:
+    if isinstance(value, Remote):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in cast(Mapping[Any, Any], value).values():
+            yield from _remotes(item)
+    elif isinstance(value, (list, tuple)):
+        for item in cast(list[Any] | tuple[Any, ...], value):
+            yield from _remotes(item)
+
+
+class Remote:
+    """Base for objects backed by a driver handle."""
+
+    _kind: ClassVar[str] = ""
+    #: The class whose ``new`` creates this object, when it differs from
+    #: ``_kind`` (a ``HostRunner`` is created as one but runs as a
+    #: ``HostExecutor``).
+    _constructor_kind: ClassVar[str | None] = None
+    #: Members that wait without a cap by default: the engine owns run timeouts.
+    _untimed: ClassVar[frozenset[str]] = frozenset()
+
+    def __init__(self, *, driver: Driver | None = None, handle: str | None = None) -> None:
+        self._driver = driver
+        self._handle = handle
+        self._creating: asyncio.Lock | None = None
+        self._finalizer: weakref.finalize[..., Any] | None = None
+        self._kept: dict[int, Remote] = {}  # passed to its methods; the engine may hold them
+        self._attach()
+
+    def _attach(self) -> None:
+        """Counts this object against its handle, once the driver and handle are known."""
+        if self._finalizer is not None or self._driver is None or self._handle is None:
+            return
+        self._driver.retain(self._handle)
+        self._finalizer = weakref.finalize(self, self._driver.drop, self._handle)
+        self._finalizer.atexit = False  # the driver closes at exit anyway
+
+    def _new_params(self) -> dict[str, Any]:
+        """The params for ``<Kind>.new``. Classes the client creates override this."""
+        raise TypeError(f"{type(self).__name__} objects come from the engine; they can't be created directly.")
+
+    async def _driver_for_call(self) -> Driver:
+        if self._driver is None:
+            self._driver = await default_driver()
+            self._attach()
+        return self._driver
+
+    async def _ensure(self) -> str:
+        if self._handle is not None:
+            return self._handle
+        if self._creating is None:
+            self._creating = asyncio.Lock()
+        async with self._creating:
+            if self._handle is None:
+                driver = await self._driver_for_call()
+                placeholder = object()  # owns the callbacks until the handle is known
+                try:
+                    params = await encode(self._new_params(), driver, placeholder)
+                    result = await driver.call(
+                        f"{self._constructor_kind or self._kind}.new", params, timeout=_timeout.get()
+                    )
+                except BaseException:
+                    driver.callbacks.release_owner(placeholder)
+                    raise
+                self._handle = str(result["handle"])
+                driver.callbacks.rebind(placeholder, self._handle)
+                self._attach()
+        return self._handle
+
+    async def wire_ref(self, driver: Driver) -> dict[str, str]:
+        """The ``{"$handle": ...}`` reference, creating the object if needed."""
+        if self._driver is None:
+            self._driver = driver
+            self._attach()
+        elif self._driver is not driver:
+            raise ValueError(f"This {type(self).__name__} belongs to another driver.")
+        return {"$handle": await self._ensure()}
+
+    async def _invoke(self, member: str, params: dict[str, Any]) -> Any:
+        for kept in _remotes(params):
+            self._kept[id(kept)] = kept
+        handle = await self._ensure()
+        driver = await self._driver_for_call()
+        # The engine may keep a method's callbacks (a manager's collector), so they live as long as the object.
+        encoded = await encode(params, driver, handle)
+        timeout = _timeout.get()
+        if timeout is ... and member in self._untimed:
+            timeout = None
+        return await driver.call(f"{self._kind}.{member}", {"self": {"$handle": handle}, **encoded}, timeout=timeout)

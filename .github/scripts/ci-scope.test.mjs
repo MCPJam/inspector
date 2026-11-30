@@ -20,6 +20,7 @@ const full = {
   inspector: "full",
   inspector_shards: 6,
   rest: "full",
+  python: true,
   code: true,
   build: true,
 };
@@ -51,6 +52,7 @@ test("an Inspector-only change runs the Inspector tests it affects on three shar
     inspector: "changed",
     inspector_shards: 3,
     rest: "checks",
+    python: false,
     code: true,
     build: true,
   });
@@ -99,6 +101,7 @@ test("docs-only runs the docs-reading tests and skips build", () => {
     inspector: "docs",
     inspector_shards: 1,
     rest: "full",
+    python: false,
     code: false,
     build: false,
   });
@@ -125,4 +128,18 @@ test("dependency closure is transitive and survives cycles", () => {
     ["chat-ui", "design-system", "sdk"]
   );
   assert.deepEqual([...closure.get("a")], ["b"]);
+});
+
+test("the Python job runs when python/ or a workspace it depends on changes", () => {
+  const withPython = [
+    ...workspaces,
+    { dir: "python", name: "@mcpjam/python", deps: ["@mcpjam/sdk"] },
+  ];
+  const scope = (files) =>
+    ciScope({ isPullRequest: true, files, workspaces: withPython });
+  assert.equal(scope(["python/src/mcpjam/_api.py"]).python, true);
+  assert.equal(scope(["sdk/src/driver/server.ts"]).python, true);
+  assert.equal(scope(["evaluators/src/index.ts"]).python, true);
+  assert.equal(scope(["mcpjam-inspector/client/src/a.tsx"]).python, false);
+  assert.equal(scope(["docs/a.md"]).python, false);
 });
