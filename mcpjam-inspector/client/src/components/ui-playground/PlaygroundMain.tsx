@@ -1253,7 +1253,11 @@ export function PlaygroundMain({
   const currentUserForSender = useQuery(
     "users:getCurrentUser" as any,
     isConvexAuthenticated ? ({} as any) : "skip",
-  ) as { _id?: string } | undefined;
+  ) as { _id?: string; isAnonymous?: boolean } | null | undefined;
+  // Guests hold a Convex identity too, so only a loaded, non-anonymous user
+  // counts as a signed-in member.
+  const isSignedInMember =
+    isConvexAuthenticated && currentUserForSender != null && currentUserForSender.isAnonymous !== true;
 
   // ── Local Claude Code execution ──────────────────────────────────────────
   //
@@ -2470,11 +2474,11 @@ export function PlaygroundMain({
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
-  const decisionRecording = useDecisionRecording(isConvexAuthenticated);
+  const decisionRecording = useDecisionRecording(isSignedInMember);
   // An eval preview brings its own recorder, unless it asks for the person's
   // steps to be saved too; a study's tester doesn't own the chat.
   const appStepRecording = useAppStepRecording(
-    isConvexAuthenticated && (!recorder || recorder.savePersonSteps === true) && !tester,
+    isSignedInMember && (!recorder || recorder.savePersonSteps === true) && !tester,
   );
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
