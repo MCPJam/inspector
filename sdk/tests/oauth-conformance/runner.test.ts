@@ -494,7 +494,7 @@ describe("OAuthConformanceTest", () => {
 
     const result = await test.run();
 
-    expect(result.passed).toBe(true);
+    expect(result.outcome).toBe(negotiation === "unavailable" ? "incomplete" : "passed");
     expect(
       result.steps.find((step) => step.step === "generate_pkce_parameters")
         ?.status,
@@ -511,6 +511,12 @@ describe("OAuthConformanceTest", () => {
       result.steps.find((step) => step.step === "token_request")?.httpAttempts,
     ).toHaveLength(1);
     if (negotiation === "unavailable") {
+      expect(result.passed).toBe(false);
+      expect(result.steps.find((step) => step.step === "authenticated_mcp_request")).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(result.summary).toContain("version was not confirmed");
       expect(result.credentials?.accessToken).toBe("client-credentials-token");
       expect(result.steps.find((step) => step.step === "received_access_token")?.warnings)
         .toContain("Could not negotiate the authenticated MCP version. Continuing verification with 2025-06-18.");
