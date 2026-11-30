@@ -236,6 +236,7 @@
               "cli/tasks-conformance",
               "cli/events",
               "cli/tools-resources-prompts",
+              "cli/browser",
               "cli/ci",
               "cli/self-hosted",
               "cli/telemetry"
