@@ -33,7 +33,7 @@ const SHARED_RULES: { rule: string; files: string[] }[] = [
     files: [CLOUD, INSPECTOR],
   },
   {
-    rule: "the immediate fix for their plan, at `https://app.mcpjam.com/billing`: on a Free plan, upgrade to Pro (Free plans cannot buy credits); on a paid plan, buy credits.",
+    rule: "`https://app.mcpjam.com/billing` shows what their plan allows",
     files: [CLOUD, EVALS],
   },
   {
@@ -41,7 +41,7 @@ const SHARED_RULES: { rule: string; files: string[] }[] = [
     files: [CLOUD, EVALS],
   },
   {
-    rule: "Waiting for credits to reset is the last option, not the first.",
+    rule: "Waiting for the allowance to reset.",
     files: [CLOUD, EVALS],
   },
   {
@@ -49,7 +49,7 @@ const SHARED_RULES: { rule: string; files: string[] }[] = [
     files: [CLOUD, EVALS],
   },
   {
-    rule: "can say to check the server connection when the cause was a model or credit failure, even with the `connection` and `discovery` stages `passed`. Trust the stage states and the iteration's error over that line. This is a known bug, fixed by https://github.com/MCPJam/inspector/pull/7873.",
+    rule: "can say to check the server connection when the cause was a model or credit failure, even with the `connection` and `discovery` stages `passed`. Trust the stage states and the iteration's error over that line.",
     files: [CLOUD, EVALS],
   },
 ];

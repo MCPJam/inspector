@@ -92,17 +92,17 @@ Exit codes for `eval run --wait` (without `--wait`, `eval run` exits `0` once th
 
 Several targets merge worst-of in the order `1 > 3 > 4 > 5 > 0`. `2` is not in the merge because a usage or policy refusal stops the command before any run starts. `eval gate` uses its own codes: `0` passed or waived, `1` the gate failed, `2` usage error, `3` incomplete (cancelled, timed out, network failure, or a run that cannot be gated).
 
-A run's decision summary carries a `nextAction` that can say to check the server connection when the cause was a model or credit failure, even with the `connection` and `discovery` stages `passed`. Trust the stage states and the iteration's error over that line. This is a known bug, fixed by https://github.com/MCPJam/inspector/pull/7873.
+A run's decision summary carries a `nextAction` that can say to check the server connection when the cause was a model or credit failure, even with the `connection` and `discovery` stages `passed`. Trust the stage states and the iteration's error over that line.
 
 `eval judge` and `eval judge-backtest` also spend. The `run-mcpjam-evals` skill covers the same loop through MCPJam's hosted MCP tools and has the triage decision tree; `mcpjam-eval-import` converts an existing test corpus into a suite file.
 
 ### When a run stops for credits
 
-A launch refusal (exit `4`) or a run that stops partway (exit `5`) with `user_rate_limit`, a daily or monthly MCPJam model limit, or a required platform fee means the organization is out of credits. In this order:
+A launch refusal (exit `4`) or a run that stops partway (exit `5`) with `user_rate_limit`, a daily or monthly MCPJam model limit, or a required platform fee means the organization is out of credits. Tell the user, and give them these options:
 
-1. Tell the user the immediate fix for their plan, at `https://app.mcpjam.com/billing`: on a Free plan, upgrade to Pro (Free plans cannot buy credits); on a paid plan, buy credits.
-2. Suggest BYOK (their own provider keys) to stop MCPJam inference charges. You cannot add the keys. BYOK does not remove platform fees.
-3. Waiting for credits to reset is the last option, not the first.
+- `https://app.mcpjam.com/billing` shows what their plan allows.
+- BYOK (their own provider keys) to stop MCPJam inference charges. You cannot add the keys. BYOK does not remove platform fees.
+- Waiting for the allowance to reset.
 
 Results the run completed before it stopped are saved. Do not relaunch on your own. If the user asks to relaunch a run you know stopped, use a new `--idempotency-key`: reusing the old key returns the stopped run instead of starting one. Never pay, upgrade, or buy credits yourself.
 
