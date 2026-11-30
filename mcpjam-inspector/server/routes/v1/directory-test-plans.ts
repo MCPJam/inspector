@@ -36,6 +36,8 @@ import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import type { DirectoryToolTestReport } from "../../services/readiness/test-plan-run.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { toReadinessRunDto } from "../shared/readiness-runs.js";
+import { listPublishingTools, publishingCatalogHash, resolvePublishingConnection } from "./publishing-connection.js";
+import { PublishingPackStore } from "./publishing-pack-store.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { createConvexClient } from "./convex-client.js";
 import { translateConvexWriteError } from "./convex-errors.js";
@@ -70,15 +72,37 @@ async function opened(c: Context) {
 }
 
 /** The tool list a plan is drafted from and checked against, or why there is none. */
-async function serverTools(c: Context, row: Submission) {
+type SubmissionClient = Awaited<ReturnType<typeof opened>>["convex"];
+async function serverTools(c: Context, row: Submission, convex: SubmissionClient) {
   if (!row.serverId) {
     return "This submission has no saved server, so there are no tools to plan for. Create a submission for a saved server.";
   }
-  return readServerTools(c, row.projectId, row.serverId);
+  return readServerTools(c, row.projectId, row.serverId, async () => {
+    // URL-first packs can discover tools before Inspector captures a project
+    // server revision. Reuse the pack's connection selection, including its
+    // reviewer account, and validate saves against what it lists now.
+    const store = new PublishingPackStore(convex, { projectId: row.projectId, submissionId: row.id });
+    if (!(await store.draft())) return null;
+    const connection = await resolvePublishingConnection(c, store, row);
+    try {
+      const tools = await listPublishingTools(c, connection);
+      return {
+        tools,
+        catalog: {
+          source: "live-connection",
+          capturedAt: Date.now(),
+          sha256: publishingCatalogHash(tools),
+        },
+      };
+    } catch (error) {
+      if (c.req.raw.signal.aborted) throw error;
+      return "MCPJam could not list tools on this publishing pack’s current connection. Reconnect the intended account and draft the plan again.";
+    }
+  });
 }
 
-async function requireServerTools(c: Context, row: Submission) {
-  const listed = await serverTools(c, row);
+async function requireServerTools(c: Context, row: Submission, convex: SubmissionClient) {
+  const listed = await serverTools(c, row, convex);
   if (typeof listed === "string") throw new WebRouteError(409, ErrorCode.CONFLICT, listed);
   return listed;
 }
@@ -99,7 +123,7 @@ plans.get(PLAN, async (c) => {
     throw new WebRouteError(404, ErrorCode.NOT_FOUND, message);
   }
   const plan = toTestPlan(stored);
-  const listed = await serverTools(c, row);
+  const listed = await serverTools(c, row, convex);
   // A plan stays readable without a tool list; it just cannot be checked.
   const checked =
     typeof listed === "string"
@@ -113,7 +137,7 @@ plans.get(PLAN, async (c) => {
 
 plans.get(`${PLAN}/draft`, async (c) => {
   const { convex, row } = await opened(c);
-  const [listed, stored] = await Promise.all([requireServerTools(c, row), readStoredTestPlan(convex, row.id)]);
+  const [listed, stored] = await Promise.all([requireServerTools(c, row, convex), readStoredTestPlan(convex, row.id)]);
   const plan = draftDirectoryTestPlan(listed.tools);
   return v1Resource(c, {
     plan,
@@ -132,7 +156,7 @@ const saveSchema = z.strictObject({
 plans.put(PLAN, async (c) => {
   const body = parseWithSchema(saveSchema, await readJsonObjectBody(c));
   const { convex, row } = await opened(c);
-  const listed = await requireServerTools(c, row);
+  const listed = await requireServerTools(c, row, convex);
   const issues = validateDirectoryTestPlan(body.plan, listed.tools);
   const over = issues.filter((issue) => issue.code === "limit");
   if (over.length > 0) {
