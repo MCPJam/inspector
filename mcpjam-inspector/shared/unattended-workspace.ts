@@ -11,11 +11,13 @@ export interface RunAppCatalog {
       toolName: string;
       title: string;
       toolIcons?: PluginIconMetadata["toolIcons"];
+      unopenable?: string[];
     }>;
   }>;
 }
 
-export type RunWorkspaceIntent = { kind: "retry-discovery"; serverId: string };
+export type RunAppOpenIntent = { kind: "open-app"; serverId: string; toolName: string; entrypoint: "global" | "thread" };
+export type RunWorkspaceIntent = { kind: "retry-discovery"; serverId: string } | RunAppOpenIntent;
 
 /** The mounted App tab fields the trusted run page receives from its host. */
 export type RunAppTab = {

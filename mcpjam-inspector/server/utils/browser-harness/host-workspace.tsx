@@ -34,14 +34,17 @@ export function mountHarnessWorkspace(
   let appMounted = false;
   let appTabs: readonly RailAppTab[] = [];
   let activeAppId: string | null = null;
+  let launcherError: string | null = null;
+  let currentControlsOnly = false;
   let currentPresentation: HarnessPresentation = {};
   const root = createRoot(container);
   function update(
     presentation: HarnessPresentation = currentPresentation,
-    controlsOnly = false,
+    controlsOnly = currentControlsOnly,
   ) {
     if (presentation.sharedWorkspace && !currentPresentation.sharedWorkspace) appOpen = false;
     currentPresentation = presentation;
+    currentControlsOnly = controlsOnly;
     const messages = Array.isArray(presentation.messages)
       ? presentation.messages
           .slice(-100)
@@ -56,6 +59,7 @@ export function mountHarnessWorkspace(
     container.classList.toggle("dark", presentation.theme === "dark");
     const transcript = (
       <div className="run-conversation">
+        {launcherError && <p role="status" className="px-4 py-2 text-sm text-muted-foreground">{launcherError}</p>}
         {!appOpen && !controlsOnly && (!presentation.sharedWorkspace || appMounted) && (
           <div data-app-host-chrome>
             <button type="button" onClick={() => openApp()}>Show app</button>
@@ -154,7 +158,7 @@ export function mountHarnessWorkspace(
           >
             {presentation.sharedWorkspace ? (
               <ClientWorkspace
-                {...runAppRailViews(presentation.appCatalog, onWorkspaceIntent)}
+                {...runAppRailViews(presentation.appCatalog, dispatchWorkspaceIntent, !controlsOnly)}
                 appOpen={appOpen && !controlsOnly}
                 appPanel={appPanel}
               >
@@ -180,6 +184,18 @@ export function mountHarnessWorkspace(
   function closeApp() {
     appOpen = false;
     update();
+  }
+  async function dispatchWorkspaceIntent(intent: RunWorkspaceIntent) {
+    if (launcherError) {
+      launcherError = null;
+      update();
+    }
+    try {
+      await onWorkspaceIntent(intent);
+    } catch {
+      launcherError = intent.kind === "open-app" ? "Couldn’t open this App." : "Couldn’t reload Apps.";
+      update();
+    }
   }
   update();
   if (!panel) throw new Error("Harness workspace did not mount");
