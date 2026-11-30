@@ -11,6 +11,7 @@ import { derivePermalinks } from "./permalinks.js";
 import type { PlatformChatSessionTrace } from "./types.js";
 
 const MAX_MESSAGE_PAGES = 20;
+const TITLE_CHARS = 80;
 /** The most turns one trace read returns; it reads the latest ones. */
 const MAX_TRACE_TURNS = 20;
 
@@ -143,8 +144,20 @@ function interactionsFrom(trace: PlatformChatSessionTrace): SessionCaseInteracti
   }));
 }
 
-/** The first line of the first typed prompt, cut to a title's length. */
+/**
+ * The first line of the first typed prompt. A line too long for a title ends
+ * at its first sentence when that fits, else at the last whole word that
+ * fits, marked with an ellipsis as Save as test case marks a cut prompt.
+ */
 function titleFrom(prompt: string): string | undefined {
   const line = prompt.trim().split("\n")[0]?.trim();
-  return line ? line.slice(0, 80) : undefined;
+  if (!line || line.length <= TITLE_CHARS) return line || undefined;
+  const sentence = /^.*?[.!?](?=\s)/.exec(line)?.[0];
+  if (sentence && sentence.length <= TITLE_CHARS) return sentence;
+  // One character is left for the ellipsis.
+  const room = line.slice(0, TITLE_CHARS - 1);
+  const words = /\s/.test(line.charAt(room.length))
+    ? room
+    : room.replace(/\s+\S*$/, "");
+  return `${words.replace(/[\s.,;:!?([{/\-–—]+$/, "") || room}…`;
 }
