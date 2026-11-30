@@ -295,42 +295,93 @@ describe("mcpjam-stream-handler — an approved call that asks the user a questi
     expect(repliedAllDone(tampered.history ?? [])).toBe(false);
   });
 
-  it("refuses the used approval when the resume names a different call", async () => {
-    const approvalId = await askForApproval();
-    await turn(historyWithApproval(approvalId));
-
-    // A second, approval-free call is paused too, and the resume names it.
-    const [user, assistant, approval] = historyWithApproval(approvalId) as any[];
-    const withSibling = [
-      user,
-      {
-        ...assistant,
-        content: [
-          ...assistant.content,
-          {
-            type: "tool-call",
-            toolCallId: "ask-1",
-            toolName: "write_thing",
-            input: { id: 9 },
-          },
+  it.each([
+    ["inside the approvals' lifetime", "2026-01-01T00:05:00Z"],
+    ["after the approvals' lifetime", "2026-01-01T00:16:00Z"],
+  ])(
+    "keeps a second paused approved call waiting for its own resume (%s)",
+    async (_label, answeredAt) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      // One step, two calls that both need approval.
+      const { chunks } = await turn([{ role: "user", content: "write both" }], {
+        modelSteps: [
+          ...callStep.slice(0, 1),
+          { ...callStep[0], toolCallId: "write-2", input: { id: 8 } },
+          callStep[1],
         ],
-      },
-      approval,
-    ];
-    const resolve = vi.fn(async () => ({
-      kind: "complete" as const,
-      toolResultMessage: resultFor("ask-1") as any,
-    }));
-    await turn(withSibling, {
-      mrtrResume: { toolCallId: "ask-1", resolve } as MrtrEngineResume,
-    });
-    expect(resolve).toHaveBeenCalledTimes(1);
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(outputsFor("write-1")).toEqual([
-      expect.objectContaining({
-        type: "tool-output-error",
-        errorText: USED_APPROVAL_RESULT,
-      }),
-    ]);
-  });
+      });
+      const approvalIds = Object.fromEntries(
+        chunks
+          .filter((chunk) => chunk?.type === "tool-approval-request")
+          .map((chunk) => [chunk.toolCallId, chunk.approvalId]),
+      );
+      expect(Object.keys(approvalIds).sort()).toEqual(["write-1", "write-2"]);
+      const history = [
+        { role: "user", content: "write both" },
+        {
+          role: "assistant",
+          content: ["write-1", "write-2"].flatMap((toolCallId, index) => [
+            {
+              type: "tool-call",
+              toolCallId,
+              toolName: "write_thing",
+              input: { id: 7 + index },
+            },
+            {
+              type: "tool-approval-request",
+              approvalId: approvalIds[toolCallId],
+              toolCallId,
+            },
+          ]),
+        },
+        {
+          role: "tool",
+          content: ["write-1", "write-2"].map((toolCallId) => ({
+            type: "tool-approval-response",
+            approvalId: approvalIds[toolCallId],
+            approved: true,
+          })),
+        },
+      ];
+
+      // Request 2: both approved; both start and both pause on a question.
+      const approved = await turn(history);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(approved.chunks.some((chunk) => chunk?.type === "error")).toBe(
+        false,
+      );
+      expect(JSON.stringify(approved.history)).not.toContain('"tool-result"');
+
+      // Request 3: the first question is answered. Its call finishes; the
+      // other is still waiting for its answer, so it is neither run nor
+      // refused, and the model waits for it.
+      vi.setSystemTime(new Date(answeredAt));
+      const first = resumeWith(complete());
+      const partial = await turn(history, first);
+      expect(first.resolve).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(outputsFor("write-1")).toHaveLength(1);
+      expect(outputsFor("write-2")).toHaveLength(0);
+      expect(JSON.stringify(partial.chunks)).not.toContain("Not run");
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      // Request 4: the second question is answered; the turn completes.
+      const answered = [...history, resultFor("write-1")];
+      const resolve = vi.fn(async () => ({
+        kind: "complete" as const,
+        toolResultMessage: resultFor("write-2") as any,
+      }));
+      const done = await turn(answered, {
+        mrtrResume: { toolCallId: "write-2", resolve } as MrtrEngineResume,
+      });
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(outputsFor("write-2")).toEqual([
+        expect.objectContaining({ type: "tool-output-available" }),
+      ]);
+      expect(JSON.stringify(done.chunks)).not.toContain("Not run");
+      expect(repliedAllDone(done.history ?? [])).toBe(true);
+    },
+  );
 });
