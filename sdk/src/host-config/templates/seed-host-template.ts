@@ -638,9 +638,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // No `toolListChanged` here: that capture came back `not-deliverable`
-        // (the prober deployment holds no `subscriptions/listen` stream to
-        // publish on), so neither half of the pair was actually asked.
+        // The server advertised `tools.listChanged` and the client
+        // opened no `subscriptions/listen` stream (`not-subscribed`). One
+        // Anthropic client (`Anthropic/ClaudeAI`) makes the model's calls for
+        // web and Desktop. Nothing was delivered, so `refetches` is unmeasured.
+        toolListChanged: { listens: false },
         //
         // Mid-session sign-in: from Anthropic's PUBLISHED connector docs, not
         // a probe (no manual measurement pass has happened yet). Claude starts
@@ -843,9 +845,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // host-styles/built-ins.ts:33–37) — kept faithful to real Claude
       // so apps that gate on it can detect the host. Resolving the
       // renderer gap is a separate enforcement-side fix.
+      // Desktop 6.28899.6 does not advertise `downloadFile`.
       base.hostCapabilitiesOverride = {
         openLinks: {},
-        downloadFile: {},
         serverTools: { listChanged: true },
         serverResources: { listChanged: true },
         logging: {},
@@ -890,9 +892,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // Probed 2026-08-26 on the 2026-07-28 `server/discover` lane: Claude
         // followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // No `toolListChanged` here: that capture came back `not-deliverable`
-        // (the prober deployment holds no `subscriptions/listen` stream to
-        // publish on), so neither half of the pair was actually asked.
+        // The server advertised `tools.listChanged` and the client
+        // opened no `subscriptions/listen` stream (`not-subscribed`). One
+        // Anthropic client (`Anthropic/ClaudeAI`) makes the model's calls for
+        // web and Desktop. Nothing was delivered, so `refetches` is unmeasured.
+        toolListChanged: { listens: false },
         //
         // Mid-session sign-in: from Anthropic's PUBLISHED connector docs, not
         // a probe (no manual measurement pass has happened yet). Claude starts
@@ -969,10 +973,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
                 "form-action": ["'self'"],
               },
             },
-            permissions: {
-              mode: "custom",
-              allow: { clipboardWrite: true },
-            },
+            // 6.28899.6 (Windows): microphone and clipboardWrite
+            // are advertised but read `denied` in the View, and a real
+            // `writeText` failed.
+            permissions: { mode: "deny-all" },
             // sandboxAttrs — from live capture of real claude.ai's outer
             // and inner iframes (both carry `allow-scripts allow-same-origin
             // allow-forms`). The first two are spec-mandated; `allow-forms`
@@ -1053,7 +1057,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               },
             },
             resourcePrefersBorder: true,
-            downloadFile: true,
+            // 6.28899.6 does not advertise `downloadFile`.
+            downloadFile: false,
             requestTeardown: false,
             widgetDisplayModeRequests: "accept",
           },
@@ -2582,9 +2587,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
-        // Probed 2026-08-26 (Cursor 3.14.27): asked for tools/list and never
-        // sent back the `nextCursor` it was handed.
-        paginationTraversal: "firstPageOnly",
+        // Probed on Cursor 3.32.23: followed `nextCursor` to page
+        // two of tools/list. 3.14.27 had stopped at page one.
+        paginationTraversal: "full",
         // Same capture: opened the GET SSE stream, took list_changed on the
         // call's response stream, and re-issued tools/list 240 ms later.
         // Written out so the caniuse row reads "supported" rather than the em
@@ -2601,9 +2606,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // MCP Apps extension: hostInfo sent to the View iframe in
             // `ui/initialize`. Apps that branch on `hostInfo.name === "Cursor"`
             // need this to take that path. The version is identity metadata
-            // only; bumped with the latest re-probe (was 3.21.16), which
-            // re-confirmed every capability note above.
-            hostInfo: { name: "Cursor", version: "3.29.9" },
+            // only; bumped with the latest re-probe.
+            hostInfo: { name: "Cursor", version: "3.32.23" },
           },
           mcpAppsOverrides: {
             // The 2026-09-02 capture omits `hostContext.safeAreaInsets` entirely.
@@ -2743,7 +2747,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           // patterns.md), which Apps such as Bits & Bolts check before
           // enabling themselves. The probed build is past that minimum.
           uiInitialize: {
-            hostInfo: { name: "chatgpt", version: "26.1103.60933" },
+            hostInfo: { name: "chatgpt", version: "26.1120.50957" },
           },
           // OpenAI plugin extensions are on by default for Codex; each one
           // can be switched off in the client's Apps tab.
@@ -2762,8 +2766,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             },
             // Clipboard write is granted when declared (`paired-transition`);
             // it has not been stable across captures, so re-check it on every
-            // probe. Microphone is `declared-denied`, and `hostCapabilities`
-            // carries no `sandbox.permissions` block.
+            // probe. Microphone was `declared-denied`, and on 26.1120.50957
+            // it asked (`prompt`).
             permissions: { mode: "custom", allow: { clipboardWrite: true } },
             // All three browser storage APIs were readable and writable from
             // inside the widget sandbox. Not an MCP concept — the MCP Apps
@@ -2791,8 +2795,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             updateModelContext: true,
             message: true,
             toolInfo: false,
-            downloadFile: false,
-            sandboxPermissions: false,
+            // Both advertised from 26.1120.50957.
+            downloadFile: true,
+            sandboxPermissions: true,
             cspFrameDomains: true,
             cspBaseUriDomains: true,
             cspConnectDomains: {
@@ -3256,7 +3261,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       base.hostContext = {
         theme,
         displayMode: "inline",
-        availableDisplayModes: ["inline"],
+        // 1.148.0 advertises fullscreen too.
+        availableDisplayModes: ["inline", "fullscreen"],
         containerDimensions: { width: 494, maxHeight: 720 },
         locale: "en-us",
         platform: "desktop",
@@ -3282,10 +3288,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         },
         apps: {
           uiInitialize: {
-            // Latest capture: `ui/initialize` reported 1.143.1. The
-            // `clientInfo` above is deliberately NOT bumped with it — that
-            // run's wire `clientInfo` was `copilot-cli` 1.0.100-1.
-            hostInfo: { name: "Visual Studio Code", version: "1.143.1" },
+            // `ui/initialize` reported 1.148.0. The `clientInfo`
+            // above is deliberately NOT bumped with it: the wire `clientInfo`
+            // has been `copilot-cli` and `vscode-agent-host`.
+            hostInfo: { name: "Visual Studio Code", version: "1.148.0" },
           },
           compatRuntime: { openaiApps: false },
           sandbox: {
@@ -3306,10 +3312,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             ],
             // VS Code's bare `allow="feature;"` directives use the iframe
             // source-origin default. Spell it explicitly for our builder.
+            // 1.148.0 no longer lists `local-network-access`.
             allowFeatures: {
               "cross-origin-isolated": "'src'",
               autoplay: "'src'",
-              "local-network-access": "'src'",
               "clipboard-read": "'src'",
             },
             // All three browser storage APIs were readable and writable from
@@ -3326,7 +3332,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           mcpAppsOverrides: {
             // The 2026-09-02 capture omits `hostContext.safeAreaInsets` entirely.
             safeAreaInsets: false,
-            availableDisplayModes: ["inline"],
+            availableDisplayModes: ["inline", "fullscreen"],
             // The handshake probe did not exercise lifecycle, display-request,
             // or resource-metadata behavior. These values deliberately retain
             // the existing emulator defaults rather than claiming host evidence.
