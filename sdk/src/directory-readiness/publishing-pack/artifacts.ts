@@ -4,6 +4,7 @@ import { sha256HexBytes } from "../../plugin-bundle/hashes.js";
 import { sniffImageMimeType } from "../../openai-readiness/package/image-dimensions.js";
 import { jsonBytes, readDocument, readPublishingArchive, record, textBytes, writeArchive, type PackFiles } from "./archive.js";
 import { publishingPackGaps } from "./gaps.js";
+import { claudePublishingForm } from "./claude-form.js";
 import { fillPublishingManifest, unsafePublicFile } from "./manifest.js";
 import type { PublishingPackDraft, PublishingPackGap } from "./types.js";
 
@@ -125,7 +126,7 @@ export async function buildPublishingArtifacts(draft: PublishingPackDraft, asset
       tools: draft.server.tools.map(({ name, description, annotations }) => ({ name, description,
         annotations: { title: annotations?.title, readOnlyHint: annotations?.readOnlyHint,
           destructiveHint: annotations?.destructiveHint, openWorldHint: annotations?.openWorldHint, idempotentHint: annotations?.idempotentHint } })),
-      listing: draft.listing, reviewerCases: reviewed, media,
+      listing: draft.listing, submissionForm: claudePublishingForm(draft), reviewerCases: reviewed, media,
     }) });
   }
   const reportGaps = [...new Map(gaps.map((gap) => [gap.id, gap])).values()];
