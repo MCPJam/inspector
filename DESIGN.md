@@ -346,6 +346,13 @@ drawing. Do not reuse them as a general accent palette.
 **Readiness forms** use MCPJam role tokens in both light and dark mode while
 retaining the directory submission layouts.
 
+**caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
+HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
+`CaniuseLoadingScreen` keeps that black with a white spinner until the page
+renders. Both run before the caniuse.dev styles load, when role tokens still hold
+the app's light theme, so they use literal black and white. Use them only on
+that loading screen.
+
 **Two syntax palettes, and they are not interchangeable.** The `json-*` tokens
 belong to the JSON viewer alone. The `code-*` tokens serve multi-language code —
 docs code blocks (via Mintlify's Shiki `css-variables` theme), terminal and log
@@ -564,7 +571,8 @@ on a tinted surface. Match severity to impact; not every failure is `destructive
   there is one place to change. The exceptions are a package-local accent
   palette deliberately outside the role system — chat-ui's
   `--trace-waterfall-*` — and the directory portal copies (`.portal-claude`,
-  `.portal-openai`), which hold a portal's own colours. Adding another is a
+  `.portal-openai`), which hold a portal's own colours, and caniuse.dev's
+  loading screen, which paints before any stylesheet loads. Adding another is a
   decision to make on purpose: it won't track the theme, and nothing will
   check it.
 - Don't hand-edit generated regions: this file's front matter, the fenced blocks in

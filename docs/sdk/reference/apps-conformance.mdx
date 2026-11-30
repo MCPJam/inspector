@@ -75,6 +75,7 @@ const suite = new MCPAppsConformanceSuite({
       label: "resources",
       checkIds: [
         "ui-resources-readable",
+        "ui-resource-mime-type-valid",
         "ui-resource-contents-valid",
         "ui-resource-meta-valid",
       ],
@@ -140,6 +141,7 @@ Available checks:
 - `ui-tool-input-schema-valid`
 - `ui-listed-resources-valid`
 - `ui-resources-readable`
+- `ui-resource-mime-type-valid`
 - `ui-resource-contents-valid`
 - `ui-resource-meta-valid`
 
@@ -222,7 +224,8 @@ The current runner checks:
 
 - The runner always advertises the MCP Apps UI extension capability so servers do not hide their MCP Apps surface when custom `clientCapabilities` are supplied.
 - Deprecated `_meta["ui/resourceUri"]` is accepted. Tools that still use it are reported in `readiness` as one `apps-readiness-deprecated-resource-uri` item with `specStrength: "Deprecation Notice"` (the spec marks the field deprecated and due for removal before GA, with no SHOULD or MAY). It is informational and costs no points.
-- A UI resource listed in `resources/list` with a mimeType other than `text/html;profile=mcp-app`, or none, passes `ui-listed-resources-valid` and is reported in `readiness` as one `apps-readiness-listed-ui-mime-type` item with `specStrength: "SHOULD"` (Apps `apps.mdx:92-96`). It is informational and costs no points. The MUST on the content `resources/read` returns (`apps.mdx:268`) is still graded by `ui-resource-contents-valid`.
+- A UI resource listed in `resources/list` with a mimeType other than `text/html;profile=mcp-app`, or none, passes `ui-listed-resources-valid` and is reported in `readiness` as one `apps-readiness-listed-ui-mime-type` item with `specStrength: "SHOULD"` (Apps `apps.mdx:92-96`). It is informational and costs no points. The MUST on the content `resources/read` returns (`apps.mdx:267`) is graded by `ui-resource-mime-type-valid`.
+- The content `resources/read` returns is graded by two checks: `ui-resource-mime-type-valid` (its `mimeType` MUST be `text/html;profile=mcp-app`, `apps.mdx:267`) and `ui-resource-contents-valid` (exactly one entry for the URI, a valid HTML5 document as `text` or as a base64 `blob`, `apps.mdx:268-269`). When the MCP client refuses a read, each check gets the part it owns: a `mimeType` the client rejects (a number, say) fails `ui-resource-mime-type-valid`, and no `text` or `blob`, or a `blob` that is not base64, fails `ui-resource-contents-valid`. The other check never saw its part of that read. It grades the other UI resources that were read, and reports could not run only when none of them showed it what it grades. A read that returns `contents: []` has no mimeType to check either.
 - Tool name conventions (length, character set, uniqueness) are core MCP rules, so this suite does not check them. The protocol suite reports them on every tool as the advice item `readiness-tool-name-conventions`, on protocol 2025-11-25 and later.
 - HTML validation is intentionally lightweight. It verifies the expected MIME type and document-style HTML payload, not the full browser lifecycle.
 - For a runnable project that writes JUnit XML from Vitest, see [`examples/conformance/basic/`](https://github.com/MCPJam/inspector/tree/main/examples/conformance/basic).

@@ -164,9 +164,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
   },
-  "modern-subscription-graceful-close": {
-    modern: `${MODERN_SPEC}/basic/patterns/subscriptions#graceful-closure`,
-  },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
 
@@ -177,6 +174,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-tool-input-schema-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;

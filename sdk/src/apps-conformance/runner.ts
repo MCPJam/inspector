@@ -201,6 +201,7 @@ export class MCPAppsConformanceTest {
           let readOutcomes: MCPAppsResourceReadOutcome[] = [];
           if (
             (selectedCheckIds.has("ui-resources-readable") ||
+              selectedCheckIds.has("ui-resource-mime-type-valid") ||
               selectedCheckIds.has("ui-resource-contents-valid") ||
               selectedCheckIds.has("ui-resource-meta-valid")) &&
             plan.uris.length > 0
