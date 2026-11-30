@@ -213,3 +213,15 @@ def test_bundled_node_on_a_supported_system_keeps_its_error(monkeypatch: pytest.
     monkeypatch.setattr(driver_module, "node_floor", lambda: None)
     with pytest.raises(mcpjam.DriverExitedError, match="exited with code 1"):
         driver_module.Driver.start_sync()
+
+
+def test_notices_round_trip_as_utf8_on_any_platform(tmp_path: Path) -> None:
+    # "\u201d" is UTF-8 e2 80 9d; Windows' default cp1252 can't decode 0x9d.
+    smoke_wheel = _load("smoke_wheel", PYTHON / "scripts" / "smoke_wheel.py")
+    root = tmp_path / "quoted"
+    root.mkdir()
+    (root / "LICENSE").write_bytes("Use it \u201cas is\u201d.\n".encode())
+    package = build_wheels.Package("quoted", "1.0.0", "MIT", root)
+    build_wheels.write_notices(tmp_path, [package], "24.22.3", "Node\u2019s license\n")
+    assert "\u201cas is\u201d" in (tmp_path / "THIRD_PARTY_NOTICES").read_bytes().decode("utf-8")
+    assert smoke_wheel.notices_credit_node(tmp_path, "24.22.3")
