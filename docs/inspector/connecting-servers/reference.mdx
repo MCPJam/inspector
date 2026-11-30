@@ -56,7 +56,7 @@ Select a row to expand it:
 
 Switch between **Diff** and **Snapshot** at the top of the expanded row. Revision 1 opens in **Snapshot**, because there is nothing to compare it with.
 
-To compare with an older version, such as last week's, pick the revision by its date and open **Diff**, or compare two revisions from a script.
+**Diff** always compares a revision with the one just before it. To compare two revisions that aren't next to each other, such as last week's and the current one, use the CLI: `mcpjam cloud projects servers revision-diff --server <name> --revision <later> --from <earlier>`.
 
 Scripts and agents can read the same revisions without opening MCPJam. These read stored revisions and never connect to the server, so they work for STDIO servers too:
 
@@ -87,7 +87,7 @@ Rerunning a tool call from the trace is turned off for calls that ran on a speci
 
 A tunnel gives a local server a public HTTPS URL, so a remote client, such as ChatGPT, can reach it without deploying the server.
 
-You need to be signed in, and the server must be **Connected**. Each tunnel belongs to one server. Once it's open, the card shows the tunnel URL in a small bar, the tunnel pill, with buttons to rotate the secret, see recent requests and close the tunnel. The URL contains a secret key (`?k=…`), checked before any traffic reaches your machine; requests without the right key get a `401`.
+Tunnels aren't available in the web app. You need the desktop app or `npx @mcpjam/inspector@latest`, you need to be signed in, and the server must be **Connected**. Each tunnel belongs to one server. Once it's open, the card shows the tunnel URL in a small bar, the tunnel pill, with buttons to rotate the secret, see recent requests and close the tunnel. The URL contains a secret key (`?k=…`), checked before any traffic reaches your machine; requests without the right key get a `401`.
 
 ### Create a tunnel
 
