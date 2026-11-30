@@ -1,3 +1,4 @@
+import { sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
 import { buildServerNamesById } from "../../routes/web/auth.js";
@@ -667,6 +668,8 @@ export async function runSyntheticHostSession(
     };
   }
 
+  const presentClientDecisions =
+    !!nextPersonaClientAction && !harness && await sharedInterfaceEnabled(authHeader);
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
   // stop signal, composed with cancel and the spend cap). `withDeadline`
@@ -689,6 +692,12 @@ export async function runSyntheticHostSession(
     ? createPersonaClientDriver({
         choose: (request, signal) => nextPersonaClientAction(lastTranscript, request, signal),
         turnSignal: () => turnDeadline?.signal,
+        ...(presentClientDecisions && {
+          present: async (action, signal) => {
+            if (!browser) throw new Error("The goal run has no browser session.");
+            await browser.performClientAction(action, signal);
+          },
+        }),
       })
     : undefined;
   const tasks = clientDriver && configuredTasks?.mode === "await"
