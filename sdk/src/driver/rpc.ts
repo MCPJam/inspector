@@ -40,20 +40,16 @@ export function currentRequestId(): RpcId | undefined {
   return currentRequest.getStore()?.requestId;
 }
 
-function isRpcId(value: unknown): value is RpcId {
-  return typeof value === "number" || typeof value === "string";
-}
+type Json = Record<string, unknown>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRpcId = (value: unknown): value is RpcId =>
+  typeof value === "number" || typeof value === "string";
+
+const isRecord = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Settles a request with its reply, refusing one with neither a result nor an error. */
-function settleReply(
-  entry: Pending,
-  id: RpcId,
-  reply: Record<string, unknown>
-): void {
+function settleReply(entry: Pending, id: RpcId, reply: Json): void {
   const { error } = reply;
   if (isRecord(error)) {
     entry.reject(
@@ -157,7 +153,7 @@ export class RpcConnection {
     for (const listener of this.closeListeners.splice(0)) listener();
   }
 
-  private send(message: Record<string, unknown>): void {
+  private send(message: Json): void {
     this.output.write(`${JSON.stringify(message)}\n`);
   }
 
@@ -196,11 +192,7 @@ export class RpcConnection {
     settleReply(entry, id, decoded);
   }
 
-  private sendError(
-    id: RpcId | null,
-    code: DriverErrorCode,
-    message: string
-  ): void {
+  private sendError(id: RpcId | null, code: number, message: string): void {
     this.send({ jsonrpc: "2.0", id, error: { code, message } });
   }
 
@@ -212,14 +204,11 @@ export class RpcConnection {
     const handler = this.handlers.get(method);
     if (!handler) {
       if (id !== undefined) {
-        this.send({
-          jsonrpc: "2.0",
+        this.sendError(
           id,
-          error: {
-            code: DriverErrorCode.MethodNotFound,
-            message: `Unknown method "${method}".`,
-          },
-        });
+          DriverErrorCode.MethodNotFound,
+          `Unknown method "${method}".`
+        );
       }
       return;
     }
@@ -228,13 +217,11 @@ export class RpcConnection {
       const result = await currentRequest.run({ requestId }, () =>
         handler(params, { requestId })
       );
-      if (id !== undefined) {
+      if (id !== undefined)
         this.send({ jsonrpc: "2.0", id, result: result ?? null });
-      }
     } catch (error) {
-      if (id !== undefined) {
+      if (id !== undefined)
         this.send({ jsonrpc: "2.0", id, error: toRpcError(error) });
-      }
     }
   }
 }
