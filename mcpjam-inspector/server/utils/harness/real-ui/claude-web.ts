@@ -99,14 +99,25 @@ async function accountEmail(driver: PageDriver): Promise<string | undefined> {
 /**
  * The Free plan's connector page: claude.ai sends `/customize/connectors`
  * to "Your plugins" under `/plugins`, with an "Add" menu in place of "Add
- * connector". MCPJam drives only the paid plans' page, so it stops here,
- * before any connector on the account changes.
+ * connector". MCPJam drives only the paid plans' page, so it waits for the
+ * page to show one plan or the other and stops on Free, before any connector
+ * on the account changes.
  */
-async function refuseFreePlan(driver: PageDriver): Promise<void> {
-  const free =
-    (await onSite(driver)).pathname.startsWith("/plugins") ||
-    ((await driver.readText(`${PANE} >> text=Your plugins`)) !== undefined &&
-      (await driver.readText(`${PANE} >> ${role("button", "Add connector")}`)) === undefined);
+async function refuseFreePlan(driver: PageDriver, ctx: StepContext): Promise<void> {
+  let free = false;
+  await driver.waitFor(
+    async () => {
+      if ((await driver.readText(`${PANE} >> ${role("button", "Add connector")}`)) !== undefined) return true;
+      free =
+        (await onSite(driver)).pathname.startsWith("/plugins") ||
+        (await driver.readText(`${PANE} >> text=Your plugins`)) !== undefined;
+      if (free) return true;
+      const blocked = await commonBlocker(driver, { challengeSelectors: [CHALLENGE], step: "connector" });
+      if (blocked) throw new RealUiError(blocked);
+      return false;
+    },
+    { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector page" },
+  );
   if (!free) return;
   throw new RealUiError({
     kind: "plan_limit",
@@ -238,7 +249,7 @@ export const claudeWebPageModule: RealUiPageModule = {
       });
     }
     await driver.navigate(CONNECTORS);
-    await refuseFreePlan(driver);
+    await refuseFreePlan(driver, ctx);
     await waitVisible(driver, `${PANE} [placeholder="Search"]`, ctx, "the connector list", "connector");
     await driver.type(`${PANE} [placeholder="Search"]`, connector.name);
     if (await connectorRowVisible(driver, connector.name)) {

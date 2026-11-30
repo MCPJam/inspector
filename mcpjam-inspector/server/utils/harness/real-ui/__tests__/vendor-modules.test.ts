@@ -69,10 +69,11 @@ afterEach(() => {
 type ConnectorRow = { name: string; url: string; connected: boolean };
 
 /**
- * claude.ai's connector settings as the module drives them: a View and a More
- * options button per connector, named after it; the open connector's name,
- * address and Disconnect in the pane; and the add dialog `dialog` shows, by
- * the connectors there and how many times it was read.
+ * claude.ai's connector settings as the module drives them: the paid plans'
+ * Add connector button; a View and a More options button per connector, named
+ * after it; the open connector's name, address and Disconnect in the pane; and
+ * the add dialog `dialog` shows, by the connectors there and how many times it
+ * was read.
  */
 function claudeConnectors(
   rows: ConnectorRow[],
@@ -97,6 +98,8 @@ function claudeConnectors(
       switch (selector) {
         case '.dframe-pane-primary [placeholder="Search"]':
           return "";
+        case '.dframe-pane-primary >> role=button[name="Add connector"]':
+          return "Add connector";
         case ".dframe-pane-primary":
           return open && `${open.name} ${open.url}`;
         case '.dframe-pane-primary >> role=button[name="Disconnect"]':

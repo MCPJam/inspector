@@ -5,15 +5,19 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { claudeWebPageModule } from "../claude-web";
-import type { PageDriver } from "../page-driver";
+import { pollUntil, type PageDriver } from "../page-driver";
 import { webClientFailureMessage } from "../../../../services/web-clients/web-client-harness-turn";
 
 const connector = { name: "MCPJam orders 1a2b3c4d", url: "https://inspector.example/mcp/connector-1" };
 const ctx = { timeoutMs: 300 };
 
-/** A connector page that lands on `landing` and shows `texts`. */
-function connectorPage(landing: string, texts: Record<string, string>): PageDriver {
+/**
+ * A connector page that lands on `landing` and shows `texts` once
+ * `loadingReads` reads have found nothing, as a page still rendering does.
+ */
+function connectorPage(landing: string, texts: Record<string, string>, loadingReads = 0): PageDriver {
   let url = "https://claude.ai/new";
+  let reads = 0;
   return {
     kind: "playwright",
     canEvaluate: true,
@@ -27,12 +31,12 @@ function connectorPage(landing: string, texts: Record<string, string>): PageDriv
     async evaluate(fn, arg) {
       return fn(arg);
     },
-    waitFor: vi.fn(async () => undefined),
+    waitFor: vi.fn((condition, options) => pollUntil(condition, { ...options, intervalMs: 1 })),
     click: vi.fn(async () => undefined),
     type: vi.fn(async () => undefined),
     press: vi.fn(async () => undefined),
     async readText(selector) {
-      return texts[selector];
+      return reads++ < loadingReads ? undefined : texts[selector];
     },
   };
 }
@@ -60,6 +64,24 @@ describe("claude.ai on the Free plan", () => {
     });
     await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject(FREE_REFUSAL);
     expect(driver.click).not.toHaveBeenCalled();
+  });
+
+  it("waits for a Free page still rendering instead of searching it", async () => {
+    const driver = connectorPage(
+      "https://claude.ai/customize/connectors/yours",
+      { ".dframe-pane-primary >> text=Your plugins": "Your plugins" },
+      12,
+    );
+    await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject(FREE_REFUSAL);
+    expect(driver.type).not.toHaveBeenCalled();
+  });
+
+  it("does not search a connector page that never shows a plan", async () => {
+    const driver = connectorPage("https://claude.ai/customize/connectors/yours", {});
+    await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toThrow(
+      "Timed out waiting for the connector page.",
+    );
+    expect(driver.type).not.toHaveBeenCalled();
   });
 
   it("goes on when the paid page's Add connector is there", async () => {
