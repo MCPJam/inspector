@@ -404,7 +404,7 @@ describe("OAuthConformanceTest", () => {
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
-    const initializeRequests: Array<Record<string, any>> = [];
+    const mcpRequests: Array<Record<string, any>> = [];
     const resolveAuthenticatedVersion = jest.fn(async () => "2026-07-28" as const);
 
     const fetchFn: typeof fetch = jest.fn(async (input, init) => {
@@ -412,7 +412,7 @@ describe("OAuthConformanceTest", () => {
       const headers = new Headers(init?.headers);
 
       if (url === serverUrl && init?.body) {
-        initializeRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
+        mcpRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
       }
 
       if (url === serverUrl && !headers.get("Authorization")) {
@@ -506,16 +506,15 @@ describe("OAuthConformanceTest", () => {
     expect(
       result.steps.find((step) => step.step === "token_request")?.httpAttempts,
     ).toHaveLength(1);
-    // Three, not two: the runner now opens with a tokenless `initialize` to
-    // decide whether this server requires authorization at all. It carries the
-    // same client_credentials capability as the rest, asserted below.
-    expect(initializeRequests).toHaveLength(3);
+    // Two tokenless probes precede the authenticated verification.
+    expect(mcpRequests).toHaveLength(3);
     if (negotiateModern) {
       expect(resolveAuthenticatedVersion).toHaveBeenCalledTimes(1);
       expect(resolveAuthenticatedVersion).toHaveBeenCalledWith("client-credentials-token");
-      expect(initializeRequests.at(-1)?.method).toBe("tools/list");
+      expect(mcpRequests.at(-1)?.method).toBe("tools/list");
     }
-    for (const requestBody of negotiateModern ? initializeRequests.slice(0, -1) : initializeRequests) {
+    const legacyRequests = negotiateModern ? mcpRequests.slice(0, -1) : mcpRequests;
+    for (const requestBody of legacyRequests) {
       expect(requestBody).toMatchObject({
         method: "initialize",
         params: {
