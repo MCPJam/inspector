@@ -158,6 +158,22 @@ describe("approval rules by tool", () => {
       .toEqual([["Saved client approval denied", "error"]]);
   });
 
+  it("leaves no off-recording mark for a call whose card never showed, so its failure still counts", async () => {
+    const f = fixture();
+    f.performClientAction.mockRejectedValueOnce(new Error("Expired"));
+    // No rule fits, so the run would deny it off the recording, but the card
+    // that should have shown the denial never did.
+    const results = await iteration(f, [{ tool: "load", action: "approve" }], [{ item: "a" }]);
+
+    expect(results).toEqual([DENIED]);
+    expect(f.decisions.decisions).toEqual([
+      { kind: "approval", server: "parts", tool: "save", outcome: "denied" },
+    ]);
+    expect(f.decisions.details.map((detail) => detail.mark)).toEqual([undefined]);
+    expect(f.onDecision.mock.calls.map(([span]) => [span.name, span.status]))
+      .toEqual([["Saved client approval denied", "error"]]);
+  });
+
   it("lets the rules decide on their own where the workspace has no approval card", async () => {
     const f = fixture();
     const results = await iteration(f, [

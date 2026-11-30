@@ -122,7 +122,10 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
-      const offRecording = "reason" in decision ? decision.reason : undefined;
+      // Only a decision taken leaves the recording. A card that never showed
+      // is the client failing, which stays a failure the gates count, as an
+      // Interact target that never appeared does.
+      const offRecording = decided && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
         name: approved
