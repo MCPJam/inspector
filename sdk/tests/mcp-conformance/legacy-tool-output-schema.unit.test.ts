@@ -419,6 +419,16 @@ describe("2025-11-25: answers that leave nothing to grade", () => {
     }
   );
 
+  it("still skips when no tool has an output schema and the fixture drops", async () => {
+    const server = scriptedServer({
+      tools: [{ name: "hello-typed" }],
+      dropped: "tools/call",
+    });
+    const result = await grade(server, { fixtures: FIXTURE });
+    expect(result.skipReason).toBe("not-applicable");
+    expect(wire(server)).toContain("tools/call hello-typed");
+  });
+
   it("still grades final output on 2025 revisions when the result has an extra resultType field", async () => {
     const server = scriptedServer({
       tools: [hello({ result: { resultType: "input_required", content: [] } })],

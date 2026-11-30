@@ -15,6 +15,7 @@ import type { RawHttpResult } from "../raw-http.js";
 import { jsonRpcError, jsonRpcResult } from "../raw-http.js";
 import {
   couldNotRunResult,
+  errorMessage,
   failedResult,
   notApplicableResult,
   passedResult,
@@ -29,6 +30,7 @@ export type ToolCallFixture =
 /** What the grading needs from the revision it runs on. */
 export interface ToolOutputSchemaProbe {
   era: MCPCheckEra;
+  signal?: AbortSignal;
   /** The calls the operator named. */
   fixtures: readonly ToolCallFixture[];
   /** Tool name to the `outputSchema` it declares. */
@@ -112,7 +114,19 @@ export async function gradeToolOutputSchemas(
 
   for (const fixture of fixtures) {
     const outputSchema = declared.get(fixture.toolName);
-    const result = await probe.callTool(fixture, id++);
+    let result: RawHttpResult;
+    try {
+      result = await probe.callTool(fixture, id++);
+    } catch (error) {
+      probe.signal?.throwIfAborted();
+      if (!complete || declared.size > 0) throw error;
+      graded.push({
+        tool: fixture.toolName,
+        outcome: `No outputSchema declared. The call did not complete: ${errorMessage(error)}`,
+        schemaBound: false,
+      });
+      continue;
+    }
 
     if (outputSchema === undefined) {
       // Still worth calling: the frame reaches the run-wide wire record, so
