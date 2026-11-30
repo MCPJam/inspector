@@ -223,15 +223,20 @@ export function eventToStep(
  * `textContent`, whitespace collapsed, because that is the text the check
  * matches against in replay and in the headless run; `innerText` adds line
  * breaks between blocks that the check would then fail to find. Capped at the
- * check's text limit, which also bounds a click on a large container.
+ * check's text limit, which also bounds a click on a large container. Text
+ * with a secret's shape (`secrets`) stays in the app, as typed secrets do.
  * Self-contained for `.toString()` serialization.
  */
-export function clickedText(el: Element, maxChars: number): string {
-  return (el.textContent ?? "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxChars)
-    .trim();
+export function clickedText(
+  el: Element,
+  maxChars: number,
+  secrets?: SecretShapeRules
+): string {
+  const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const secret = (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+    new RegExp(source, flags).test(text)
+  );
+  return secret ? "" : text.slice(0, maxChars).trim();
 }
 
 /**
@@ -539,7 +544,7 @@ function recorderBootstrap(
       // step is what gets saved, and the text only seeds a check's field.
       const elementText =
         step.kind === "click"
-          ? textOf(event.target as Element, maxTextChars)
+          ? textOf(event.target as Element, maxTextChars, secrets)
           : "";
       post(
         elementText

@@ -456,6 +456,31 @@ describe("RECORDER_SHIM_JS", () => {
     }
   });
 
+  it("keeps a clicked element's text in the app when it is shaped like a secret", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<p data-testid="key">Your key: sk-live-4eC39HqLyjWDarjtT1zdp7dc</p>`);
+      new Function(RECORDER_SHIM_JS)();
+      document
+        .querySelector("p")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "key" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not depend on the bundler's ambient __name helper", () => {
     const posted: unknown[] = [];
     const postSpy = vi
