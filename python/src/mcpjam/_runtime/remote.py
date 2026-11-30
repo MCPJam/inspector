@@ -46,6 +46,9 @@ async def default_driver() -> Driver:
     if _default is not None and _default.exited is None:
         return _default
     with _default_lock:
+        # Another caller may have replaced it since the check above.
+        if _default is not None and _default.exited is None:
+            return _default
         dead, _default = _default, None
     if dead is not None:
         atexit.unregister(dead.close)
