@@ -63,6 +63,11 @@ import {
 } from "@modelcontextprotocol/client";
 
 import type { ManagedMcpClient } from "./managed-mcp-client.js";
+import {
+  acceptedForms,
+  isPromiseLike,
+  type AcceptedForm,
+} from "./mrtr-form-schema.js";
 
 // Re-export the upstream primitives through the sdk so consumers do not need a
 // direct dependency on `@modelcontextprotocol/client` for the common path.
@@ -192,11 +197,17 @@ export type ElicitationContentValidator = (
  * Picks the schema an accepted form answer is validated against from the
  * request's params. Defaults to the core `requestedSchema`; a host whose forms
  * carry their schema elsewhere (see `selectElicitationFormSchema`) injects
- * this so retry validation matches what the user was shown. Throws to refuse.
+ * this so retry validation matches what the user was shown. Throws (or
+ * rejects) to refuse.
+ *
+ * It may return a promise: `executeInputRequiredLeg` awaits it before
+ * validating, so a selector that lives across a process boundary (the Python
+ * SDK's driver) can answer asynchronously. `validateRoundResponses` itself
+ * stays synchronous and refuses a selector that returns a promise.
  */
 export type ElicitationFormSchemaSelector = (
   params: Record<string, unknown> | undefined
-) => unknown;
+) => unknown | PromiseLike<unknown>;
 
 /** Collects responses for one round's embedded requests. */
 export type MrtrInputCollector = (request: {
@@ -411,18 +422,15 @@ export function validateInputRequests(
 }
 
 /**
- * Validates a round's collected responses against its pending requests: every
- * pending key answered, no unexpected keys, and every *accepted* form
- * elicitation's content self-validated against its `requestedSchema`.
+ * Checks that a round's responses answer every pending request and nothing
+ * else. Runs before any form-schema selector, so a bad map is refused even
+ * while a selector would still be pending.
  */
-export function validateRoundResponses(
+export function checkResponseKeys(
   state: MrtrOperationState,
-  responses: InputResponses,
-  validateContent?: ElicitationContentValidator,
-  selectFormSchema?: ElicitationFormSchemaSelector
+  responses: InputResponses
 ): void {
-  const pending = state.pendingInputRequests;
-  const pendingKeys = Object.keys(pending);
+  const pendingKeys = Object.keys(state.pendingInputRequests);
   for (const key of pendingKeys) {
     // Own-property check: an untrusted server key such as `toString` /
     // `constructor` must count as missing unless the collector actually
@@ -440,32 +448,85 @@ export function validateRoundResponses(
       );
     }
   }
-  for (const key of pendingKeys) {
-    const req = pending[key] as { method?: string; params?: Record<string, unknown> };
-    const res = responses[key] as InputResponse & { action?: string; content?: unknown };
-    if (req?.method !== "elicitation/create") {
-      continue;
-    }
-    // Decline / cancel are RESPONSES, not errors — no content to validate.
-    if (res?.action !== "accept") {
-      continue;
-    }
-    const requestedSchema = selectFormSchema
-      ? selectFormSchema(req.params)
-      : req.params?.requestedSchema;
-    // URL-mode consent carries no content schema.
-    if (requestedSchema === undefined || validateContent === undefined) {
-      continue;
-    }
-    const result = validateContent(requestedSchema, (res.content ?? {}) as unknown);
-    if (!result.valid) {
+}
+
+/** The core default: validate against the request's own `requestedSchema`. */
+const requestedSchemaOf: ElicitationFormSchemaSelector = (params) =>
+  params?.requestedSchema;
+
+/** Checks one accepted answer's content against the schema it was shown. */
+function checkFormContent(
+  form: AcceptedForm,
+  requestedSchema: unknown,
+  validateContent: ElicitationContentValidator | undefined
+): void {
+  // URL-mode consent carries no content schema.
+  if (requestedSchema === undefined || validateContent === undefined) {
+    return;
+  }
+  const result = validateContent(requestedSchema, form.content);
+  if (!result.valid) {
+    throw new MrtrInputValidationError(
+      `Accepted elicitation content for "${form.key}" failed schema validation: ${
+        result.error ?? "invalid"
+      }`
+    );
+  }
+}
+
+/**
+ * Validates each accepted form's content, in request order, against the schema
+ * `selectFormSchema` picks; refuses a promise. Call `checkResponseKeys` first.
+ */
+export function validateResponseContent(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent: ElicitationContentValidator | undefined,
+  selectFormSchema: ElicitationFormSchemaSelector = requestedSchemaOf
+): void {
+  for (const form of acceptedForms(state, responses)) {
+    const requestedSchema = selectFormSchema(form.params);
+    if (isPromiseLike(requestedSchema)) {
       throw new MrtrInputValidationError(
-        `Accepted elicitation content for "${key}" failed schema validation: ${
-          result.error ?? "invalid"
-        }`
+        `The form-schema selector returned a promise for "${form.key}"; validateRoundResponses is synchronous, so resolve the schema first (executeInputRequiredLeg does).`
       );
     }
+    checkFormContent(form, requestedSchema, validateContent);
   }
+}
+
+/**
+ * `validateResponseContent` for a selector that may be async: checks each
+ * answer before calling the next selector, so the first failure rejects.
+ */
+async function awaitResponseContent(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent: ElicitationContentValidator | undefined,
+  selectFormSchema: ElicitationFormSchemaSelector = requestedSchemaOf
+): Promise<void> {
+  for (const form of acceptedForms(state, responses)) {
+    checkFormContent(
+      form,
+      await selectFormSchema(form.params),
+      validateContent
+    );
+  }
+}
+
+/**
+ * Validates a round's collected responses against its pending requests: every
+ * pending key answered, no unexpected keys, and every *accepted* form
+ * elicitation's content self-validated against its `requestedSchema`.
+ */
+export function validateRoundResponses(
+  state: MrtrOperationState,
+  responses: InputResponses,
+  validateContent?: ElicitationContentValidator,
+  selectFormSchema?: ElicitationFormSchemaSelector
+): void {
+  checkResponseKeys(state, responses);
+  validateResponseContent(state, responses, validateContent, selectFormSchema);
 }
 
 // ---------------------------------------------------------------------------
@@ -521,11 +582,18 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
     supportedElicitationModes = SUPPORTED_ELICITATION_MODES,
   } = args;
 
-  // Validate this round's responses before they leave the process.
-  if (currentRoundResponses !== undefined) {
-    validateRoundResponses(
+  // Validated before they leave the process, on a copy taken before any
+  // selector is awaited, so what's checked is what's sent.
+  const safeResponses =
+    currentRoundResponses !== undefined
+      ? toSafeMap<InputResponse>(currentRoundResponses)
+      : undefined;
+  if (safeResponses !== undefined) {
+    // Keys first, so a bad map is refused before any selector is awaited.
+    checkResponseKeys(state, safeResponses);
+    await awaitResponseContent(
       state,
-      currentRoundResponses,
+      safeResponses,
       validateContent,
       selectFormSchema
     );
@@ -535,10 +603,6 @@ export async function executeInputRequiredLeg<TResult = unknown>(args: {
     );
   }
 
-  const safeResponses =
-    currentRoundResponses !== undefined
-      ? toSafeMap<InputResponse>(currentRoundResponses)
-      : undefined;
   const params = buildRetryParams(state, safeResponses);
 
   const raw = await sender({ method: state.method, params }, { opId: state.opId, round: state.round, signal });
