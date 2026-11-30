@@ -14,7 +14,7 @@ import { getChatHistoryState } from "@/lib/apis/web/chat-history-api";
 import { recordingWritten } from "@/lib/recording-writes";
 import type { ScriptedStep, StepAssertion } from "@/shared/scripted-steps";
 import { newStepId, stepAssertionToWidgetAssertion, type AssertStep } from "@/shared/steps";
-import { startsUserTurn } from "@/shared/user-context-message";
+import { getUserContextBlocks } from "@/shared/user-context-message";
 
 export const NOT_SAVED_YET = "The last turn hasn't been saved yet. Wait a moment, then stop again.";
 
@@ -23,6 +23,16 @@ export type PickedCheck = { turn: number; step: AssertStep };
 
 export type Recording = { sessionId: string; proposal: ProposedEvalCase; picks: PickedCheck[] };
 
+/**
+ * Whether the case compiler opens a prompt step for a user message: text the
+ * person typed. A tool they ran by hand, or other context the chat added,
+ * belongs to the prompt before it.
+ */
+function opensPrompt(message: UIMessage): boolean {
+  const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
+  return text.trim().length > 0 && getUserContextBlocks(message) === null;
+}
+
 /** The typed prompt a user message belongs to, counting as the steps do. */
 function turnOf(messages: readonly UIMessage[], promptIndex: number): number {
   let ordinal = -1;
@@ -30,7 +40,7 @@ function turnOf(messages: readonly UIMessage[], promptIndex: number): number {
   for (const message of messages) {
     if (message.role !== "user") continue;
     ordinal += 1;
-    if (startsUserTurn(message)) turn += 1;
+    if (opensPrompt(message)) turn += 1;
     if (ordinal === promptIndex) break;
   }
   return Math.max(turn, 0);

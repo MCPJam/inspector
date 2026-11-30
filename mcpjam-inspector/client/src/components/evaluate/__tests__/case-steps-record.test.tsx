@@ -10,6 +10,7 @@ import {
 } from "@/test";
 import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import type { EvalLiveChatPanelProps } from "@/components/evals/eval-live-chat-panel";
+import { renderUserContextText } from "@/shared/user-context-message";
 import { CaseStepsPage } from "../case-steps/case-steps-page";
 import {
   setSessionCaseDraft,
@@ -135,10 +136,10 @@ function renderCase(testCaseId = "case-1") {
 }
 
 /** In pick mode, the author clicks an element in the app. */
-function clickInApp(target: object, elementText?: string) {
+function clickInApp(target: object, elementText?: string, promptIndex = 0) {
   act(() =>
     state.panel!.recorder!.onRecorderStep!({
-      promptIndex: 0,
+      promptIndex,
       toolName: "search_flights",
       toolCallId: "call-1",
       step: { kind: "click", target },
@@ -228,6 +229,42 @@ describe("Record in the steps editor", () => {
       kind: "assert",
       assertion: { kind: "textVisible", toolName: "search_flights", text: "LA2045 · $412" },
     });
+  });
+
+  it("places a check after the typed prompt it followed, past a tool run by hand", async () => {
+    const prompt = (id: string, text: string) => ({ id, kind: "prompt", prompt: text });
+    state.propose = vi.fn().mockResolvedValue({
+      ...proposal,
+      case: { title: "Book it", steps: [prompt("prompt-1", "Find flights"), prompt("prompt-2", "Book it"), prompt("prompt-3", "Pay")] },
+      proposals: [],
+    });
+    renderCase();
+    const user = await recordATurn();
+    const said = (id: string, text: string): UIMessage => ({ id, role: "user", parts: [{ type: "text", text }] });
+    act(() =>
+      state.panel!.onChatChange!(
+        [
+          said("u1", "Find flights"),
+          said("u2", renderUserContextText({ kind: "tool-run", subject: "search_flights", body: "{}" })),
+          said("u3", "Book it"),
+          said("u4", "Pay"),
+        ],
+        "chat-1",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Add check" }));
+    // Clicked in the app while "Book it", the third user message, ran.
+    clickInApp({ testId: "fare-row" }, "LA2045", 2);
+    await user.click(await screen.findByTestId("assert-pick-textVisible"));
+    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(storedDraft()).not.toBeNull());
+    expect(storedDraft()!.draft.steps.map((step) => step.id)).toEqual([
+      "prompt-1",
+      "prompt-2",
+      expect.stringMatching(/^wassert/),
+      "prompt-3",
+    ]);
   });
 
   it("keeps recording when the last turn isn't written yet", async () => {
