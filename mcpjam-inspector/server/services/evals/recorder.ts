@@ -1,9 +1,14 @@
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
+import {
+  readFrozenCodeGrading,
+  type FrozenCodeGrading,
+} from "./sandbox-phases/frozen-config.js";
+import { codeEvaluatorRunRefusalError } from "./sandbox-phases/run-refusal.js";
 import { asCapacityRouteError } from "../../utils/capacity-route-error.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import type { ModelMessage } from "ai";
-import type { ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
+import { inputAnswersSchema, type ResolvedExecutionBudgets } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ConvexHttpClient } from "convex/browser";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
@@ -104,6 +109,8 @@ type SuiteRunEnvironmentSnapshot = {
 export type SuiteRunRecorder = {
   runId: string;
   suiteId: string;
+  /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
+  codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
     caseCount: number;
     repetitionCount: number;
@@ -941,7 +948,7 @@ export const startSuiteRunWithRecorder = async ({
     if (rerunRefusal) {
       throw rerunRefusal;
     }
-    throw error;
+    throw codeEvaluatorRunRefusalError(error) ?? error;
   }
 
   const runId = response?.runId as string;
@@ -956,6 +963,7 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     runId,
   });
+  recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
   // Pre-create all iterations
   try {
@@ -1094,6 +1102,9 @@ export const startSuiteRunWithRecorder = async ({
   // Build config from test cases for backward compatibility
   const config = {
     tests: testCases.flatMap((tc: any) => {
+      const inputAnswers = tc.inputAnswers === undefined
+        ? {}
+        : { inputAnswers: inputAnswersSchema.parse(tc.inputAnswers) };
       const successPredicates = resolvePredicatesForCase(tc);
       // Model-free step cases have no persisted models. Emit one sentinel row so
       // the runner executes and pairs the pre-created iteration by testCaseId.
@@ -1109,6 +1120,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...inputAnswers,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1140,6 +1152,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...inputAnswers,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,
@@ -1161,6 +1174,7 @@ export const startSuiteRunWithRecorder = async ({
             isNegativeTest: tc.isNegativeTest,
             expectedOutput: tc.expectedOutput,
             steps: tc.steps,
+            ...inputAnswers,
             advancedConfig: tc.advancedConfig,
             matchOptions: tc.matchOptions,
             successPredicates,

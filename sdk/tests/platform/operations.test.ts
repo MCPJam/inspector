@@ -2392,6 +2392,16 @@ describe("operation catalog consistency", () => {
     list_server_revisions: { server: "s" },
     get_server_revision: { server: "s", revisionNumber: 2 },
     diff_server_revisions: { server: "s", revisionNumber: 2 },
+    create_mock_server: { name: "m", definition: {} },
+    update_mock_server: { mock: "m", patch: {}, expectedVersion: 1 },
+    get_mock_server: { mock: "m" },
+    patch_mock_server: { mock: "m", expectedVersion: 1, path: ["instructions"], value: "x" },
+    refresh_mock_server: { mock: "m", expectedVersion: 1 },
+    open_mock_run: { mock: "m" },
+    reset_mock_run: { mock: "m", runId: "r", expectedEpoch: 1 },
+    close_mock_run: { mock: "m", runId: "r" },
+    get_mock_forwarding_policy: {},
+    set_mock_forwarding_policy: { forwarding: "block" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -2581,6 +2591,12 @@ describe("operation catalog consistency", () => {
     list_goal_run_sessions: { run: "r" },
     launch_goal_run: { goalId: "j" },
     cancel_goal_run: { run: "r" },
+    get_swarm_run: { swarmRun: "sr" },
+    list_swarm_run_sessions: { swarmRun: "sr" },
+    plan_swarm_run: { swarmRun: "sr" },
+    launch_swarm_run: { swarmRun: "sr" },
+    stop_swarm_run: { swarmRun: "sr" },
+    resume_swarm_run: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2745,6 +2761,32 @@ describe("operation catalog consistency", () => {
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
+    request_session_export: { swarmRunId: "w" },
+    get_session_export: { exportId: "x" },
+    list_export_destinations: { organization: "o" },
+    get_export_destination: { organization: "o", destination: "d" },
+    create_export_destination: {
+      organization: "o",
+      name: "Lake",
+      provider: "s3",
+      credentials: { accessKeyId: "id", secretAccessKey: "secret" },
+    },
+    update_export_destination: {
+      organization: "o",
+      destination: "d",
+      enabled: false,
+    },
+    delete_export_destination: { organization: "o", destination: "d" },
+    test_export_destination: { organization: "o", destination: "d" },
+    compile_recorded_app_case: {
+      sessionId: "cs_1",
+      toolCallId: "call_1",
+      caseId: "case-1",
+      title: "Replay a recorded form",
+      serverName: "server",
+      assertions: [{ kind: "textVisible", toolName: "open_form", text: "Saved" }],
+    },
+    summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -2908,6 +2950,11 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
+      // A whole swarm run: launching and resuming spend, stopping settles
+      // its goal runs. Planning one is a read.
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "stop_swarm_run",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",
@@ -2953,6 +3000,15 @@ describe("operation catalog consistency", () => {
       "backfill_trace_destination",
       "create_goal",
       "update_goal",
+      // A mock server's saves and the workspace's forwarding policy.
+      "create_mock_server",
+      "update_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "set_mock_forwarding_policy",
       "archive_goal",
       "create_swarm",
       "update_swarm",
@@ -2998,6 +3054,14 @@ describe("operation catalog consistency", () => {
       "send_chat_message",
       "drive_chat_session_browser",
       "observe_chat_session_browser",
+      // Starts building a file of transcripts; reading it back is the read.
+      "request_session_export",
+      // Export destinations: the credential writes are `exposure`, the test
+      // writes a marker object into the bucket, and the delete removes one.
+      "create_export_destination",
+      "update_export_destination",
+      "delete_export_destination",
+      "test_export_destination",
       // Gate waivers. Both are writes because both persist an audited record
       // and both move a published GitHub Check Run. `get_eval_gate_waiver` is
       // deliberately NOT here — reading whether a gate is waived is available

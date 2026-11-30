@@ -370,6 +370,8 @@ import { getTrackedTaskScope, getOwnedTaskScope } from "@/lib/task-tracker";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { isToolNotificationDataPart } from "@/shared/tool-notification";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { ingestHostedRpcLogsFromResponse } from "@/lib/apis/web/rpc-logs";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
@@ -2032,14 +2034,6 @@ function mergePreviewSpansIntoLiveEnvelope(
 }
 
 function isTransientMessage(message: UIMessage): boolean {
-  if (
-    message.role === "system" &&
-    (message as { metadata?: { source?: string } }).metadata?.source ===
-      "server-instruction"
-  ) {
-    return true;
-  }
-
   return message.id?.startsWith("widget-state-") ?? false;
 }
 
@@ -3185,6 +3179,9 @@ export function useChatSession(
         } else if (isHarnessSubagentStepDataPart(part)) {
           // A subagent's step, shown live on its Agent call's card.
           useHarnessAgentActivityStore.getState().applyStep(part.data);
+        } else if (isToolNotificationDataPart(part)) {
+          // A progress or log record a server sent while this tool call ran.
+          useToolNotificationStore.getState().apply(part.data);
         } else if (isHarnessToolOutputDataPart(part)) {
           // A running command's output, shown live on its activity row.
           useHarnessLiveOutputStore
