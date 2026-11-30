@@ -104,7 +104,11 @@ export function freezeEvalCase<T extends FreezableCase>(
       const calls = step.recordedToolCalls ?? [];
       if (calls.length === 0) skip(NO_RECORDED_CALLS);
       for (const call of calls) {
-        const decision = requireToolApproval
+        // A rule is an approval the recording asked for, so its call asks on
+        // any client, as a live run's does.
+        const asks = requireToolApproval || (rules.success && rules.data.some((rule) =>
+          rule.tool === call.toolName && (rule.server === undefined || rule.server === call.serverName)));
+        const decision = asks
           ? ledger.decide({
               server: call.serverName,
               tool: call.toolName,
