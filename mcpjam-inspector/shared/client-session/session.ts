@@ -1,6 +1,6 @@
 import type {
   CapabilityGroup, ClientDecision, ClientIntent, ClientIntentInput, ClientSession,
-  IntentReceipt, PendingItem, SessionView,
+  IntentReceipt, PendingItem,
 } from "./types";
 
 const groupForIntent = {
