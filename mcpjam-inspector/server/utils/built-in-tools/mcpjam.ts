@@ -531,6 +531,26 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads back a session this toolset cannot create; the Sessions tab renders the transcript with its context.",
   get_chat_session_trace:
     "Paired with the read above; the Sessions tab renders the same spans in the trace viewer.",
+  // Session exports follow the transcript reads out, for the same privacy
+  // reason, and a ready export's bearer links would sit in this chat.
+  request_session_export:
+    "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and this chat's transcript before anything could approve them. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination decides where exports can go.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials, an admin's decision.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials; bucket control is an admin task.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Paired with the list above: bucket configuration for an admin.",
   compile_recorded_app_case:
     "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
   summarize_recorded_app_actions:

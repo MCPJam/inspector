@@ -2068,6 +2068,38 @@ describe("tier derives from operation.risk", () => {
         "and create_client covers the case where the agent genuinely needs " +
         "a new one. Available on REST, the CLI and MCP.",
     },
+    create_export_destination: {
+      tier: "excluded",
+      reason:
+        "Exposure would derive gated, but the bucket credentials are " +
+        "ARGUMENTS, so they reach model context and the turn transcript " +
+        "before an approval card could render: create_secret's argument, " +
+        "and its answer. Available on REST/SDK/CLI.",
+    },
+    update_export_destination: {
+      tier: "excluded",
+      reason:
+        "The same argument as create_export_destination: replacing the " +
+        "credentials carries them as arguments, with the same exposure.",
+    },
+    test_export_destination: {
+      tier: "excluded",
+      reason:
+        "risk is none (one marker object, no customer content), which " +
+        "derives direct, but the rest of the export-destination surface is " +
+        "excluded, and a turn that can write into a bucket it cannot see or " +
+        "configure has nothing to act on.",
+    },
+    request_session_export: {
+      tier: "excluded",
+      reason:
+        "risk is none (a private file, deleted after a day, no credits) so " +
+        "this would derive direct, but an export is whole transcripts in " +
+        "bulk: session listings and visitor transcripts are already off " +
+        "this surface for privacy, and a ready export's bearer links would " +
+        "sit in the chat transcript. Available on REST, the SDK, the CLI " +
+        "and MCP.",
+    },
     start_conformance_run: {
       tier: "gated",
       reason:

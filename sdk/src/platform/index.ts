@@ -174,6 +174,26 @@ export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
+export * from "./session-export-operations.js";
+export type {
+  PlatformSessionExport,
+  PlatformSessionExportError,
+  PlatformSessionExportPart,
+  PlatformSessionExportRequested,
+  PlatformSessionExportSelection,
+  PlatformSessionExportSkip,
+} from "./session-export-types.js";
+export type { SessionExportSelectionInput } from "./session-export-client.js";
+export * from "./export-destination-operations.js";
+export type {
+  PlatformExportDestination,
+  PlatformExportDestinationConfig,
+  PlatformExportDestinationCredentials,
+  PlatformExportDestinationDeleted,
+  PlatformExportDestinationProvider,
+  PlatformExportDestinationTest,
+} from "./export-destination-types.js";
+export type { PlatformSessionExportObjectPart } from "./session-export-types.js";
 export * from "./mock-operations.js";
 export * from "./mock-run-operations.js";
 export type * from "./mock-types.js";
