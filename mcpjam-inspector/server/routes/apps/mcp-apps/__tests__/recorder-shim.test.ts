@@ -118,6 +118,81 @@ describe("generateLocator", () => {
   });
 });
 
+describe("secrets never leave the app through a step", () => {
+  it("keeps back typing in a field whose label names a secret, and not one labelled City", () => {
+    const keyed = eventToStep(
+      typeInto(`<label for="f1">API key</label><input id="f1" />`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(keyed).toMatchObject({ kind: "type", text: "{{secret:?}}" });
+    const wrapped = eventToStep(
+      typeInto(`<label>Access token <input /></label>`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(wrapped).toMatchObject({ text: "{{secret:?}}" });
+    const labelledBy = eventToStep(
+      typeInto(`<span id="l1">Password</span><input aria-labelledby="l1" />`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(labelledBy).toMatchObject({ text: "{{secret:?}}" });
+    const city = eventToStep(
+      typeInto(`<label for="c1">City</label><input id="c1" />`, "Lima"),
+      SECRET_SHAPE_RULES
+    );
+    expect(city).toMatchObject({ kind: "type", text: "Lima" });
+  });
+
+  it("does not locate a field pre-filled with a key by that key", () => {
+    const token = "ghp_" + "A".repeat(36);
+    const step = eventToStep(
+      typeInto(`<textarea name="notes">${token}</textarea>`, "edited"),
+      SECRET_SHAPE_RULES
+    );
+    expect(JSON.stringify(step)).not.toContain(token);
+    mount(`<div><textarea name="notes">${token}</textarea></div>`);
+    const click = new MouseEvent("click", { bubbles: true });
+    let fired: Event | undefined;
+    document.querySelector("textarea")!.addEventListener("click", (e) => (fired = e), { once: true });
+    document.querySelector("textarea")!.dispatchEvent(click);
+    expect(JSON.stringify(eventToStep(fired!, SECRET_SHAPE_RULES))).not.toContain(token);
+  });
+
+  it("does not locate a button by a value the recording already kept back", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(
+        `<label for="pin">PIN</label><input id="pin" type="password" />` +
+          `<button id="hold">Hold seat for 73914</button>`
+      );
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = "73914";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      document
+        .getElementById("hold")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "type", target: expect.anything(), text: "{{secret:?}}" },
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { css: "#hold" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("73914");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("eventToStep", () => {
   it("maps a click to a click step", () => {
     mount(`<button data-testid="go">Go</button>`);

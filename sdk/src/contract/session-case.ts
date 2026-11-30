@@ -1,5 +1,9 @@
 import type { ClientActionReceipt } from "./client-action-receipt.js";
-import type { InputAnswer } from "./input-answers.js";
+import {
+  MAX_INPUT_ANSWER_MESSAGE_CHARS,
+  MAX_INPUT_ANSWERS,
+  type InputAnswer,
+} from "./input-answers.js";
 import {
   MAX_RECORDED_TOOL_CALLS,
   MAX_TEST_STEPS,
@@ -52,7 +56,7 @@ export interface CompileSessionCaseInput {
   interactions?: readonly SessionCaseInteraction[];
   /** Server name for each tool call id, from the session's trace. */
   toolCallServers?: Readonly<Record<string, string>>;
-  /** The server to assume when the session used exactly one. */
+  /** The server every call went to, when the caller knows the session could reach only that one. */
   soleServer?: string;
   /** Compile only the turn this prompt opened (0-based, counted over every user message). */
   promptIndex?: number;
@@ -78,8 +82,6 @@ export interface CompiledSessionCase {
   notes: string[];
 }
 
-/** The header the chat writes on context it adds on the user's side ("[Skill loaded by the user: x]"). */
-const CONTEXT_HEADER = /^\[[^\]\n]+: [^\]\n]+\]\n/;
 const EVENT_TURN_PREFIX = "Standing instruction:\n";
 const CLICKS = new Set(["left_click", "double_click", "right_click"]);
 /** What the recorder types in place of a value that looks like a secret. */
@@ -170,9 +172,20 @@ export function compileSessionCase(
     }
   }
 
-  const decisions = (input.receipts ?? [])
-    .filter((receipt) => DECIDERS.has(receipt.actor))
-    .filter((receipt) => receiptInScope(receipt, callTool, input.promptIndex));
+  const decisions = placeApprovals(
+    (input.receipts ?? [])
+      .filter((receipt) => DECIDERS.has(receipt.actor))
+      .filter((receipt) =>
+        receiptInScope(receipt, callTool, input.promptIndex)
+      ),
+    input.promptIndex === undefined
+      ? undefined
+      : readTurns(input.messages, followUps, undefined).filter(
+          (turn) =>
+            !turn.promptIndexes.some((index) => promptIndexes.has(index))
+        ),
+    notes
+  );
   const inputAnswers = compileReplies(decisions, notes);
   for (const reply of inputAnswers.proposals) propose(reply);
   const toolApprovals = compileApprovals(
@@ -182,7 +195,13 @@ export function compileSessionCase(
     serverOf,
     notes
   );
+  // Rules split by the order of the calls they cover, so one tool can have
+  // two approve rules; the check is the same for both.
+  const decided = new Set<string>();
   for (const rule of toolApprovals) {
+    const key = JSON.stringify([rule.server, rule.tool, rule.action]);
+    if (decided.has(key)) continue;
+    decided.add(key);
     propose({
       type: "approvalDecided",
       ...(rule.server && { server: rule.server }),
@@ -221,8 +240,11 @@ function readTurns(
     if (message.role === "user") {
       promptIndex += 1;
       const text = messageText(message.content).trim();
-      const typed = text.length > 0 && !CONTEXT_HEADER.test(text) &&
-        !text.startsWith(EVENT_TURN_PREFIX) && !followUps.has(text);
+      const typed =
+        text.length > 0 &&
+        !isContextHeader(text) &&
+        !text.startsWith(EVENT_TURN_PREFIX) &&
+        !followUps.has(text);
       if (typed && (only === undefined || only === promptIndex)) {
         current = {
           step: { id: `prompt-${turns.length + 1}`, kind: "prompt", prompt: text },
@@ -244,6 +266,26 @@ function readTurns(
     }
   }
   return turns;
+}
+
+/**
+ * Whether a user message starts with the header the chat writes on context it
+ * adds on the user's side: "[Skill loaded by the user: x]" and a newline. The
+ * subject is one line and may hold brackets ("flights [QA]"), so the header
+ * runs to the last `]` on its line. A scan rather than a regex, so a long
+ * message can't make it backtrack.
+ */
+function isContextHeader(text: string): boolean {
+  const newline = text.indexOf("\n");
+  if (!text.startsWith("[") || newline < 0) return false;
+  const header = text.slice(0, newline);
+  const colon = header.indexOf(": ");
+  return (
+    colon > 1 &&
+    header.endsWith("]") &&
+    header.length > colon + 2 &&
+    !header.slice(1, colon).includes("]")
+  );
 }
 
 function messageText(content: unknown): string {
@@ -283,6 +325,45 @@ function receiptInScope(
   // names only its tool), by that tool being called in the prompt.
   if (receipt.invocationId !== undefined) return callTool.has(receipt.invocationId);
   return receipt.toolName !== undefined && [...callTool.values()].includes(receipt.toolName);
+}
+
+/**
+ * On a single-prompt save, leaves out an approval that names no call when
+ * another prompt called its tool too: it can't be told apart from that
+ * prompt's, and keeping it would let this prompt's rule allow an extra call.
+ */
+function placeApprovals(
+  decisions: readonly ClientActionReceipt[],
+  otherTurns: readonly Turn[] | undefined,
+  notes: string[]
+): ClientActionReceipt[] {
+  if (!otherTurns) return [...decisions];
+  const elsewhere = new Set(
+    otherTurns.flatMap((turn) => turn.calls.map((call) => call.toolName))
+  );
+  const unplaced = new Map<string, number>();
+  const kept = decisions.filter((receipt) => {
+    const tool = receipt.toolName;
+    if (
+      receipt.kind !== "approval" ||
+      (receipt.outcome !== "approved" && receipt.outcome !== "denied") ||
+      receipt.invocationId !== undefined ||
+      tool === undefined ||
+      !elsewhere.has(tool)
+    ) {
+      return true;
+    }
+    unplaced.set(tool, (unplaced.get(tool) ?? 0) + 1);
+    return false;
+  });
+  for (const [tool, count] of unplaced) {
+    notes.push(
+      count === 1
+        ? `A ${tool} approval doesn't name its call, and other prompts called ${tool} too, so it was left out. Add an approval rule if this prompt needs one.`
+        : `${count} ${tool} approvals don't name their calls, and other prompts called ${tool} too, so they were left out. Add an approval rule if this prompt needs one.`
+    );
+  }
+  return kept;
 }
 
 /** Interact steps for each prompt's recorded clicks and typing, in the order they happened. */
@@ -341,21 +422,54 @@ function compileReplies(
 ): { answers: InputAnswer[]; proposals: StepAssertionPayload[] } {
   const questions = decisions.filter((receipt) => receipt.kind === "question");
   const answers: InputAnswer[] = [];
+  // Replies that must come before `answers`; see `shadowed` below.
+  const ahead: InputAnswer[] = [];
   const proposals: StepAssertionPayload[] = [];
   const action = { accepted: "accept", declined: "decline", cancelled: "cancel" } as const;
   const sameAsker = (a: ClientActionReceipt, b: ClientActionReceipt) =>
     a.serverName === b.serverName && a.toolName === b.toolName;
+  const sent = (receipt: ClientActionReceipt) =>
+    JSON.stringify([receipt.outcome, receipt.reply?.content ?? null]);
   for (const receipt of questions) {
     const replyAction = action[receipt.outcome as keyof typeof action];
     if (!replyAction) continue;
+    const question = receipt.asked?.message
+      ? `"${receipt.asked.message}"`
+      : "a question";
     if (replyAction === "accept" && !receipt.reply) {
-      notes.push(`The reply to "${receipt.asked?.message ?? "a question"}" wasn't recorded. Add it before saving.`);
+      notes.push(
+        `The reply to ${question} wasn't recorded. Add it before saving.`
+      );
       continue;
     }
     // Message text only tells apart two questions from the same tool, and
     // only its stable part: a question can carry an id or a date.
     const twins = questions.filter((other) => other !== receipt && sameAsker(other, receipt));
-    const message = twins.length && receipt.asked ? stablePart(receipt.asked.message) : undefined;
+    const stable =
+      twins.length && receipt.asked
+        ? stablePart(receipt.asked.message)
+        : undefined;
+    // Replay answers a question with the first saved reply whose text it
+    // contains. When an earlier question had the same stable text ("Seat for
+    // passenger 1?", then "2?") and a different reply, this reply keeps the
+    // words only its question has and goes ahead of that one's.
+    const differing = twins.flatMap((other) =>
+      other.asked && sent(other) !== sent(receipt)
+        ? [{ receipt: other, message: other.asked.message }]
+        : []
+    );
+    const shadowed = differing.some(
+      (other) =>
+        questions.indexOf(other.receipt) < questions.indexOf(receipt) &&
+        stablePart(other.message) === stable
+    );
+    const message =
+      shadowed && receipt.asked
+        ? tellingText(
+            receipt.asked.message,
+            differing.map((other) => other.message)
+          )
+        : stable;
     const answer: InputAnswer = {
       ...(receipt.serverName && { server: receipt.serverName }),
       ...(receipt.toolName && { tool: receipt.toolName }),
@@ -363,7 +477,25 @@ function compileReplies(
       action: replyAction,
       ...(replyAction === "accept" && receipt.reply && { content: receipt.reply.content }),
     };
-    if (!answers.some((existing) => JSON.stringify(existing) === JSON.stringify(answer))) answers.push(answer);
+    if (
+      ![...ahead, ...answers].some(
+        (existing) => JSON.stringify(existing) === JSON.stringify(answer)
+      )
+    ) {
+      (shadowed ? ahead : answers).push(answer);
+      // The recorder keeps back a reply value that reads as a secret, as it
+      // does typing in an app.
+      const secrets = Object.values(answer.content ?? {})
+        .flatMap((value) => (Array.isArray(value) ? value : [value]))
+        .filter(
+          (value) => typeof value === "string" && value.includes(UNNAMED_SECRET)
+        ).length;
+      if (secrets) {
+        notes.push(
+          `${secrets === 1 ? "A value" : `${secrets} values`} in the reply to ${question} ${secrets === 1 ? "was" : "were"} recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.`
+        );
+      }
+    }
     const asked = receipt.asked && stablePart(receipt.asked.message);
     if (asked && !proposals.some((p) => "messageContains" in p && p.messageContains === asked)) {
       proposals.push({
@@ -373,7 +505,28 @@ function compileReplies(
       });
     }
   }
-  return { answers: answers.slice(0, 20), proposals };
+  const all = [...ahead, ...answers];
+  if (all.length > MAX_INPUT_ANSWERS) {
+    notes.push(
+      `The recording has ${all.length} replies; a case holds ${MAX_INPUT_ANSWERS}, so the rest were left out.`
+    );
+  }
+  return { answers: all.slice(0, MAX_INPUT_ANSWERS), proposals };
+}
+
+/**
+ * The shortest start of a question, in whole words, that none of `others`
+ * contains, so a saved reply with it as its text fits only this question.
+ */
+function tellingText(message: string, others: readonly string[]): string {
+  const trimmed = message.trim();
+  for (const word of trimmed.matchAll(/\S+/g)) {
+    const text = trimmed.slice(0, word.index + word[0].length);
+    if (!others.some((other) => other.includes(text))) {
+      return text.slice(0, MAX_INPUT_ANSWER_MESSAGE_CHARS);
+    }
+  }
+  return trimmed.slice(0, MAX_INPUT_ANSWER_MESSAGE_CHARS);
 }
 
 /**
@@ -390,8 +543,19 @@ export function stablePart(message: string): string | undefined {
     if (/\d/.test(word)) break;
     stable.push(word);
   }
-  const text = stable.join(" ").replace(/[\s([{#-]+$/, "").slice(0, 500);
+  const text = withoutTrailingOpeners(stable.join(" ")).slice(0, 500);
   return text.length >= 3 ? text : undefined;
+}
+
+/**
+ * Drops trailing spaces and the openers a cut leaves behind ("(", "[", "{",
+ * "#", "-"). A scan from the end, so a long run of them can't make a regex
+ * backtrack.
+ */
+function withoutTrailingOpeners(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[\s([{#-]/.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
 }
 
 /** The calls whose result is in the transcript: the calls that ran. A denied call's result says so. */
@@ -415,7 +579,8 @@ function ranCallIds(messages: readonly SessionCaseMessage[]): Set<string> {
 }
 
 /**
- * One rule per tool and decision. A deny rule is capped at the denials the
+ * One rule per tool and decision, split into runs in call order when a tool
+ * has both (see `inCallOrder`). A deny rule is capped at the denials the
  * person made. An approve rule is capped at every call to its tool the
  * recording let run: on replay a tool with a rule asks on every call, so the
  * calls that ran before Tool Approval was on use up the cap too.
@@ -431,6 +596,21 @@ function compileApprovals(
     calls.map((call) => [call.toolCallId, call.toolName])
   );
   const rules = new Map<string, ToolApproval>();
+  const ruleFor = (
+    server: string | undefined,
+    tool: string,
+    action: ToolApproval["action"]
+  ) => {
+    const key = JSON.stringify([server, tool, action]);
+    const rule = rules.get(key) ?? {
+      ...(server && { server }),
+      tool,
+      action,
+      times: 0,
+    };
+    rules.set(key, rule);
+    return rule;
+  };
   // For each approve rule, the calls its receipts name and how many name none.
   const approved = new Map<
     ToolApproval,
@@ -447,15 +627,8 @@ function compileApprovals(
     if (!tool) continue;
     const server = receipt.serverName ?? serverOf(id);
     const action = receipt.outcome === "approved" ? "approve" : "deny";
-    const key = JSON.stringify([server, tool, action]);
-    const rule = rules.get(key) ?? {
-      ...(server && { server }),
-      tool,
-      action,
-      times: 0,
-    };
+    const rule = ruleFor(server, tool, action);
     rule.times = (rule.times ?? 0) + 1;
-    rules.set(key, rule);
     if (action !== "approve") continue;
     const named = approved.get(rule) ?? { ids: new Set<string>(), unnamed: 0 };
     if (id) named.ids.add(id);
@@ -463,22 +636,14 @@ function compileApprovals(
     approved.set(rule, named);
   }
   // A tool the person only denied still ran the calls made before Tool
-  // Approval was on. On replay those calls ask too, so they get an approve
-  // rule ahead of the deny rule.
-  const ordered: ToolApproval[] = [];
-  for (const rule of rules.values()) {
-    const approveKey = JSON.stringify([rule.server, rule.tool, "approve"]);
-    if (rule.action === "deny" && !rules.has(approveKey)) {
-      const earlier: ToolApproval = {
-        ...(rule.server && { server: rule.server }),
-        tool: rule.tool,
-        action: "approve",
-        times: 0,
-      };
-      approved.set(earlier, { ids: new Set<string>(), unnamed: 0 });
-      ordered.push(earlier);
+  // Approval was on. On replay those calls ask too, so it gets an approve
+  // rule as well.
+  for (const rule of [...rules.values()]) {
+    if (rule.action !== "deny") continue;
+    const approve = ruleFor(rule.server, rule.tool, "approve");
+    if (!approved.has(approve)) {
+      approved.set(approve, { ids: new Set<string>(), unnamed: 0 });
     }
-    ordered.push(rule);
   }
   for (const [rule, named] of approved) {
     const unasked = calls.filter(
@@ -497,11 +662,79 @@ function compileApprovals(
       `${before} ${rule.tool} ${before === 1 ? "call" : "calls"} ran before Tool Approval was on, so its approval rule allows ${rule.times} ${rule.times === 1 ? "call" : "calls"}.`
     );
   }
+  // The ledger spends a tool's rules in order, so a tool with both decisions
+  // gets them in the order of the calls they cover.
+  const ordered: ToolApproval[] = [];
+  const placed = new Set<string>();
+  for (const rule of rules.values()) {
+    const pair = JSON.stringify([rule.server, rule.tool]);
+    if (placed.has(pair)) continue;
+    placed.add(pair);
+    const approve = rules.get(
+      JSON.stringify([rule.server, rule.tool, "approve"])
+    );
+    const deny = rules.get(JSON.stringify([rule.server, rule.tool, "deny"]));
+    if (!approve || !deny) {
+      ordered.push(rule);
+      continue;
+    }
+    const covered = calls.filter(
+      (call) =>
+        call.toolName === rule.tool &&
+        sameServer(rule.server, serverOf(call.toolCallId))
+    );
+    ordered.push(
+      ...inCallOrder(approve, deny, covered, (call) =>
+        denied.has(call)
+          ? "deny"
+          : ran.has(call) || approved.get(approve)?.ids.has(call)
+            ? "approve"
+            : undefined
+      )
+    );
+  }
   const kept = ordered.filter((rule) => (rule.times ?? 1) > 0);
   return kept.slice(0, MAX_TOOL_APPROVALS).map((rule) => ({
     ...rule,
     times: Math.min(rule.times ?? 1, MAX_TOOL_APPROVAL_TIMES),
   }));
+}
+
+/**
+ * A tool's approve and deny rules as runs in the order of its calls, so a
+ * replay decides each call as the person did: approve, deny, approve when a
+ * denied call came between two that ran. When a receipt names no call the
+ * runs can't account for every decision; the two rules then go in the order
+ * of the first call either covers.
+ */
+function inCallOrder(
+  approve: ToolApproval,
+  deny: ToolApproval,
+  calls: readonly ToolCall[],
+  decisionOf: (toolCallId: string) => ToolApproval["action"] | undefined
+): ToolApproval[] {
+  const runs: ToolApproval[] = [];
+  for (const call of calls) {
+    const action = decisionOf(call.toolCallId);
+    if (!action) continue;
+    const last = runs.at(-1);
+    if (last?.action === action) last.times = (last.times ?? 0) + 1;
+    else
+      runs.push({
+        ...(approve.server && { server: approve.server }),
+        tool: approve.tool,
+        action,
+        times: 1,
+      });
+  }
+  const total = (action: ToolApproval["action"]) =>
+    runs
+      .filter((run) => run.action === action)
+      .reduce((sum, run) => sum + (run.times ?? 0), 0);
+  if (total("approve") === approve.times && total("deny") === deny.times) {
+    return runs;
+  }
+  return runs[0]?.action === "deny" ? [deny, approve] : [approve, deny];
 }
 
 /** An unrecorded server on either side doesn't tell two calls apart. */

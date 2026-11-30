@@ -159,14 +159,26 @@ function describeLocator(t: ElementLocator): string {
 }
 
 /**
- * A click the app made no tool call for, and how long the step waited for
- * one: informational, so a call that never came shows in the step's trace.
+ * For the step's trace, never its verdict: app tool calls the action made
+ * that were still running when the step stopped waiting, or a click the app
+ * made no call for, with how long the step waited for one.
  */
-function clickWithoutAppCall(step: ScriptedStep, res: ScriptedStepResult): string | undefined {
-  if (step.kind !== "click" || step.target.scope === "host" || !res.ok || res.widgetToolCalls.length) return undefined;
-  const target = step.target.role?.name ? JSON.stringify(step.target.role.name) : describeLocator(step.target);
+function appCallNote(step: ScriptedStep, res: ScriptedStepResult): string | undefined {
+  const label = (t: ElementLocator) => (t.role?.name ? JSON.stringify(t.role.name) : describeLocator(t));
+  const action =
+    step.kind === "click" ? `The click on ${label(step.target)}`
+    : step.kind === "type" ? `Typing into ${label(step.target)}`
+    : "The step";
+  const running = res.appCallsRunning ?? [];
+  if (running.length) {
+    const names = running.map((call) => JSON.stringify(call.name)).join(", ");
+    const ms = Math.max(...running.map((call) => call.elapsedMs));
+    return `${action} made app tool call${running.length > 1 ? "s" : ""} ${names}, still running after ${ms} ms`;
+  }
+  // A call an earlier action made can end during this one: it is not this click's.
+  if (step.kind !== "click" || step.target.scope === "host" || !res.ok || res.widgetToolCalls.length > (res.earlierAppCalls ?? 0)) return undefined;
   const wait = res.appCallWaitMs === undefined ? "" : ` within ${res.appCallWaitMs} ms`;
-  return `The click on ${target} made no app tool call${wait}`;
+  return `${action} made no app tool call${wait}`;
 }
 
 function describeScriptedStep(step: ScriptedStep): string | undefined {
@@ -252,7 +264,7 @@ export interface WidgetStepOutcome {
    * calls. Absent/empty ⇒ the action invoked no host tools.
    */
   widgetToolCalls?: WidgetToolCall[];
-  /** For the step's trace, never its verdict: a click the app made no tool call for. */
+  /** For the step's trace, never its verdict: a click the app made no tool call for, or a call still running when the step stopped waiting. */
   traceNote?: string;
 }
 
@@ -393,13 +405,14 @@ export interface BrowserSessionContext {
    */
   readonly mountedWidgetToolName: string | null;
   listPersonaAppControls(): Promise<PersonaAppControl[]>;
-  clickPersonaAppControl(control: PersonaAppControl): Promise<WidgetStepOutcome>;
+  /** `signal` ends the wait for the app's tool calls early, as an agent step's deadline does. */
+  clickPersonaAppControl(control: PersonaAppControl, signal?: AbortSignal): Promise<WidgetStepOutcome>;
   /** An agent step's view of `toolName`'s app (the mounted one when omitted), with its fields; `null` when not showing. */
   listAppControls(toolName?: string): Promise<PersonaAppControl[] | null>;
   /** The text of the same app, without its fields' values or protected secrets; `null` when not showing. */
   readAppText(toolName?: string): Promise<string | null>;
   /** Types `text`; the record keeps `shownText`, so a substituted secret stays out of the trace. */
-  typeInAppControl(control: PersonaAppControl, text: string, shownText: string): Promise<WidgetStepOutcome>;
+  typeInAppControl(control: PersonaAppControl, text: string, shownText: string, signal?: AbortSignal): Promise<WidgetStepOutcome>;
   /**
    * An agent step's secret values. From now on they are scrubbed from
    * everything this session records or returns, since an app can show or pass
@@ -419,6 +432,8 @@ export interface BrowserSessionContext {
   replayInteractStep(
     toolName: string,
     action: InteractAction,
+    /** A type action's text as its record shows it, when the action types a secret's value. */
+    shownText?: string,
   ): Promise<WidgetStepOutcome>;
   /**
    * Evaluate one unified-model widget `assert` (DOM-level `WidgetAssertion`)
@@ -964,6 +979,7 @@ export async function createBrowserSessionContext(
     personaTarget?: RunnerBrowserInteractionStep["target"],
     shownText?: string,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -976,6 +992,7 @@ export async function createBrowserSessionContext(
       step,
       priorWidgetToolCalls,
       ...(timeoutMs !== undefined && { timeoutMs }),
+      ...(signal && { signal }),
     });
     if (res.widgetToolCalls.length) {
       priorWidgetCallsByToolCallId.set(toolCallId, [
@@ -988,7 +1005,7 @@ export async function createBrowserSessionContext(
     if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secrets.noteTyped();
     const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
     const reason = secrets.scrub(res.reason);
-    const traceNote = secrets.scrub(clickWithoutAppCall(step, res));
+    const traceNote = secrets.scrub(appCallNote(step, res));
     const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
     stepIndexByToolCallId.set(toolCallId, stepIndex);
     let note: RunnerBrowserInteractionStep["note"];
@@ -1306,9 +1323,9 @@ export async function createBrowserSessionContext(
       const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
       return harness && toolCallId ? readAppScreenText(harness, toolCallId, secrets.scrub) : null;
     },
-    typeInAppControl({ toolCallId, role, name }, text, shownText) {
+    typeInAppControl({ toolCallId, role, name }, text, shownText, signal) {
       const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };
-      return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText);
+      return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText, undefined, signal);
     },
     protectSecrets(values) {
       secrets.protect(values);
@@ -1316,17 +1333,21 @@ export async function createBrowserSessionContext(
     runAppToolCallsIn(context) {
       appCallContext = context;
     },
-    async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl) {
+    async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl, signal) {
       const hostTarget = scope ? { scope } : {};
       return replayWidgetScriptedStep(
         toolCallId,
         { kind: "click", target: { ...hostTarget, role: { role, name, exact: true } } },
         { ...hostTarget, role, name },
+        undefined,
+        undefined,
+        signal,
       );
     },
     async replayInteractStep(
       toolName: string,
       action: InteractAction,
+      shownText?: string,
     ): Promise<WidgetStepOutcome> {
       const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
       if (!toolCallId) {
@@ -1341,7 +1362,7 @@ export async function createBrowserSessionContext(
         toolCallId,
         interactActionToScriptedStep(action),
         undefined,
-        undefined,
+        shownText,
         targetWaitMs(waitedMs),
       );
     },
