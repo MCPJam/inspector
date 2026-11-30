@@ -223,7 +223,7 @@ export function UpgradePage() {
                 price: formatMinorAmount(price, currency),
                 paid: ticket.paid.total,
                 tax: ticket.paid.tax,
-                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}. Manage it anytime in Billing.`,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${/[1-9]/.test(ticket.paid.tax ?? "") ? " plus tax" : ""}. Manage it anytime in Billing.`,
               }
             : undefined
         }
