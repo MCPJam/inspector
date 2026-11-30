@@ -133,7 +133,7 @@ export function PackEvidence({
             <p>{packStatus[reviewer.status]} · Tested in the MCPJam emulator</p>
             <p>{reviewer.observation}</p>
             <p className="text-xs text-muted-foreground">
-              Scope: {reviewer.scope} · Run {reviewer.runId}
+              Scope: {reviewer.scope}{reviewer.signIn === "human-assisted" ? " · Human-assisted sign-in" : ""} · Run {reviewer.runId}
             </p>
           </div>
         ) : (

@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import JSZip from "jszip";
 import { generatePublishingDraft } from "@mcpjam/sdk";
 import type { PlatformReviewerAttempt } from "@mcpjam/sdk/platform";
-import { matchesSignedInReviewer } from "../publishing-pack-evidence.js";
+import { reviewerSignInMethod } from "../publishing-pack-evidence.js";
 import { sha256, publishingProof } from "../publishing-pack-store.js";
 import routes from "../publishing-packs.js";
 import { WebRouteError } from "../../web/errors.js";
@@ -230,37 +230,51 @@ describe("publishing pack API", () => {
       ],
     } as PlatformReviewerAttempt;
     const proof = { reviewerAccountId: "account" };
-    expect(matchesSignedInReviewer(proof, attempt, "server", 20)).toBe(true);
-    expect(matchesSignedInReviewer(proof, attempt, "server", 9)).toBe(false);
+    expect(reviewerSignInMethod(proof, attempt, "server", 20)).toBe(
+      "automatic",
+    );
+    expect(reviewerSignInMethod(proof, attempt, "server", 9)).toBeUndefined();
     expect(
-      matchesSignedInReviewer(
+      reviewerSignInMethod(
         { ...proof, reviewerAttemptId: "other" },
         attempt,
         "server",
         20,
       ),
-    ).toBe(false);
+    ).toBeUndefined();
     expect(
-      matchesSignedInReviewer(
+      reviewerSignInMethod(
         { reviewerAccountId: "someone-else" },
         attempt,
         "server",
         20,
       ),
-    ).toBe(false);
+    ).toBeUndefined();
     expect(
-      matchesSignedInReviewer(
+      reviewerSignInMethod(
         proof,
         { ...attempt, state: "failed" },
         "server",
         20,
       ),
-    ).toBe(false);
+    ).toBeUndefined();
     expect(
-      matchesSignedInReviewer(proof, { ...attempt, stages: [] }, "server", 20),
-    ).toBe(false);
+      reviewerSignInMethod(proof, { ...attempt, stages: [] }, "server", 20),
+    ).toBeUndefined();
     expect(
-      matchesSignedInReviewer(proof, attempt, "different-server", 20),
-    ).toBe(false);
+      reviewerSignInMethod(proof, attempt, "different-server", 20),
+    ).toBeUndefined();
+    const handedOff = {
+      ...attempt,
+      testedAt: undefined,
+      stages: [],
+      humanSignInCompletedAt: 15,
+    };
+    expect(reviewerSignInMethod(proof, handedOff, "server", 20)).toBe(
+      "human-assisted",
+    );
+    expect(
+      reviewerSignInMethod(proof, handedOff, "server", 14),
+    ).toBeUndefined();
   });
 });

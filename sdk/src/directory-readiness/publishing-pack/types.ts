@@ -62,6 +62,7 @@ export interface PublishingPackEvidence {
   reviewer?: {
     evidenceSource?: "emulator-case";
     reviewerAttemptId?: string;
+    signIn?: "automatic" | "human-assisted";
     redactedResult?: { expectedValueMatched: boolean | null; toolReturnedError: boolean | null };
     runId: string;
     status: PublishingCheckStatus;
