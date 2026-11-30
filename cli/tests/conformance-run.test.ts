@@ -131,7 +131,7 @@ test("conformance run --suite oauth hands auto the client_credentials client", (
   });
 });
 
-test("conformance run --suite oauth keeps the client_credentials client out of the server config", () => {
+test("conformance run reserves client credentials for login with and without the OAuth suite", () => {
   const options = {
     url: "https://example.com/mcp",
     oauthStrategy: "client_credentials",
@@ -139,15 +139,20 @@ test("conformance run --suite oauth keeps the client_credentials client out of t
     clientSecret: "secret",
   };
 
-  assert.doesNotThrow(() =>
-    parseServerConfig(serverTargetOptions(options, ["oauth"])),
-  );
-  // Without the OAuth suite they are still a refresh-token login, and
-  // `--refresh-token` is still required.
-  assert.throws(
-    () => parseServerConfig(serverTargetOptions(options, ["protocol"])),
-    (error) =>
-      error instanceof CliError && error.message.includes("--refresh-token"),
+  for (const suites of [["oauth"], ["protocol"]] as const) {
+    const target = serverTargetOptions(options, [...suites]);
+    const server = parseServerConfig(target);
+    assert.equal("clientSecret" in server, false);
+    assert.equal("clientId" in server, false);
+    assert.deepEqual(buildOAuthConfig(server, options).client?.preregistered, {
+      clientId: "client",
+      clientSecret: "secret",
+    });
+  }
+  const refreshOptions = { ...options, refreshToken: "refresh" };
+  assert.equal(
+    serverTargetOptions(refreshOptions, ["protocol"]).clientId,
+    "client",
   );
 });
 
@@ -443,14 +448,6 @@ test("conformance run rejects an id or flag for a suite it leaves out", () => {
       ["--suite", "protocol", "--tool-name", "slow_job", "--poll-timeout", "1000"],
       "--tool-name, --poll-timeout are for the tasks suite",
     ],
-    [
-      ["--oauth-strategy", "interactive"],
-      "--oauth-strategy is for the oauth suite",
-    ],
-    [
-      ["--suite", "protocol", "--registration", "dcr", "--print-url"],
-      "--registration, --print-url are for the oauth suite",
-    ],
   ];
   for (const [argv, message] of cases) {
     assert.throws(() => runInput(argv), isUsageError(message), argv.join(" "));
@@ -459,6 +456,22 @@ test("conformance run rejects an id or flag for a suite it leaves out", () => {
   // A default is not a typed flag: --poll-timeout, --fixture-tool and
   // --step-timeout have one.
   assert.doesNotThrow(() => runInput(["--suite", "apps"]));
+});
+
+test("login settings also work when only MCP suites are selected", () => {
+  assert.doesNotThrow(() =>
+    runInput(["--suite", "protocol", "--registration", "dcr", "--print-url"]),
+  );
+  assert.doesNotThrow(() =>
+    runInput([
+      "--oauth-strategy",
+      "client_credentials",
+      "--client-id",
+      "client",
+      "--client-secret",
+      "secret",
+    ]),
+  );
 });
 
 /** What `conformance run --suite oauth` hands the OAuth suite for these flags. */
@@ -568,8 +581,14 @@ test("conformance run gives the tasks suite the same tools as tasks conformance"
 
   assert.deepEqual(
     runInput(flags).tasks,
-    buildTasksConformanceConfig(options as TasksConformanceOptions),
+    buildTasksConformanceConfig(options as TasksConformanceOptions, { url: TARGET }),
   );
+});
+
+test("the Tasks suite takes credentials from the run after login", () => {
+  const input = runInput(["--access-token", "original"]);
+  assert.ok(input.tasks);
+  assert.equal("accessToken" in input.tasks, false);
 });
 
 test("conformance run pins --protocol-version for the whole run", () => {
@@ -596,14 +615,8 @@ test("conformance run without the new flags sends what it sent before", () => {
   assert.deepEqual(input.protocol, {});
   assert.equal(input.apps, undefined);
   assert.equal(input.oauthReadinessIds, undefined);
-  // The target again, plus a poll timeout equal to the SDK's own default.
-  const { options } = parseCommand(
-    registerTasksCommands,
-    ["tasks", "conformance"],
-    ["--url", TARGET],
-  );
   assert.deepEqual(input.tasks, {
-    ...parseServerConfig(options as TasksConformanceOptions),
+    url: TARGET,
     pollTimeoutMs: 30_000,
   });
 });

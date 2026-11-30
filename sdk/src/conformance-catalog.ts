@@ -63,7 +63,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "tools-input-schemas-valid": {
     title: "Tool Input Schemas Valid",
     description:
-      'Every tool\'s inputSchema has type "object" and valid properties/required fields.',
+      "Checks tool input schema shape and, from MCP 2025-11-25, validity in its JSON Schema dialect.",
   },
   "tools-x-mcp-header-declarations-valid": {
     title: "x-mcp-header Declarations Valid",
@@ -406,6 +406,11 @@ export const APPS_READINESS_CATALOG = {
     title: "Deprecated ui/resourceUri Field",
     description:
       'UI tools point at their resource with _meta.ui.resourceUri, not the deprecated flat _meta["ui/resourceUri"].',
+  },
+  "apps-readiness-listed-ui-mime-type": {
+    title: "Listed UI Resource mimeType",
+    description:
+      "A UI resource in resources/list carries mimeType text/html;profile=mcp-app.",
   },
 } as const satisfies Record<MCPAppsReadinessId, ConformanceCheckInfo>;
 

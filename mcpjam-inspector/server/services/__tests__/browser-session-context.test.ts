@@ -63,6 +63,10 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         viewTools: { list: vi.fn().mockResolvedValue(null), available: false },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
         dispose: vi.fn().mockResolvedValue(undefined),
+        showWorkspace: vi.fn().mockResolvedValue(undefined),
+        hasRetainedAppCapacity: vi.fn().mockReturnValue(true),
+        showMountedApp: vi.fn().mockResolvedValue(true),
+        isWidgetMounted: vi.fn().mockReturnValue(true),
         executeAction: vi.fn(),
         captureSnapshot: vi.fn(),
         visibleHostAppControl: vi.fn().mockResolvedValue(undefined),
@@ -124,6 +128,35 @@ it("forwards profile capabilities and reads through the session manager", async 
   await options.readResource?.("box-origin", { uri: "box://fixture/document" });
   expect(read).toHaveBeenCalledWith("box-origin", { uri: "box://fixture/document" });
   await ctx.dispose();
+});
+
+it("opens only an admitted launcher and coalesces a second open into a tab selection", async () => {
+  const manager = new MCPClientManager();
+  const meta = { ui: { resourceUri: "ui://library" }, "openai/ui": { entrypoints: [{ type: "global" }] } };
+  const tool = { name: "library", inputSchema: { type: "object" as const }, _meta: meta };
+  vi.spyOn(manager, "listTools").mockResolvedValue({ tools: [tool] });
+  vi.spyOn(manager, "getAllToolsMetadata").mockReturnValue({ library: meta });
+  const execute = vi.spyOn(manager, "executeTool").mockResolvedValue({ content: [{ type: "text", text: "Ready" }] });
+  isRenderableMcpAppTool.mockReturnValue(true);
+  renderMcpAppToolResult.mockImplementation(async ({ toolCallId, toolName, serverId }) => ({
+    toolCallId, toolName, serverId, ts: Date.now(), elapsedMs: 4, status: "rendered",
+  }));
+
+  const ctx = await createBrowserSessionContext({ model: CLAUDE_MODEL, mcpClientManager: manager });
+  try {
+    await ctx.startWorkspace({ host: { hostStyle: "chatgpt" }, servers: [{ id: "allowed", name: "Parts" }], discoverApps: true });
+    const [{ onWorkspaceIntent }] = vi.mocked(McpAppBrowserHarness).mock.calls[0];
+    const intent = { kind: "open-app", serverId: "allowed", toolName: "library", entrypoint: "global" } as const;
+    await onWorkspaceIntent?.({ ...intent, serverId: "outside" });
+    await expect(onWorkspaceIntent?.({ ...intent, toolName: "unlisted" })).rejects.toThrow(/unavailable/);
+    expect(execute).not.toHaveBeenCalled();
+    await Promise.all([onWorkspaceIntent?.(intent), onWorkspaceIntent?.(intent)]);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(renderMcpAppToolResult).toHaveBeenCalledOnce();
+    expect(ctx.drainNewArtifacts().observations).toEqual([expect.objectContaining({ toolName: "library", status: "rendered" })]);
+  } finally {
+    await ctx.dispose();
+  }
 });
 
 describe("boundFollowUpsForArtifact (R1 durable-artifact bounds)", () => {
