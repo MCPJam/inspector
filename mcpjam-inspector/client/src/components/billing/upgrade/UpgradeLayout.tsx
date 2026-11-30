@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useReducedMotion,
+} from "framer-motion";
 import { cn } from "@mcpjam/design-system/cn";
 
 const GLIDE = { duration: 0.55, ease: [0.22, 1, 0.36, 1] } as const;
@@ -29,6 +34,8 @@ export function UpgradeLayout(props: {
   collapsed?: boolean;
 }) {
   const collapsed = props.collapsed === true;
+  // MotionConfig doesn't stop layout animations, so drop the glide here.
+  const reduceMotion = useReducedMotion();
   return (
     <MotionConfig reducedMotion="user">
       {/* The chrome-less outlet clips overflow, so the page owns its scrolling. */}
@@ -59,7 +66,7 @@ export function UpgradeLayout(props: {
             )}
           >
             <motion.div
-              layout="position"
+              layout={reduceMotion ? false : "position"}
               transition={GLIDE}
               className={cn("mx-auto max-w-md", !collapsed && "md:mr-auto")}
             >
