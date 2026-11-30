@@ -117,26 +117,26 @@ export function TrialScorecardTabs({
       onValueChange={(value) => setView(value as ScorecardView)}
       className="gap-4"
     >
-      <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border">
+      <div className="flex min-w-0 flex-col gap-1.5 border-b border-border sm:flex-row sm:items-center sm:justify-between">
         <TabsList
           aria-label="Scorecard views"
-          className="h-auto w-fit justify-start gap-1 rounded-none bg-transparent p-0"
+          className="h-auto w-fit min-w-0 max-w-full justify-start gap-1 overflow-x-auto rounded-none bg-transparent p-0"
         >
           <TabsTrigger
             value="evaluators"
-            className="h-auto flex-none rounded-none border-b-2 border-transparent px-2.5 py-2 text-sm text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+            className="h-auto flex-none rounded-none border-b-2 border-transparent px-2.5 py-2 text-sm text-muted-foreground shadow-none data-[state=active]:border-b-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-x-transparent dark:data-[state=active]:border-t-transparent dark:data-[state=active]:border-b-primary dark:data-[state=active]:bg-transparent"
           >
             Evaluator results
           </TabsTrigger>
           <TabsTrigger
             value="chain"
-            className="h-auto flex-none rounded-none border-b-2 border-transparent px-2.5 py-2 text-sm text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+            className="h-auto flex-none rounded-none border-b-2 border-transparent px-2.5 py-2 text-sm text-muted-foreground shadow-none data-[state=active]:border-b-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-x-transparent dark:data-[state=active]:border-t-transparent dark:data-[state=active]:border-b-primary dark:data-[state=active]:bg-transparent"
           >
             User-value chain
           </TabsTrigger>
         </TabsList>
         <span
-          className="shrink-0 pb-2 text-xs text-muted-foreground"
+          className="shrink-0 self-end pb-1 text-xs text-muted-foreground sm:self-auto sm:pb-2"
           data-testid="scorecard-view-count"
           aria-live="polite"
         >

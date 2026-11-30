@@ -118,8 +118,20 @@ describe("TrialScorecard inspector and chain views", () => {
       "true",
     );
     expect(evaluatorTab).toHaveClass("border-b-2", "rounded-none");
+    expect(evaluatorTab).toHaveClass("data-[state=active]:border-b-primary");
+    expect(evaluatorTab).not.toHaveClass("data-[state=active]:border-primary");
+    expect(evaluatorTab).toHaveClass(
+      "dark:data-[state=active]:bg-transparent",
+      "dark:data-[state=active]:border-x-transparent",
+      "dark:data-[state=active]:border-t-transparent",
+      "dark:data-[state=active]:border-b-primary",
+    );
+    const tabsHeader = screen.getByRole("tablist", { name: "Scorecard views" });
+    expect(tabsHeader).toHaveClass("max-w-full", "overflow-x-auto");
+    expect(tabsHeader.parentElement).toHaveClass("flex-col", "sm:flex-row");
     const options = screen.getAllByTestId("evaluator-result-option");
     const countLabel = screen.getByTestId("scorecard-view-count");
+    expect(countLabel).toHaveClass("self-end", "shrink-0");
     expect(countLabel).toHaveTextContent(
       `${options.length} evaluator ${options.length === 1 ? "result" : "results"}`,
     );

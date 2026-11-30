@@ -98,6 +98,7 @@ export function TraceViewModeTabs({
       resultTabs &&
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
       fullWidth && "min-h-8 flex-1 basis-0 justify-center",
+      resultTabs && "shrink-0",
       resultTabs
         ? active
           ? "border border-border bg-muted/50 font-medium text-foreground"
@@ -255,7 +256,7 @@ export function TraceViewModeTabs({
       aria-label={resultTabs ? "Iteration result views" : undefined}
       className={cn(
         "flex items-center",
-        resultTabs ? "gap-2" : "p-0.5",
+        resultTabs ? "gap-2 overflow-x-auto" : "p-0.5",
         !resultTabs &&
           (segment
             ? "rounded-lg border border-border/50 bg-muted/30"
