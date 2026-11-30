@@ -38,7 +38,7 @@ function fixture() {
     ),
   };
   const performClientAction = vi
-    .fn<Parameters<typeof withModelToolApprovals>[0]["browser"]["performClientAction"]>()
+    .fn<NonNullable<Parameters<typeof withModelToolApprovals>[0]["browser"]>["performClientAction"]>()
     .mockResolvedValue(undefined);
   const onDecision = vi.fn();
   const decisions = createClientDecisionLog();
@@ -52,13 +52,14 @@ async function iteration(
   f: ReturnType<typeof fixture>,
   rules: unknown,
   calls: Array<Record<string, unknown>>,
+  { card = true }: { card?: boolean } = {},
 ) {
   return withModelToolApprovals({
     rules,
     selectedServerIds: ["srv-1"],
     serverName: (id) => (id === "srv-1" ? "parts" : undefined),
     requireToolApproval: true,
-    browser: f,
+    browser: card ? f : undefined,
     onDecision: f.onDecision,
     decisions: f.decisions,
   }, async () => {
@@ -138,6 +139,40 @@ describe("approval rules by tool", () => {
     expect(f.onDecision.mock.calls.map(([span]) => [span.name, span.status])).toEqual([
       ["Saved client approval granted", "ok"],
       ["Saved client approval denied", "error"],
+    ]);
+  });
+
+  it("fails a deny rule's call when its card can't be shown, as it does an approval's", async () => {
+    const f = fixture();
+    f.performClientAction.mockRejectedValueOnce(new Error("Expired"));
+    const results = await iteration(f, [{ tool: "save", action: "deny" }], [{ item: "a" }]);
+
+    // The client never showed the denial, so the run didn't do what the
+    // person did: the call fails instead of passing as their denial.
+    expect(results).toEqual([DENIED]);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.onDecision.mock.calls.map(([span]) => [span.name, span.status]))
+      .toEqual([["Saved client approval denied", "error"]]);
+  });
+
+  it("lets the rules decide on their own where the workspace has no approval card", async () => {
+    const f = fixture();
+    const results = await iteration(f, [
+      { tool: "save", action: "approve", times: 1 },
+      { tool: "save", action: "deny", times: 1 },
+    ], [{ item: "a" }, { item: "b" }, { item: "c" }], { card: false });
+
+    // The deny rule still keeps its call from running, and a call past the
+    // recording still fails.
+    expect(results).toEqual(["saved", RULE_DENIED, DENIED]);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.performClientAction).not.toHaveBeenCalled();
+    expect(f.decisions.decisions.map((d) => d.kind === "approval" && [d.outcome, d.offRecording]))
+      .toEqual([["approved", undefined], ["denied", undefined], ["denied", true]]);
+    expect(f.onDecision.mock.calls.map(([span]) => [span.name, span.status])).toEqual([
+      ["Saved client approval granted", "ok"],
+      ["Saved client approval denied", "ok"],
+      ["Saved client approval denied", "ok"],
     ]);
   });
 
