@@ -26,6 +26,8 @@ export const DriverErrorCode = {
   InvalidParams: -32602,
   /** JSON-RPC: the message wasn't valid JSON-RPC. */
   InvalidRequest: -32600,
+  /** JSON-RPC: the line wasn't valid JSON. */
+  ParseError: -32700,
 } as const;
 
 export type DriverErrorCode =
