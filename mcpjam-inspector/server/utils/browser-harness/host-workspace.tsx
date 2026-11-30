@@ -8,10 +8,12 @@ import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
+import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
+import { runAppRailViews } from "@/components/client-workspace/run-app-rail-views";
 import { RunHostWorkspace } from "@/components/plugin-workspace/unattended/RunHostWorkspace";
 import "./host-workspace.css";
 
-import type { HarnessPresentation } from "../../../shared/unattended-workspace";
+import type { RunWorkspaceIntent, HarnessPresentation } from "../../../shared/unattended-workspace";
 const harnessCatalog = {
   status: "fallback",
   source: "bundled",
@@ -20,15 +22,20 @@ const harnessCatalog = {
 } as const;
 
 /** Existing bridge owns the only live iframe. Updating text never remounts its panel. */
-export function mountHarnessWorkspace(container: HTMLElement) {
+export function mountHarnessWorkspace(
+  container: HTMLElement,
+  onWorkspaceIntent: (intent: RunWorkspaceIntent) => Promise<void>,
+) {
   let panel: HTMLDivElement | null = null;
   let appOpen = true;
+  let appMounted = false;
   let currentPresentation: HarnessPresentation = {};
   const root = createRoot(container);
   function update(
     presentation: HarnessPresentation = currentPresentation,
     controlsOnly = false,
   ) {
+    if (presentation.sharedWorkspace && !currentPresentation.sharedWorkspace) appOpen = false;
     currentPresentation = presentation;
     const messages = Array.isArray(presentation.messages)
       ? presentation.messages
@@ -42,6 +49,78 @@ export function mountHarnessWorkspace(container: HTMLElement) {
           )
       : [];
     container.classList.toggle("dark", presentation.theme === "dark");
+    const transcript = (
+      <div className="run-conversation">
+        {!appOpen && !controlsOnly && (!presentation.sharedWorkspace || appMounted) && (
+          <div data-app-host-chrome>
+            <button type="button" onClick={() => openApp()}>Show app</button>
+          </div>
+        )}
+        <div className="run-transcript">
+          {messages.map((message, index) =>
+            message.role === "app" ? (
+              controlsOnly ? null : (
+                <p key={index} data-widget-placeholder="true">
+                  App is displayed in the workspace.
+                </p>
+              )
+            ) : (
+              <div
+                key={index}
+                data-role={message.role}
+                className="mb-6 text-base leading-7"
+              >
+                {message.role === "user" ? (
+                  <UserMessageBubble>
+                    {message.text.slice(0, 8192)}
+                  </UserMessageBubble>
+                ) : (
+                  <p className="whitespace-pre-wrap">
+                    {message.text.slice(0, 8192)}
+                  </p>
+                )}
+              </div>
+            ),
+          )}
+          {!controlsOnly && !presentation.sharedWorkspace && (
+            <span data-widget-placeholder="true">
+              App is displayed in the workspace.
+            </span>
+          )}
+        </div>
+        <div className="run-composer" data-app-host-chrome>
+          <div
+            className={hostComposerClasses(
+              presentation.hostStyle,
+              presentation.theme === "dark",
+            )}
+            data-testid="chat-input-composer"
+          >
+            <TextareaAutosize
+              aria-label="Message"
+              placeholder="Run in progress"
+              disabled
+              readOnly
+              minRows={2}
+              className="min-h-[64px] w-full resize-none border-none bg-transparent px-4 pt-3 pb-3 text-base text-foreground placeholder:text-muted-foreground/70 outline-none shadow-none"
+            />
+          </div>
+        </div>
+      </div>
+    );
+    const appPanel = (
+      <div className="run-app-panel">
+        <div className="run-app-heading" data-app-host-chrome>
+          <button type="button" onClick={closeApp}>Back to chat</button>
+        </div>
+        <div
+          className="run-app-content"
+          ref={(element) => {
+            panel = element;
+          }}
+        />
+      </div>
+    );
     flushSync(() =>
       root.render(
         <HostCatalogProvider value={harnessCatalog}>
@@ -55,81 +134,17 @@ export function mountHarnessWorkspace(container: HTMLElement) {
             themeMode={presentation.theme ?? "light"}
             className="run-host-shell"
           >
-            <RunHostWorkspace
-              appOpen={appOpen && !controlsOnly}
-              transcript={
-                <div className="run-conversation">
-                  {!appOpen && !controlsOnly && (
-                    <div data-app-host-chrome>
-                      <button type="button" onClick={() => openApp()}>Show app</button>
-                    </div>
-                  )}
-                  <div className="run-transcript">
-                    {messages.map((message, index) =>
-                      message.role === "app" ? (
-                        controlsOnly ? null : (
-                          <p key={index} data-widget-placeholder="true">
-                            App is displayed in the workspace.
-                          </p>
-                        )
-                      ) : (
-                        <div
-                          key={index}
-                          data-role={message.role}
-                          className="mb-6 text-base leading-7"
-                        >
-                          {message.role === "user" ? (
-                            <UserMessageBubble>
-                              {message.text.slice(0, 8192)}
-                            </UserMessageBubble>
-                          ) : (
-                            <p className="whitespace-pre-wrap">
-                              {message.text.slice(0, 8192)}
-                            </p>
-                          )}
-                        </div>
-                      ),
-                    )}
-                    {!controlsOnly && (
-                      <span data-widget-placeholder="true">
-                        App is displayed in the workspace.
-                      </span>
-                    )}
-                  </div>
-                  <div className="run-composer" data-app-host-chrome>
-                    <div
-                      className={hostComposerClasses(
-                        presentation.hostStyle,
-                        presentation.theme === "dark",
-                      )}
-                      data-testid="chat-input-composer"
-                    >
-                      <TextareaAutosize
-                        aria-label="Message"
-                        placeholder="Run in progress"
-                        disabled
-                        readOnly
-                        minRows={2}
-                        className="min-h-[64px] w-full resize-none border-none bg-transparent px-4 pt-3 pb-3 text-base text-foreground placeholder:text-muted-foreground/70 outline-none shadow-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              }
-              appPanel={
-                <div className="run-app-panel">
-                  <div className="run-app-heading" data-app-host-chrome>
-                    <button type="button" onClick={closeApp}>Back to chat</button>
-                  </div>
-                  <div
-                    className="run-app-content"
-                    ref={(element) => {
-                      panel = element;
-                    }}
-                  />
-                </div>
-              }
-            />
+            {presentation.sharedWorkspace ? (
+              <ClientWorkspace
+                {...runAppRailViews(presentation.appCatalog, onWorkspaceIntent)}
+                appOpen={appOpen && !controlsOnly}
+                appPanel={appPanel}
+              >
+                {transcript}
+              </ClientWorkspace>
+            ) : (
+              <RunHostWorkspace transcript={transcript} appPanel={appPanel} appOpen={appOpen && !controlsOnly} />
+            )}
           </HostStyledShell>
         </PreferencesStoreProvider>
         </HostCatalogProvider>,
@@ -137,7 +152,11 @@ export function mountHarnessWorkspace(container: HTMLElement) {
     );
   }
   function openApp(presentation?: HarnessPresentation) {
+    if (presentation?.sharedWorkspace && !currentPresentation.sharedWorkspace) {
+      currentPresentation = presentation;
+    }
     appOpen = true;
+    appMounted = true;
     update(presentation);
   }
   function closeApp() {
@@ -146,5 +165,12 @@ export function mountHarnessWorkspace(container: HTMLElement) {
   }
   update();
   if (!panel) throw new Error("Harness workspace did not mount");
-  return { panel: panel as HTMLDivElement, update, openApp };
+  return {
+    get panel() {
+      if (!panel) throw new Error("Harness app panel did not mount");
+      return panel;
+    },
+    update,
+    openApp,
+  };
 }
