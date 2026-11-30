@@ -70,9 +70,12 @@ test("cloud --help lists the moved account-bound groups", async () => {
   const run = await runCli(["cloud", "--help"]);
   assert.equal(run.exitCode, 0, run.stderr);
   const names = parseHelpCommandNames(run.stdout);
-  for (const name of MOVED_CLOUD_GROUPS) {
+  // `images` is the sandbox images beta: help lists it only where the
+  // organization has it, and this run has no features cache.
+  for (const name of MOVED_CLOUD_GROUPS.filter((name) => name !== "images")) {
     assert.ok(names.includes(name), `cloud help missing ${name}`);
   }
+  assert.ok(!names.includes("images"));
   for (const name of FROZEN_LOCAL_COMMANDS) {
     assert.ok(
       !names.includes(name),

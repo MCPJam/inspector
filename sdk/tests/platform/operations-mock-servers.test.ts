@@ -156,10 +156,11 @@ describe("mock server operations", () => {
     expect(setMockForwardingPolicyOperation.risk).toBe("exposure");
   });
 
-  it("are not hidden by an organization feature: the backend answers the flag", () => {
+  it("are hidden unless the caller's organization has mock servers", () => {
     for (const name of ["create_mock_server", "update_mock_server", "get_mock_server", "patch_mock_server", "refresh_mock_server", "get_mock_forwarding_policy", "set_mock_forwarding_policy"]) {
-      expect(OPERATION_FEATURES[name]).toBeNull();
-      expect(isOperationAvailable(name, {} as never)).toBe(true);
+      expect(OPERATION_FEATURES[name]).toBe("mock-servers");
+      expect(isOperationAvailable(name, {})).toBe(false);
+      expect(isOperationAvailable(name, { "mock-servers": true })).toBe(true);
     }
   });
 });
