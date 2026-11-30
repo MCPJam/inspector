@@ -39,8 +39,11 @@ def _load(name: str, path: Path) -> ModuleType:
 
 build_wheels = _load("build_wheels", PYTHON / "scripts" / "build_wheels.py")
 
+# build_wheels.py runs on the Linux build job. On Windows, `gpg` is usually
+# Git for Windows' MSYS build, which can't take a native path as --homedir.
 needs_gpg = pytest.mark.skipif(
-    shutil.which("gpg") is None or shutil.which("gpgv") is None, reason="needs GnuPG (gpg and gpgv)"
+    sys.platform == "win32" or shutil.which("gpg") is None or shutil.which("gpgv") is None,
+    reason="needs GnuPG on Linux or macOS, where the wheel build runs",
 )
 
 
