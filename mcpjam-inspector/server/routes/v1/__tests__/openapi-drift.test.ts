@@ -134,6 +134,16 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "put /projects/{projectId}/mock-forwarding-policy",
     ],
   },
+  // "Test on a past iteration" for a code evaluator. Code evaluators answer
+  // to the `eval-code-evaluators` flag, which the backend checks per
+  // organization, so this stays out of the spec until the flag comes off. The
+  // SDK, MCP and the CLI carry it in the meantime.
+  {
+    features: ["eval-code-evaluators"],
+    routes: [
+      "post /projects/{projectId}/eval-suites/{suiteId}/code-evaluators/test",
+    ],
+  },
   // Deliberately internal: executing an action a human approved in Slack. The
   // route is reachable ONLY with the bot's `slk_` service credential (see
   // SLACK_ALLOWED_PATHS), its `actionId` is minted server-side per proposal,

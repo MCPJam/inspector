@@ -24,6 +24,7 @@ const CLOUD_COMMAND_FILES = [
   "conformance-cloud.ts",
   "clients.ts",
   "eval.ts",
+  "eval-code-evaluator.ts",
   "eval-insights.ts",
   "export-destinations.ts",
   "feedback.ts",
