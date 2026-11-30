@@ -742,6 +742,18 @@ export async function executeSteps(args: {
 
     if (isToolCallStep(step)) {
       browser.setActivePromptIndex(turnOrdinal);
+      const presentApproval = async (approved: boolean): Promise<StepExecutorResult | undefined> => {
+        try {
+          await args.onScriptedApproval?.(step, approved);
+        } catch {
+          if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
+          const iterationError = `Could not present the saved approval for "${step.toolName}".`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+      };
       if (step.approval === "deny") {
         const serverKey = args.resolveDeniedToolServer?.(step);
         if (!serverKey || !state.toolDeclarations?.some(
@@ -753,7 +765,8 @@ export async function executeSteps(args: {
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
         }
-        await args.onScriptedApproval?.(step, false);
+        const failure = await presentApproval(false);
+        if (failure) return failure;
         const elapsedMs = Date.now() - startedAt;
         const denial: EvalTraceSpan = {
           id: crypto.randomUUID(),
@@ -772,7 +785,10 @@ export async function executeSteps(args: {
         continue;
       }
       emitStatus(stepIndex, "running");
-      if (step.approval === "approve") await args.onScriptedApproval?.(step, true);
+      if (step.approval === "approve") {
+        const failure = await presentApproval(true);
+        if (failure) return failure;
+      }
       const outcome = await handlers.onToolCall({
         step,
         stepIndex,

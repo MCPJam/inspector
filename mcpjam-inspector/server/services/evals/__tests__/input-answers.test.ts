@@ -379,9 +379,13 @@ describe("a 2026-07-28 question from a stateless mock", () => {
     30_000,
   );
 
-  it.runIf(chromiumAvailable)(
-    "submits explicit false and preserves saved checkbox selection order",
-    async () => {
+  it.runIf(chromiumAvailable).each([
+    { regions: ["west", "east"] },
+    { regions: [] },
+    {},
+  ])(
+    "replays saved checkbox answers and skips omitted defaults (%j)",
+    async (content) => {
       const harness = new McpAppBrowserHarness({ callTool: vi.fn(), readResource: vi.fn() });
       try {
         await harness.performClientAction({
@@ -398,6 +402,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
                 type: "object",
                 properties: {
                   includeArchives: { type: "boolean" },
+                  note: { type: "string", default: "optional note" },
                   regions: {
                     type: "array",
                     items: { type: "string", enum: ["east", "west"] },
@@ -409,7 +414,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
           },
           expected: {
             action: "accept",
-            content: { includeArchives: false, regions: ["west", "east"] },
+            content: { ...content, includeArchives: false },
           },
         });
       } finally {
