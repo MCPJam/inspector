@@ -2996,14 +2996,13 @@ internal/inspector:isInspectorError	app-internal
 internal/inspector:isPortFree	app-internal
 internal/inspector:normalizeInspectorBaseUrl	app-internal
 internal/inspector:normalizeInspectorFrontendUrl	app-internal
+internal/inspector:npxInvocation	app-internal
 internal/inspector:otherInspectorHolders	app-internal
 internal/inspector:releaseInspectorAttach	app-internal
 internal/inspector:requestInspectorAttach	app-internal
 internal/inspector:resolveInspectorBrowserBaseUrl	app-internal
 internal/inspector:stopInspector	app-internal
 internal/mcp-surface:EVAL_TOOL_NAMES	app-internal
-internal/mcp-surface:HELD_OPERATION_NAMES	app-internal
-internal/mcp-surface:HELD_WHILE_IN_BETA	app-internal
 internal/mcp-surface:MCP_RESULT_PROJECTIONS	app-internal
 internal/mcp-surface:MODEL_CONTRACT_JSON_CAP	app-internal
 internal/mcp-surface:MODEL_EXCERPT_CAP	app-internal
@@ -3014,6 +3013,7 @@ internal/mcp-surface:MODEL_PHRASE_CAP	app-internal
 internal/mcp-surface:MODEL_TEXT_CAP	app-internal
 internal/mcp-surface:NOT_EVAL_TOOL_NAMES	app-internal
 internal/mcp-surface:clampAtWord	app-internal
+internal/mcp-surface:clearCallerFeaturesCache	app-internal
 internal/mcp-surface:compactInsightsForModel	app-internal
 internal/mcp-surface:compactJourneyFindings	app-internal
 internal/mcp-surface:compactModelCatalogForModel	app-internal
@@ -3022,6 +3022,7 @@ internal/mcp-surface:errorStructuredContent	app-internal
 internal/mcp-surface:localEvalToolNames	app-internal
 internal/mcp-surface:operationAnnotations	app-internal
 internal/mcp-surface:operationDescription	app-internal
+internal/mcp-surface:resolveCallerFeatures	app-internal
 internal/mcp-surface:toolError	app-internal
 internal/mcp-surface:toolSuccess	app-internal
 internal/network-proxy:http1Fetch	app-internal
@@ -3233,6 +3234,7 @@ platform:PlatformApiClient	app-internal
 platform:PlatformApiError	app-internal
 platform:PlatformPermalinkError	not-applicable undocumented
 platform:RUN_LAUNCH_HEADERS	app-internal
+platform:SESSION_EXPORT_MAX_WAIT_SECONDS	app-internal
 platform:SHOW_SERVERS_DOCTOR_CONCURRENCY	not-applicable undocumented
 platform:SWARM_FUNDING_CHANGED_CODE	not-applicable undocumented
 platform:archiveEnvironmentOperation	not-applicable undocumented
@@ -3276,6 +3278,7 @@ platform:createEnvironmentOperation	not-applicable undocumented
 platform:createEvalCaseOperation	app-internal
 platform:createEvalCasesOperation	app-internal
 platform:createEvalSuiteOperation	app-internal
+platform:createExportDestinationOperation	app-internal
 platform:createGoalOperation	app-internal
 platform:createHostOperation	not-applicable undocumented
 platform:createImageOperation	app-internal
@@ -3294,6 +3297,7 @@ platform:deleteClientOperation	app-internal
 platform:deleteDirectorySubmissionOperation	app-internal
 platform:deleteEvalCaseOperation	app-internal
 platform:deleteEvalSuiteOperation	app-internal
+platform:deleteExportDestinationOperation	app-internal
 platform:deleteHostOperation	not-applicable undocumented
 platform:deleteImageOperation	app-internal
 platform:deletePersonaOperation	app-internal
@@ -3324,6 +3328,7 @@ platform:expandComposeModelChoices	app-internal
 platform:exportDirectorySubmissionOperation	app-internal
 platform:exportDirectorySubmissionTestCasesOperation	app-internal
 platform:exportServerOperation	not-applicable undocumented
+platform:featureAvailabilityFromReport	not-applicable undocumented
 platform:formatPermalinkLines	not-applicable undocumented
 platform:generateEvalCasesOperation	app-internal
 platform:generateGoalsOperation	app-internal
@@ -3358,6 +3363,7 @@ platform:getEvalRunServerFactsOperation	app-internal
 platform:getEvalRunStageAnalyticsOperation	app-internal
 platform:getEvalRunStepsOperation	app-internal
 platform:getEvalSuiteOperation	app-internal
+platform:getExportDestinationOperation	app-internal
 platform:getGoalOperation	app-internal
 platform:getGoalRunOperation	app-internal
 platform:getGoalRunScorecardOperation	app-internal
@@ -3384,6 +3390,7 @@ platform:getServerAccountOperation	app-internal
 platform:getServerPromptOperation	app-internal
 platform:getServerRevisionOperation	app-internal
 platform:getServerSkillOperation	app-internal
+platform:getSessionExportOperation	app-internal
 platform:getShareSettingsOperation	app-internal
 platform:getStudyInsightsOperation	app-internal
 platform:getStudyMetricsOperation	app-internal
@@ -3394,6 +3401,7 @@ platform:getStudyUsageOperation	app-internal
 platform:getSwarmOperation	app-internal
 platform:getSwarmOverviewOperation	app-internal
 platform:getSwarmRunInsightsOperation	app-internal
+platform:getSwarmRunOperation	app-internal
 platform:getTraceDestinationOperation	app-internal
 platform:getUserTestingInsightsOperation	not-applicable undocumented
 platform:getUserTestingMetricsOperation	not-applicable undocumented
@@ -3413,6 +3421,8 @@ platform:isPlatformApiError	app-internal
 platform:isPlatformResourceType	not-applicable undocumented
 platform:launchGoalRunOperation	app-internal
 platform:launchJourneyRunOperation	not-applicable undocumented
+platform:launchSwarmRunKeyedInput	app-internal
+platform:launchSwarmRunOperation	app-internal
 platform:listChatSessionsOperation	app-internal
 platform:listClientsOperation	app-internal
 platform:listConformanceRunsOperation	app-internal
@@ -3429,6 +3439,7 @@ platform:listEvalSuiteRevisionsOperation	app-internal
 platform:listEvalSuiteRunsOperation	app-internal
 platform:listEvalSuiteStageAnalyticsOperation	app-internal
 platform:listEvalSuitesOperation	app-internal
+platform:listExportDestinationsOperation	app-internal
 platform:listGoalRunSessionsOperation	app-internal
 platform:listGoalRunsOperation	app-internal
 platform:listGoalsOperation	app-internal
@@ -3462,6 +3473,7 @@ platform:listStudiesOperation	app-internal
 platform:listStudyFindingsOperation	app-internal
 platform:listStudySessionsOperation	app-internal
 platform:listSwarmFindingsOperation	app-internal
+platform:listSwarmRunSessionsOperation	app-internal
 platform:listSwarmsOperation	app-internal
 platform:listTraceDestinationBackfillsOperation	app-internal
 platform:listTraceDestinationsOperation	app-internal
@@ -3475,6 +3487,7 @@ platform:operationFeature	not-applicable undocumented
 platform:patchMockServerOperation	app-internal
 platform:pauseTraceDestinationOperation	app-internal
 platform:permalinkProjectId	not-applicable undocumented
+platform:planSwarmRunOperation	app-internal
 platform:platformBrowserToolPolicySchema	app-internal
 platform:platformRefusalHint	app-internal
 platform:projectResolutionError	app-internal
@@ -3495,6 +3508,7 @@ platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
 platform:requestEvalRunInsightsOperation	app-internal
 platform:requestEvalRunJudgeOperation	app-internal
+platform:requestSessionExportOperation	app-internal
 platform:requestStudyInsightsOperation	app-internal
 platform:requestSwarmRunInsightsOperation	app-internal
 platform:requestUserTestingInsightsOperation	not-applicable undocumented
@@ -3507,6 +3521,7 @@ platform:responsePermalinks	not-applicable undocumented
 platform:restoreEnvironmentOperation	not-applicable undocumented
 platform:resumeReadinessRunOperation	app-internal
 platform:resumeReviewerAttemptOperation	app-internal
+platform:resumeSwarmRunOperation	app-internal
 platform:resumeTraceDestinationOperation	app-internal
 platform:revokeEvalGateWaiverOperation	app-internal
 platform:rotateShareLinkOperation	not-applicable undocumented
@@ -3537,7 +3552,9 @@ platform:startDirectorySubmissionRunOperation	app-internal
 platform:startEvalDescriptionExperimentOperation	app-internal
 platform:startMuseReadinessRunOperation	app-internal
 platform:startOpenAIReadinessRunOperation	app-internal
+platform:stopSwarmRunOperation	app-internal
 platform:summarizeRecordedAppActionsOperation	app-internal
+platform:testExportDestinationOperation	app-internal
 platform:testTraceDestinationOperation	app-internal
 platform:undismissStudyFindingOperation	app-internal
 platform:undismissSwarmFindingOperation	app-internal
@@ -3550,6 +3567,7 @@ platform:updateDirectorySubmissionOperation	app-internal
 platform:updateEnvironmentOperation	not-applicable undocumented
 platform:updateEvalCaseOperation	app-internal
 platform:updateEvalSuiteOperation	app-internal
+platform:updateExportDestinationOperation	app-internal
 platform:updateGoalOperation	app-internal
 platform:updateHostOperation	not-applicable undocumented
 platform:updateImageOperation	app-internal
