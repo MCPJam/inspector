@@ -19,6 +19,7 @@ import {
 import { buildStripeAppearance } from "./stripe-appearance";
 import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
+import { ProcessingLabel } from "./UpgradeSuccess";
 
 const createCheckout = makeFunctionReference<
   "action",
@@ -51,6 +52,8 @@ export function NewSubscriptionCheckout(props: {
   currentPlan: string;
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
+  /** Stripe took the payment without leaving the page. */
+  onPaid: () => void;
 }) {
   const { track } = props;
   const create = useAction(createCheckout);
@@ -152,8 +155,8 @@ export function NewSubscriptionCheckout(props: {
       paid: totalsFrom(checkout.getSession()) ?? undefined,
     });
     try {
-      // On success Stripe redirects to the return URL.
       await confirmCheckoutElements(checkout);
+      props.onPaid();
     } catch (cause) {
       track("upgrade_payment_failed", { reason: "confirm_error" });
       setError(
@@ -161,7 +164,6 @@ export function NewSubscriptionCheckout(props: {
           ? cause.message
           : "Your payment didn't go through. Check your card details and try again.",
       );
-    } finally {
       setSubmitting(false);
     }
   };
@@ -202,7 +204,7 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? "Processing payment…" : `Subscribe, ${props.dueToday}`}
+        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
       </Button>
       <p className="text-xs text-foreground/80">
         By subscribing you agree to the{" "}

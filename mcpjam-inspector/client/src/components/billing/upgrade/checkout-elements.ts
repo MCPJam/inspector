@@ -17,7 +17,9 @@ type CheckoutConfirmResult =
   { type: "success" } | { type: "error"; error: { message?: string } };
 
 export type CheckoutActions = {
-  confirm: () => Promise<CheckoutConfirmResult>;
+  confirm: (options?: {
+    redirect?: "always" | "if_required";
+  }) => Promise<CheckoutConfirmResult>;
   getSession: () => CheckoutSessionState;
 };
 
@@ -82,7 +84,8 @@ export async function initCheckoutElements(args: {
 export async function confirmCheckoutElements(
   actions: CheckoutActions,
 ): Promise<void> {
-  const result = await actions.confirm();
+  // Cards confirm in place; redirect-based methods come back through done=1.
+  const result = await actions.confirm({ redirect: "if_required" });
   if (result.type === "error") {
     throw new Error(
       result.error.message ||

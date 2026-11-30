@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import type { UpgradeBenefit } from "./upgrade-benefits";
 
@@ -29,7 +29,7 @@ export function UpgradeSuccess(props: {
           <Check className="size-6" strokeWidth={3} aria-hidden />
         </span>
       </div>
-      <div className="space-y-2">
+      <div className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500 motion-safe:fill-mode-both motion-safe:delay-100">
         <h2 className="text-2xl font-semibold tracking-tight">
           Welcome to {props.planName}
         </h2>
@@ -74,10 +74,36 @@ export function UpgradeSuccess(props: {
           </dl>
         ) : null}
       </div>
-      <Button size="lg" onClick={props.onContinue}>
-        Go to MCPJam
-      </Button>
+      <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500 motion-safe:fill-mode-both motion-safe:delay-300">
+        <Button size="lg" onClick={props.onContinue}>
+          Go to MCPJam
+        </Button>
+      </div>
       {props.children}
+    </section>
+  );
+}
+
+export function ProcessingLabel() {
+  return (
+    <>
+      <Loader2 className="size-4 animate-spin" aria-hidden />
+      Processing payment…
+    </>
+  );
+}
+
+/** After a redirect-based payment, until the org reads the new plan. */
+export function ProcessingPayment() {
+  return (
+    <section className="space-y-3" data-testid="upgrade-processing">
+      <Button className="w-full" size="lg" disabled>
+        <ProcessingLabel />
+      </Button>
+      <p className="text-xs text-foreground/80">
+        This usually takes a few seconds. Bank payments can take a few days;
+        we'll email you when your plan changes.
+      </p>
     </section>
   );
 }

@@ -30,7 +30,7 @@ import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
 import { buildUpgradeBenefits, upgradeBase } from "./upgrade-benefits";
-import { UpgradeSuccess } from "./UpgradeSuccess";
+import { ProcessingPayment, UpgradeSuccess } from "./UpgradeSuccess";
 
 function Notice(props: {
   title: string;
@@ -73,7 +73,7 @@ export function UpgradePage() {
     isLoadingOrganizations ||
     sortedOrganizations.some((org) => org._id === organizationId);
   // `done=1` only counts when this tab started the payment for this org/plan.
-  const [ticket] = useState(() => {
+  const [ticket, setTicket] = useState(() => {
     const stored = returned ? readUpgradeReturnTicket() : null;
     return stored &&
       stored.organizationId === organizationId &&
@@ -82,6 +82,8 @@ export function UpgradePage() {
       : null;
   });
   const [totals, setTotals] = useState<StripeTotals | null>(null);
+  // A card paid in place keeps its form up, busy, until the plan switches.
+  const [paidHere, setPaidHere] = useState(false);
 
   const entry = planCatalog?.plans[tier];
   const available = (["annual", "monthly"] as const).filter((candidate) =>
@@ -238,14 +240,8 @@ export function UpgradePage() {
         />
       </UpgradeSuccess>
     );
-  } else if (ticket) {
-    payment = (
-      <Notice
-        title="Updating your plan"
-        body="We're confirming your payment, which usually takes a few seconds. Bank payments can take a few days; we'll email you when your plan changes."
-        action={backToApp}
-      />
-    );
+  } else if (ticket && !paidHere) {
+    payment = <ProcessingPayment />;
   } else if (billingStatus.staffPlan) {
     payment = (
       <Notice
@@ -298,6 +294,10 @@ export function UpgradePage() {
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
+        onPaid={() => {
+          setPaidHere(true);
+          setTicket(readUpgradeReturnTicket());
+        }}
       />
     );
   }
