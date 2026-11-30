@@ -147,10 +147,10 @@ describe("headless App server-tool admission", () => {
     const pending = new Promise<Array<"model" | "app">>((resolve) => { release = resolve; });
     const f = await fixture({ enableViewTools: true, resolveToolVisibility: () => pending });
     const calls = f.harness["appCalls"];
-    calls.begin();
+    calls.begin("view");
     const request = f.invoke();
     expect(calls.runningNow()).toEqual([{ name: "refresh", elapsedMs: expect.any(Number) }]);
-    calls.begin();
+    calls.begin("view");
     expect(calls.runningNow()).toEqual([]);
     release(["app"]);
     await request;
