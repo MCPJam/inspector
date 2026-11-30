@@ -2233,6 +2233,7 @@ contract:TOOL_POLICY_BLOCK_MARKER	app-internal
 contract:TOOL_POLICY_DECISION_REASONS	not-applicable undocumented
 contract:UNIT_TIMEOUT_FIELD	not-applicable undocumented
 contract:UNLABELED_INTENT_LABEL	app-internal
+contract:UNNAMED_SECRET	app-internal
 contract:USER_VALUE_STAGES	app-internal
 contract:USER_VALUE_STAGE_LABELS	app-internal
 contract:USER_VALUE_STAGE_OUTCOMES	app-internal
