@@ -661,6 +661,17 @@ function ConvertSessionDialogCoreInner({
     !attachmentPickersEnabled ||
     (serverAttachmentId !== null && hostAttachments.length > 0);
 
+  const requiresContentTransferAck =
+    detail.requiresContentTransferAcknowledgement === true;
+  // Behind `eval-recorded-cases`, the proposed case opens as a draft in the
+  // steps editor, in the chosen suite or in a new one created first: the
+  // backend import keeps only the prompt and checks, not the recorded replies
+  // and approvals. A transcript that needs the acknowledgement keeps the
+  // import, which is what records it.
+  // The dialog picks the suite, so the hook needs no list of its own.
+  const sessionDraft = useOpenSessionDraft(null);
+  const opensDraft = sessionDraft.enabled && !requiresContentTransferAck;
+
   const canSubmit =
     Boolean(summary) &&
     Boolean(effectiveProjectId) &&
@@ -690,21 +701,9 @@ function ConvertSessionDialogCoreInner({
         // the backend then refuses: `authorizeForSuite` on a deleted suite,
         // `CI_OWNED_SUITE_READ_ONLY` on a CI-owned one, both after the click.
         Boolean(selectedSuiteEntry) &&
-        (missingServers.length === 0 || updateSuiteEnvironment));
-
-  const requiresContentTransferAck =
-    detail.requiresContentTransferAcknowledgement === true;
-  // Behind `eval-recorded-cases`, an existing suite that already has the
-  // session's servers gets the proposed case as a draft in the steps editor.
-  // A new suite, a suite to extend, and a transcript that needs the
-  // acknowledgement keep the backend import, which does those.
-  // The dialog picks the suite, so the hook needs no list of its own.
-  const sessionDraft = useOpenSessionDraft(null);
-  const opensDraft =
-    sessionDraft.enabled &&
-    effectiveDestinationMode === "existing" &&
-    missingServers.length === 0 &&
-    !requiresContentTransferAck;
+        // The draft cannot add servers to a suite; it opens anyway and says
+        // which are missing (see the notice below).
+        (missingServers.length === 0 || updateSuiteEnvironment || opensDraft));
 
   const handleSubmit = async () => {
     if (!summary || !effectiveProjectId || !canSubmit) {
@@ -717,7 +716,21 @@ function ConvertSessionDialogCoreInner({
         const outcome = await sessionDraft.open({
           projectId: effectiveProjectId,
           session: { sessionId: summary.sessionId },
-          suiteId: selectedSuiteId,
+          ...(effectiveDestinationMode === "existing"
+            ? { suiteId: selectedSuiteId }
+            : {
+                newSuite: {
+                  name: newSuiteName.trim(),
+                  ...(attachmentPickersEnabled && serverAttachmentId
+                    ? { serverAttachmentId }
+                    : {}),
+                  ...(attachmentPickersEnabled && hostAttachments.length > 0
+                    ? { hostAttachments }
+                    : {}),
+                },
+              }),
+          // What the dialog showed: the session's own title, a typed name, or
+          // the first prompt cut as the proposal cuts it.
           title: caseTitle.trim(),
           serverNames: sessionServerLabels,
         });
@@ -903,8 +916,24 @@ function ConvertSessionDialogCoreInner({
           used a server the suite does not have, and importing without it
           would produce a case that cannot run. Kept as a submit-blocking
           opt-in — the alternative is a green button that writes a broken
-          case. */}
-      {selectedSuiteEntry && missingServers.length > 0 ? (
+          case. The draft has no way to add servers, so on that path this
+          only names them and what to do, as the draft page does; a pinned
+          group's alert above already names them. */}
+      {selectedSuiteEntry &&
+      missingServers.length > 0 &&
+      opensDraft &&
+      unreachableServers.length === 0 ? (
+        <Alert data-testid="promote-draft-missing-servers">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>
+            This suite doesn&apos;t include {missingServers.join(", ")}
+          </AlertTitle>
+          <AlertDescription>
+            Add {missingServers.length === 1 ? "it" : "them"} in suite settings
+            before you run this case, or pick another suite.
+          </AlertDescription>
+        </Alert>
+      ) : selectedSuiteEntry && missingServers.length > 0 && !opensDraft ? (
         <Alert>
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>Suite environment update required</AlertTitle>

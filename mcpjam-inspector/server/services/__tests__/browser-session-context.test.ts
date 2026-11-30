@@ -1180,6 +1180,37 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect((await ctx.typeInAppControl({ ...holdSeat, role: "textbox" }, "x", "x")).traceNote).toBeUndefined();
   });
 
+  it("notes app tool calls an action made that were still running when the step stopped waiting", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const holdSeat = { toolCallId: "tc-1", role: "button", name: "Hold seat" };
+    const base = { ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 32_000, appCallWaitMs: 32_000 };
+
+    runScriptedStepImpl.mockResolvedValueOnce({ ...base, appCallsRunning: [{ name: "hold_seat", elapsedMs: 30_040 }] });
+    expect(await ctx.clickPersonaAppControl(holdSeat)).toEqual({
+      ok: true,
+      traceNote: 'The click on "Hold seat" made app tool call "hold_seat", still running after 30040 ms',
+    });
+    runScriptedStepImpl.mockResolvedValueOnce({
+      ...base,
+      appCallsRunning: [{ name: "search", elapsedMs: 30_100 }, { name: "suggest", elapsedMs: 30_020 }],
+    });
+    expect((await ctx.typeInAppControl({ ...holdSeat, role: "textbox", name: "From" }, "LAX", "LAX")).traceNote).toBe(
+      'Typing into "From" made app tool calls "search", "suggest", still running after 30100 ms',
+    );
+
+    // The earlier click's call ends during this one and comes with it, but is not this click's call.
+    const held = { name: "hold_seat", args: {}, ok: true, elapsedMs: 31_000 };
+    runScriptedStepImpl.mockResolvedValueOnce({ ...base, widgetToolCalls: [held], earlierAppCalls: 1, appCallWaitMs: 120 });
+    expect(await ctx.clickPersonaAppControl(holdSeat)).toEqual({
+      ok: true,
+      widgetToolCalls: [held],
+      traceNote: 'The click on "Hold seat" made no app tool call within 120 ms',
+    });
+  });
+
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {
     rendered();
     const ctx = await createBrowserSessionContext({

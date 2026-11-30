@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AgentStep } from "@mcpjam/sdk/contract";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { CLIENT_DENIAL_MARKER } from "@/shared/tool-approval";
 import type { PersonaAppControl } from "../../../../utils/browser-harness/app-controls";
 import { createInputAnswerResolver } from "../../input-answers";
 import { bindEvalModelToolApprovals, withModelToolApprovals } from "../../model-tool-approvals";
@@ -68,8 +69,8 @@ describe("agent step driver", () => {
 
     expect(result.failure).toBeUndefined();
     expect(result.usage).toEqual({ inputTokens: 30, outputTokens: 6, totalTokens: 36 });
-    expect(browser.clickPersonaAppControl).toHaveBeenCalledWith(SELECT);
-    expect(browser.typeInAppControl).toHaveBeenCalledWith(PASSWORD, "window seat", "window seat");
+    expect(browser.clickPersonaAppControl).toHaveBeenCalledWith(SELECT, expect.any(AbortSignal));
+    expect(browser.typeInAppControl).toHaveBeenCalledWith(PASSWORD, "window seat", "window seat", expect.any(AbortSignal));
     expect(afterAction).toHaveBeenCalledTimes(2);
     expect(spans.map((span) => [span.name, span.status, span.authoredStepId])).toEqual([
       ['Agent step clicked button "Select LA2045 $120"', "ok", "agent-1"],
@@ -110,6 +111,27 @@ describe("agent step driver", () => {
 
     expect(result.failure).toBe("The agent step ran out of time after 0.02 s without finishing its instruction.");
     expect(model.mock.calls[0]![0].signal.aborted).toBe(true);
+  });
+
+  it("keeps the app tool calls of an action the deadline passed during, then fails out of time", async () => {
+    const { model } = scriptedModel(['{"action":"click","target":1}']);
+    const afterAction = vi.fn().mockResolvedValue(false);
+    const held = { name: "hold_seat", args: {}, ok: true, elapsedMs: 90 };
+    const note = 'The click on "Select LA2045 $120" made app tool call "search_flights", still running after 95 ms';
+    const click = vi.fn<AgentStepBrowser["clickPersonaAppControl"]>(
+      () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, widgetToolCalls: [held], traceNote: note }), 100)),
+    );
+    const browser = browserWith({ clickPersonaAppControl: click });
+    const { args, spans } = run({ model, afterAction, browser, step: step({ timeoutMs: 50 }) });
+
+    const result = await runAgentStep(args);
+
+    expect(result.failure).toBe("The agent step ran out of time after 0.05 s without finishing its instruction.");
+    expect(result.appToolCalls).toEqual([held]);
+    // The action was told the step's deadline, so it stopped waiting for the app's calls there.
+    expect(click.mock.calls[0]![1]?.aborted).toBe(true);
+    expect(spans.map((span) => span.name)).toEqual(['Agent step clicked button "Select LA2045 $120"', note]);
+    expect(afterAction).not.toHaveBeenCalled();
   });
 
   it("fails with the agent's reason when it gives up", async () => {
@@ -193,7 +215,7 @@ describe("agent step driver", () => {
       expect((await runAgentStep(args)).failure).toBeUndefined();
 
       expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "APP_PASSWORD", value: VALUE }]);
-      expect(browser.typeInAppControl).toHaveBeenCalledExactlyOnceWith(PASSWORD, VALUE, "{{secret:APP_PASSWORD}}");
+      expect(browser.typeInAppControl).toHaveBeenCalledExactlyOnceWith(PASSWORD, VALUE, "{{secret:APP_PASSWORD}}", expect.any(AbortSignal));
       const seen = JSON.stringify(requests.map(({ system, prompt }) => ({ system, prompt })));
       expect(seen).not.toContain(VALUE);
       expect(seen).toContain("Signed in with {{secret:APP_PASSWORD}}");
@@ -229,9 +251,11 @@ describe("agent step driver", () => {
       };
       const performClientAction = vi.fn().mockResolvedValue(undefined);
       const onDecision = vi.fn();
+      const results: unknown[] = [];
       // The app's click makes the model call a tool that needs approval.
       const click = async () => {
         const result = await bindEvalModelToolApprovals(tools, 0).book.execute!({ seat: "1A" }, { toolCallId: "call-1", messages: [] });
+        results.push(result);
         return { ok: true, reason: JSON.stringify(result) };
       };
       // A rule for another tool, so no rule fits the call the app makes.
@@ -243,7 +267,7 @@ describe("agent step driver", () => {
         },
         body,
       );
-      return { execute, click, inScope, onDecision };
+      return { execute, click, inScope, onDecision, results };
     }
 
     it("denies an approval no rule decides when canApprove is off, without asking the agent", async () => {
@@ -272,6 +296,22 @@ describe("agent step driver", () => {
       expect(f.execute).toHaveBeenCalledTimes(1);
       expect(requests[1]!.prompt).toContain('{"tool":"book","arguments":{"seat":"1A"}}');
       expect(f.onDecision.mock.calls[0]![0].name).toBe("Agent step approved the call");
+    });
+
+    it("reads the agent's denial as the case's own: the call never ran, and it is no tool error", async () => {
+      const f = approvalFixture();
+      const { model } = scriptedModel([
+        '{"action":"click","target":1}', '{"action":"deny"}', '{"action":"finish","summary":""}',
+      ]);
+      const { args, browser } = run({ model, step: step({ canApprove: true }) });
+      browser.clickPersonaAppControl.mockImplementation(f.click);
+
+      await f.inScope(() => runAgentStep(args));
+
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.onDecision.mock.calls[0]![0].name).toBe("Agent step denied the call");
+      expect(f.results).toEqual([expect.objectContaining({ [CLIENT_DENIAL_MARKER]: "denied" })]);
+      expect(f.results[0]).not.toHaveProperty("isError");
     });
 
     it("hands a question no saved reply fits to the agent", async () => {

@@ -797,12 +797,90 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(importAction).not.toHaveBeenCalled();
   });
 
-  it("keeps the backend import for a new suite with recorded cases on", async () => {
+  // The backend import keeps only the prompt and checks, so a new suite is
+  // created first and the recorded case opens there as a draft.
+  it("creates the new suite and opens the draft in it with recorded cases on", async () => {
     mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
     renderWithSuites();
     fireEvent.click(screen.getByRole("radio", { name: "New suite" }));
-    expect(screen.getByRole("button", { name: "Save as test case" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review and save" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        session: { sessionId: "chat-session-id-1" },
+        title: "draw a dog",
+        newSuite: {
+          name: expect.stringContaining("Excalidraw"),
+          serverAttachmentId: "attachment-1",
+          hostAttachments: [
+            { namedHostId: "host-first", enabledOptionalServerIds: [] },
+          ],
+        },
+        serverNames: ["Excalidraw"],
+      }),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  it("opens the draft in a suite without the session's server and says what to do", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("opened");
+    mocks.useQuery.mockReturnValue([
+      suiteEntry({ _id: "suite-bare", name: "Bare evals" }),
+    ]);
+    renderCore();
+
+    expect(
+      screen.getByTestId("promote-draft-missing-servers").textContent,
+    ).toContain("This suite doesn't include Excalidraw");
+    // Nothing to opt into: the draft cannot add the server.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mocks.sessionDraft.open).toHaveBeenCalledWith(
+        expect.objectContaining({ suiteId: "suite-bare" }),
+      ),
+    );
+    expect(importAction).not.toHaveBeenCalled();
+  });
+
+  // The name field holds the session's own title or the first prompt cut as
+  // the proposal cuts it, so the draft keeps what the dialog showed, and a
+  // renamed session keeps its name.
+  it("names the draft with the name the dialog showed", async () => {
+    mocks.sessionDraft.enabled = true;
+    mocks.sessionDraft.open.mockResolvedValue("failed");
+    mocks.useQuery.mockReturnValue(SUITE_ENTRIES);
+    render(
+      <ConvertSessionDialogCore
+        open
+        summary={{ ...SUMMARY, title: "Echo flow" }}
+        detail={READY_DETAIL}
+        isAuthenticated
+        onOpenChange={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    const submit = screen.getByRole("button", { name: "Review and save" });
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.sessionDraft.open).toHaveBeenCalledTimes(1));
+    expect(mocks.sessionDraft.open.mock.calls[0][0]).toMatchObject({
+      title: "Echo flow",
+    });
+
+    fireEvent.change(screen.getByLabelText("Test case name"), {
+      target: { value: "Dog drawing" },
+    });
+    await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.sessionDraft.open).toHaveBeenCalledTimes(2));
+    expect(mocks.sessionDraft.open.mock.calls[1][0]).toMatchObject({
+      title: "Dog drawing",
+    });
   });
 
   it("reports the selected suite's client and server read-only", () => {
