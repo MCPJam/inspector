@@ -307,7 +307,9 @@ export async function syncFeatureCacheAfter(
       })),
     };
     await mkdir(path.dirname(filePath), { recursive: true });
-    await writeFileAtomic(filePath, `${JSON.stringify(contents)}\n`);
+    await writeFileAtomic(filePath, `${JSON.stringify(contents)}\n`, {
+      mode: 0o600,
+    });
     return "written";
   } catch {
     // Falls back on purpose, like the update check: no credential, an older

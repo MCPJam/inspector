@@ -1,6 +1,12 @@
 import { afterEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -135,6 +141,9 @@ describe("the features cache", () => {
     );
     assert.deepEqual(requested, ["/api/v1/me/features"]);
     assert.deepEqual(readCachedFeatures(env), { "mock-servers": true });
+    if (process.platform !== "win32") {
+      assert.equal(statSync(featureCachePath(env)).mode & 0o077, 0);
+    }
     assert.deepEqual(readCachedFeatureContext(env), {
       features: { "mock-servers": true },
       organizations: [{ organizationId: "org-1", enabled: ["mock-servers"] }],
