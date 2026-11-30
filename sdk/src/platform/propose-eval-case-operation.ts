@@ -56,9 +56,8 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
     const sessionProjectId = trace.projectId ?? projectId ?? null;
     const serverNames = sessionProjectId ? await readServerNames(context, sessionProjectId) : new Map<string, string>();
     const { toolCallServers, servers } = spanServers(trace, serverNames);
-    const firstPrompt = messages.find((message) => message.role === "user" && typeof message.content === "string");
     const compiled = compileSessionCase({
-      title: input.title ?? titleFrom(firstPrompt?.content) ?? "Recorded session",
+      title: input.title ?? "Recorded session",
       messages,
       receipts: trace.clientActions ?? [],
       interactions: interactionsFrom(trace),
@@ -66,6 +65,11 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       ...(servers.size === 1 && { soleServer: [...servers][0] }),
       ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
     });
+    if (!input.title) {
+      const firstPrompt = compiled.case.steps.find((step) => step.kind === "prompt");
+      const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
+      if (title) compiled.case.title = title;
+    }
     // Receipts and the app recording cover the whole session; spans, which
     // name each call's server, come from the latest turns only.
     if (trace.turnCount > trace.turns.length) {
@@ -139,8 +143,8 @@ function interactionsFrom(trace: PlatformChatSessionTrace): SessionCaseInteracti
   }));
 }
 
-function titleFrom(content: unknown): string | undefined {
-  if (typeof content !== "string") return undefined;
-  const line = content.trim().split("\n")[0]?.trim();
+/** The first line of the first typed prompt, cut to a title's length. */
+function titleFrom(prompt: string): string | undefined {
+  const line = prompt.trim().split("\n")[0]?.trim();
   return line ? line.slice(0, 80) : undefined;
 }

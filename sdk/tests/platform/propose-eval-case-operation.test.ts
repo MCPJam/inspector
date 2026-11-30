@@ -3,7 +3,7 @@ import { PlatformApiClient } from "../../src/platform/client.js";
 import { proposeEvalCaseOperation } from "../../src/platform/propose-eval-case-operation.js";
 
 const messages = [
-  { index: 0, role: "user", content: "Book me a flight to Lima" },
+  { index: 0, role: "user", content: [{ type: "text", text: "Book me a flight to Lima" }] },
   {
     index: 1,
     role: "assistant",
