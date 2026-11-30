@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import type { HostedElicitationRequestEvent } from "@/shared/hosted-elicitation";
 import type { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import type { MCPClientManager } from "@mcpjam/sdk";
@@ -37,6 +39,14 @@ export interface ToolCallScope {
 }
 
 const toolCallScope = new AsyncLocalStorage<ToolCallScope>();
+type PresentQuestion = (request: HostedElicitationRequestEvent, reply: Reply) => Promise<void>;
+
+const questionPresenterScope = new AsyncLocalStorage<PresentQuestion | undefined>();
+
+export function withQuestionPresenter<T>(present: PresentQuestion | undefined, run: () => T): T {
+  return questionPresenterScope.run(present, run);
+}
+
 const resolverScope = new AsyncLocalStorage<InputAnswerResolver | undefined>();
 
 export function withInputAnswerResolverScope<T>(
@@ -80,22 +90,23 @@ export function createInputAnswerResolver(
 ): InputAnswerResolver {
   const exchanges: InputExchange[] = [];
   let names: Record<string, string> = {};
-  const activeCalls = new Set<ToolCallScope>();
+  const activeCalls = new Map<ToolCallScope, PresentQuestion | undefined>();
   const nextAnswerIndex = new WeakMap<ToolCallScope, number>();
 
   function activeCallFor(serverId: string | undefined): ToolCallScope | undefined {
     // A persistent transport can deliver a legacy request outside the call's
     // async chain. Only attribute it if the connection identifies one caller.
-    const matching = [...activeCalls].filter((call) => call.serverId === serverId);
+    const matching = [...activeCalls.keys()].filter((call) => call.serverId === serverId);
     return matching.length === 1 ? matching[0] : undefined;
   }
 
-  function answer(question: {
+  async function answer(question: {
     serverId?: string;
     message: string;
     mode?: "form" | "url";
     tool?: string;
-  }): Reply {
+    schema?: unknown;
+  }): Promise<Reply> {
     const scope = toolCallScope.getStore() ?? activeCallFor(question.serverId);
     const server =
       question.serverId !== undefined
@@ -113,6 +124,19 @@ export function createInputAnswerResolver(
     const matched = match && { answer: match.answer, index: start + match.index };
     if (matched && scope?.orderedAnswers) nextAnswerIndex.set(scope, matched.index + 1);
     const reply = inputAnswerResult(matched?.answer);
+    const present = scope ? activeCalls.get(scope) : questionPresenterScope.getStore();
+    if (present && question.mode !== "url" && question.serverId) {
+      await present({
+        kind: "request",
+        rendezvousId: randomUUID(),
+        serverId: question.serverId,
+        serverName: server,
+        mode: "form",
+        message: question.message,
+        requestedSchema: question.schema,
+        expiresAt: Date.now() + 30_000,
+      }, reply);
+    }
     const exchange: InputExchange = {
       kind: "question",
       ...(server !== undefined && { server }),
@@ -140,6 +164,7 @@ export function createInputAnswerResolver(
       serverId: request.serverId,
       message: request.message,
       mode: request.mode ?? "form",
+      schema: request.schema,
     });
 
   return {
@@ -147,7 +172,7 @@ export function createInputAnswerResolver(
     exchanges,
     elicitationCallback,
     async withToolCall(scope, run) {
-      activeCalls.add(scope);
+      activeCalls.set(scope, questionPresenterScope.getStore());
       try {
         return await run();
       } finally {
@@ -165,10 +190,11 @@ export function createInputAnswerResolver(
         const responses: Record<string, Reply> = {};
         for (const [key, request] of Object.entries(inputRequests)) {
           const params = (request.params ?? {}) as Record<string, unknown>;
-          responses[key] = answer({
+          responses[key] = await answer({
             serverId,
             message: typeof params.message === "string" ? params.message : "",
             mode: params.mode === "url" ? "url" : "form",
+          schema: params.requestedSchema,
             tool,
           });
         }
@@ -183,6 +209,7 @@ export function createInputAnswerResolver(
           serverId: ctx.serverId,
           message: typeof params.message === "string" ? params.message : "",
           mode: params.mode === "url" ? "url" : "form",
+          schema: params.requestedSchema,
         }),
     },
   };

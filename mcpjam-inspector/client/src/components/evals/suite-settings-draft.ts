@@ -31,11 +31,20 @@ import {
   EVAL_PASS_CRITERION_SCOPE_LABELS,
   describeEvalPassCriterion,
   normalizeSuiteGatePolicy,
+  type CodeEvaluatorInput,
   type SuiteGatePolicyV1,
   evalExecutionBudgetsSchema,
 } from "@mcpjam/sdk/contract";
 import { ORDER_OPTIONS, ARGS_OPTIONS } from "./validators-section";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
+import {
+  describeCodeEvaluatorsChange,
+  describeCodeGradingChange,
+  normalizeCodeEvaluators,
+  readCodeGradingValues,
+  type SuiteGrading,
+  type SuiteScripts,
+} from "./code-grading/code-grading-values";
 import {
   describeGatePolicy,
   describeJudge,
@@ -113,6 +122,10 @@ export type SuiteSettingsValues = {
   iterationTimeoutMs: number | undefined;
   runTimeoutMs: number | undefined;
   turnRetries: number | undefined;
+  /** EFTW-90, each saved whole; `undefined` is none, and a clear sends `null`. */
+  scripts?: SuiteScripts;
+  grading?: SuiteGrading;
+  codeEvaluators?: CodeEvaluatorInput[];
 };
 
 /** The v2 defaults a case inherits. Fractions in [0,1], never percents. */
@@ -146,6 +159,9 @@ export const SUITE_SETTINGS_KEYS: readonly SuiteSettingsKey[] = [
   "iterationTimeoutMs",
   "runTimeoutMs",
   "turnRetries",
+  "scripts",
+  "grading",
+  "codeEvaluators",
 ];
 
 export type SuiteSettingsDraft = {
@@ -262,6 +278,9 @@ export function readSuiteSettingsValues(suite: {
     runTimeoutMs?: number;
     turnRetries?: number;
   };
+  scripts?: SuiteScripts | null;
+  grading?: SuiteGrading | null;
+  codeEvaluators?: CodeEvaluatorInput[] | null;
 }): SuiteSettingsValues {
   return {
     name: suite.name ?? "",
@@ -290,6 +309,8 @@ export function readSuiteSettingsValues(suite: {
     iterationTimeoutMs: suite.executionBudgets?.iterationTimeoutMs,
     runTimeoutMs: suite.executionBudgets?.runTimeoutMs,
     turnRetries: suite.executionBudgets?.turnRetries,
+    ...readCodeGradingValues(suite),
+    codeEvaluators: normalizeCodeEvaluators(suite.codeEvaluators),
   };
 }
 
@@ -536,7 +557,13 @@ export function outOfRangeBudgetKeys(
 export function normalizeSuiteSettingsValues(
   values: SuiteSettingsValues,
 ): SuiteSettingsValues {
-  return { ...values, name: values.name.trim() };
+  return {
+    ...values,
+    name: values.name.trim(),
+    // Blank scripts and paths drop away, as the platform drops them.
+    ...readCodeGradingValues(values),
+    codeEvaluators: normalizeCodeEvaluators(values.codeEvaluators),
+  };
 }
 
 /**
@@ -670,6 +697,12 @@ export function toUpdateArgs(
         // defaults, which is what an author who emptied every field meant.
         // Omitting it would silently keep the budgets they just deleted.
         args.executionBudgets = authoredExecutionBudgets(draft.current);
+        break;
+      case "scripts":
+      case "grading":
+      case "codeEvaluators":
+        // The whole value, which replaces the stored one; `null` clears it.
+        args[key] = normalized[key] ?? null;
         break;
     }
   }
@@ -885,6 +918,17 @@ export function describeChange(
         label: "Quality gate",
         before: describeGatePolicy(before.gatePolicy),
         after: describeGatePolicy(after.gatePolicy),
+      };
+    case "scripts":
+    case "grading":
+      return { key, ...describeCodeGradingChange(key, before, after) };
+    case "codeEvaluators":
+      return {
+        key,
+        ...describeCodeEvaluatorsChange(
+          before.codeEvaluators,
+          after.codeEvaluators,
+        ),
       };
   }
 }

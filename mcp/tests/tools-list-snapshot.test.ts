@@ -1,6 +1,6 @@
 /**
  * What the hosted server computes for each catalog tool on top of the SDK
- * catalog: which tools are listed (the beta hold list), their annotations, and
+ * catalog: which tools a caller with no beta is listed, their annotations, and
  * whether the description carries the spend notice. That code moves into the
  * SDK so local MCP can share it, and the move must leave this file unchanged.
  */
@@ -24,8 +24,11 @@ it("lists the same catalog tools with the same annotations and spend notices", a
       return {};
     },
   } as unknown as SessionToolRegistrar;
-  // Registration reads nothing from the context; calls would.
-  registerPlatformCatalogTools(registrar, {} as PlatformToolContext);
+  // What a caller with no beta sees. Registration reads only the features
+  // from the context; calls would read the rest.
+  registerPlatformCatalogTools(registrar, {
+    features: {},
+  } as PlatformToolContext);
   await expect(`${JSON.stringify(tools, null, 2)}\n`).toMatchFileSnapshot(
     "./__snapshots__/platform-tools-list.json"
   );
