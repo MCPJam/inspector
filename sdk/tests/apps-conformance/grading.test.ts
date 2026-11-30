@@ -496,3 +496,77 @@ describe("resources/read content: MIME type and HTML payload are graded apart (c
     expect(mime?.category).toBe("resources");
   });
 });
+
+describe("each content check gets only what the client refused it for (Nacho's review on #8443)", () => {
+  const UI = "ui://chart";
+  const DOC = "<!doctype html><html></html>";
+  // The refusal @modelcontextprotocol/client gives for a content entry whose
+  // mimeType is a number: the entry is a union (text or blob), so each branch
+  // reports its own issues.
+  const refusal = (branches: unknown[][]) =>
+    Object.assign(
+      new Error(
+        `Invalid result for resources/read: ${JSON.stringify([
+          { code: "invalid_union", errors: branches, path: ["contents", 0], message: "Invalid input" },
+        ])}`
+      ),
+      { code: "INVALID_RESULT" }
+    );
+  const numericMime = { expected: "string", code: "invalid_type", path: ["mimeType"], message: "Invalid input: expected string, received number" };
+  const noText = { expected: "string", code: "invalid_type", path: ["text"], message: "Invalid input: expected string, received undefined" };
+  const noBlob = { expected: "string", code: "invalid_type", path: ["blob"], message: "Invalid input: expected string, received undefined" };
+  const grade = (outcomes: Array<Partial<MCPAppsResourceReadOutcome> & { uri?: string }>) => {
+    const grading = gradeMCPApps({
+      tools: [],
+      resources: [
+        { uri: UI, name: "chart", mimeType: HTML },
+        { uri: "ui://other", name: "other", mimeType: HTML },
+      ],
+      readOutcomes: outcomes.map((outcome) => ({ uri: UI, referencedByTools: [], listed: true, ...outcome })),
+      checkIds: ["ui-resource-mime-type-valid", "ui-resource-contents-valid"],
+    });
+    const find = (id: MCPAppsCheckId) => grading.checks.find((check) => check.id === id);
+    return { mime: find("ui-resource-mime-type-valid"), payload: find("ui-resource-contents-valid") };
+  };
+
+  it("fails the MIME check, not the payload check, for valid HTML with a numeric mimeType", () => {
+    const { mime, payload } = grade([{ error: refusal([[numericMime], [numericMime, noBlob]]) }]);
+
+    expect(mime?.status).toBe("failed");
+    expect(JSON.stringify(mime?.details)).toContain(
+      "ui://chart resources/read returned a mimeType the MCP client rejects: contents[0].mimeType: expected string, received number"
+    );
+    // The client never handed over the HTML, so the payload was not seen.
+    expect([payload?.status, payload?.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect(payload?.error?.message).toContain("ui://chart (refused by the MCP client for its mimeType)");
+  });
+
+  it("fails both when the mimeType is a number and there is neither text nor blob", () => {
+    const { mime, payload } = grade([
+      { error: refusal([[numericMime, noText], [numericMime, noBlob]]) },
+    ]);
+
+    expect(mime?.status).toBe("failed");
+    expect(payload?.status).toBe("failed");
+    expect(JSON.stringify(payload?.details)).toContain("contents[0] has neither a text nor a blob");
+    expect(JSON.stringify(payload?.details)).not.toContain("mimeType");
+  });
+
+  it("could not check a mimeType when resources/read returned no content entries", () => {
+    const { mime, payload } = grade([{ result: { contents: [] } }]);
+
+    expect([mime?.status, mime?.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect(mime?.error?.message).toContain("returned no content entries for ui://chart");
+    expect(payload?.status).toBe("failed");
+    expect(JSON.stringify(payload?.details)).toContain("must return exactly one content entry from resources/read (got 0)");
+  });
+
+  it("grades the mimeType of the reads that returned an entry beside an empty one", () => {
+    const { mime } = grade([
+      { result: { contents: [] } },
+      { uri: "ui://other", result: { contents: [{ uri: "ui://other", mimeType: HTML, text: DOC }] } },
+    ]);
+
+    expect(mime?.status).toBe("passed");
+  });
+});

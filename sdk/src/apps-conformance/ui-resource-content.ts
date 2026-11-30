@@ -162,18 +162,49 @@ function issuePath(path: Array<string | number> = []): string {
 
 function describeIssue(issue: SchemaIssue, prefix: Array<string | number> = []): string {
   const path = [...prefix, ...(issue.path ?? [])];
-  // The content union: neither the text branch nor the blob branch matched
-  // because the member each one needs is missing.
-  const branches = issue.errors?.map((branch) => branch.map((inner) => inner.path?.[0]));
-  if (
-    issue.code === "invalid_union" &&
-    branches?.length === 2 &&
-    branches.flat().every((member) => member === "text" || member === "blob")
-  ) {
-    return `${issuePath(path)} has neither a text nor a blob`;
-  }
   const message = (issue.message ?? "invalid").replace(/^Invalid input: /, "");
   return path.length > 0 ? `${issuePath(path)}: ${message}` : message;
+}
+
+const isMimeTypeIssue = (issue: SchemaIssue) => issue.path?.[0] === "mimeType";
+
+/**
+ * Sort one refused content entry's issues between the two content checks: a
+ * `mimeType` issue belongs to the MIME check, any other to the payload check.
+ * The entry is a union (text or blob), so the client reports each branch's
+ * issues; the branch with the fewest is the one the server came closest to.
+ */
+function sortIssue(issue: SchemaIssue, refusal: ContentRefusal): void {
+  const path = issue.path ?? [];
+  const branches = issue.code === "invalid_union" ? issue.errors : undefined;
+  if (!branches?.length) {
+    (path[2] === "mimeType" ? refusal.mimeType : refusal.payload).push(describeIssue(issue));
+    return;
+  }
+  const closest = branches.reduce((best, branch) =>
+    branch.length < best.length ? branch : best
+  );
+  for (const inner of closest.filter(isMimeTypeIssue)) {
+    refusal.mimeType.push(describeIssue(inner, path));
+  }
+  const rest = branches.map((branch) => branch.filter((inner) => !isMimeTypeIssue(inner)));
+  if (
+    rest.every((branch) => branch.length > 0) &&
+    rest.flat().every((inner) => inner.path?.[0] === "text" || inner.path?.[0] === "blob")
+  ) {
+    // Neither the text branch nor the blob branch had the member it needs.
+    refusal.payload.push(`${issuePath(path)} has neither a text nor a blob`);
+    return;
+  }
+  for (const inner of closest.filter((entry) => !isMimeTypeIssue(entry))) {
+    refusal.payload.push(describeIssue(inner, path));
+  }
+}
+
+/** What the client found wrong, split by the check that owns it. */
+export interface ContentRefusal {
+  mimeType: string[];
+  payload: string[];
 }
 
 /**
@@ -183,7 +214,7 @@ function describeIssue(issue: SchemaIssue, prefix: Array<string | number> = []):
  * refusal about something else in the answer (a 2026-07-28 `cacheScope`, say):
  * those leave the content unseen, so they judge nothing here.
  */
-export function clientRejectedContent(error: unknown): string | undefined {
+export function clientRejectedContent(error: unknown): ContentRefusal | undefined {
   if ((error as { code?: unknown } | null)?.code !== INVALID_RESULT_CODE) {
     return undefined;
   }
@@ -197,7 +228,9 @@ export function clientRejectedContent(error: unknown): string | undefined {
   ) {
     return undefined;
   }
-  return issues.map((issue) => describeIssue(issue)).join("; ");
+  const refusal: ContentRefusal = { mimeType: [], payload: [] };
+  for (const issue of issues) sortIssue(issue, refusal);
+  return refusal;
 }
 
 function parseIssues(json: string): SchemaIssue[] | undefined {
