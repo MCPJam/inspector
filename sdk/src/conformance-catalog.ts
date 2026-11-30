@@ -253,10 +253,15 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
   },
+  "ui-resource-mime-type-valid": {
+    title: "UI Resource MIME Type Valid",
+    description:
+      "The content resources/read returns for a UI resource uses the text/html;profile=mcp-app MIME type.",
+  },
   "ui-resource-contents-valid": {
     title: "UI Resource Contents Valid",
     description:
-      "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+      "Each UI resource read returns exactly one content entry for its URI, carrying a valid HTML5 document as text or as a base64 blob.",
   },
   "ui-resource-meta-valid": {
     title: "UI Resource Metadata Valid",

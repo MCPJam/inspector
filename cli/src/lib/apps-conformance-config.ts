@@ -21,6 +21,7 @@ const APPS_CHECK_IDS_BY_CATEGORY: Record<
   resources: [
     "ui-listed-resources-valid",
     "ui-resources-readable",
+    "ui-resource-mime-type-valid",
     "ui-resource-contents-valid",
     "ui-resource-meta-valid",
   ],

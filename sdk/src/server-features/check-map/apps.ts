@@ -8,6 +8,7 @@ export const APPS_CHECK_FEATURES = {
   // checks input schemas for every tool.
   "ui-listed-resources-valid": ["apps.ui-resource"],
   "ui-resources-readable": ["apps.html-content"],
+  "ui-resource-mime-type-valid": ["apps.html-content"],
   "ui-resource-contents-valid": ["apps.html-content"],
   "ui-resource-meta-valid": [
     "apps.csp",

@@ -406,12 +406,12 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", status }).violations,
+        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", status: "completed" })
+      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
         .violations[0],
     ).toContain("`result`");
   });
@@ -811,6 +811,33 @@ describe("MCPTasksConformanceTest", () => {
       "failed"
     );
     expect(result.passed).toBe(false);
+  });
+
+  it("grades the retried undeclared call even when tools/list replied first", async () => {
+    const task = { resultType: "task", taskId: "retried-task" };
+    const manager = extensionManager({
+      executeTool: async () => {
+        const log = (direction: string, message: unknown) =>
+          activeRpcLogger?.({ direction, message, serverId: "srv" });
+        log("send", { method: "tools/call", id: 1 });
+        log("receive", { id: 1, error: { code: -32000, message: "retry" } });
+        log("send", { method: "tools/list", id: 2 });
+        log("receive", { id: 2, result: { resultType: "complete", tools: [] } });
+        log("send", { method: "tools/call", id: 3 });
+        log("receive", { id: 3, result: task });
+        return {
+          content: [],
+          _meta: { "io.mcpjam/tasks/create-task-result": task },
+        };
+      },
+    });
+    const result = await runAgainst(manager, {
+      config: {
+        toolName: "long_job",
+        checkIds: ["tasks-undeclared-creation-refused"],
+      },
+    });
+    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe("failed");
   });
 
   it("fails when an undeclared tools/call smuggles a task through the manager's _meta stash", async () => {

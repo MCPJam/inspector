@@ -216,16 +216,18 @@ export function createSubscriptionFixtureHandler(
 }
 
 /**
- * The ways a hand-rolled listen stream differs from the conforming one. The
- * first three violate subscription MUSTs. A missing final result exercises
- * graceful-close advice. The two `ack-`
- * modes violate none: they acknowledge a filter other than the requested one.
+ * Variants of the hand-rolled listen stream. A missing final result exercises
+ * graceful-close advice. The `ack-` modes acknowledge a different filter.
  */
 export type MisbehavingSubscriptionMode =
   /** Emits a notification BEFORE the acknowledgement. */
   | "notification-before-ack"
   /** Emits a notification type the subscription never requested. */
   | "unrequested-type"
+  | "log-on-stream"
+  | "progress-on-stream"
+  | "cancel-listen"
+  | "cancel-other-request"
   /** Emits messages without the subscription-id tag. */
   | "untagged"
   /** Ends the stream without the completion result. */
@@ -334,6 +336,35 @@ export function createMisbehavingSubscriptionHandler(
       mode === "notification-before-ack"
         ? [notification, ack]
         : [ack, notification];
+
+    let extra: WireMessage | undefined;
+    switch (mode) {
+      case "log-on-stream":
+        extra = {
+          jsonrpc: "2.0",
+          method: "notifications/message",
+          params: { level: "info", data: "hello" },
+        };
+        break;
+      case "progress-on-stream":
+        extra = {
+          jsonrpc: "2.0",
+          method: "notifications/progress",
+          params: { progressToken: "listen", progress: 1 },
+        };
+        break;
+      case "cancel-listen":
+      case "cancel-other-request":
+        extra = {
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: {
+            requestId: mode === "cancel-listen" ? subscriptionId : "other",
+          },
+        };
+        break;
+    }
+    if (extra) frames.push(tagged(extra, subscriptionId, tag));
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
