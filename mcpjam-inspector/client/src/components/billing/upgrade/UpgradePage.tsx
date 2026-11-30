@@ -82,6 +82,7 @@ export function UpgradePage() {
       : null;
   });
   const [totals, setTotals] = useState<StripeTotals | null>(null);
+  const [paying, setPaying] = useState(false);
   // A card paid in place keeps its form up, busy, until the plan switches.
   const [paidHere, setPaidHere] = useState(false);
 
@@ -163,7 +164,7 @@ export function UpgradePage() {
           interval={interval}
           currency={currency}
           savingsPercent={getAnnualDiscountPercent(planCatalog, tier)}
-          disabled={ticket !== null}
+          disabled={ticket !== null || paying}
           onChange={changeInterval}
         />
       </section>
@@ -241,7 +242,7 @@ export function UpgradePage() {
       </UpgradeSuccess>
     );
   } else if (ticket && !paidHere) {
-    payment = <ProcessingPayment />;
+    payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
       <Notice
@@ -294,6 +295,7 @@ export function UpgradePage() {
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
+        onBusyChange={setPaying}
         onPaid={() => {
           setPaidHere(true);
           setTicket(readUpgradeReturnTicket());

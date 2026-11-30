@@ -54,6 +54,8 @@ export function NewSubscriptionCheckout(props: {
   onTotals: (totals: StripeTotals | null) => void;
   /** Stripe took the payment without leaving the page. */
   onPaid: () => void;
+  /** True while a payment is in flight, so the page can lock the interval. */
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { track } = props;
   const create = useAction(createCheckout);
@@ -62,7 +64,11 @@ export function NewSubscriptionCheckout(props: {
   const paymentRef = useRef<HTMLDivElement>(null);
   const [checkout, setCheckout] = useState<CheckoutActions | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmittingState] = useState(false);
+  const setSubmitting = (next: boolean) => {
+    setSubmittingState(next);
+    props.onBusyChange(next);
+  };
 
   const latest = useRef(props);
   latest.current = props;

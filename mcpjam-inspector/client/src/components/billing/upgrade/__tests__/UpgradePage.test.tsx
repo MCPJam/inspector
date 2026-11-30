@@ -175,6 +175,9 @@ describe("UpgradePage", () => {
     expect(screen.getByTestId("upgrade-processing")).toHaveTextContent(
       "Processing payment…",
     );
+    expect(
+      screen.getByRole("button", { name: "Back to MCPJam" }),
+    ).toBeInTheDocument();
     expect(mockTrack).not.toHaveBeenCalledWith(
       "upgrade_completed",
       expect.anything(),
