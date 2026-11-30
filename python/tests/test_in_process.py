@@ -14,7 +14,7 @@ import pytest
 import mcpjam
 import server_under_test
 from conftest import runner_config
-from mcpjam import sync_api
+from mcpjam import in_process, sync_api
 from mcpjam.in_process import (
     TOKEN_HEADER,
     InProcessServer,
@@ -211,6 +211,100 @@ def test_a_failed_lifespan_startup_raises_in_sync_code() -> None:
     with pytest.raises(InProcessServerError, match="lifespan startup failed"):
         with serve_in_process_sync(lifespan_app([], fail=True)):
             pass
+
+
+class LegacyFastMCP:
+    """The official 1.x SDK's FastMCP: ``streamable_http_app()`` takes no
+    arguments and serves ``settings.streamable_http_path``."""
+
+    class settings:  # noqa: N801 - mirrors the SDK's attribute
+        streamable_http_path = "/legacy"
+
+    def streamable_http_app(self) -> Any:
+        return server_under_test.mcp.http_app(path=self.settings.streamable_http_path)
+
+
+async def test_a_1x_sdk_server_serves_on_its_own_path() -> None:
+    async with serve_in_process(LegacyFastMCP()) as server:
+        assert server.url.endswith("/legacy")
+        manager = mcpjam.MCPClientManager()
+        try:
+            await manager.connect_to_server("legacy", server.config)
+            assert _text(await manager.execute_tool("legacy", "forecast", {"city": "Lima"})) == "sunny in Lima"
+        finally:
+            await manager.disconnect_all_servers()
+
+
+async def test_an_app_without_lifespan_support_still_serves() -> None:
+    async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            raise RuntimeError("this app doesn't speak lifespan")
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async with serve_in_process(app) as server, httpx.AsyncClient() as client:
+        assert (await client.get(server.url, headers={TOKEN_HEADER: server.token})).status_code == 204
+
+
+def stalling_app(stage: str) -> Any:
+    """A bare ASGI app whose lifespan ``stage`` (startup or shutdown) never completes."""
+
+    async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "lifespan":
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        while True:
+            message = await receive()
+            if message["type"] == f"lifespan.{stage}":
+                await asyncio.Event().wait()
+            await send({"type": f"{message['type']}.complete"})
+            if message["type"] == "lifespan.shutdown":
+                return
+
+    return app
+
+
+@pytest.fixture
+def quick_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(in_process, "_START_TIMEOUT", 0.5)
+    monkeypatch.setattr(in_process, "_THREAD_STOP", 1)
+
+
+@pytest.mark.usefixtures("quick_limits")
+async def test_a_stalled_startup_is_cancelled_and_raises() -> None:
+    started = time.monotonic()
+    with pytest.raises(InProcessServerError, match="didn't start"):
+        async with serve_in_process(stalling_app("startup")):
+            pass
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.usefixtures("quick_limits")
+def test_a_stalled_startup_is_cancelled_and_raises_in_sync_code() -> None:
+    started = time.monotonic()
+    with pytest.raises(InProcessServerError, match="didn't start"):
+        with serve_in_process_sync(stalling_app("startup")):
+            pass
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.usefixtures("quick_limits")
+async def test_a_stalled_shutdown_is_cancelled_and_raises() -> None:
+    started = time.monotonic()
+    with pytest.raises(InProcessServerError, match="didn't stop"):
+        async with serve_in_process(stalling_app("shutdown")):
+            pass
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.usefixtures("quick_limits")
+def test_a_stalled_shutdown_is_cancelled_and_raises_in_sync_code() -> None:
+    started = time.monotonic()
+    with pytest.raises(InProcessServerError, match="didn't stop"):
+        with serve_in_process_sync(stalling_app("shutdown")):
+            pass
+    assert time.monotonic() - started < 15
 
 
 def _initialize(server: InProcessServer) -> tuple[dict[str, Any], dict[str, str]]:
