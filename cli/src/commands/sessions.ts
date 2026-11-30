@@ -6,6 +6,7 @@ import {
   registerSessionsBrowserCommands,
   type BrowserOptions,
 } from "./sessions-browser.js";
+import { registerSessionsExportCommands } from "./sessions-export.js";
 /**
  * `mcpjam cloud sessions` — find a conversation, or list Playground chat
  * sessions.
@@ -235,6 +236,7 @@ export function registerSessionsCommands(program: Command): void {
   );
 
   registerSessionsBrowserCommands(sessions);
+  registerSessionsExportCommands(sessions);
 
   // ── Agent Playground ──────────────────────────────────────────────────────
 

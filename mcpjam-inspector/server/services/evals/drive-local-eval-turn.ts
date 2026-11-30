@@ -367,6 +367,15 @@ export async function driveLocalEvalTurn(
   const toolsForTurn = toolPolicyGate
     ? toolPolicyGate.wrap(mergedTools)
     : mergedTools;
+  // This driver always runs MCPJam's own engine, which reads only the prompt.
+  // A case whose host names a harness was prepared for that harness, so its
+  // prompt leaves the server instructions out: add them here.
+  const enginePrompt = [
+    prepared.enhancedSystemPrompt ?? "",
+    prepared.serverInstructionsInPrompt ? "" : prepared.serverInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const admittedModel = await params.beforeModelCall?.({
     tools: toolsForTurn,
     messages: acc.activePromptInputMessages,
@@ -417,10 +426,10 @@ export async function driveLocalEvalTurn(
     // (system prompt only: no transcript/matcher/persistence impact).
     systemPrompt: EVAL_WIDGET_MODEL_CONTEXT
       ? withWidgetContextSystemPrompt(
-          prepared.enhancedSystemPrompt ?? "",
+          enginePrompt,
           browser.browserInteractionSteps
         )
-      : prepared.enhancedSystemPrompt ?? "",
+      : enginePrompt,
     ...(prepared.resolvedTemperature == null
       ? {}
       : { temperature: prepared.resolvedTemperature }),

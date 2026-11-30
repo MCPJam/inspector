@@ -6,6 +6,7 @@ import {
   PLATFORM_FEATURES,
   PLATFORM_FEATURE_KEYS,
   disabledOperations,
+  featureAvailabilityFromReport,
   isOperationAvailable,
   operationFeature,
   type PlatformFeatureKey,
@@ -69,7 +70,7 @@ describe("OPERATION_FEATURES", () => {
 
 describe("operationFeature", () => {
   it("reads the table, and knows nothing it does not list", () => {
-    expect(operationFeature("start_conformance_run")).toBe("conformance");
+    expect(operationFeature("create_mock_server")).toBe("mock-servers");
     expect(operationFeature("get_me")).toBeNull();
     expect(operationFeature("not_an_operation")).toBeUndefined();
     expect(operationFeature("__proto__")).toBeUndefined();
@@ -96,105 +97,77 @@ describe("isOperationAvailable", () => {
   });
 
   it("fails closed on a gated feature that is missing or not true", () => {
-    expect(isOperationAvailable("start_conformance_run", {})).toBe(false);
+    const name = "create_mock_server";
+    expect(isOperationAvailable(name, {})).toBe(false);
+    expect(isOperationAvailable(name, { "mock-servers": false })).toBe(false);
     expect(
-      isOperationAvailable("start_conformance_run", { conformance: false })
-    ).toBe(false);
-    expect(
-      isOperationAvailable("start_conformance_run", {
-        conformance: "yes" as unknown as boolean,
+      isOperationAvailable(name, {
+        "mock-servers": "yes" as unknown as boolean,
       })
     ).toBe(false);
-    expect(
-      isOperationAvailable("start_conformance_run", { conformance: true })
-    ).toBe(true);
+    expect(isOperationAvailable(name, { "mock-servers": true })).toBe(true);
     // Inherited properties are not reported features.
     expect(
       isOperationAvailable(
-        "start_conformance_run",
-        Object.create({ conformance: true }) as Record<string, boolean>
+        name,
+        Object.create({ "mock-servers": true }) as Record<string, boolean>
       )
     ).toBe(false);
   });
 
-  it("makes a multi-feature operation available when any feature is", () => {
-    expect(isOperationAvailable("rotate_share_link", {})).toBe(false);
-    expect(isOperationAvailable("rotate_share_link", { sandboxes: true })).toBe(
-      true
-    );
-    expect(
-      isOperationAvailable("rotate_share_link", {
-        "unified-share-evals": true,
-      })
-    ).toBe(true);
-    expect(
-      isOperationAvailable("rotate_share_link", { conformance: true })
-    ).toBe(true);
+  it("hides a gated feature whole, its reads and cleanup included", () => {
+    // The backend leaves these open so an organization that lost the feature
+    // can clean up; they stay reachable through REST and the SDK.
+    for (const [name, feature] of [
+      ["list_trace_destinations", "trace-destinations"],
+      ["delete_trace_destination", "trace-destinations"],
+      ["pause_trace_destination", "trace-destinations"],
+      ["list_sandbox_images", "sandbox-images"],
+      ["delete_sandbox_image", "sandbox-images"],
+      ["archive_project_environment", "environments"],
+      ["list_directory_submissions", "directory-readiness"],
+      ["delete_directory_submission", "directory-readiness"],
+      ["cancel_reviewer_attempt", "directory-readiness"],
+      ["close_mock_run", "mock-servers"],
+    ] as const) {
+      expect(operationFeature(name), name).toBe(feature);
+    }
   });
 
-  it("never hides a way to stop what outlives a feature being turned off", () => {
-    // Each stops, takes down or cleans up something that can outlive an
-    // organization losing the feature, or reads what to act on. The backend
-    // leaves them open for exactly that case.
+  it("lists features without a rollout gate, and holds scheduled runs", () => {
+    // Swarms, studies, conformance and readiness runs have no rollout gate.
     for (const name of [
-      "set_eval_suite_schedule",
-      "list_trace_destinations",
-      "get_trace_destination",
-      "pause_trace_destination",
-      "delete_trace_destination",
-      "list_goal_runs",
-      "get_goal_run",
-      "cancel_goal_run",
-      "cancel_journey_run",
-      "list_studies",
-      "get_study",
-      "unpublish_study",
-      "unpublish_scenario",
-      "update_study",
-      "update_user_testing_scenario",
-      "remove_study_member",
-      "rotate_study_link",
-      "set_study_guest_execution",
-      "get_share_settings",
-      "set_share_mode",
+      "create_swarm",
+      "launch_goal_run",
+      "publish_study",
+      "rotate_share_link",
+      "start_conformance_run",
+      "start_claude_readiness_run",
+      "resume_readiness_run",
       "list_readiness_runs",
-      "get_readiness_run",
-      "cancel_readiness_run",
-      "cancel_swarm_run_insights",
-      "cancel_study_insights",
-      "get_study_signals",
-      "get_user_testing_signals",
-      "list_personas",
-      "delete_persona",
-      "list_goals",
-      "archive_goal",
-      "archive_journey",
-      "list_swarms",
-      "archive_swarm",
-      "list_sandbox_images",
-      "delete_sandbox_image",
-      "archive_project_environment",
     ]) {
       expect(isOperationAvailable(name, {}), name).toBe(true);
     }
-    // Their counterparts that start or widen something are still gated.
+    // No organization has scheduled runs yet, so the report never turns it on.
+    expect(operationFeature("set_eval_suite_schedule")).toBe("scheduled-evals");
+    expect(isOperationAvailable("set_eval_suite_schedule", {})).toBe(false);
+  });
+
+  it("hides export destinations with the feature, but never switching one off", () => {
     for (const name of [
-      "create_trace_destination",
-      "resume_trace_destination",
-      "launch_goal_run",
-      "publish_study",
-      "upsert_study_member",
-      "rotate_share_link",
-      "start_claude_readiness_run",
-      "request_swarm_run_insights",
-      "create_persona",
-      "create_goal",
-      "create_swarm",
-      "create_sandbox_image",
-      "restore_project_environment",
+      "create_export_destination",
+      "test_export_destination",
+      "list_export_destinations",
+      "get_export_destination",
+      "delete_export_destination",
     ]) {
       expect(isOperationAvailable(name, {}), name).toBe(false);
+      expect(
+        isOperationAvailable(name, { "export-destinations": true }),
+        name
+      ).toBe(true);
     }
+    expect(isOperationAvailable("update_export_destination", {})).toBe(true);
   });
 
   it("treats an operation it does not know as unavailable", () => {
@@ -225,70 +198,56 @@ describe("disabledOperations", () => {
     );
   });
 
-  it("gates only a submission's writes and runs on directory readiness", () => {
-    // The readiness starts keep `conformance`; reads and the delete stay open
-    // so an organization that lost the beta can still find and remove its own.
-    expect(
-      disabledOperations({ ...allOn, "directory-readiness": false }).sort()
-    ).toEqual(
-      [
-        "create_directory_submission",
-        "save_directory_submission_test_plan",
-        "set_directory_submission_evals",
-        "import_directory_submission_test_cases",
-        "start_directory_submission_run",
-        "update_directory_submission",
-        // A reviewer sign-in starts a run too.
-        "create_reviewer_attempt",
-        "create_reviewer_handoff",
-        "resume_reviewer_attempt",
-        "record_directory_submission_status",
-        "record_directory_submission_snapshot",
-        "import_directory_finding",
-      ].sort()
+  it("hides every submission and reviewer sign-in tool on directory readiness", () => {
+    const disabled = disabledOperations({
+      ...allOn,
+      "directory-readiness": false,
+    });
+    expect(disabled).toContain("create_directory_submission");
+    expect(disabled).toContain("list_directory_flows");
+    expect(disabled).toContain("get_reviewer_attempt");
+    expect(disabled.every((name) => /directory|reviewer/.test(name))).toBe(
+      true
     );
-    expect(operationFeature("start_claude_readiness_run")).toBe("conformance");
-    for (const name of [
-      "list_directory_flows",
-      "get_directory_flow",
-      "list_directory_submissions",
-      "get_directory_submission",
-      "get_directory_submission_results",
-      "get_directory_submission_test_plan",
-      "draft_directory_submission_test_plan",
-      "get_directory_submission_tool_tests",
-      "get_directory_submission_evals",
-      "export_directory_submission_test_cases",
-      "delete_directory_submission",
-      "list_reviewer_attempts",
-      "get_reviewer_attempt",
-      "cancel_reviewer_attempt",
-      "get_directory_submission_handoff",
-      "list_directory_submission_findings",
-      "get_directory_submission_finding",
-      "export_directory_submission",
-      "list_directory_submission_events",
-    ]) {
-      expect(isOperationAvailable(name, {}), name).toBe(true);
-    }
+    // A server's own readiness runs are released.
+    expect(operationFeature("start_claude_readiness_run")).toBeNull();
   });
 
-  it("keeps sandbox images apart from the computer itself", () => {
+  it("hides sandbox images and resetting the computer together", () => {
     expect(
       disabledOperations({ ...allOn, "sandbox-images": false }).sort()
     ).toEqual(
       [
         "build_sandbox_image",
         "create_sandbox_image",
+        "delete_sandbox_image",
+        "get_sandbox_image",
         "list_sandbox_image_builds",
+        "list_sandbox_images",
         "promote_sandbox_image",
+        "reset_computer",
         "update_sandbox_image",
         "use_sandbox_image",
         "validate_sandbox_image_blueprint",
       ].sort()
     );
-    expect(disabledOperations({ ...allOn, computers: false })).toEqual([
-      "reset_computer",
-    ]);
+    // Resetting the computer gates on the same key on the backend.
+    expect(operationFeature("reset_computer")).toBe("sandbox-images");
+  });
+});
+
+describe("featureAvailabilityFromReport", () => {
+  it("turns on the reported keys this SDK knows and drops the rest", () => {
+    expect(
+      featureAvailabilityFromReport({
+        enabled: ["skills", "not-a-feature-this-sdk-knows"],
+      })
+    ).toEqual({ skills: true });
+  });
+
+  it("reads an empty report as nothing on", () => {
+    const features = featureAvailabilityFromReport({ enabled: [] });
+    expect(features).toEqual({});
+    expect(isOperationAvailable("list_project_skills", features)).toBe(false);
   });
 });
