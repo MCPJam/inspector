@@ -103,4 +103,13 @@ describe("useOpenSessionDraft with a new suite", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("This project has reached its suite limit.");
     expect(mocks.navigateApp).not.toHaveBeenCalled();
   });
+
+  it("says the suite couldn't be created when none comes back", async () => {
+    mocks.createSuite.mockResolvedValue(null);
+
+    await expect(openInNewSuite()).resolves.toBe("failed");
+
+    expect(mocks.toastError).toHaveBeenCalledWith("Couldn't create the suite. Try again.");
+    expect(mocks.navigateApp).not.toHaveBeenCalled();
+  });
 });

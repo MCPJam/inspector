@@ -44,6 +44,8 @@ export type SessionDraftNewSuite = {
   hostAttachments?: HostAttachmentDraft[];
 };
 
+const CREATE_SUITE_FAILED = "Couldn't create the suite. Try again.";
+
 /** `no-suite`: none to open it in (or the list hasn't loaded); today's dialog can make one. */
 export type OpenSessionDraftOutcome = "opened" | "no-suite" | "failed";
 
@@ -73,11 +75,11 @@ export function useOpenSessionDraft(projectId: string | null) {
         ...(suite.serverAttachmentId ? { serverAttachmentId: suite.serverAttachmentId } : {}),
         ...(suite.hostAttachments?.length ? { hostAttachments: suite.hostAttachments } : {}),
       } as never)) as { _id?: string } | null;
-      if (!created?._id) throw new Error("createTestSuite returned no suite");
+      if (!created?._id) throw new Error(CREATE_SUITE_FAILED);
       return created._id;
     } catch (error) {
       console.warn("[save-as-test-case] could not create the suite", error);
-      toast.error(getBillingErrorMessage(error, "Couldn't create the suite. Try again."));
+      toast.error(getBillingErrorMessage(error, CREATE_SUITE_FAILED));
       return null;
     }
   };

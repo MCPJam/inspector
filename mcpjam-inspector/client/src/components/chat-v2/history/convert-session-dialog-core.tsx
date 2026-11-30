@@ -729,11 +729,9 @@ function ConvertSessionDialogCoreInner({
                     : {}),
                 },
               }),
-          // The proposal names the case from its first prompt unless the
-          // user typed a name here.
-          ...(caseTitleDirtyForSessionId.current === summary.sessionId
-            ? { title: caseTitle.trim() }
-            : {}),
+          // What the dialog showed: the session's own title, a typed name, or
+          // the first prompt cut as the proposal cuts it.
+          title: caseTitle.trim(),
           serverNames: sessionServerLabels,
         });
         if (outcome === "opened") onOpenChange(false);

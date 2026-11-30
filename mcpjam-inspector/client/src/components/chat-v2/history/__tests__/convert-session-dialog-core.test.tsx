@@ -810,6 +810,7 @@ describe("ConvertSessionDialogCore — Add to", () => {
       expect(mocks.sessionDraft.open).toHaveBeenCalledWith({
         projectId: "proj-1",
         session: { sessionId: "chat-session-id-1" },
+        title: "draw a dog",
         newSuite: {
           name: expect.stringContaining("Excalidraw"),
           serverAttachmentId: "attachment-1",
@@ -846,15 +847,30 @@ describe("ConvertSessionDialogCore — Add to", () => {
     expect(importAction).not.toHaveBeenCalled();
   });
 
-  it("lets the proposal name the case unless a name was typed", async () => {
+  // The name field holds the session's own title or the first prompt cut as
+  // the proposal cuts it, so the draft keeps what the dialog showed, and a
+  // renamed session keeps its name.
+  it("names the draft with the name the dialog showed", async () => {
     mocks.sessionDraft.enabled = true;
     mocks.sessionDraft.open.mockResolvedValue("failed");
-    renderWithSuites();
+    mocks.useQuery.mockReturnValue(SUITE_ENTRIES);
+    render(
+      <ConvertSessionDialogCore
+        open
+        summary={{ ...SUMMARY, title: "Echo flow" }}
+        detail={READY_DETAIL}
+        isAuthenticated
+        onOpenChange={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
     const submit = screen.getByRole("button", { name: "Review and save" });
 
     fireEvent.click(submit);
     await waitFor(() => expect(mocks.sessionDraft.open).toHaveBeenCalledTimes(1));
-    expect(mocks.sessionDraft.open.mock.calls[0][0]).not.toHaveProperty("title");
+    expect(mocks.sessionDraft.open.mock.calls[0][0]).toMatchObject({
+      title: "Echo flow",
+    });
 
     fireEvent.change(screen.getByLabelText("Test case name"), {
       target: { value: "Dog drawing" },

@@ -22,6 +22,7 @@ const recorded = vi.hoisted(() => ({
   receiptsWritten: vi.fn(),
   getState: vi.fn(),
   propose: vi.fn(),
+  createSuite: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -33,7 +34,7 @@ vi.mock("convex/react", () => ({
         ? recorded.suites
         : [{ suite: { _id: "suite-1", name: "Excalidraw suite", source: "chat" } }],
   useAction: () => saveAction,
-  useMutation: () => vi.fn(),
+  useMutation: () => recorded.createSuite,
 }));
 vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: () => recorded.on,
@@ -461,6 +462,48 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
       await screen.findByRole("heading", { name: "Save as test case" }),
     ).toBeInTheDocument();
     expect(recorded.propose).not.toHaveBeenCalled();
+  });
+
+  // The backend save keeps only the prompt and its checks, so with recorded
+  // cases on the dialog ends in the draft too, in the suite it creates.
+  it("opens the draft in the suite the dialog creates for a project with none", async () => {
+    recorded.suites = [];
+    projectHosts.value = [{ hostId: "host-first" }];
+    recorded.createSuite.mockReset().mockResolvedValue({ _id: "suite-new" });
+    await renderAction();
+    await screen.findByRole("heading", { name: "Save as test case" });
+    // Proposed checks stand in for the switch, and the backend save's
+    // description no longer applies.
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(
+      screen.getByText(/Opens this prompt as a draft test case/),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "New suite" }));
+    await user.click(screen.getByRole("button", { name: "Review and save" }));
+
+    await waitFor(() =>
+      expect(mockNavigateApp).toHaveBeenCalledWith(
+        "/evaluate/test-edit/suite-new/draft:session",
+      ),
+    );
+    expect(recorded.createSuite).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      name: expect.stringContaining("excalidraw"),
+      environment: { servers: ["excalidraw"] },
+      serverAttachmentId: "attachment-1",
+      hostAttachments: [
+        { namedHostId: "host-first", enabledOptionalServerIds: [] },
+      ],
+    });
+    expect(recorded.propose).toHaveBeenLastCalledWith({
+      sessionId: "cs_doc",
+      promptIndex: 2,
+      title: "draw a dog",
+    });
+    expect(saveAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("keeps today's dialog with the flag off", async () => {
