@@ -24,7 +24,7 @@ describe("MCPAppsConformanceTest", () => {
       expect(result.checks).toHaveLength(MCP_APPS_CHECK_IDS.length);
       expect(result.checks.every((check) => check.status === "passed")).toBe(true);
       expect(result.categorySummary.tools.passed).toBe(3);
-      expect(result.categorySummary.resources.passed).toBe(4);
+      expect(result.categorySummary.resources.passed).toBe(5);
       expect(result.discovery.uiToolCount).toBe(1);
       expect(result.discovery.listedUiResourceCount).toBe(1);
       expect(result.discovery.checkedUiResourceCount).toBe(1);
@@ -56,6 +56,7 @@ describe("MCPAppsConformanceTest", () => {
         "ui-tool-input-schema-valid": "passed",
         "ui-listed-resources-valid": "skipped",
         "ui-resources-readable": "failed",
+        "ui-resource-mime-type-valid": "skipped",
         "ui-resource-contents-valid": "skipped",
         "ui-resource-meta-valid": "skipped",
       });
