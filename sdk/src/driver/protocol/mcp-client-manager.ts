@@ -156,7 +156,7 @@ export const requestOptions = z
 
 /**
  * Request-option fields not carried: signals can't cross a process boundary,
- * and the progress, stream and resumption hooks aren't documented.
+ * and the progress, stream, resumption and list-error hooks aren't documented.
  */
 type RequestOmitted =
   | "signal"
@@ -165,7 +165,8 @@ type RequestOmitted =
   | "onRequestStreamEnd"
   | "relatedRequestId"
   | "resumptionToken"
-  | "onresumptiontoken";
+  | "onresumptiontoken"
+  | "onMethodUnavailable";
 
 type _RequestKeys = Expect<
   KeysCovered<
