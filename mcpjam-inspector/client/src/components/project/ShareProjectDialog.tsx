@@ -1,4 +1,6 @@
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { useSettingsDraft } from "../settings/SettingsDraftProvider";
 import {
   MemberSearch,
@@ -75,7 +77,6 @@ import {
 import { resolveProjectIcon } from "@/components/project/ProjectEmojiPicker";
 import type { Project, ProjectVisibility } from "@/state/app-types";
 import type { User } from "@workos-inc/authkit-react";
-import { useAppNavigate } from "@/lib/app-navigation";
 
 interface ShareProjectDialogProps {
   embedded?: boolean;
@@ -171,7 +172,6 @@ export function ShareProjectDialog({
   availableProjects,
   activeProjectId,
 }: ShareProjectDialogProps) {
-  const appNavigate = useAppNavigate();
   const [memberSearch, setMemberSearch] = useState("");
   const [memberRoleFilter, setMemberRoleFilter] = useState("all");
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
@@ -687,8 +687,14 @@ export function ShareProjectDialog({
                     className="mt-1"
                     onClick={() => {
                       if (selectedProject.organizationId) {
-                        appNavigate(
-                          `/organizations/${selectedProject.organizationId}/billing`,
+                        openUpgradePage(
+                          buildUpgradeHref({
+                            tier: "team",
+                            interval: "annual",
+                            source: "member_invite",
+                            organizationId: selectedProject.organizationId,
+                            returnTo: window.location.pathname,
+                          }),
                         );
                         onClose();
                       }

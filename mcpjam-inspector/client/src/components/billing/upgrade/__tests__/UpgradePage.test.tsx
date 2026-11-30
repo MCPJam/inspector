@@ -157,12 +157,26 @@ describe("UpgradePage", () => {
 
   it("keeps a paid organization on the page to confirm its change", () => {
     billing.billingStatus = freeStatus({
+      plan: "pro",
+      billingInterval: "monthly",
+      source: "subscription",
+    });
+    renderPage("?plan=pro&interval=annual");
+
+    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
+  });
+
+  it("sends a downgrade to Billing instead of charging for it", () => {
+    billing.billingStatus = freeStatus({
       plan: "team",
       source: "subscription",
     });
     renderPage("?plan=pro");
 
-    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
+    expect(
+      screen.getByText("Change this plan from Billing"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("paid-plan-change")).toBeNull();
   });
 
   it("waits for the webhook after Stripe returns, then confirms the plan", () => {

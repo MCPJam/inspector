@@ -47,6 +47,8 @@ export function PaidPlanChange(props: {
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
   onPaid: () => void;
+  /** True while a payment is in flight, so the page can lock the interval. */
+  onBusyChange: (busy: boolean) => void;
 }) {
   const preview = useAction(previewPlanChange);
   const confirm = useAction(confirmPlanChange);
@@ -55,7 +57,11 @@ export function PaidPlanChange(props: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [newCard, setNewCard] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (next: boolean) => {
+    setBusyState(next);
+    props.onBusyChange(next);
+  };
   const card = useRef<PlanChangeCardForm | null>(null);
   const started = useRef(false);
   // Switching interval remounts this component; a quote that lands after
@@ -98,6 +104,10 @@ export function PaidPlanChange(props: {
     [load],
   );
 
+  // Keyed on what the card form needs, not the quote: a re-quote after
+  // amount_changed must not remount Stripe's fields and wipe the card.
+  const publishableKey = state?.publishableKey;
+  const currency = state?.currency;
   const mountCard = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) {
@@ -105,10 +115,10 @@ export function PaidPlanChange(props: {
         card.current = null;
         return;
       }
-      if (!state) return;
+      if (!publishableKey || !currency) return;
       mountPlanChangeCard({
-        publishableKey: state.publishableKey,
-        currency: state.currency,
+        publishableKey,
+        currency,
         target: node,
         appearance: buildStripeAppearance(),
       }).then(
@@ -120,7 +130,7 @@ export function PaidPlanChange(props: {
           setError(caught instanceof Error ? caught.message : PAY_ERROR),
       );
     },
-    [state],
+    [currency, publishableKey],
   );
 
   const fail = (message: string, reason: string) => {
@@ -181,7 +191,9 @@ export function PaidPlanChange(props: {
     }
   };
 
-  const amount = state ? formatMinorAmount(state.amountDueCents, state.currency) : "";
+  const amount = state
+    ? formatMinorAmount(state.amountDueCents, state.currency)
+    : "";
   return (
     <section
       ref={startPreview}

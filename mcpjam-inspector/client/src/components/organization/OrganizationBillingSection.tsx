@@ -1,5 +1,8 @@
 import { buildOrganizationPath } from "@/lib/app-navigation";
-import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import {
+  buildUpgradeHref,
+  isInstantUpgrade,
+} from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import {
   isV2PlanCatalog,
@@ -1037,6 +1040,29 @@ export function OrganizationBillingSection({
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) => {
+    // Upgrades are bought on /upgrade; only renewal-time changes confirm here.
+    if (
+      billingStatus?.source !== "subscription" ||
+      isInstantUpgrade(
+        {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        },
+        plan,
+        targetBillingInterval,
+      )
+    ) {
+      openUpgradePage(
+        buildUpgradeHref({
+          tier: plan,
+          interval: targetBillingInterval,
+          source: "plans_page",
+          organizationId,
+          returnTo: buildOrganizationPath(organizationId, "billing"),
+        }),
+      );
+      return;
+    }
     setPendingPlanChange({ plan, interval: targetBillingInterval });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",

@@ -30,6 +30,7 @@ import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
 import {
   buildUpgradeSearch,
   carryUpgradeContext,
+  isInstantUpgrade,
   readReturnTo,
   readUpgradeParams,
 } from "./upgrade-params";
@@ -85,9 +86,22 @@ export function UpgradePage() {
   const [totals, setTotals] = useState<StripeTotals | null>(null);
 
   const entry = planCatalog?.plans[tier];
-  const available = (["annual", "monthly"] as const).filter((candidate) =>
-    canCheckoutPlanEntry(entry, tier, candidate),
+  const paidFrom =
+    billingStatus?.source === "subscription"
+      ? {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        }
+      : null;
+  // A paying org is only offered what it can buy now, plus what it has.
+  const available = (["annual", "monthly"] as const).filter(
+    (candidate) =>
+      canCheckoutPlanEntry(entry, tier, candidate) &&
+      (!paidFrom ||
+        isInstantUpgrade(paidFrom, tier, candidate) ||
+        (paidFrom.plan === tier && paidFrom.interval === candidate)),
   );
+  const [paying, setPaying] = useState(false);
   const interval: BillingInterval = available.includes(params.interval)
     ? params.interval
     : (available[0] ?? params.interval);
@@ -186,7 +200,7 @@ export function UpgradePage() {
           interval={interval}
           currency={currency}
           savingsPercent={getAnnualDiscountPercent(planCatalog, tier)}
-          disabled={ticket !== null}
+          disabled={ticket !== null || paying}
           onChange={changeInterval}
         />
       </section>
@@ -283,7 +297,19 @@ export function UpgradePage() {
     payment = (
       <Notice
         title={`You're already on ${entry.displayName}`}
-        body="Pick the other billing option to switch, or go back to MCPJam."
+        body={
+          available.length > 1
+            ? "Switch to annual billing above, or go back to MCPJam."
+            : "There's nothing to change here. Go back to MCPJam to keep working."
+        }
+        action={backToApp}
+      />
+    );
+  } else if (paidFrom && !isInstantUpgrade(paidFrom, tier, interval)) {
+    payment = (
+      <Notice
+        title="Change this plan from Billing"
+        body="Moving to a lower plan or to monthly billing starts at your next renewal. Schedule it from Billing."
         action={backToApp}
       />
     );
@@ -297,6 +323,7 @@ export function UpgradePage() {
         track={track}
         onTotals={setTotals}
         onPaid={markPaid}
+        onBusyChange={setPaying}
       />
     );
   } else if (entry.billingModel === "per_seat") {

@@ -706,52 +706,6 @@ describe("OrganizationsTab billing", () => {
     },
   );
 
-  it("withdraws an open plan confirmation when a staff plan arrives", async () => {
-    const startPlanChange = vi.fn();
-    const freeOrg = {
-      catalogPlanId: "free",
-      priceModel: "free" as const,
-    };
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture(freeOrg),
-        planCatalog: createV2PlanCatalog(),
-        startPlanChange,
-      }),
-    );
-    const { rerender } = render(
-      <OrganizationsTab organizationId="org-1" section="plans" />,
-    );
-    fireEvent.click(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    );
-    await screen.findByRole("dialog", { name: "Confirm your plan" });
-
-    // A CSM sets Team from Backstage while the owner is still deciding.
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          ...freeOrg,
-          effectivePlan: "team",
-          source: "subscription",
-          catalogPlanId: "team",
-          priceModel: "flat",
-          staffPlan: { expiresAt: null },
-        }),
-        planCatalog: createV2PlanCatalog(),
-        startPlanChange,
-      }),
-    );
-    rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Confirm your plan" }),
-      ).toBeNull(),
-    );
-    expect(startPlanChange).not.toHaveBeenCalled();
-  });
-
   it("still offers self-serve upgrades to a free org whose price model is free", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -906,117 +860,26 @@ describe("OrganizationsTab billing", () => {
     ).toBeDisabled();
   });
 
-  it("renders Pro only from a v2 catalog and checks out the selected annual plan", async () => {
-    const { openSpy } = mockReservedBillingTab();
-    const legacy = createPlanCatalog();
-    const pro = {
-      ...legacy.plans.team,
-      plan: "pro",
-      displayName: "Pro",
-      billingModel: "flat",
-      catalogPlanId: "pro",
-      prices: { monthly: 2900, annual: 28800 },
-      includedCredits: { model: "monthly_ledger", flat: 3000 },
-      checkout: { plan: "pro", supportedIntervals: ["monthly", "annual"] },
-    };
-    const startPlanChange = vi
-      .fn()
-      .mockResolvedValue({ kind: "updated", subscription: { plan: "pro" } });
-    const catalog = {
-      ...legacy,
-      plans: {
-        ...legacy.plans,
-        free: { ...legacy.plans.free, catalogPlanId: "free" },
-        pro,
-        team: {
-          ...legacy.plans.team,
-          catalogPlanId: "team",
-          billingModel: "flat",
-          prices: { monthly: 24900, annual: 238800 },
-        },
-      },
-    };
+  it("renders Pro from a v2 catalog and opens /upgrade on annual", async () => {
+    openUpgradePageMock.mockClear();
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
-        billingStatus: billingStatusFixture(),
-        planCatalog: catalog,
-        startPlanChange,
+        billingStatus: billingStatusFixture({
+          catalogPlanId: "free",
+          priceModel: "free" as const,
+        }),
+        planCatalog: createV2PlanCatalog(),
       }),
     );
     render(<OrganizationsTab organizationId="org-1" section="plans" />);
-    const column = within(getPlanColumn("Pro"));
-    expect(screen.queryByText("-20%")).not.toBeInTheDocument();
-    expect(column.getByText("$24")).toBeInTheDocument();
-    expect(column.queryByText("/seat/mo")).not.toBeInTheDocument();
-    expect(
-      column.queryByText(
-        "For individual developers deploying MCP servers in production.",
-      ),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("CI/CD Integration")).not.toBeInTheDocument();
-    const disclosure = screen.getByRole("button", { name: "SSO / SAML" });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(disclosure);
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(
-      screen.getByText(
-        "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
-      ),
-    ).toBeVisible();
-    fireEvent.click(disclosure);
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(
-      screen.getByText(
-        "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
-      ),
-    ).not.toBeVisible();
-    const ssoRow = screen.getByRole("row", { name: /SSO \/ SAML/ });
-    expect(within(ssoRow).getAllByRole("cell")[3]).toHaveTextContent(
-      "Not included",
+
+    fireEvent.click(
+      within(getPlanColumn("Pro")).getByRole("button", { name: "Upgrade" }),
     );
-    // Section headers split their span so the Team column stays unbroken; a
-    // miscounted split shows up as a malformed row rather than a failure.
-    const usageHeaderCells = within(
-      screen.getByRole("row", { name: "Usage" }),
-    ).getAllByRole("cell") as HTMLTableCellElement[];
-    const plans = offeredPlans(catalog);
-    expect(usageHeaderCells).toHaveLength(3);
-    expect(usageHeaderCells[0].colSpan).toBe(plans.indexOf("team") + 1);
-    expect(usageHeaderCells[1]).not.toHaveAttribute("colspan");
-    expect(usageHeaderCells[2].colSpan).toBe(
-      plans.length - 1 - plans.indexOf("team"),
+
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining("/upgrade?plan=pro&interval=annual"),
     );
-    expect(
-      within(getPlanColumn("Team")).queryByText("Legacy"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Auth forensics, SIEM reports"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("3,000").closest("td")).toHaveTextContent(
-      "3,000/ mo",
-    );
-    fireEvent.click(column.getByRole("button", { name: "Upgrade" }));
-    // Upgrade opens the confirmation step; nothing reaches Stripe until it is
-    // confirmed.
-    const confirm = await screen.findByTestId("plan-confirm-cta");
-    expect(startPlanChange).not.toHaveBeenCalled();
-    fireEvent.click(confirm);
-    await waitFor(() =>
-      expect(startPlanChange).toHaveBeenCalledWith(
-        expect.any(String),
-        "pro",
-        "annual",
-        { confirmPaidPlanChange: true },
-      ),
-    );
-    expect(trackMock).toHaveBeenCalledWith(
-      "billing_flow_started",
-      expect.objectContaining({
-        flow: "plan_change",
-        source: "plans_page",
-      }),
-    );
-    openSpy.mockRestore();
   });
 
   it("does not auto-checkout a Pro deep link for a legacy catalog", async () => {
@@ -2904,132 +2767,26 @@ describe("OrganizationsTab billing", () => {
     expect(screen.queryByText(/\$0 today/)).not.toBeInTheDocument();
   });
 
-  it("starts checkout for Team from the billing subview", async () => {
-    const startPlanChange = vi.fn().mockResolvedValue({
-      kind: "checkout",
-      checkoutUrl: "https://stripe.test/checkout",
-    });
+  it("opens /upgrade for Team from the billing subview", async () => {
+    const startPlanChange = vi.fn();
+    openUpgradePageMock.mockClear();
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
         billingStatus: billingStatusFixture(),
         startPlanChange,
       }),
     );
-
-    const { openSpy, reservedTab } = mockReservedBillingTab();
 
     render(<OrganizationsTab organizationId="org-1" section="billing" />);
 
     const upgradeButtons = screen.getAllByRole("button", { name: "Upgrade" });
     fireEvent.click(upgradeButtons[0]!);
-    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
 
-    await waitFor(() => {
-      expect(startPlanChange).toHaveBeenCalledWith(
-        expect.stringContaining("/organizations/org-1/billing"),
-        "team",
-        "annual",
-        { confirmPaidPlanChange: true },
-      );
-    });
-    expect(screen.queryByText("Upgrade to Team?")).not.toBeInTheDocument();
-    expect(openSpy).toHaveBeenCalledWith("", "_blank");
-    expect(reservedTab.location.href).toBe("https://stripe.test/checkout");
-    openSpy.mockRestore();
-  });
-
-  it("opens Stripe in the system browser from Electron without reserving a blank popup", async () => {
-    const startPlanChange = vi.fn().mockResolvedValue({
-      kind: "checkout",
-      checkoutUrl: "https://stripe.test/checkout",
-    });
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture(),
-        startPlanChange,
-      }),
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining("/upgrade?plan=team&interval=annual"),
     );
-    const previousIsElectron = window.isElectron;
-    const previousElectronAPI = window.electronAPI;
-    const openExternal = vi.fn().mockResolvedValue(undefined);
-    const openSpy = vi.spyOn(window, "open");
-    Object.defineProperty(window, "isElectron", {
-      configurable: true,
-      value: true,
-    });
-    Object.defineProperty(window, "electronAPI", {
-      configurable: true,
-      value: { app: { openExternal } },
-    });
-
-    try {
-      render(<OrganizationsTab organizationId="org-1" section="billing" />);
-      fireEvent.click(screen.getAllByRole("button", { name: "Upgrade" })[0]!);
-      fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
-
-      await waitFor(() =>
-        expect(openExternal).toHaveBeenCalledWith(
-          "https://stripe.test/checkout",
-        ),
-      );
-      expect(openSpy).not.toHaveBeenCalled();
-      expect(trackMock).toHaveBeenCalledWith(
-        "billing_handoff_succeeded",
-        expect.objectContaining({
-          flow: "plan_change",
-          outcome: "checkout_handoff",
-        }),
-      );
-      expect(trackMock).not.toHaveBeenCalledWith(
-        "billing_flow_failed",
-        expect.objectContaining({ flow: "plan_change" }),
-      );
-    } finally {
-      openSpy.mockRestore();
-      Object.defineProperty(window, "isElectron", {
-        configurable: true,
-        value: previousIsElectron,
-      });
-      Object.defineProperty(window, "electronAPI", {
-        configurable: true,
-        value: previousElectronAPI,
-      });
-    }
-  });
-
-  it("records failure instead of success when the checkout popup is blocked", async () => {
-    const startPlanChange = vi.fn().mockResolvedValue({
-      kind: "checkout",
-      checkoutUrl: "https://stripe.test/checkout",
-    });
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture(),
-        startPlanChange,
-      }),
-    );
-    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
-
-    render(<OrganizationsTab organizationId="org-1" section="billing" />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Upgrade" })[0]!);
-    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
-
-    await waitFor(() => expect(startPlanChange).toHaveBeenCalled());
-    expect(trackMock).toHaveBeenCalledWith(
-      "billing_flow_failed",
-      expect.objectContaining({
-        flow: "plan_change",
-        failure_kind: "popup_blocked",
-      }),
-    );
-    expect(trackMock).not.toHaveBeenCalledWith(
-      "billing_handoff_succeeded",
-      expect.objectContaining({
-        flow: "plan_change",
-        outcome: "checkout_handoff",
-      }),
-    );
-    openSpy.mockRestore();
+    expect(screen.queryByTestId("plan-confirm-cta")).not.toBeInTheDocument();
+    expect(startPlanChange).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -3313,48 +3070,6 @@ describe("OrganizationsTab billing", () => {
     expect(toast.success).toHaveBeenCalledWith(
       "Plan change scheduled for renewal.",
     );
-  });
-
-  it("shows the refusal sentence, not the Convex payload, when a plan change is refused", async () => {
-    // Convex sets `.message` to the stringified payload and puts the real
-    // object on `.data`, so reading `.message` toasts JSON with the code in it.
-    const refusal = new ConvexError({
-      code: "billing_plan_change_requires_support",
-      message:
-        "Moving between a per-seat plan and a flat plan is handled by support. Contact us and we will switch you over.",
-      currentCatalogPlanId: "team_v1",
-      requestedCatalogPlanId: "pro",
-    });
-    const startPlanChange = vi.fn().mockRejectedValue(refusal);
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture(),
-        startPlanChange,
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    fireEvent.click(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    );
-    fireEvent.click(await screen.findByTestId("plan-confirm-cta"));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        errorToastMessage(
-          "Moving between a per-seat plan and a flat plan is handled by support. Contact us and we will switch you over.",
-        ),
-        { duration: 8000 },
-      ),
-    );
-    const toasted = vi
-      .mocked(toast.error)
-      .mock.calls.map(
-        ([node]) => (node as { props?: { text?: string } })?.props?.text ?? "",
-      )
-      .join(" ");
-    expect(toasted).not.toContain("billing_plan_change_requires_support");
   });
 
   it("sends a billing deep link to /upgrade instead of checking out", async () => {

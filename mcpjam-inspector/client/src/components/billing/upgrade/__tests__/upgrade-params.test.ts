@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildUpgradeHref,
   buildUpgradeSearch,
+  isInstantUpgrade,
   readReturnTo,
   readUpgradeParams,
 } from "../upgrade-params";
@@ -71,5 +72,32 @@ describe("buildUpgradeHref", () => {
       readReturnTo(new URLSearchParams("return=https://evil.example")),
     ).toBeNull();
     expect(readReturnTo(new URLSearchParams("return=/evals"))).toBe("/evals");
+  });
+});
+
+describe("isInstantUpgrade", () => {
+  it("allows a higher tier or monthly to annual", () => {
+    const proMonthly = { plan: "pro", interval: "monthly" as const };
+    expect(isInstantUpgrade(proMonthly, "team", "monthly")).toBe(true);
+    expect(isInstantUpgrade(proMonthly, "pro", "annual")).toBe(true);
+    expect(
+      isInstantUpgrade({ plan: "free", interval: null }, "pro", "monthly"),
+    ).toBe(true);
+  });
+
+  it("leaves downgrades and annual to monthly for renewal", () => {
+    const proAnnual = { plan: "pro", interval: "annual" as const };
+    expect(isInstantUpgrade(proAnnual, "team", "monthly")).toBe(false);
+    expect(isInstantUpgrade(proAnnual, "pro", "monthly")).toBe(false);
+    expect(
+      isInstantUpgrade({ plan: "team", interval: "monthly" }, "pro", "annual"),
+    ).toBe(false);
+    expect(
+      isInstantUpgrade(
+        { plan: "enterprise", interval: "annual" },
+        "team",
+        "annual",
+      ),
+    ).toBe(false);
   });
 });

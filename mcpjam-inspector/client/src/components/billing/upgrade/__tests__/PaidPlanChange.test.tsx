@@ -55,6 +55,7 @@ function renderChange() {
       track={track}
       onTotals={() => {}}
       onPaid={onPaid}
+      onBusyChange={vi.fn()}
     />,
   );
   return { onPaid, track };
@@ -165,6 +166,7 @@ describe("PaidPlanChange", () => {
         track={vi.fn()}
         onTotals={onTotals}
         onPaid={vi.fn()}
+        onBusyChange={vi.fn()}
       />,
     );
     view.unmount();
@@ -182,6 +184,7 @@ describe("PaidPlanChange", () => {
           track={vi.fn()}
           onTotals={() => {}}
           onPaid={vi.fn()}
+          onBusyChange={vi.fn()}
         />
       </StrictMode>,
     );

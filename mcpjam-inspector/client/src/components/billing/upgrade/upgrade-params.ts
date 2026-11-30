@@ -37,6 +37,25 @@ export function buildUpgradeSearch(
   return `?${search.toString()}`;
 }
 
+const TIER_RANK: Record<string, number> = { free: 0, pro: 1, team: 2 };
+
+/**
+ * A change a paying org can buy now on /upgrade: a higher tier, or monthly
+ * to annual. Anything else is scheduled for renewal from Billing.
+ */
+export function isInstantUpgrade(
+  from: { plan: string; interval: BillingInterval | null },
+  tier: UpgradeTier,
+  interval: BillingInterval,
+): boolean {
+  if (from.interval === "annual" && interval === "monthly") return false;
+  const rank = TIER_RANK[from.plan] ?? Number.POSITIVE_INFINITY;
+  if (TIER_RANK[tier] > rank) return true;
+  return (
+    from.plan === tier && from.interval === "monthly" && interval === "annual"
+  );
+}
+
 /** Where "Go back" lands after paying: an in-app path, never another origin. */
 export function readReturnTo(search: URLSearchParams): string | null {
   const value = search.get("return");
