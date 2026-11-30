@@ -16,7 +16,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createFetch(issParameterSupported: boolean, metadataIssuer = authServerUrl) {
+function createFetch(issParameterSupported: boolean, metadataIssuer = authServerUrl, methods = ["S256"]) {
   const tokenRequests: string[] = [];
   const fetchFn = jest.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -42,7 +42,7 @@ function createFetch(issParameterSupported: boolean, metadataIssuer = authServer
         token_endpoint: `${authServerUrl}/token`,
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
-        code_challenge_methods_supported: ["S256"],
+        code_challenge_methods_supported: methods,
         client_id_metadata_document_supported: true,
         ...(issParameterSupported
           ? { authorization_response_iss_parameter_supported: true }
@@ -84,21 +84,24 @@ function createFetch(issParameterSupported: boolean, metadataIssuer = authServer
 }
 
 async function run(options: {
-  protocolVersion: "2025-11-25" | "2026-07-28";
+  protocolVersion: "2025-06-18" | "2025-11-25" | "2026-07-28";
+  negotiatedVersion?: "2025-06-18" | "2025-11-25" | "2026-07-28";
+  methods?: string[];
   issParameterSupported: boolean;
   negotiateAfterLogin?: boolean;
   metadataIssuer?: string;
   iss?: string;
 }) {
-  const { fetchFn, tokenRequests } = createFetch(options.issParameterSupported, options.metadataIssuer);
+  const { fetchFn, tokenRequests } = createFetch(options.issParameterSupported, options.metadataIssuer, options.methods);
   const resolveAuthenticatedVersion = jest.fn(
-    async () => "2026-07-28" as const
+    async () => options.negotiatedVersion ?? ("2026-07-28" as const)
   );
   const result = await new OAuthConformanceTest(
     {
       serverUrl,
       protocolVersion: options.protocolVersion,
-      registrationStrategy: "cimd",
+      registrationStrategy: options.protocolVersion === "2025-06-18" ? "preregistered" : "cimd",
+      client: { preregistered: { clientId: "registered-client" } },
       auth: { mode: "headless" },
       fetchFn,
       readinessIds: [],
@@ -241,4 +244,38 @@ describe("Auto OAuth callback issuer while the MCP version is unknown", () => {
       expect(result.summary).toContain("2026-07-28");
     }
   );
+});
+
+describe("OAuth grading after authenticated negotiation", () => {
+  it.each([
+    { methods: [], status: "failed" },
+    { methods: ["plain"], status: "failed" },
+    { methods: ["S256"], status: "passed" },
+  ])("grades recorded PKCE methods $methods on upgrade", async ({ methods, status }) => {
+    const { result, tokenRequests } = await run({
+      protocolVersion: "2025-06-18",
+      negotiatedVersion: "2025-11-25",
+      negotiateAfterLogin: true,
+      issParameterSupported: false,
+      methods,
+    });
+    expect(tokenRequests).toHaveLength(1);
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.outcome).toBe(status);
+    expect(result.steps.find((step) => step.step === "received_authorization_server_metadata")?.status)
+      .toBe(status);
+  });
+
+  it("reports the grading version when CIMD cannot switch to June 2025", async () => {
+    const { result } = await run({
+      protocolVersion: "2025-11-25",
+      negotiatedVersion: "2025-06-18",
+      negotiateAfterLogin: true,
+      issParameterSupported: false,
+    });
+    expect(result.protocolVersion).toBe("2025-11-25");
+    expect(result.outcome).toBe("incomplete");
+    expect(result.summary).toContain("negotiated 2025-06-18");
+    expect(result.credentials?.accessToken).toBe("access-token");
+  });
 });

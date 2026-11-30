@@ -41,6 +41,7 @@ import {
   runInvalidRedirectCheck,
 } from "./checks/oauth-negative.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -977,26 +978,14 @@ export class OAuthConformanceTest {
             } else if (negotiated !== wireVersion) {
               machine = machineForVersion(negotiated);
               wireVersion = negotiated;
-              if (negotiated === "2026-07-28") {
-                // The legacy discovery step did not grade the RFC 8414 issuer binding.
-                const metadata = steps.find(
-                  (step) => step.step === "received_authorization_server_metadata",
-                );
-                if (
-                  metadata &&
-                  state.authorizationServerMetadata?.issuer !== state.authorizationServerUrl
-                ) {
-                  metadata.status = "failed";
-                  metadata.error = {
-                    message: "The recorded metadata issuer did not match the authorization server URL used for discovery.",
-                  };
-                }
-              }
+              gradeRecordedMetadata(steps, state, wireVersion);
             }
           } catch {
             this.config.signal?.throwIfAborted();
-            const warning = `Could not negotiate the authenticated MCP version. Continuing verification with ${wireVersion}.`;
-            versionVerificationGap = "Auto could not verify the login against the server's MCP version.";
+            const warning = negotiatedVersion
+              ? `Could not apply the OAuth rules for ${negotiatedVersion}. Continuing verification with ${wireVersion}.`
+              : `Could not negotiate the authenticated MCP version. Continuing verification with ${wireVersion}.`;
+            versionVerificationGap = negotiatedVersion ? warning : "Auto could not verify the login against the server's MCP version.";
             const grant = steps.find((step) => step.step === "received_access_token");
             if (grant) grant.warnings = [...(grant.warnings ?? []), warning];
             this.config.onProgress(warning);
@@ -1274,7 +1263,7 @@ export class OAuthConformanceTest {
         verificationStep.error = { message: versionVerificationGap };
       }
     }
-    const gradingConfig = { ...this.config, protocolVersion: negotiatedVersion ?? wireVersion };
+    const gradingConfig = { ...this.config, protocolVersion: wireVersion };
     const derived = deriveOAuthRunOutcome({
       steps,
       flowComplete: state.currentStep === "complete",
