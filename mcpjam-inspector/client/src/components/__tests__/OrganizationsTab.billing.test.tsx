@@ -3372,7 +3372,7 @@ describe("OrganizationsTab billing", () => {
 
     await waitFor(() => {
       expect(openUpgradePageMock).toHaveBeenCalledWith(
-        "/upgrade?plan=team&interval=annual&source=pricing_page&org=org-1",
+        "/upgrade?plan=team&interval=annual&source=pricing_page&org=org-1&return=%2Forganizations%2Forg-1%2Fbilling",
       );
     });
     expect(onCheckoutIntentConsumed).toHaveBeenCalled();

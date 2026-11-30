@@ -1,3 +1,4 @@
+import { buildOrganizationPath } from "@/lib/app-navigation";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import {
@@ -996,6 +997,7 @@ export function OrganizationBillingSection({
         interval: checkoutIntent.interval,
         source: "pricing_page",
         organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
       }),
     );
   }, [
