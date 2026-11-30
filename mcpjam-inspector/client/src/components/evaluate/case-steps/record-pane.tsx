@@ -23,8 +23,7 @@ export function RecordPane({ recording, ...chat }: RecordPaneProps) {
         </span>
         <h3 className="mt-4 text-base font-semibold">Record a run</h3>
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-          Play the user in a live Playground bound to this case. When you stop, your prompt, clicks and answers become
-          steps, with checks proposed from the run.
+          Record a run to turn your prompt, clicks and answers into steps. Checks are proposed from the run.
         </p>
         <Button type="button" className="mt-5 gap-2" onClick={recording.start}>
           <Circle className="size-3 fill-current" aria-hidden />
