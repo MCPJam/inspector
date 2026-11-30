@@ -1310,9 +1310,8 @@ export function TestTemplateEditor({
     launchReview?.disabledReason ?? evalRunsDisabledReasonProp;
 
   /**
-   * Suite-level hostConfig (v2). The same query SuiteExecutionConfigEditor
-   * uses — single source of truth for model / system / temperature /
-   * hostContext / capabilities / style at the suite level.
+   * Suite-level hostConfig (v2) is the source of truth for model / system /
+   * temperature / hostContext / capabilities / style at the suite level.
    */
   const suiteHostConfigDto = useQuery(
     "hostConfigsV2:getSuiteConfig" as any,
@@ -1323,7 +1322,7 @@ export function TestTemplateEditor({
    * Editable shape derived from the suite DTO. When the suite has no v2 row
    * yet, seed from the legacy `suite.defaultConfig.{modelId,systemPrompt,
    * temperature}` mirror so the header isn't blank on suites that pre-date
-   * the v2 schema. Mirrors `SuiteExecutionConfigEditor` line 97-107.
+   * the v2 schema.
    */
   const hostConfigBaseline = useMemo<HostConfigInputV2 | null>(() => {
     if (suiteHostConfigDto === undefined) return null; // still loading
