@@ -313,6 +313,9 @@ const PLAIN_TOOLS = [
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  // Session exports: status, counts and download links, as JSON.
+  "request_session_export",
+  "get_session_export",
   "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
@@ -338,6 +341,12 @@ const PLAIN_TOOLS = [
   "list_goal_run_sessions",
   "launch_goal_run",
   "cancel_goal_run",
+  "get_swarm_run",
+  "list_swarm_run_sessions",
+  "plan_swarm_run",
+  "launch_swarm_run",
+  "stop_swarm_run",
+  "resume_swarm_run",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -592,6 +601,8 @@ describe("platform tool registration", () => {
       "send_chat_message",
       "get_chat_session",
       "get_chat_session_trace",
+      "request_session_export",
+      "get_session_export",
       "compile_recorded_app_case",
       "summarize_recorded_app_actions",
       "get_capabilities",
@@ -615,6 +626,12 @@ describe("platform tool registration", () => {
       "list_goal_run_sessions",
       "launch_goal_run",
       "cancel_goal_run",
+      "get_swarm_run",
+      "list_swarm_run_sessions",
+      "plan_swarm_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -736,6 +753,7 @@ describe("platform tool registration", () => {
       "record_directory_submission_snapshot",
       "import_directory_finding",
       "import_directory_submission_test_cases",
+      "request_session_export",
       "send_feedback",
     ]);
     // Writes whose identical repeat answers success on the state the first
@@ -776,6 +794,9 @@ describe("platform tool registration", () => {
       "run_eval_suite",
       "run_eval_case",
       "launch_goal_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "send_chat_message",
       "update_project",
       "update_project_server",
@@ -1693,5 +1714,49 @@ describe("list_models on this surface", () => {
   it("leaves a payload without items alone", () => {
     const payload = { error: "x" };
     expect(compactModelCatalogForModel(payload)).toBe(payload);
+  });
+});
+
+describe("swarm run launch tools", () => {
+  function registered(name: string): CapturedRegistration {
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext());
+    const registration = registrations.find((entry) => entry.name === name);
+    if (!registration) throw new Error(`${name} is not registered`);
+    return registration;
+  }
+
+  type Schema = { safeParse(value: unknown): { success: boolean } };
+
+  it("lists launch_swarm_run with its idempotency key required", () => {
+    const input = registered("launch_swarm_run").config.inputSchema as Schema;
+    const request = { project: "p1", swarmRun: "sr_1" };
+    // A model retries a call it believes failed: without a key the retry
+    // would start a second swarm run.
+    expect(input.safeParse(request).success).toBe(false);
+    expect(input.safeParse({ ...request, idempotencyKey: "k1" }).success).toBe(
+      true
+    );
+    // The SDK operation itself still takes a launch without one.
+    expect(
+      ALL_OPERATIONS.find(
+        (operation) => operation.name === "launch_swarm_run"
+      )?.inputSchema.safeParse(request).success
+    ).toBe(true);
+  });
+
+  it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
+    expect(registered("plan_swarm_run").config.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: false,
+    });
+    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+      expect(registered(name).config.description, name).toContain(
+        "COSTS MONEY"
+      );
+    }
+    expect(registered("stop_swarm_run").config.description).not.toContain(
+      "COSTS MONEY"
+    );
   });
 });

@@ -43,6 +43,11 @@ const BODYLESS_WRITES = new Set([
   "post /projects/{projectId}/eval-runs/{runId}/cancel",
   // Same shape on the swarm side, for the same reason.
   "post /projects/{projectId}/goal-runs/{runId}/cancel",
+  // A whole swarm run: the path names it, and a resume takes its goals'
+  // values from the launch record rather than from a body that could change
+  // them.
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume",
   // And the same on readiness. There is nothing to say about a cancellation
   // beyond which run — the executing node learns about it on its next
   // heartbeat, and a body could only be a place to pass options a cancellation
@@ -157,6 +162,16 @@ const KNOWN_UNDOCUMENTED = new Set([
   "post /organizations/{organizationId}/trace-destinations/{destinationId}/resume",
   "post /organizations/{organizationId}/trace-destinations/{destinationId}/backfills",
   "get /organizations/{organizationId}/trace-destinations/{destinationId}/backfills",
+  // Export destinations: an organization's own bucket for session exports,
+  // behind the per-organization `export-destinations` flag, so undocumented
+  // on the trace destinations' terms. Document the six routes, and the
+  // destination fields of a session export, when the flag comes off.
+  "get /organizations/{organizationId}/export-destinations",
+  "post /organizations/{organizationId}/export-destinations",
+  "get /organizations/{organizationId}/export-destinations/{destinationId}",
+  "patch /organizations/{organizationId}/export-destinations/{destinationId}",
+  "delete /organizations/{organizationId}/export-destinations/{destinationId}",
+  "post /organizations/{organizationId}/export-destinations/{destinationId}/test",
   // The DEPRECATED `/scenarios` and `/user-testing/scenarios` aliases of the
   // `/studies` surface. Same handlers as their documented twins, with the
   // pre-rename response spelling (`scenarioId`, and the metadata-only detail

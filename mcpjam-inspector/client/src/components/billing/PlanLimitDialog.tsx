@@ -17,6 +17,7 @@ import { toast } from "@/lib/toast";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { PlanLimitDialogView } from "@/components/billing/PlanLimitDialogView";
+import { formatResetClock, formatResetDistance } from "@/lib/reset-time";
 
 /** Same destination as the pricing page's Enterprise CTA. */
 const ENTERPRISE_CONTACT_URL = "https://www.mcpjam.com/contact";
@@ -29,30 +30,6 @@ const UPGRADE_RETURN_SETTLEMENT_GRACE_MS = 30_000;
 
 function formatCount(value: number): string {
   return new Intl.NumberFormat().format(value);
-}
-
-function formatResetClock(resetsAt: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(resetsAt));
-}
-
-/** "about 9 hours". The absolute timestamp alone makes the user do arithmetic
- * at exactly the wrong moment. */
-function formatResetDistance(resetsAt: number): string | null {
-  const diffMs = resetsAt - Date.now();
-  if (diffMs <= 0) return null;
-  const hours = Math.round(diffMs / (60 * 60 * 1000));
-  if (hours < 1) {
-    const minutes = Math.max(1, Math.round(diffMs / 60_000));
-    return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
-  }
-  if (hours < 36) {
-    return `about ${hours} hour${hours === 1 ? "" : "s"}`;
-  }
-  const days = Math.round(hours / 24);
-  return `about ${days} day${days === 1 ? "" : "s"}`;
 }
 
 /** What the confirmation adds once a return settles, by the wall it began at. */
