@@ -12,7 +12,8 @@ import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-a
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
-  requireToolApproval: boolean;
+  /** Whether a call to this tool asks for approval before it runs. */
+  asks(serverId: string, toolName: string): boolean;
   ask(request: {
     serverId: string;
     toolName: string;
@@ -56,7 +57,12 @@ export function withModelToolApprovals<T>(options: {
   const started = Date.now();
   const driver: ApprovalDriver = {
     serverIds: new Set(options.selectedServerIds),
-    requireToolApproval: options.requireToolApproval,
+    // A rule is an approval the recording asked for, so its tool asks on any
+    // client, as it did when it was recorded.
+    asks: (serverId, toolName) =>
+      options.requireToolApproval ||
+      parsed.data.some((rule) =>
+        rule.tool === toolName && (rule.server === undefined || rule.server === options.serverName(serverId))),
     async ask({ serverId, toolName, invocationId, input, signal, promptIndex }) {
       signal?.throwIfAborted();
       if (!invocationId || requests.has(invocationId) || requests.size >= 120) return false;
@@ -129,7 +135,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
     // Keep the dynamic and built-in gates with their existing runtime owners.
     if (!serverId || !toolName || !driver.serverIds.has(serverId) || !execute ||
         typeof tool.needsApproval === "function" ||
-        (!driver.requireToolApproval && tool.needsApproval !== true)) return [name, tool];
+        (!driver.asks(serverId, toolName) && tool.needsApproval !== true)) return [name, tool];
     const deniedCalls = new Set<string>();
     const project = tool.toModelOutput;
     return [name, {

@@ -132,4 +132,21 @@ describe("approval rules by tool", () => {
       expect(bindEvalModelToolApprovals(f.tools, 0)).toBe(f.tools);
     });
   });
+  it("asks for a tool a rule names even when the client doesn't ask, and leaves other tools alone", async () => {
+    const f = fixture();
+    const run = (rules: unknown) => withModelToolApprovals({
+      rules, selectedServerIds: ["srv-1"], serverName: () => "parts", requireToolApproval: false, browser: f,
+      decisions: f.decisions,
+    }, async () => bindEvalModelToolApprovals(f.tools, 0).save.execute!({ item: "bolt" }, { toolCallId: "call-0", messages: [] }));
+
+    // The recording approved `save`, so the run asks and the rule approves it.
+    expect(await run([{ tool: "save", server: "parts", action: "approve" }])).toBe("saved");
+    expect(f.performClientAction).toHaveBeenCalledOnce();
+    expect(f.decisions.decisions).toEqual([expect.objectContaining({ kind: "approval", tool: "save", outcome: "approved" })]);
+    // A rule for another tool, or the same tool on another server, doesn't make `save` ask.
+    f.performClientAction.mockClear();
+    expect(await run([{ tool: "load", action: "approve" }])).toBe("saved");
+    expect(await run([{ tool: "save", server: "other", action: "approve" }])).toBe("saved");
+    expect(f.performClientAction).not.toHaveBeenCalled();
+  });
 });
