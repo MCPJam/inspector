@@ -15,6 +15,16 @@ import type { RunLaunchFailures } from "@/lib/swarm-api";
 
 const swarm = { sourceType: "swarm" as const, messageCount: 0 };
 const IDENTITY_400 = "Persona turn failed: 400 invalid identity";
+const CODE_ONLY_FAILURES = [
+  {
+    code: "spend_budget_reached",
+    guidance: "Ask an owner or admin to raise it.",
+  },
+  {
+    code: "native_harness_trial_exhausted",
+    guidance: "Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+  },
+];
 
 describe("threadNeverRan", () => {
   it("reads a list row's resolved flag first", () => {
@@ -62,6 +72,16 @@ describe("threadNeverRan", () => {
 });
 
 describe("SwarmSessionNotRun", () => {
+  it.each(CODE_ONLY_FAILURES)(
+    "shows recovery for $code alone",
+    ({ code, guidance }) => {
+      render(<SwarmSessionNotRun status="failed" errorCode={code} />);
+      expect(screen.getByTestId("swarm-session-not-run-reason")).toHaveTextContent(
+        guidance,
+      );
+    },
+  );
+
   it("says the session never ran and shows the recorded reason", () => {
     render(
       <SwarmSessionNotRun
@@ -128,6 +148,14 @@ describe("describeLaunchFailures", () => {
     sessionsNotRun,
     sessionsTotal: sessionsNotRun,
     reasons,
+  });
+
+  it.each(CODE_ONLY_FAILURES)("summarizes $code alone", ({ code, guidance }) => {
+    expect(
+      describeLaunchFailures([
+        run("a", 1, [{ errorCode: code, errorMessage: null, count: 1 }]),
+      ]),
+    ).toContain(guidance);
   });
 
   it("is null when no session was refused", () => {

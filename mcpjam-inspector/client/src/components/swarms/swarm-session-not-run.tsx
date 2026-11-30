@@ -67,16 +67,28 @@ const STATUS_REASON: Partial<Record<AttemptStatus, string>> = {
 };
 
 /**
- * True when the attempt row says something a reader can use. A bare unknown
- * code with no message humanizes to "failed for an unknown reason", which is
- * worse than the status sentence.
+ * Use the recorded message or a code with its own diagnosis. A bare unknown
+ * code adds nothing to the attempt's status.
  */
-export function hasRecordedReason(
+function describeRecordedReason(
   errorCode: string | null | undefined,
   errorMessage: string | null | undefined,
-): boolean {
-  if (errorMessage?.trim()) return true;
-  return humanizeSwarmAttemptError(null, errorCode).code !== undefined;
+  modelId?: string,
+) {
+  if (!errorCode && !errorMessage?.trim()) return undefined;
+  const error = describeSwarmAttemptFailure(
+    errorMessage,
+    errorCode,
+    providerLabelForModelId(modelId),
+  );
+  if (
+    errorMessage?.trim() ||
+    error.slug !== "swarm/attempt_failed" ||
+    humanizeSwarmAttemptError(null, errorCode).code !== undefined
+  ) {
+    return error;
+  }
+  return undefined;
 }
 
 /**
@@ -95,6 +107,7 @@ export function SwarmSessionNotRun({
   errorMessage?: string | null;
   modelId?: string;
 }) {
+  const error = describeRecordedReason(errorCode, errorMessage, modelId);
   return (
     <div
       role="status"
@@ -110,18 +123,12 @@ export function SwarmSessionNotRun({
           server was tested.
         </p>
       </div>
-      {hasRecordedReason(errorCode, errorMessage) ? (
+      {error ? (
         <div
           className="w-full text-left"
           data-testid="swarm-session-not-run-reason"
         >
-          <ErrorCard
-            error={describeSwarmAttemptFailure(
-              errorMessage,
-              errorCode,
-              providerLabelForModelId(modelId),
-            )}
-          />
+          <ErrorCard error={error} />
         </div>
       ) : (
         <p
@@ -153,12 +160,12 @@ export function describeLaunchFailures(
   for (const run of failures) {
     notRun += run.sessionsNotRun;
     for (const reason of run.reasons) {
-      if (!hasRecordedReason(reason.errorCode, reason.errorMessage)) continue;
-      const sentence = describeSwarmAttemptFailure(
-        reason.errorMessage,
+      const error = describeRecordedReason(
         reason.errorCode,
-        providerLabelForModelId(undefined),
-      ).oneLine;
+        reason.errorMessage,
+      );
+      if (!error) continue;
+      const sentence = error.oneLine;
       merged.set(sentence, (merged.get(sentence) ?? 0) + reason.count);
     }
   }
