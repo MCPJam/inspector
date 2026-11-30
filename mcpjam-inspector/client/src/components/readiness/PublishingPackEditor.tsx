@@ -445,7 +445,7 @@ export function PublishingPackEditor({
                   onBusy={updateBusy}
                 />
                 {currentRun && (
-                  <PublishingPackRun projectId={projectId} runId={currentRun} />
+                  <PublishingPackRun runId={currentRun} />
                 )}
                 <Button variant="outline" onClick={() => void act(regenerate)}>
                   Refresh evidence

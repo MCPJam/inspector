@@ -433,7 +433,7 @@ export function ReviewerSection({
           </ol>
           {evidence.reader}
           <RecordingPlayer
-            key={path.runId}
+            key={`player-${path.runId ?? "pending"}`}
             recording={evidence.recording}
             player={evidence.player}
             onToggle={evidence.toggle}

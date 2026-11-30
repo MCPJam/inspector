@@ -6,7 +6,7 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 const receipt = makeFunctionReference<
   "query",
   { runId: string },
-  { projectId: string; status: PlatformReadinessRunReceipt["status"] } | null
+  { id: string; status: PlatformReadinessRunReceipt["status"] } | null
 >("claudeReadinessRuns:getReadinessRun");
 const labels = {
   pending: "Queued",
@@ -16,12 +16,12 @@ const labels = {
   failed: "Failed",
 };
 
-function RunStatus({ projectId, runId }: { projectId: string; runId: string }) {
+function RunStatus({ runId }: { runId: string }) {
   const run = useQuery(receipt, { runId });
   const label =
     run === undefined
       ? "Loading"
-      : run?.projectId === projectId
+      : run?.id === runId
         ? labels[run.status]
         : "Unavailable";
   return (
@@ -30,7 +30,7 @@ function RunStatus({ projectId, runId }: { projectId: string; runId: string }) {
     </p>
   );
 }
-export function PublishingPackRun(props: { projectId: string; runId: string }) {
+export function PublishingPackRun(props: { runId: string }) {
   return (
     <ErrorBoundary
       name="publishing-run"
