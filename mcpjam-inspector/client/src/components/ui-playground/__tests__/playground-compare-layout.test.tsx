@@ -43,3 +43,21 @@ it("links tabs, statuses and panels for model aliases containing spaces", async 
     width.mockRestore();
   }
 });
+
+it.each([354, 600])(
+  "keeps status words screen-reader-only at %i px of available width",
+  (availableWidth) => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(availableWidth);
+    try {
+      render(<Compare />);
+      const tab = screen.getByRole("tab", { name: "My Model" });
+      expect(tab).toHaveAccessibleDescription("Running");
+      expect(screen.getByText("Running")).toHaveClass("sr-only", { exact: true });
+      expect(tab).toHaveAttribute("title", "My Model");
+    } finally {
+      width.mockRestore();
+    }
+  },
+);

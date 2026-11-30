@@ -146,10 +146,10 @@ export function PlaygroundCompareLayout({
               <TabsTrigger
                 key={lane.id}
                 value={value}
-                title={`${lane.label}: ${label}`}
+                title={lane.label}
                 aria-label={lane.label}
                 aria-describedby={descriptionId}
-                className="@container min-w-0 justify-start gap-1 px-1 text-xs"
+                className="min-w-0 justify-start gap-1 px-1 text-xs"
               >
                 <span className="relative inline-flex size-5 shrink-0 items-center">
                   {lane.logoSrc && (
@@ -170,10 +170,7 @@ export function PlaygroundCompareLayout({
                   />
                 </span>
                 <span className="min-w-0 truncate">{lane.label}</span>
-                <span
-                  id={descriptionId}
-                  className="sr-only @min-[10rem]:not-sr-only @min-[10rem]:ml-auto"
-                >
+                <span id={descriptionId} className="sr-only">
                   {label}
                 </span>
               </TabsTrigger>
