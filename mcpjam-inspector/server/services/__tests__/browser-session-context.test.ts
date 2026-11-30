@@ -1146,6 +1146,8 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     const recorded = ctx.browserInteractionSteps.slice(-2);
     expect(recorded.map((step) => step.screenshotBase64)).toEqual([undefined, undefined]);
     expect(JSON.stringify(ctx.browserInteractionSteps)).not.toContain(secret);
+    // A later agent step scrubs what its model reads with the same values.
+    expect(ctx.scrubSecrets(`Confirm ${secret}`)).toBe("Confirm {{secret:PIN}}");
     expect(await ctx.collectVideo()).toBeNull();
     expect(harness.collectVideo).toHaveBeenCalledOnce();
   });

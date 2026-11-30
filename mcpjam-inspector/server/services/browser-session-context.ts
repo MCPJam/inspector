@@ -420,6 +420,8 @@ export interface BrowserSessionContext {
    * video (`browser-session-secrets.ts`).
    */
   protectSecrets(secrets: readonly SecretRegistryEntry[]): void;
+  /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
+  scrubSecrets(text: string): string;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
   runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
@@ -1335,6 +1337,7 @@ export async function createBrowserSessionContext(
     protectSecrets(values) {
       secrets.protect(values);
     },
+    scrubSecrets: (text) => secrets.scrub(text),
     runAppToolCallsIn(context) {
       appCallContext = context;
     },
