@@ -49,7 +49,7 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
       expectedToolCalls: [{ toolName: "book_venue" }], // now checked
       test: async (executor) => {
         const r = await executor.run("Book Friday.");
-        return r.hasToolCall("book_venue");
+        return r.text.length > 0; // the callback checks the reply; expectedToolCalls checks the booking
       },
     });
     ```
@@ -70,7 +70,7 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
       ```
 
       Every option is in the [`EvalTest` reference](/sdk/reference/eval-test#matchoptions). Set `matchOptions` on an `EvalSuite` to apply it to every test, and on a test to override it.
-    - **The expectation was only documentation:** remove `expectedToolCalls`. The `test` function is then the whole verdict, as in SDK 2.
+    - **The expectation was only documentation:** remove `expectedToolCalls`. The `test` function and any `predicates` you configured still decide whether the iteration passes.
 
     <Check>
       Every test passes or fails for a reason you expect.

@@ -86,8 +86,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
         for (const part of item.output.value) {
           const img = readModelOutputImage(part);
           if (img) {
-            console.log(img.mediaType); // for example, "image/png"
-            // img.data is the base64 string
+            console.log(img.mediaType, img.data.length); // for example, "image/png" and a length above 0
           }
         }
       }
@@ -113,7 +112,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     Run your tests as you did on SDK 8.
 
     <Check>
-      The suite passes and fails the same cases as on SDK 8.
+      The suite completes. If a case changed verdict compared with SDK 8, check whether it depends on a tool image, and confirm the image reached the model.
     </Check>
   </Step>
 </Steps>
