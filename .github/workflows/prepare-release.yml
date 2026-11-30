@@ -121,6 +121,7 @@ jobs:
           DEPLOY_BACKEND_PROD: ${{ inputs.deploy_backend_prod }}
           DEPLOY_WEBAPP: ${{ inputs.deploy_webapp }}
           SKIP_VERIFY: ${{ inputs.skip_verify }}
+          PYTHON_IGNORE_DEFERRED: ${{ inputs.python_ignore_deferred }}
           REQUESTED_BY: ${{ inputs.requested_by || github.actor }}
         run: |
           set -euo pipefail

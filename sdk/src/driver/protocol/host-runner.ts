@@ -98,11 +98,29 @@ type _RunnerPasses = Expect<
 
 /**
  * A `stopWhen` condition, sent as a descriptor because the AI SDK's are
- * functions. `hasToolCall` is the documented one.
+ * functions: `hasToolCall` (with `toolName`) or `stepCountIs` (with
+ * `stepCount`), the two the host-runner reference documents. One object
+ * rather than a union, so every client generator gets one plain model.
  */
 export const stopCondition = z
-  .object({ kind: z.literal("hasToolCall"), toolName: z.string() })
+  .object({
+    kind: z.enum(["hasToolCall", "stepCountIs"]),
+    /** For `hasToolCall`: stop after the step that calls this tool. */
+    toolName: z.string().optional(),
+    /** For `stepCountIs`: stop after this many steps. */
+    stepCount: z.number().int().positive().optional(),
+  })
   .strict()
+  .superRefine((condition, context) => {
+    const field = condition.kind === "hasToolCall" ? "toolName" : "stepCount";
+    if (condition[field] === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: [field],
+        message: `${condition.kind} needs ${field}.`,
+      });
+    }
+  })
   .meta({ id: "StopCondition" });
 
 export const promptOptions = z

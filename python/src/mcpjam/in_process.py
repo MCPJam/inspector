@@ -28,6 +28,12 @@ from ._runtime.errors import MCPJamError
 
 TOKEN_HEADER = "X-MCPJam-Test-Token"
 _TOKEN_KEY = TOKEN_HEADER.lower().encode()
+#: Seconds uvicorn waits for open connections before closing them. A
+#: connected driver holds an SSE stream open, so without a limit leaving the
+#: block would wait for the client forever.
+_GRACEFUL_SHUTDOWN = 3
+#: Seconds the sync variant waits for its server thread to stop.
+_THREAD_STOP = 15
 
 ASGIApp = Any
 
@@ -103,7 +109,13 @@ def _prepare(app: Any, path: str) -> tuple[_Server, socket.socket, InProcessServ
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     guard.host = f"127.0.0.1:{port}".encode()
-    config = uvicorn.Config(guard, lifespan="on", log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        guard,
+        lifespan="on",
+        log_level="warning",
+        access_log=False,
+        timeout_graceful_shutdown=_GRACEFUL_SHUTDOWN,
+    )
     server = _Server(config)
     info = InProcessServer(url=f"http://127.0.0.1:{port}{path}", token=token, loop=None)
     return server, sock, info, guard
@@ -141,12 +153,16 @@ async def serve_in_process(app: Any, *, path: str = "/mcp") -> AsyncGenerator[In
     info.loop = loop
 
     def check_loop() -> None:
+        # Every mcpjam call is checked while the server is open, not only
+        # calls naming its URL: EvalSuite.run, HostRunner.run and the like
+        # reach it through whatever manager they were given.
         current = asyncio.get_running_loop() if _in_loop() else None
         if current is not loop and not loop.is_running():
             raise InProcessServerError(
                 f"The in-process server at {info.url} runs on an event loop that isn't running now, "
-                "so it can't answer. It was probably started in a fixture with a wider loop_scope than "
-                "this test: start it in the test, or give the test the same loop_scope "
+                "so it can't answer, and while it's open every mcpjam call is refused, since a run can "
+                "reach it through any manager. It was probably started in a fixture with a wider "
+                "loop_scope than this test: start it in the test, or give the test the same loop_scope "
                 '(pytest.mark.asyncio(loop_scope="session")).'
             )
 
@@ -199,7 +215,10 @@ def serve_in_process_sync(app: Any, *, path: str = "/mcp") -> Generator[InProces
         yield info
     finally:
         server.should_exit = True
-        thread.join(15)
+        thread.join(_THREAD_STOP)
+        if thread.is_alive():
+            # Closing a running loop raises; leave it to its daemon thread.
+            raise InProcessServerError(f"The in-process server at {info.url} didn't stop within {_THREAD_STOP} s.")
         loop.close()
 
 

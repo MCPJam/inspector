@@ -6,7 +6,6 @@ Constructors are synchronous; the engine object is created on first use.
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -32,6 +31,7 @@ from ._generated.protocol import (
     TokenUsage,
     ToolCall,
 )
+from ._runtime.callbacks import is_async
 from ._runtime.driver import Driver
 from ._runtime.remote import Remote, coerce
 from .auth import prepare_server_config
@@ -216,6 +216,11 @@ def has_tool_call(tool_name: str) -> StopCondition:
     return StopCondition.model_validate({"kind": "hasToolCall", "toolName": tool_name})
 
 
+def step_count_is(step_count: int) -> StopCondition:
+    """A ``stop_when`` condition: stop after ``step_count`` steps."""
+    return StopCondition.model_validate({"kind": "stepCountIs", "stepCount": step_count})
+
+
 class _RunsPrompts(HostExecutorMethods):
     async def run(self, message: str, options: PromptOptions | Mapping[str, Any] | None = None) -> PromptResult:
         result = await super().run(message, options)
@@ -257,6 +262,8 @@ Execute = Callable[[HostExecutor, EvalExecutionContext], Awaitable[None] | None]
 class EvalTest(EvalTestMethods):
     """One eval case. ``config["execute"]`` drives it. Mirrors ``EvalTest``."""
 
+    _untimed = frozenset({"run"})
+
     def __init__(
         self,
         config: EvalTestConfig | Mapping[str, Any],
@@ -290,16 +297,20 @@ class EvalTest(EvalTestMethods):
     def _adapt(self, execute: Execute) -> Callable[[dict[str, Any]], Any]:
         """Turns the driver's handles into Python objects for ``execute``."""
 
+        driver = self._driver  # not self: the driver keeps this callback, and must not keep the test
+
         def objects(arg: dict[str, Any]) -> tuple[HostExecutor, EvalExecutionContext]:
             return (
-                HostExecutor(driver=self._driver, handle=arg["executor"]["$handle"]),
-                EvalExecutionContext(driver=self._driver, handle=arg["context"]["$handle"]),
+                HostExecutor(driver=driver, handle=arg["executor"]["$handle"]),
+                EvalExecutionContext(driver=driver, handle=arg["context"]["$handle"]),
             )
 
-        if inspect.iscoroutinefunction(execute):
+        if is_async(execute):
 
             async def run_async(arg: dict[str, Any]) -> None:
-                await execute(*objects(arg))
+                outcome = execute(*objects(arg))
+                if outcome is not None:
+                    await outcome
 
             return run_async
 
@@ -319,6 +330,8 @@ class EvalSuite(EvalSuiteMethods):
     suite at import time. The driver learns of added cases before the suite's
     next driver call.
     """
+
+    _untimed = frozenset({"run"})
 
     def __init__(
         self, config: EvalSuiteConfig | Mapping[str, Any] | None = None, *, driver: Driver | None = None

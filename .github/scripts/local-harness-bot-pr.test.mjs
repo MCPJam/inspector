@@ -120,6 +120,9 @@ test("a different pin force-updates the branch but never inherits the old PR's a
   const disarm = calls.findIndex((call) => call.startsWith("pr merge 41 --disable-auto"));
   const close = calls.findIndex((call) => call.startsWith("pr close 41"));
   assert.ok(disarm >= 0 && close > disarm, calls.join("\n"));
+  // Any bot branch uses this script, so the comment names no particular pipeline.
+  assert.match(calls[close], /Superseded by a newer run of this bot/);
+  assert.doesNotMatch(calls[close], /pack pipeline/);
   assert.equal(calls.filter((call) => call.startsWith("pr create")).length, 2);
   assert.ok(!calls.some((call) => call.startsWith("pr edit 41")));
   assert.equal(calls.filter((call) => call.startsWith("pr merge") && call.includes("--auto") && !call.includes("--disable-auto")).length, 2);

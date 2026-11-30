@@ -65,7 +65,7 @@ if [ -n "$existing" ]; then
     # Closed BEFORE the push, so no moment exists where the new pin sits under
     # the old approval with auto-merge armed.
     gh pr merge "$existing" --disable-auto >/dev/null 2>&1 || true
-    gh pr close "$existing" --comment "Superseded by a newer pin from the pack pipeline. An approval covers the bytes it reviewed, so the new pin opens as a new PR."
+    gh pr close "$existing" --comment "Superseded by a newer run of this bot. An approval covers the bytes it reviewed, so the new change opens as a new PR."
     existing=""
   fi
 fi

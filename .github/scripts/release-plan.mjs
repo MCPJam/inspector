@@ -124,8 +124,10 @@ export function pythonDeferredHold({ version, latestFinal, deferred, ignoreDefer
     hold: true,
     summary:
       `### Python ${version} held\n\n${deferred.length} deferred parity items hold a Python minor or major release, ` +
-      `and GA, until Python covers them. npm is unaffected. For a security fix, start the release with ` +
-      `python_ignore_deferred.\n\n${items}\n`,
+      `and GA, until Python covers them. npm is unaffected. For a security fix, start the release from ` +
+      `Actions > Prepare release with python_ignore_deferred: it rides in the version commit's ` +
+      `Release-Python-Ignore-Deferred trailer, so release-trigger's retry keeps it. Soundcheck's Start and ` +
+      `Retry don't set it; retry from Actions > Release with python_ignore_deferred instead.\n\n${items}\n`,
   };
 }
 
