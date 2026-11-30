@@ -97,9 +97,11 @@ describe("freezeEvalCase", () => {
     expect(frozen.steps.map((step) => step.kind === "toolCall" && step.approval)).toEqual(["deny", "deny"]);
   });
 
-  it("decides nothing when the run's client doesn't ask, as a live run wouldn't", () => {
+  it("asks only for a tool a rule names when the run's client doesn't ask, as a live run does", () => {
     const frozen = freeze([booking()], { toolApprovals: [{ tool: "book_flight", action: "deny" }] }, {});
-    expect(frozen.steps.every((step) => step.kind === "toolCall" && step.approval === undefined)).toBe(true);
+    expect(frozen.steps.map((step) => step.kind === "toolCall" && step.approval)).toEqual([undefined, "deny"]);
+    const elsewhere = freeze([booking()], { toolApprovals: [{ tool: "book_flight", server: "Other", action: "deny" }] }, {});
+    expect(elsewhere.steps.every((step) => step.kind === "toolCall" && step.approval === undefined)).toBe(true);
   });
 
   it("takes the case's host override over the run's host", () => {
