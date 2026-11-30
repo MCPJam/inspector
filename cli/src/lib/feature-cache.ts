@@ -18,6 +18,7 @@ import {
 } from "@mcpjam/sdk/platform";
 import { getAuthFilePath, readStoredAuth } from "./auth-store.js";
 import { writeFileAtomic } from "./atomic-write.js";
+import { CLI_BINDINGS } from "./op-bindings.js";
 import { buildPlatformClient } from "./platform-client.js";
 import { platformOptionsOf } from "./platform-command.js";
 
@@ -205,7 +206,14 @@ export async function syncFeatureCacheAfter(
     if (fresh && commandPath !== "cloud login") return "fresh";
     const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
     const report = await client.getMyFeatures({ signal });
-    const projectPage = report.enabled.includes("environments")
+    const hasProjectOrganizationScopedFeature = Object.values(CLI_BINDINGS).some(
+      (binding) =>
+        "command" in binding &&
+        binding.featureScope === "project-organization" &&
+        binding.feature !== undefined &&
+        report.enabled.includes(binding.feature),
+    );
+    const projectPage = hasProjectOrganizationScopedFeature
       ? await client.listProjects({}, { signal })
       : undefined;
     const contents: CachedReport = {

@@ -47,7 +47,7 @@ const environmentProjects = [
   },
 ];
 
-function environmentScope(selector?: string, selectorValid = true) {
+function projectOrganizationScope(selector?: string, selectorValid = true) {
   return {
     organizations: environmentOrganizations,
     projects: environmentProjects,
@@ -93,6 +93,16 @@ describe("commands hidden by the features report", () => {
     assert.equal(hidden.has("cloud mocks create"), false);
   });
 
+  test("global feature visibility is unchanged by project scope", () => {
+    const hidden = unavailableCommandPaths(
+      buildProgram(),
+      { "mock-servers": true },
+      projectOrganizationScope("proj-disabled"),
+    );
+    assert.equal(hidden.has("cloud mocks"), false);
+    assert.equal(hidden.has("cloud mocks create"), false);
+  });
+
   test("the Environments group follows its organization feature", () => {
     const program = buildProgram();
     const hidden = unavailableCommandPaths(program, {});
@@ -102,7 +112,7 @@ describe("commands hidden by the features report", () => {
     const enabled = unavailableCommandPaths(
       buildProgram(),
       { environments: true },
-      environmentScope("proj-enabled"),
+      projectOrganizationScope("proj-enabled"),
     );
     assert.equal(enabled.has("cloud environments"), false);
     assert.equal(enabled.has("cloud environments list"), false);
@@ -111,7 +121,7 @@ describe("commands hidden by the features report", () => {
     hideUnavailableCommands(
       enabledProgram,
       { environments: true },
-      environmentScope("proj-enabled"),
+      projectOrganizationScope("proj-enabled"),
     );
     assert.match(
       child(child(enabledProgram, "cloud"), "environments").helpInformation(),
@@ -138,7 +148,7 @@ describe("commands hidden by the features report", () => {
       hideUnavailableCommands(
         program,
         { environments: true },
-        environmentScope(selector.project, selector.valid),
+        projectOrganizationScope(selector.project, selector.valid),
       );
       return child(program, "cloud").helpInformation();
     };

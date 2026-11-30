@@ -143,12 +143,12 @@ export async function main(
   // Betas the cached features report leaves off are hidden from help. The
   // Environments group is scoped to the selected project's organization.
   const cachedFeatures = readCachedFeatureContext();
-  const environmentSelector = environmentProjectSelectorFromArgv(argv);
+  const projectSelector = environmentProjectSelectorFromArgv(argv);
   hideUnavailableCommands(program, cachedFeatures.features, {
     organizations: cachedFeatures.organizations,
     projects: cachedFeatures.projects,
-    selector: environmentSelector.project,
-    selectorValid: environmentSelector.valid,
+    selector: projectSelector.project,
+    selectorValid: projectSelector.valid,
   });
   program.hook("postAction", async (_program, actionCommand) => {
     await syncFeatureCacheAfter(actionCommand);

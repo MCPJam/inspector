@@ -20,9 +20,13 @@
  */
 import type { PlatformFeatureKey } from "@mcpjam/sdk/platform";
 
-/** A command path with an optional feature override, or an exclusion. */
+/** A command path with optional feature visibility scope, or an exclusion. */
 export type CliBinding =
-  | { command: string; feature?: PlatformFeatureKey }
+  | {
+      command: string;
+      feature?: PlatformFeatureKey;
+      featureScope?: "project-organization";
+    }
   | { excluded: string };
 
 export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
@@ -302,6 +306,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_project_environments: {
     command: "cloud environments list",
     feature: "environments",
+    featureScope: "project-organization",
   },
   get_project_environment_capabilities: {
     excluded:
@@ -310,34 +315,42 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_project_environment: {
     command: "cloud environments get",
     feature: "environments",
+    featureScope: "project-organization",
   },
   resolve_project_environment: {
     command: "cloud environments resolve",
     feature: "environments",
+    featureScope: "project-organization",
   },
   create_project_environment: {
     command: "cloud environments create",
     feature: "environments",
+    featureScope: "project-organization",
   },
   ensure_adhoc_environment: {
     command: "cloud environments ensure-adhoc",
     feature: "environments",
+    featureScope: "project-organization",
   },
   name_environment: {
     command: "cloud environments name",
     feature: "environments",
+    featureScope: "project-organization",
   },
   update_project_environment: {
     command: "cloud environments update",
     feature: "environments",
+    featureScope: "project-organization",
   },
   archive_project_environment: {
     command: "cloud environments archive",
     feature: "environments",
+    featureScope: "project-organization",
   },
   restore_project_environment: {
     command: "cloud environments restore",
     feature: "environments",
+    featureScope: "project-organization",
   },
   list_project_plugins: {
     excluded:
