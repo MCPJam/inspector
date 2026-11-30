@@ -113,16 +113,14 @@ describe("SwarmsTab — Run journey launch", () => {
     expect(arg.projectId).toBe("proj-1");
     expect(typeof arg.launchKey).toBe("string");
     expect(arg.launchKey.length).toBeGreaterThan(0);
-    // A solo Run is a wave of one: it still carries a durable id so the
-    // Overview never has to infer this run's grouping from its timestamp.
-    expect(typeof arg.swarmRunGroupId).toBe("string");
-    expect(arg.swarmRunGroupId.length).toBeGreaterThan(0);
+    // A solo Run is a wave of one: the backend gives the run its own swarm
+    // run id, so the request names none.
+    expect(arg).not.toHaveProperty("swarmRunGroupId");
   });
 
-  it("reuses the wave id alongside the launch key on retry", async () => {
-    // A replayed launchKey returns the run the backend ALREADY created, which
-    // carries the wave it was first stamped with — so a fresh id on retry
-    // would claim a grouping the stored run does not have.
+  it("reuses the launch key on retry", async () => {
+    // A replayed launchKey returns the run the backend ALREADY created, so a
+    // retry never starts a second one.
     launchJourneyRunMock.mockRejectedValueOnce(
       new LaunchJourneyRunError(500, "upstream unavailable")
     );
@@ -137,7 +135,6 @@ describe("SwarmsTab — Run journey launch", () => {
     const retry = launchJourneyRunMock.mock.calls[1]![0] as any;
 
     expect(retry.launchKey).toBe(first.launchKey);
-    expect(retry.swarmRunGroupId).toBe(first.swarmRunGroupId);
   });
 
   it("surfaces a 4xx as an inline error", async () => {

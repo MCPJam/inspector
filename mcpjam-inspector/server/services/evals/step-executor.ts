@@ -26,11 +26,11 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
+import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
   checkRole,
-  evaluatePredicates,
   extractFinalAssistantMessage,
   summarizeRenderObservations,
   widgetCallToToolCall,
@@ -58,12 +58,14 @@ import type { BrowserSessionContext } from "../browser-session-context";
 import { MAX_WIDGET_FOLLOWUP_TURNS } from "./drive-hosted-eval-turn.js";
 import {
   assertionScope,
+  evaluateWithPinnedResults,
   recordPinnedCall,
   type AssertionScope,
   type PinnedCallRecord,
 } from "./pinned-call-grading";
 import type { PinnedCallEvidence } from "./pinned-turn";
 import { extractTranscriptEvidence } from "./transcript-evidence";
+import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
@@ -142,6 +144,15 @@ export interface StepExecutionState {
   skippedSteps: SkippedStep[];
   /** Accumulated usage across `prompt` steps. */
   usage: UsageSummary;
+  /**
+   * What the selected servers declared, so an `assert` step's checks that
+   * read declarations (such as declared output schemas) see the same
+   * inventory the case-level verdict does.
+   */
+  toolDeclarations?: TranscriptToolDeclaration[];
+  declarationsCaptured?: "complete" | "partial" | "absent";
+  accountRouting?: AccountRouting;
+  connectionKeys?: ReadonlyMap<string, string>;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -153,8 +164,12 @@ export interface SkippedStep {
   reason: string;
 }
 
-export function createStepExecutionState(): StepExecutionState {
+type DeclarationField = "toolDeclarations" | "declarationsCaptured" | "accountRouting" | "connectionKeys";
+export function createStepExecutionState(
+  declarations: Pick<StepExecutionState, DeclarationField> = {},
+): StepExecutionState {
   return {
+    ...declarations,
     messages: [],
     toolCalls: [],
     toolCallsByTurn: [],
@@ -342,16 +357,19 @@ function snapshotTranscript(
   // steps so far produced — exactly how the case-level verdict reads them from
   // the finished trace (`iteration-verdict.ts`). Without these, every result or
   // timing check scored at an assert step reported "no tool results captured".
-  const evidence = extractTranscriptEvidence({
-    messages: state.messages,
-    spans: state.spans,
-  });
+  const evidence = extractTranscriptEvidence(
+    { messages: state.messages, spans: state.spans },
+    state.accountRouting,
+    state.connectionKeys,
+  );
   return buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
     toolCallTimings: evidence.toolCallTimings,
     timingsCaptured: evidence.timingsCaptured,
+    toolDeclarations: state.toolDeclarations,
+    declarationsCaptured: state.declarationsCaptured,
     ...(finalAssistantMessage !== undefined ? { finalAssistantMessage } : {}),
     usage:
       state.usage.inputTokens ||
@@ -497,9 +515,10 @@ async function runAssertStep(
   }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
-  const [result] = evaluatePredicates(
+  const [result] = evaluateWithPinnedResults(
     snapshotTranscript(state, assertionScope(state, step.assertion)),
     [step.assertion],
+    state.pinnedCalls,
   );
   state.assertionResults.push({
     stepId: step.id,
@@ -549,6 +568,10 @@ export async function executeSteps(args: {
     | "drainFollowUps"
   >;
   handlers: StepExecutorHandlers;
+  /** Records a client decision made by the executor rather than a turn handler. */
+  onClientDecision?: (span: EvalTraceSpan) => void;
+  onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
+  resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
   /**
@@ -566,6 +589,7 @@ export async function executeSteps(args: {
   }) => void;
 }): Promise<StepExecutorResult> {
   const { steps, state, browser, handlers, isAborted, onStepStatus } = args;
+  const startedAt = Date.now();
 
   // Bind the state's render-observation field to the browser session's live
   // array (a stable reference the session pushes into as widgets render). This
@@ -718,7 +742,53 @@ export async function executeSteps(args: {
 
     if (isToolCallStep(step)) {
       browser.setActivePromptIndex(turnOrdinal);
+      const presentApproval = async (approved: boolean): Promise<StepExecutorResult | undefined> => {
+        try {
+          await args.onScriptedApproval?.(step, approved);
+        } catch {
+          if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
+          const iterationError = `Could not present the saved approval for "${step.toolName}".`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+      };
+      if (step.approval === "deny") {
+        const serverKey = args.resolveDeniedToolServer?.(step);
+        if (!serverKey || !state.toolDeclarations?.some(
+          (tool) => tool.serverKey === serverKey && tool.name === step.toolName,
+        )) {
+          const iterationError = `Cannot replay a denial for "${step.toolName}" because the selected server does not declare it.`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+        const failure = await presentApproval(false);
+        if (failure) return failure;
+        const elapsedMs = Date.now() - startedAt;
+        const denial: EvalTraceSpan = {
+          id: crypto.randomUUID(),
+          name: "Saved client approval denied",
+          category: "step",
+          authoredStepId: step.id,
+          toolName: step.toolName,
+          promptIndex: turnOrdinal,
+          startMs: elapsedMs,
+          endMs: elapsedMs,
+          status: "ok",
+        };
+        state.spans.push(denial);
+        args.onClientDecision?.(denial);
+        emitStatus(stepIndex, "ok");
+        continue;
+      }
       emitStatus(stepIndex, "running");
+      if (step.approval === "approve") {
+        const failure = await presentApproval(true);
+        if (failure) return failure;
+      }
       const outcome = await handlers.onToolCall({
         step,
         stepIndex,
@@ -799,6 +869,10 @@ export async function executeSteps(args: {
       emitStatus(stepIndex, "running");
       await runAssertStep(step, stepIndex, browser, state);
       const last = state.assertionResults[state.assertionResults.length - 1];
+      if (last?.predicateResult?.status === "not_applicable") {
+        emitStatus(stepIndex, "not_applicable");
+        continue;
+      }
       const gatingFailed =
         last &&
         !last.passed &&
