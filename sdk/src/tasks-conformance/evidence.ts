@@ -114,6 +114,20 @@ export function findRawResult(
   return undefined;
 }
 
+/**
+ * A result whose `resultType` names something other than a task. "The
+ * discriminator is the `resultType` field", and only `"task"` marks a
+ * `CreateTaskResult` (tasks.md, Polymorphic Results), so a `"complete"`
+ * result is the request's standard result even when it carries a `taskId`.
+ */
+export function isDeclaredNonTaskResult(result: unknown): boolean {
+  return (
+    isRecord(result) &&
+    typeof result.resultType === "string" &&
+    result.resultType !== "task"
+  );
+}
+
 export function findRawTaskResponse(
   messages: unknown[]
 ): RawTaskResponse | undefined {
@@ -124,6 +138,9 @@ export function findRawTaskResponse(
     if (typeof result.taskId !== "string" || result.taskId.length === 0) {
       continue;
     }
+    // A taskId on a result the server labels as something else is just a
+    // member of that result. Only an ABSENT discriminator is the violation.
+    if (isDeclaredNonTaskResult(result)) continue;
     return {
       taskId: result.taskId,
       resultType: result.resultType,

@@ -57,6 +57,8 @@ import {
   OBSOLETE_MISSING_REQUIRED_CLIENT_CAPABILITY,
   RawTaskResponse,
   findRawTaskResponse,
+  findRawResult,
+  isDeclaredNonTaskResult,
   describeUndiscriminatedTask,
   InputRequiredLeg,
 } from "./evidence.js";
@@ -282,6 +284,16 @@ export class TaskGroupRunner extends TaskOperations {
             // undiscriminated task both LOOKS like a plain result and can make
             // result decoding fail, and neither may be scored as conformance.
             rawCreation = findRawTaskResponse(received.slice(receivedBefore));
+            // A result labelled "complete" is the tool's standard result even
+            // if it carries a taskId member (tasks.md, Polymorphic Results).
+            if (
+              wire === "extension" &&
+              isDeclaredNonTaskResult(
+                findRawResult(received.slice(receivedBefore))
+              )
+            ) {
+              createdTaskId = undefined;
+            }
           }
 
           this.config.signal?.throwIfAborted();

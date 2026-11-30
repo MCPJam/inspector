@@ -26,6 +26,7 @@ import {
   UndeclaredProbe,
   findRawResult,
   findRawTaskResponse,
+  isDeclaredNonTaskResult,
   extractUndeclaredCreationTaskId,
   RawRequest,
   RAW_PROBE_RESULT_SCHEMA,
@@ -98,7 +99,13 @@ export class TaskOperations {
         this.config.toolArguments ?? {}
       );
       const raw = rawTask();
-      const taskId = extractUndeclaredCreationTaskId(result) ?? raw?.taskId;
+      // The wire's resultType decides: a "complete" answer that carries a
+      // taskId member is the normal result the server owes this call.
+      const taskId = isDeclaredNonTaskResult(
+        findRawResult(received.slice(receivedBefore))
+      )
+        ? undefined
+        : (extractUndeclaredCreationTaskId(result) ?? raw?.taskId);
       return taskId === undefined
         ? { outcome: "answered" }
         : {

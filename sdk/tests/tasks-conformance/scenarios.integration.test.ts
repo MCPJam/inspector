@@ -768,3 +768,60 @@ describe("per-check task subjects", () => {
     expect(check(result, "tasks-inline-result").details?.taskId).not.toBe(id);
   });
 });
+
+describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
+  // tasks.md (2026-07-28) "Polymorphic Results": the discriminator is
+  // `resultType`, and only "task" marks a CreateTaskResult. A result with
+  // resultType "complete" is the request's standard result, whatever other
+  // members it carries.
+  const ORDINARY_WITH_TASK_ID = {
+    content: [{ type: "text", text: "plain" }],
+    taskId: "not-a-task",
+  };
+
+  it("passes tasks-result-type-discipline when the declared call answers one", async () => {
+    const fixture = await serve(quickPhases(), {
+      tools: {
+        [TASK_TOOL_NAME]: { mode: "sync", result: ORDINARY_WITH_TASK_ID },
+      },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-result-type-discipline"]),
+      "tasks-result-type-discipline",
+    );
+
+    expect(entry.status).toBe("passed");
+    expect(entry.details).toMatchObject({
+      outcome: "non-task result (server declined the task)",
+    });
+  });
+
+  it("passes tasks-undeclared-creation-refused when the undeclared call answers one", async () => {
+    const fixture = await serve(quickPhases(), {
+      tools: {
+        [TASK_TOOL_NAME]: taskTool(quickPhases(), {
+          result: ORDINARY_WITH_TASK_ID,
+        }),
+      },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-undeclared-creation-refused"]),
+      "tasks-undeclared-creation-refused",
+    );
+
+    expect(entry.status).toBe("passed");
+    expect(fixture.tasks()).toHaveLength(0);
+  });
+
+  it("still fails an undeclared call that gets a real CreateTaskResult", async () => {
+    const fixture = await serve(quickPhases(), {
+      misbehave: { createTaskForUndeclaredCall: true },
+    });
+    const entry = check(
+      await run(fixture, ["tasks-undeclared-creation-refused"]),
+      "tasks-undeclared-creation-refused",
+    );
+
+    expect(entry.status).toBe("failed");
+  });
+});
