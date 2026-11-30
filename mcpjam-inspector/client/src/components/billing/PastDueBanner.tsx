@@ -84,7 +84,7 @@ export function PastDueBanner({
             className="size-1.5 shrink-0 rounded-full bg-warning"
           />
           <span className="text-pretty">
-            {`Payment failed for ${organizationName}. An owner has been asked to update the card.`}
+            {`Payment failed for ${organizationName}. Ask an owner to update the card.`}
           </span>
           <Button
             size="icon"
