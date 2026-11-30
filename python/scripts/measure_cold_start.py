@@ -15,6 +15,7 @@ import platform
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 from mcpjam._runtime.driver import PROTOCOL_VERSION
@@ -22,6 +23,7 @@ from mcpjam._runtime.locate import driver_path, node_path
 
 THRESHOLD_SECONDS = 2.0
 WARM_RUNS = 10
+HANDSHAKE_TIMEOUT = 30
 
 
 def spawn_to_handshake() -> float:
@@ -37,7 +39,17 @@ def spawn_to_handshake() -> float:
     hello = {"protocolVersion": PROTOCOL_VERSION, "client": {"name": "measure", "version": "0"}}
     process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "driver.hello", "params": hello}) + "\n")
     process.stdin.flush()
-    reply = json.loads(process.stdout.readline())
+    stdout = process.stdout
+    lines: list[str] = []
+    # readline can't time out, so it runs on a thread the deadline doesn't wait for.
+    reader = threading.Thread(target=lambda: lines.append(stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(HANDSHAKE_TIMEOUT)
+    if not lines:
+        process.kill()
+        process.wait()
+        raise SystemExit(f"The driver didn't answer the handshake within {HANDSHAKE_TIMEOUT} s.")
+    reply = json.loads(lines[0])
     elapsed = time.perf_counter() - start
     process.stdin.close()
     process.wait(timeout=30)
