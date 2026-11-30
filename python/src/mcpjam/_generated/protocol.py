@@ -17,9 +17,72 @@ class _Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
 
 
+class EvaluatorDescriptorAssertionInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    type: str
+
+
+class EvaluatorDescriptorAssertion(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["assertion"]
+    input: EvaluatorDescriptorAssertionInput
+
+
+class EvaluatorDescriptorJudgeOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    id: str
+    model: str
+    api_key: str = Field(alias="apiKey")
+
+
+class EvaluatorDescriptorJudge(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["judge"]
+    options: EvaluatorDescriptorJudgeOptions
+
+
+class EvaluatorDefinition(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    scorer_id: str = Field(alias="scorerId")
+    id_source: Literal["explicit", "generated", "platform"] = Field(alias="idSource")
+    scorer_version: str = Field(alias="scorerVersion")
+    implementation_hash: str = Field(alias="implementationHash")
+    label: str | None = Field(default=None)
+    deterministic: bool
+    pass_threshold: float = Field(alias="passThreshold")
+    role: Literal["gating", "advisory", "required"]
+    on_error: Literal["fail", "ignore"] | None = Field(default=None, alias="onError")
+    on_skipped: Literal["fail", "ignore"] | None = Field(default=None, alias="onSkipped")
+    model: str | None = Field(default=None)
+
+
+class EvaluatorDescriptorCustom(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    kind: Literal["custom"]
+    definition: EvaluatorDefinition
+    evaluate: Any
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+
+
+class EvalSuiteConfigDefaults(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    iterations: int | None = Field(default=None)
+    evaluators: list[EvaluatorDescriptor] | None = Field(default=None)
+
+
+class EvalMatchOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
+    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
+    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
+    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+
+
 class EvalSuiteConfig(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     name: str | None = Field(default=None)
+    defaults: EvalSuiteConfigDefaults | None = Field(default=None)
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
 
 
 class EvalSuiteRunOptions(_Model):
@@ -37,6 +100,35 @@ class EvalSuiteRunOptions(_Model):
     evaluator_timeout_ms: int | None = Field(default=None, alias="evaluatorTimeoutMs")
     api_key: str | None = Field(default=None, alias="apiKey")
     client_version: str | None = Field(default=None, alias="clientVersion")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+    on_failure: Any | None = Field(default=None, alias="onFailure")
+
+
+class EvalExpectedToolCall(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EvaluatorOverride(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["inherit", "extend", "replace"]
+    list_: list[EvaluatorDescriptor] = Field(alias="list")
+
+
+class RunEvaluator(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    definition: EvaluatorDefinition
+    evaluate: Any
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+
+
+class ReportedMeasurement(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    id: str
+    version: str
+    label: str | None = Field(default=None)
+    pass_threshold: float | None = Field(default=None, alias="passThreshold")
 
 
 class EvalTestConfig(_Model):
@@ -48,6 +140,12 @@ class EvalTestConfig(_Model):
     external_case_id: str | None = Field(default=None, alias="externalCaseId")
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
     expected_output: str | None = Field(default=None, alias="expectedOutput")
+    expected_tool_calls: list[EvalExpectedToolCall] | None = Field(default=None, alias="expectedToolCalls")
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    intent: str | None = Field(default=None)
+    evaluators: EvaluatorOverride | None = Field(default=None)
+    run_evaluators: list[RunEvaluator] | None = Field(default=None, alias="runEvaluators")
+    reported: list[ReportedMeasurement] | None = Field(default=None)
 
 
 class EvalTestRunOptions(_Model):
@@ -65,6 +163,8 @@ class EvalTestRunOptions(_Model):
     evaluator_timeout_ms: int | None = Field(default=None, alias="evaluatorTimeoutMs")
     api_key: str | None = Field(default=None, alias="apiKey")
     client_version: str | None = Field(default=None, alias="clientVersion")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+    on_failure: Any | None = Field(default=None, alias="onFailure")
 
 
 class ToolCall(_Model):
@@ -415,14 +515,6 @@ class EvaluateToolCallsOptions(_Model):
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
 
 
-class EvalMatchOptions(_Model):
-    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
-    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
-    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
-    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
-
-
 class SupportedReasoningEffortsInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     route: Literal["direct", "hosted", "orgCloud", "org"]
@@ -430,6 +522,9 @@ class SupportedReasoningEffortsInput(_Model):
     model_id: str = Field(alias="modelId")
     catalog_efforts: list[str] | None = Field(default=None, alias="catalogEfforts")
     harness: Literal["claude-code", "codex", "cursor", "copilot-cli", "opencode", "claude-web", "chatgpt-web"] | None = Field(default=None)
+
+
+EvaluatorDescriptor = EvaluatorDescriptorAssertion | EvaluatorDescriptorJudge | EvaluatorDescriptorCustom
 
 
 class EvalExecutionContextMethods(Remote):
@@ -449,12 +544,68 @@ class EvalExecutionContextMethods(Remote):
 class EvalSuiteMethods(Remote):
     _kind = "EvalSuite"
 
+    async def accuracy(self) -> Any:
+        """Calls ``EvalSuite.accuracy`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.accuracy",
+            {
+            },
+        )
+
     async def add(self, test: Remote) -> Any:
         """Calls ``EvalSuite.add`` on the driver."""
         return await self._invoke(
             "EvalSuite.add",
             {
             "test": test,
+            },
+        )
+
+    async def average_token_use(self) -> Any:
+        """Calls ``EvalSuite.averageTokenUse`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.averageTokenUse",
+            {
+            },
+        )
+
+    async def false_positive_rate(self) -> Any:
+        """Calls ``EvalSuite.falsePositiveRate`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.falsePositiveRate",
+            {
+            },
+        )
+
+    async def get_name(self) -> Any:
+        """Calls ``EvalSuite.getName`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.getName",
+            {
+            },
+        )
+
+    async def get_results(self) -> Any:
+        """Calls ``EvalSuite.getResults`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.getResults",
+            {
+            },
+        )
+
+    async def precision(self) -> Any:
+        """Calls ``EvalSuite.precision`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.precision",
+            {
+            },
+        )
+
+    async def recall(self) -> Any:
+        """Calls ``EvalSuite.recall`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.recall",
+            {
             },
         )
 
@@ -468,9 +619,121 @@ class EvalSuiteMethods(Remote):
             },
         )
 
+    async def true_positive_rate(self) -> Any:
+        """Calls ``EvalSuite.truePositiveRate`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.truePositiveRate",
+            {
+            },
+        )
+
+    async def unexpected_tool_call_rate(self) -> Any:
+        """Calls ``EvalSuite.unexpectedToolCallRate`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.unexpectedToolCallRate",
+            {
+            },
+        )
+
 
 class EvalTestMethods(Remote):
     _kind = "EvalTest"
+
+    async def accuracy(self) -> Any:
+        """Calls ``EvalTest.accuracy`` on the driver."""
+        return await self._invoke(
+            "EvalTest.accuracy",
+            {
+            },
+        )
+
+    async def average_token_use(self) -> Any:
+        """Calls ``EvalTest.averageTokenUse`` on the driver."""
+        return await self._invoke(
+            "EvalTest.averageTokenUse",
+            {
+            },
+        )
+
+    async def false_positive_rate(self) -> Any:
+        """Calls ``EvalTest.falsePositiveRate`` on the driver."""
+        return await self._invoke(
+            "EvalTest.falsePositiveRate",
+            {
+            },
+        )
+
+    async def get_all_iterations(self) -> Any:
+        """Calls ``EvalTest.getAllIterations`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getAllIterations",
+            {
+            },
+        )
+
+    async def get_config(self) -> Any:
+        """Calls ``EvalTest.getConfig`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getConfig",
+            {
+            },
+        )
+
+    async def get_failed_iterations(self) -> Any:
+        """Calls ``EvalTest.getFailedIterations`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getFailedIterations",
+            {
+            },
+        )
+
+    async def get_failure_report(self) -> Any:
+        """Calls ``EvalTest.getFailureReport`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getFailureReport",
+            {
+            },
+        )
+
+    async def get_name(self) -> Any:
+        """Calls ``EvalTest.getName`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getName",
+            {
+            },
+        )
+
+    async def get_results(self) -> Any:
+        """Calls ``EvalTest.getResults`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getResults",
+            {
+            },
+        )
+
+    async def get_successful_iterations(self) -> Any:
+        """Calls ``EvalTest.getSuccessfulIterations`` on the driver."""
+        return await self._invoke(
+            "EvalTest.getSuccessfulIterations",
+            {
+            },
+        )
+
+    async def precision(self) -> Any:
+        """Calls ``EvalTest.precision`` on the driver."""
+        return await self._invoke(
+            "EvalTest.precision",
+            {
+            },
+        )
+
+    async def recall(self) -> Any:
+        """Calls ``EvalTest.recall`` on the driver."""
+        return await self._invoke(
+            "EvalTest.recall",
+            {
+            },
+        )
 
     async def run(self, executor: Remote, options: EvalTestRunOptions | Mapping[str, Any]) -> Any:
         """Calls ``EvalTest.run`` on the driver."""
@@ -479,6 +742,22 @@ class EvalTestMethods(Remote):
             {
             "executor": executor,
             "options": coerce(options, (EvalTestRunOptions,)),
+            },
+        )
+
+    async def true_positive_rate(self) -> Any:
+        """Calls ``EvalTest.truePositiveRate`` on the driver."""
+        return await self._invoke(
+            "EvalTest.truePositiveRate",
+            {
+            },
+        )
+
+    async def unexpected_tool_call_rate(self) -> Any:
+        """Calls ``EvalTest.unexpectedToolCallRate`` on the driver."""
+        return await self._invoke(
+            "EvalTest.unexpectedToolCallRate",
+            {
             },
         )
 

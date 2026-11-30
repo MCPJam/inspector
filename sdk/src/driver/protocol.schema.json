@@ -120,6 +120,38 @@
         "type": "null"
       }
     },
+    "EvalSuite.accuracy": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "EvalSuite.add": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -157,6 +189,134 @@
         "type": "null"
       }
     },
+    "EvalSuite.averageTokenUse": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.falsePositiveRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.getName": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.getResults": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "EvalSuite.new": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -173,6 +333,231 @@
             "properties": {
               "name": {
                 "type": "string"
+              },
+              "defaults": {
+                "type": "object",
+                "properties": {
+                  "iterations": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluators": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/EvaluatorDescriptor"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              }
+            },
+            "additionalProperties": false
+          },
+          "EvaluatorDescriptor": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "assertion"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "judge"
+                  },
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "apiKey": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "model",
+                      "apiKey"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "options"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "custom"
+                  },
+                  "definition": {
+                    "$ref": "#/$defs/EvaluatorDefinition"
+                  },
+                  "evaluate": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "definition",
+                  "evaluate"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "EvaluatorDefinition": {
+            "type": "object",
+            "properties": {
+              "scorerId": {
+                "type": "string"
+              },
+              "idSource": {
+                "type": "string",
+                "enum": [
+                  "explicit",
+                  "generated",
+                  "platform"
+                ]
+              },
+              "scorerVersion": {
+                "type": "string"
+              },
+              "implementationHash": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "deterministic": {
+                "type": "boolean"
+              },
+              "passThreshold": {
+                "type": "number"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "gating",
+                  "advisory",
+                  "required"
+                ]
+              },
+              "onError": {
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "ignore"
+                ]
+              },
+              "onSkipped": {
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "ignore"
+                ]
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scorerId",
+              "idSource",
+              "scorerVersion",
+              "implementationHash",
+              "deterministic",
+              "passThreshold",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
               }
             },
             "additionalProperties": false
@@ -191,6 +576,70 @@
           "handle"
         ],
         "additionalProperties": false
+      }
+    },
+    "EvalSuite.precision": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.recall": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "EvalSuite.run": {
@@ -291,8 +740,410 @@
               },
               "clientVersion": {
                 "type": "string"
+              },
+              "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
               }
             },
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.truePositiveRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalSuite.unexpectedToolCallRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.accuracy": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.averageTokenUse": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.falsePositiveRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getAllIterations": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getConfig": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getFailedIterations": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getFailureReport": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getName": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getResults": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.getSuccessfulIterations": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
             "additionalProperties": false
           }
         }
@@ -340,6 +1191,35 @@
               },
               "expectedOutput": {
                 "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EvalExpectedToolCall"
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "intent": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "evaluators": {
+                "$ref": "#/$defs/EvaluatorOverride"
+              },
+              "runEvaluators": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RunEvaluator"
+                }
+              },
+              "reported": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReportedMeasurement"
+                }
               }
             },
             "required": [
@@ -360,6 +1240,287 @@
               "$callback"
             ],
             "additionalProperties": false
+          },
+          "EvalExpectedToolCall": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "toolName"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "EvaluatorOverride": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "inherit",
+                  "extend",
+                  "replace"
+                ]
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EvaluatorDescriptor"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "list"
+            ],
+            "additionalProperties": false
+          },
+          "EvaluatorDescriptor": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "assertion"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "judge"
+                  },
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "apiKey": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "model",
+                      "apiKey"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "options"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "custom"
+                  },
+                  "definition": {
+                    "$ref": "#/$defs/EvaluatorDefinition"
+                  },
+                  "evaluate": {
+                    "$ref": "#/$defs/CallbackRef"
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "definition",
+                  "evaluate"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "EvaluatorDefinition": {
+            "type": "object",
+            "properties": {
+              "scorerId": {
+                "type": "string"
+              },
+              "idSource": {
+                "type": "string",
+                "enum": [
+                  "explicit",
+                  "generated",
+                  "platform"
+                ]
+              },
+              "scorerVersion": {
+                "type": "string"
+              },
+              "implementationHash": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "deterministic": {
+                "type": "boolean"
+              },
+              "passThreshold": {
+                "type": "number"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "gating",
+                  "advisory",
+                  "required"
+                ]
+              },
+              "onError": {
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "ignore"
+                ]
+              },
+              "onSkipped": {
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "ignore"
+                ]
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scorerId",
+              "idSource",
+              "scorerVersion",
+              "implementationHash",
+              "deterministic",
+              "passThreshold",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "RunEvaluator": {
+            "type": "object",
+            "properties": {
+              "definition": {
+                "$ref": "#/$defs/EvaluatorDefinition"
+              },
+              "evaluate": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "definition",
+              "evaluate"
+            ],
+            "additionalProperties": false
+          },
+          "ReportedMeasurement": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "passThreshold": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -375,6 +1536,70 @@
           "handle"
         ],
         "additionalProperties": false
+      }
+    },
+    "EvalTest.precision": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.recall": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "EvalTest.run": {
@@ -476,10 +1701,92 @@
               },
               "clientVersion": {
                 "type": "string"
+              },
+              "onProgress": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "onFailure": {
+                "$ref": "#/$defs/CallbackRef"
               }
             },
             "required": [
               "iterations"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.truePositiveRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalTest.unexpectedToolCallRate": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
             ],
             "additionalProperties": false
           }

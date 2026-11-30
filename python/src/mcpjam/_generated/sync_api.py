@@ -64,13 +64,59 @@ class EvalSuite(SyncObject[AsyncEvalSuite]):
         driver = default_driver_sync()
         super().__init__(AsyncEvalSuite(config, driver=driver), driver)
 
+    def accuracy(self) -> Any:
+        """Calls ``EvalSuite.accuracy`` on the driver."""
+        return self._run(self._mcpjam_async.accuracy())
+
     def add(self, test: SyncObject[Any]) -> Any:
         """Calls ``EvalSuite.add`` on the driver."""
         return self._run(self._mcpjam_async.add(self._remote(test)))
 
+    def average_token_use(self) -> Any:
+        """Calls ``EvalSuite.averageTokenUse`` on the driver."""
+        return self._run(self._mcpjam_async.average_token_use())
+
+    def false_positive_rate(self) -> Any:
+        """Calls ``EvalSuite.falsePositiveRate`` on the driver."""
+        return self._run(self._mcpjam_async.false_positive_rate())
+
+    def get(self, name: str) -> EvalTest | None:
+        """The test added under ``name``, or None."""
+        return self._wrap_optional(EvalTest, self._mcpjam_async.get(name))
+
+    def get_all(self) -> list[EvalTest]:
+        return self._wrap_list(EvalTest, self._mcpjam_async.get_all())
+
+    def get_name(self) -> Any:
+        """Calls ``EvalSuite.getName`` on the driver."""
+        return self._run(self._mcpjam_async.get_name())
+
+    def get_results(self) -> Any:
+        """Calls ``EvalSuite.getResults`` on the driver."""
+        return self._run(self._mcpjam_async.get_results())
+
+    def precision(self) -> Any:
+        """Calls ``EvalSuite.precision`` on the driver."""
+        return self._run(self._mcpjam_async.precision())
+
+    def recall(self) -> Any:
+        """Calls ``EvalSuite.recall`` on the driver."""
+        return self._run(self._mcpjam_async.recall())
+
     def run(self, executor: SyncObject[Any], options: EvalSuiteRunOptions | Mapping[str, Any] | None = None) -> Any:
         """Calls ``EvalSuite.run`` on the driver."""
         return self._run(self._mcpjam_async.run(self._remote(executor), options))
+
+    def size(self) -> int:
+        return self._mcpjam_async.size()
+
+    def true_positive_rate(self) -> Any:
+        """Calls ``EvalSuite.truePositiveRate`` on the driver."""
+        return self._run(self._mcpjam_async.true_positive_rate())
+
+    def unexpected_tool_call_rate(self) -> Any:
+        """Calls ``EvalSuite.unexpectedToolCallRate`` on the driver."""
+        return self._run(self._mcpjam_async.unexpected_tool_call_rate())
 
 
 class EvalTest(SyncObject[AsyncEvalTest]):
@@ -80,9 +126,69 @@ class EvalTest(SyncObject[AsyncEvalTest]):
         driver = default_driver_sync()
         super().__init__(AsyncEvalTest(config, driver=driver, _adapter=self._execute_adapter(driver)), driver)
 
+    def accuracy(self) -> Any:
+        """Calls ``EvalTest.accuracy`` on the driver."""
+        return self._run(self._mcpjam_async.accuracy())
+
+    def average_token_use(self) -> Any:
+        """Calls ``EvalTest.averageTokenUse`` on the driver."""
+        return self._run(self._mcpjam_async.average_token_use())
+
+    def false_positive_rate(self) -> Any:
+        """Calls ``EvalTest.falsePositiveRate`` on the driver."""
+        return self._run(self._mcpjam_async.false_positive_rate())
+
+    def get_all_iterations(self) -> Any:
+        """Calls ``EvalTest.getAllIterations`` on the driver."""
+        return self._run(self._mcpjam_async.get_all_iterations())
+
+    def get_config(self) -> Any:
+        """Calls ``EvalTest.getConfig`` on the driver."""
+        return self._run(self._mcpjam_async.get_config())
+
+    def get_failed_iterations(self) -> Any:
+        """Calls ``EvalTest.getFailedIterations`` on the driver."""
+        return self._run(self._mcpjam_async.get_failed_iterations())
+
+    def get_failure_report(self) -> Any:
+        """Calls ``EvalTest.getFailureReport`` on the driver."""
+        return self._run(self._mcpjam_async.get_failure_report())
+
+    def get_name(self) -> Any:
+        """Calls ``EvalTest.getName`` on the driver."""
+        return self._run(self._mcpjam_async.get_name())
+
+    def get_results(self) -> Any:
+        """Calls ``EvalTest.getResults`` on the driver."""
+        return self._run(self._mcpjam_async.get_results())
+
+    def get_successful_iterations(self) -> Any:
+        """Calls ``EvalTest.getSuccessfulIterations`` on the driver."""
+        return self._run(self._mcpjam_async.get_successful_iterations())
+
+    @property
+    def name(self) -> str:
+        return self._mcpjam_async.name
+
+    def precision(self) -> Any:
+        """Calls ``EvalTest.precision`` on the driver."""
+        return self._run(self._mcpjam_async.precision())
+
+    def recall(self) -> Any:
+        """Calls ``EvalTest.recall`` on the driver."""
+        return self._run(self._mcpjam_async.recall())
+
     def run(self, executor: SyncObject[Any], options: EvalTestRunOptions | Mapping[str, Any]) -> Any:
         """Calls ``EvalTest.run`` on the driver."""
         return self._run(self._mcpjam_async.run(self._remote(executor), options))
+
+    def true_positive_rate(self) -> Any:
+        """Calls ``EvalTest.truePositiveRate`` on the driver."""
+        return self._run(self._mcpjam_async.true_positive_rate())
+
+    def unexpected_tool_call_rate(self) -> Any:
+        """Calls ``EvalTest.unexpectedToolCallRate`` on the driver."""
+        return self._run(self._mcpjam_async.unexpected_tool_call_rate())
 
 
 class HostExecutor(SyncObject[AsyncHostExecutor]):

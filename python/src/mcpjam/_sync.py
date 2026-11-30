@@ -16,6 +16,7 @@ from ._runtime.remote import Remote, default_driver_sync
 
 _Async = TypeVar("_Async", bound=Remote)
 _Result = TypeVar("_Result")
+_Wrapped = TypeVar("_Wrapped", bound="SyncObject[Any]")
 
 
 class SyncObject(Generic[_Async]):
@@ -33,6 +34,12 @@ class SyncObject(Generic[_Async]):
         wrapped._mcpjam_async = inner
         wrapped._driver = driver
         return wrapped
+
+    def _wrap_optional(self, cls: type[_Wrapped], inner: Any) -> _Wrapped | None:
+        return None if inner is None else cls._wrap(inner, self._driver)
+
+    def _wrap_list(self, cls: type[_Wrapped], inners: list[Any]) -> list[_Wrapped]:
+        return [cls._wrap(inner, self._driver) for inner in inners]
 
     def _run(self, coroutine: Coroutine[Any, Any, _Result]) -> _Result:
         # An object a factory made (PromptResult.error) has no driver until used.

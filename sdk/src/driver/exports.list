@@ -467,7 +467,7 @@
 .:assertSkillsGetEnvelope	not-applicable undocumented
 .:assertSkillsGetResult	not-applicable undocumented
 .:assertSkillsListResult	not-applicable undocumented
-.:assertion	deferred PS-1
+.:assertion	python
 .:assessPassRateRegression	not-applicable undocumented
 .:attachAuthChallenge	app-internal
 .:authChallengeNotifyText	app-internal
@@ -879,7 +879,7 @@
 .:issueMockIdToken	app-internal
 .:issueMockSamlAssertion	app-internal
 .:issueNegativeIdJag	app-internal
-.:judge	deferred PS-1
+.:judge	python
 .:judgeDecisionAnswer	not-applicable undocumented
 .:judgeScorer	not-applicable undocumented
 .:lazyAuthRediscoveryTrigger	not-applicable undocumented

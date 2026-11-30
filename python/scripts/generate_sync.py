@@ -59,7 +59,8 @@ def members(cls: type) -> dict[str, Any]:
     for base in own_mro(cls):
         for name, value in vars(base).items():
             public = not name.startswith("_") or name in DUNDERS
-            if public and name not in found and (callable(value) or isinstance(value, classmethod)):
+            kinds = (classmethod, property)
+            if public and name not in found and (callable(value) or isinstance(value, kinds)):
                 found[name] = value
     return dict(sorted(found.items()))
 
@@ -141,12 +142,19 @@ class Emitter:
         return any(name in self.names | {"Remote"} for name in IDENTIFIER.findall(annotation))
 
     def result(self, expression: str, annotation: str, fn: Callable[..., Any]) -> str:
-        """``expression``, with an API-class result wrapped as its sync twin."""
+        """Wraps results that are API objects: ``X``, ``X | None`` or ``list[X]``."""
         if annotation in self.names:
             return f"{annotation}._wrap({expression}, self._driver)"
+        optional = re.fullmatch(r"(\w+) \| None", annotation)
+        if optional and optional.group(1) in self.names:
+            return f"self._wrap_optional({optional.group(1)}, {expression})"
+        listed = re.fullmatch(r"list\[(\w+)\]", annotation)
+        if listed and listed.group(1) in self.names:
+            return f"self._wrap_list({listed.group(1)}, {expression})"
         if self.names_api(annotation):
             raise SystemExit(
-                f"{fn.__qualname__} returns {annotation}; only a bare API class comes back as its sync twin."
+                f"{fn.__qualname__} returns {annotation}; only X, X | None and list[X] of an API class "
+                "come back as sync twins."
             )
         return expression
 
@@ -212,7 +220,15 @@ class Emitter:
                 f"        return self._mcpjam_async.{attribute}",
             ]
         for member, fn in members(cls).items():
-            if isinstance(fn, classmethod):
+            if isinstance(fn, property):
+                getter = cast(Callable[..., Any], fn.fget)
+                lines += [
+                    "",
+                    "    @property",
+                    f"    def {member}(self) -> {self.annotation(self.returns(getter), getter)}:",
+                    f"        return self._mcpjam_async.{member}",
+                ]
+            elif isinstance(fn, classmethod):
                 lines += ["", *self.classmethod(name, member, cast(Callable[..., Any], fn.__func__))]
             else:
                 lines += ["", *self.method(member, fn)]
