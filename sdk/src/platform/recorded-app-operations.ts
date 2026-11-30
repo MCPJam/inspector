@@ -78,6 +78,11 @@ type CompiledRecordedAppCase = {
   case: EvalSuiteFileCaseV2;
 };
 
+/**
+ * @deprecated Use `propose_eval_case`, which compiles any
+ * session, decisions included. Kept executable for callers holding a
+ * reference, and absent from `ALL_OPERATIONS`, so no surface advertises it.
+ */
 export const compileRecordedAppCaseOperation: PlatformOperation<
   CompileRecordedAppCaseInput,
   CompiledRecordedAppCase

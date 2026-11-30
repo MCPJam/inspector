@@ -121,7 +121,6 @@ beta; they are listed [after the table](#held-tools).
 | `get_chat_session_trace` | Read a session's per-turn spans: tool latency, token usage, transcript indices. Returns the latest turn by default; page older turns with `afterPromptIndex`, or pass `includeSpans=false` for summaries. | — |
 | `request_session_export` | Export the full, uncut transcripts of a finished swarm run, a finished eval run or up to 500 listed sessions as JSON Lines parts. Pass `waitSeconds` (up to 25) to wait for it. Exports served as links are private to you and deleted after 24 hours; with `destinationId` the parts go into your bucket and follow its policy. | — |
 | `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
-| `compile_recorded_app_case` | Compile a recorded persona interaction into eval steps and checks. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `propose_eval_case` | Turn a Playground chat or goal-run session into a proposed eval case: prompts, replies, capped approvals, app clicks and proposed checks. Save it with `create_eval_case`. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |

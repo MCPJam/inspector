@@ -321,7 +321,6 @@ const PLAIN_TOOLS = [
   // Session exports: status, counts and download links, as JSON.
   "request_session_export",
   "get_session_export",
-  "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
@@ -690,7 +689,6 @@ describe("platform tool registration", () => {
     "get_export_destination",
     "delete_export_destination",
     "test_export_destination",
-      "compile_recorded_app_case",
       "summarize_recorded_app_actions",
       "propose_eval_case",
       "get_capabilities",
