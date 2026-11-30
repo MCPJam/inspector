@@ -272,7 +272,8 @@ class EvalTest(EvalTestMethods):
         _adapter: Callable[[Any], Callable[[dict[str, Any]], Any]] | None = None,
     ) -> None:
         super().__init__(driver=driver)
-        self._config = config
+        # A copy, so a later edit to the caller's config can't rename a registered test.
+        self._config = dict(config) if isinstance(config, Mapping) else config.model_copy()
         self._adapter = _adapter
 
     @property
