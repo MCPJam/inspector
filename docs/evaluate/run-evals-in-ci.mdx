@@ -216,6 +216,10 @@ A failed job blocks the merge only when GitHub requires it. Under **Settings →
 
 The examples skip the eval job on pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork PR can merge without running evals. Review fork PRs by hand, or re-run the evals on a branch in your own repository before merging.
 
+<Warning>
+  A branch in your repository that contains a fork's changes runs that code with your repository's secrets, including `MCPJAM_API_KEY` and any model provider key. The PR can change `package.json`, install scripts, the workflow file or the eval files. Review those changes before you push the branch.
+</Warning>
+
 `eval run --wait` already fails the job on a failed verdict. Add `eval gate` for a policy on top: a different pass-rate bar, a baseline comparison, or a cost limit. The gate also applies the suite's stored [quality gate](/evaluate/configure-grading#quality-gate).
 
 | Condition | `cloud eval gate` flag |
