@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  combineRecorders,
   computeWidgetRecordMode,
   isRecorderStale,
   shouldSaveRecorderStep,
@@ -177,5 +178,27 @@ describe("isRecorderStale", () => {
         currentDraftFingerprint: "fp-2",
       }),
     ).toBe(false);
+  });
+});
+
+describe("combineRecorders", () => {
+  it("hands each step and ready event to both recorders, with the caller's settings", () => {
+    const own = { recordCapable: true, onRecorderStep: vi.fn(), onRecorderReady: vi.fn() };
+    const outer = { recordCapable: false, savePersonSteps: true, onRecorderStep: vi.fn() };
+    const combined = combineRecorders(outer, own)!;
+    const step = { toolCallId: "call-1", toolName: "search_flights", promptIndex: 0, step: { kind: "click" } };
+    combined.onRecorderStep?.(step as never);
+    combined.onRecorderReady?.({ toolCallId: "call-1" } as never);
+    expect(own.onRecorderStep).toHaveBeenCalledWith(step);
+    expect(outer.onRecorderStep).toHaveBeenCalledWith(step);
+    expect(own.onRecorderReady).toHaveBeenCalledOnce();
+    expect(combined).toMatchObject({ recordCapable: true, savePersonSteps: true });
+  });
+
+  it("returns whichever recorder there is when there is one", () => {
+    const own = { recordCapable: true };
+    expect(combineRecorders(undefined, own)).toBe(own);
+    expect(combineRecorders(own, undefined)).toBe(own);
+    expect(combineRecorders(undefined, undefined)).toBeUndefined();
   });
 });

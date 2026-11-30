@@ -1,7 +1,4 @@
-import {
-  compileRecordedAppCaseOperation,
-  summarizeRecordedAppActionsOperation,
-} from "./recorded-app-operations.js";
+import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
@@ -19683,7 +19680,6 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   updateExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
   listGoalsOperation,

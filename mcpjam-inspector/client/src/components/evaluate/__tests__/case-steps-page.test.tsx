@@ -482,6 +482,7 @@ describe("opensInStepsEditor", () => {
     [{ type: "test-edit", testId: "draft:prompt" }, true],
     [{ type: "test-edit", testId: "draft:describe" }, false],
     [{ type: "test-edit", testId: "draft:record" }, false],
+    [{ type: "test-edit", testId: "draft:session" }, true],
     [
       { type: "test-edit", testId: "draft:prompt", fromEvalServer: "srv" },
       false,

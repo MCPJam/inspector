@@ -420,7 +420,8 @@ export function registerSessionsCommands(program: Command): void {
   );
   bindOperation(
     sessions
-      .command("compile-app-case")
+      // Deprecated with its operation: still runs, no longer listed in help.
+      .command("compile-app-case", { hidden: true })
       .description("Compile recorded persona clicks into a model-free eval case")
       .requiredOption("--json <input>", "Case inputs as JSON, @file, or - for stdin"),
     compileRecordedAppCaseOperation,

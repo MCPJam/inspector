@@ -48,6 +48,7 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { deriveSessionServerDisplay } from "./session-server-display";
 import { cn } from "@/lib/utils";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
+import { useOpenSessionDraft } from "@/components/chat-v2/shared/use-open-session-draft";
 
 /**
  * Source-agnostic identity of the session being promoted. `sessionId` is the
@@ -693,6 +694,17 @@ function ConvertSessionDialogCoreInner({
 
   const requiresContentTransferAck =
     detail.requiresContentTransferAcknowledgement === true;
+  // Behind `eval-recorded-cases`, an existing suite that already has the
+  // session's servers gets the proposed case as a draft in the steps editor.
+  // A new suite, a suite to extend, and a transcript that needs the
+  // acknowledgement keep the backend import, which does those.
+  // The dialog picks the suite, so the hook needs no list of its own.
+  const sessionDraft = useOpenSessionDraft(null);
+  const opensDraft =
+    sessionDraft.enabled &&
+    effectiveDestinationMode === "existing" &&
+    missingServers.length === 0 &&
+    !requiresContentTransferAck;
 
   const handleSubmit = async () => {
     if (!summary || !effectiveProjectId || !canSubmit) {
@@ -701,6 +713,17 @@ function ConvertSessionDialogCoreInner({
 
     setIsSubmitting(true);
     try {
+      if (opensDraft) {
+        const outcome = await sessionDraft.open({
+          projectId: effectiveProjectId,
+          session: { sessionId: summary.sessionId },
+          suiteId: selectedSuiteId,
+          title: caseTitle.trim(),
+          serverNames: sessionServerLabels,
+        });
+        if (outcome === "opened") onOpenChange(false);
+        return;
+      }
       const result = (await importChatSession({
         sessionId: summary.sessionId,
         projectId: effectiveProjectId,
@@ -1213,7 +1236,7 @@ function ConvertSessionDialogCoreInner({
             {isSubmitting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : null}
-            Save as test case
+            {opensDraft ? "Review and save" : "Save as test case"}
           </Button>
         </DialogFooter>
       </DialogContent>

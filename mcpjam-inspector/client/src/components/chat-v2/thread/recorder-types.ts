@@ -78,6 +78,36 @@ export interface RecorderProps {
   onRecorderReady?: (event: RecorderReadyEvent) => void;
   /** Published per record-capable widget so the host can replay steps against it. */
   onReplayControllerReady?: (event: ReplayControllerEvent) => void;
+  /**
+   * Set by the steps editor's Record: the Playground still saves the person's
+   * clicks and typing on the session, as it does in an ordinary chat, beside
+   * what this recorder does with them.
+   */
+  savePersonSteps?: boolean;
+}
+
+/**
+ * One recorder that hands each event to both: the caller's (`outer`, whose
+ * settings win) and the Playground's own app-step recorder.
+ */
+export function combineRecorders(
+  outer: RecorderProps | undefined,
+  own: RecorderProps | undefined,
+): RecorderProps | undefined {
+  if (!outer || !own) return outer ?? own;
+  return {
+    ...own,
+    ...outer,
+    recordCapable: true,
+    onRecorderStep: (event) => {
+      own.onRecorderStep?.(event);
+      outer.onRecorderStep?.(event);
+    },
+    onRecorderReady: (event) => {
+      own.onRecorderReady?.(event);
+      outer.onRecorderReady?.(event);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
