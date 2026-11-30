@@ -1193,7 +1193,7 @@ export class McpAppBrowserHarness {
       ({ blank, frame: paintedFrame } = await this.waitForWidgetPaint());
     }
     if (retain && pageResult.bridgeInitialized) {
-      blank = await this.widgetFrame().locator("body").evaluate(
+      blank = await this.widgetFrame().locator("body").evaluate<boolean, undefined>(
         "body => !body.innerText.trim() && ![...body.querySelectorAll('*:not(script):not(style)')].some(el => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1; })",
         undefined, { timeout: this.budgets.renderTimeoutMs },
       ).catch(() => true);
