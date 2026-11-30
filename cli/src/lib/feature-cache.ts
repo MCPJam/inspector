@@ -273,8 +273,9 @@ export async function syncFeatureCacheAfter(
       cached.projects !== undefined &&
       now - cached.savedAt < STALE_AFTER_MS;
     if (fresh && commandPath !== "cloud login") return "fresh";
-    const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
-    const report = await client.getMyFeatures({ signal });
+    const report = await client.getMyFeatures({
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+    });
     const hasProjectOrganizationScopedFeature = Object.values(CLI_BINDINGS).some(
       (binding) =>
         "command" in binding &&
@@ -283,7 +284,10 @@ export async function syncFeatureCacheAfter(
         report.enabled.includes(binding.feature),
     );
     const projectPage = hasProjectOrganizationScopedFeature
-      ? await client.listProjects({}, { signal })
+      ? await client.listProjects(
+          {},
+          { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) },
+        )
       : undefined;
     const contents: CachedReport = {
       apiUrl: baseUrl,

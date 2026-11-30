@@ -59,11 +59,18 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function stubReport(enabled: string[]): string[] {
+function stubReport(
+  enabled: string[],
+): { requested: string[]; signals: AbortSignal[] } {
   const requested: string[] = [];
-  globalThis.fetch = (async (target: unknown) => {
+  const signals: AbortSignal[] = [];
+  globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const pathname = new URL(String(target)).pathname;
     requested.push(pathname);
+    const signal =
+      init?.signal ??
+      (target instanceof Request ? target.signal : undefined);
+    if (signal) signals.push(signal);
     if (pathname.endsWith("/projects")) {
       return Response.json({
         items: [
@@ -85,7 +92,7 @@ function stubReport(enabled: string[]): string[] {
       organizations: [{ organizationId: "org-1", enabled }],
     });
   }) as typeof fetch;
-  return requested;
+  return { requested, signals };
 }
 
 describe("the features cache", () => {
@@ -118,7 +125,7 @@ describe("the features cache", () => {
   test("is written after a cloud command, and not again within the hour", async () => {
     const env = await isolatedEnv();
     writeLogin(env);
-    const requested = stubReport(["mock-servers"]);
+    const { requested } = stubReport(["mock-servers"]);
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
         env,
@@ -162,7 +169,7 @@ describe("the features cache", () => {
       savedAt: 1_000,
       enabled: ["environments"],
     });
-    const requested = stubReport(["environments"]);
+    const { requested } = stubReport(["environments"]);
 
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
@@ -183,7 +190,7 @@ describe("the features cache", () => {
     const firstKey = "sk_test_cache_identity_one";
     const secondKey = "sk_test_cache_identity_two";
     env.MCPJAM_API_KEY = firstKey;
-    const requested = stubReport(["environments"]);
+    const { requested, signals } = stubReport(["environments"]);
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
         env,
@@ -192,6 +199,7 @@ describe("the features cache", () => {
       "written",
     );
     assert.deepEqual(requested, ["/api/v1/me/features", "/api/v1/projects"]);
+    assert.notStrictEqual(signals[0], signals[1]);
     assert.deepEqual(readCachedFeatureContext(env).features, {
       environments: true,
     });
@@ -214,6 +222,7 @@ describe("the features cache", () => {
       "/api/v1/me/features",
       "/api/v1/projects",
     ]);
+    assert.notStrictEqual(signals[2], signals[3]);
     assert.deepEqual(readCachedFeatureContext(env).features, {
       environments: true,
     });
@@ -262,7 +271,7 @@ describe("the features cache", () => {
   test("is removed on logout, and ignored outside cloud commands", async () => {
     const env = await isolatedEnv();
     writeCache(env, { apiUrl: API_URL, savedAt: 1, enabled: ["skills"] });
-    const requested = stubReport([]);
+    const { requested } = stubReport([]);
     assert.equal(
       await syncFeatureCacheAfter(
         new Command().name("mcpjam").command("server"),
