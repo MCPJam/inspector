@@ -163,6 +163,9 @@ async def test_runner_options_stop_conditions_and_context(api: Api, fixtures: di
     assert await api.call(runner.get_reasoning_effort) is None
     clone = await api.call(runner.with_options, {"system_prompt": "Be brief."})
     assert isinstance(clone, api.ns.HostRunner)
+    # The clone runs with this runner's manager callbacks, so it keeps this runner alive.
+    inner = getattr(clone, "_mcpjam_async", clone)
+    assert getattr(runner, "_mcpjam_async", runner) in inner._kept.values()  # noqa: SLF001
     options = {"stop_when": mcpjam.has_tool_call("confirm"), "timeout": {"total_ms": 30_000}}
     first = await api.call(clone.run, "please confirm", options)
     assert first.tools_called() == ["confirm"]

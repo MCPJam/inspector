@@ -244,7 +244,10 @@ class PromptResult(SyncObject[AsyncPromptResult]):
         prompt: str = "",
         metadata: Mapping[str, str] | None = None,
     ) -> PromptResult:
-        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests."""
+        """A failed result, as ``PromptResult.error`` builds one; for mocks and tests.
+
+        ``metadata`` takes ``provider`` and ``model``, the keys the engine keeps;
+        any other key raises ``ValueError`` here rather than on first use."""
         return cls._wrap(AsyncPromptResult.error(error, latency, prompt, metadata), None)
 
     def get_assistant_messages(self) -> list[dict[str, Any]]:
@@ -329,33 +332,29 @@ class ToolList(SyncObject[AsyncToolList]):
 
 def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_create_custom_provider(config)).result()
+    return default_driver_sync().block_on(_async_create_custom_provider(config))
 
 
 def parse_llm_string(llm_string: str, custom_provider_names: list[str] | None = None) -> Any:
     """Calls ``functions.parseLLMString`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_parse_llm_string(llm_string, custom_provider_names)).result()
+    return default_driver_sync().block_on(_async_parse_llm_string(llm_string, custom_provider_names))
 
 
 def reasoning_effort_provider_options(
     provider_key: str, model_id: str, effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 ) -> Any:
     """Calls ``functions.reasoningEffortProviderOptions`` on the driver."""
-    return (
-        default_driver_sync()
-        .run_coroutine(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
-        .result()
-    )
+    return default_driver_sync().block_on(_async_reasoning_effort_provider_options(provider_key, model_id, effort))
 
 
 def release_mcpjam_model_leases() -> Any:
     """Calls ``functions.releaseMcpjamModelLeases`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_release_mcpjam_model_leases()).result()
+    return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
 
 
 def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
-    return default_driver_sync().run_coroutine(_async_supported_reasoning_efforts(input)).result()
+    return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
 
 
 __all__ = [

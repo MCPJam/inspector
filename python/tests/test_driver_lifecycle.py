@@ -202,3 +202,17 @@ async def test_eval_runs_wait_without_a_cap_unless_given_one(
     # A prompt run keeps the driver's default unless the call says otherwise.
     assert seen["HostExecutor.run"] == [..., 42, ..., 42]
     await manager.disconnect_all_servers()
+
+
+async def test_engine_functions_honor_call_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+    original = driver_module.Driver.call
+
+    async def spy(self: mcpjam.Driver, method: str, params: dict[str, Any], *, timeout: object = ...) -> Any:
+        seen.append(timeout)
+        return await original(self, method, params, timeout=timeout)
+
+    monkeypatch.setattr(driver_module.Driver, "call", spy)
+    with mcpjam.call_timeout(42):
+        await remote.call_function("parseLLMString", {"llmString": "openai/gpt-5-mini"})
+    assert seen == [42]

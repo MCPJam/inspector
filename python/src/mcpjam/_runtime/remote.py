@@ -164,7 +164,7 @@ def _remotes(value: Any) -> Iterator[Remote]:
 async def call_function(name: str, params: dict[str, Any]) -> Any:
     """Calls a stateless engine function (``functions.<name>``) on the default driver."""
     driver = await default_driver()
-    return await driver.call(f"functions.{name}", await encode(params, driver))
+    return await driver.call(f"functions.{name}", await encode(params, driver), timeout=_timeout.get())
 
 
 class Remote:
