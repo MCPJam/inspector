@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MoreHorizontal } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +36,15 @@ export function InAppBrowserSignInDialog() {
           <DialogDescription>
             Google sign-in doesn’t work in{" "}
             {appName === "this app" ? "this app’s" : `${appName}’s`} browser.
-            Tap ⋯ and choose Open in browser, or copy the link.
+            Tap{" "}
+            <span
+              role="img"
+              aria-label="the more button"
+              className="inline-flex size-5 translate-y-1 items-center justify-center rounded-md border bg-muted text-foreground"
+            >
+              <MoreHorizontal className="size-3.5" aria-hidden="true" />
+            </span>{" "}
+            and choose Open in browser, or copy the link.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
