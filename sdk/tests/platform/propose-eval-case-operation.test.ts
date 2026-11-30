@@ -31,15 +31,16 @@ function setup() {
       return Response.json({ items: [{ id: "srv_1", projectId: "project-1", name: "flights" }] });
     }
     if (url.pathname.endsWith("/trace")) {
-      const after = Number(url.searchParams.get("afterPromptIndex"));
       return Response.json({
-        sessionId: "session-1", projectId: "project-1", origin: "playground", traceVersion: 1, turnCount: 2,
+        sessionId: "session-1", projectId: "project-1", origin: "playground", traceVersion: 1,
+        turnCount: Number(url.searchParams.get("limit")) >= 20 ? 3 : 1,
         latestPromptIndex: 1,
         clientActions,
-        turns: after < 0
-          ? [{ turnId: "t0", promptIndex: 0, startedAt: 0, endedAt: 1, spanCount: 1,
-              spans: [{ id: "s", name: "book_flight", category: "tool", toolCallId: "call-book", serverId: "srv_1", startMs: 0, endMs: 1 }] }]
-          : after === 0 ? [{ turnId: "t1", promptIndex: 1, startedAt: 1, endedAt: 2, spanCount: 0, spans: [] }] : [],
+        turns: [
+          { turnId: "t0", promptIndex: 0, startedAt: 0, endedAt: 1, spanCount: 1,
+            spans: [{ id: "s", name: "book_flight", category: "tool", toolCallId: "call-book", serverId: "srv_1", startMs: 0, endMs: 1 }] },
+          { turnId: "t1", promptIndex: 1, startedAt: 1, endedAt: 2, spanCount: 0, spans: [] },
+        ],
       });
     }
     return Response.json({
@@ -71,8 +72,14 @@ describe("propose_eval_case", () => {
     expect(result.case.toolApprovals).toEqual([{ server: "flights", tool: "book_flight", action: "approve", times: 1 }]);
     expect(result.proposals.map((p) => p.assertion.type)).toEqual(["toolCalledWith", "serverAsked", "approvalDecided"]);
     const traceCalls = requests.mock.calls.map(([target]) => new URL(String(target))).filter((url) => url.pathname.endsWith("/trace"));
-    expect(traceCalls.map((url) => url.searchParams.get("afterPromptIndex"))).toEqual(["-1", "0"]);
-    expect(traceCalls.every((url) => url.searchParams.get("includeAppRecording") === "true")).toBe(true);
+    expect(traceCalls).toHaveLength(1);
+    expect(traceCalls[0]!.searchParams.get("afterPromptIndex")).toBeNull();
+    expect(traceCalls[0]!.searchParams.get("limit")).toBe("20");
+    expect(traceCalls[0]!.searchParams.get("includeAppRecording")).toBe("true");
+    // Three turns, two read: the note says the earlier calls may need a server.
+    expect(result.notes).toEqual([
+      "Servers were read from the last 2 of 3 turns. Name the server of any earlier call before running the case frozen.",
+    ]);
   });
 
   it("is read-only and advertised under its public name", () => {

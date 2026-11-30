@@ -11,7 +11,8 @@ import { derivePermalinks } from "./permalinks.js";
 import type { PlatformChatSessionTrace } from "./types.js";
 
 const MAX_MESSAGE_PAGES = 20;
-const MAX_TRACE_PAGES = 50;
+/** The most turns one trace read returns; it reads the latest ones. */
+const MAX_TRACE_TURNS = 20;
 
 const proposeEvalCaseInput = z.object({
   session: z.string().trim().min(1).describe("The chat or goal-run session ID to turn into a case."),
@@ -65,6 +66,13 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       ...(servers.size === 1 && { soleServer: [...servers][0] }),
       ...(input.promptIndex !== undefined && { promptIndex: input.promptIndex }),
     });
+    // Receipts and the app recording cover the whole session; spans, which
+    // name each call's server, come from the latest turns only.
+    if (trace.turnCount > trace.turns.length) {
+      compiled.notes.push(
+        `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`
+      );
+    }
     return { sessionId: trace.sessionId, projectId: sessionProjectId, ...compiled };
   },
 };
@@ -88,26 +96,16 @@ async function readMessages(
   return messages;
 }
 
-/** Every turn's spans, plus the session's receipts and app recording. */
-async function readTrace(
+/** The latest turns' spans, with the session's receipts and app recording. */
+function readTrace(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined
 ): Promise<PlatformChatSessionTrace> {
-  let trace: PlatformChatSessionTrace | undefined;
-  let afterPromptIndex = -1;
-  for (let page = 0; page < MAX_TRACE_PAGES; page++) {
-    const next = await context.client.getChatSessionTrace(
-      { sessionId, projectId, afterPromptIndex, includeSpans: true, includeAppRecording: true },
-      { signal: context.signal }
-    );
-    trace = trace ? { ...trace, turns: [...trace.turns, ...next.turns] } : next;
-    const last = next.turns.at(-1);
-    if (!last || next.latestPromptIndex === undefined || last.promptIndex >= next.latestPromptIndex) break;
-    afterPromptIndex = last.promptIndex;
-  }
-  if (!trace) throw new Error("The session trace could not be read.");
-  return trace;
+  return context.client.getChatSessionTrace(
+    { sessionId, projectId, limit: MAX_TRACE_TURNS, includeSpans: true, includeAppRecording: true },
+    { signal: context.signal }
+  );
 }
 
 async function readServerNames(context: PlatformOperationContext, projectId: string) {
