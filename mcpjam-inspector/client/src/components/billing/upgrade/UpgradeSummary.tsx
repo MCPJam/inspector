@@ -82,6 +82,22 @@ export function UpgradeIntervalChoice(props: {
     <div
       role="radiogroup"
       aria-label="Billing interval"
+      onKeyDown={(event) => {
+        const step =
+          event.key === "ArrowRight" || event.key === "ArrowDown"
+            ? 1
+            : event.key === "ArrowLeft" || event.key === "ArrowUp"
+              ? -1
+              : 0;
+        if (!step || props.disabled || options.length < 2) return;
+        event.preventDefault();
+        const index = options.findIndex((o) => o.id === props.interval);
+        const next = options[(index + step + options.length) % options.length];
+        props.onChange(next.id);
+        event.currentTarget
+          .querySelector<HTMLButtonElement>(`[data-interval="${next.id}"]`)
+          ?.focus();
+      }}
       className="grid grid-cols-2 gap-2"
     >
       {options.map((option) => {
@@ -92,6 +108,8 @@ export function UpgradeIntervalChoice(props: {
             type="button"
             role="radio"
             aria-checked={selected}
+            tabIndex={selected ? 0 : -1}
+            data-interval={option.id}
             disabled={props.disabled}
             onClick={() => props.onChange(option.id)}
             className={cn(

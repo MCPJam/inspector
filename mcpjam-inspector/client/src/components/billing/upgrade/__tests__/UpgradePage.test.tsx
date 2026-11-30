@@ -199,4 +199,12 @@ describe("UpgradePage", () => {
       "monthly",
     );
   });
+  it("moves between intervals with arrow keys", async () => {
+    renderPage("?plan=pro&interval=annual");
+    screen.getByRole("radio", { name: /annual/i }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "interval=monthly",
+    );
+  });
 });
