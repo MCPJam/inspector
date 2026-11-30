@@ -7,8 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { useConvexAuth, useQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
+import { useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -28,8 +27,6 @@ import {
 import { useProjectServerAttachments } from "@/hooks/useViews";
 import { useHostList } from "@/hooks/useClients";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
-import { shouldQueryProjectId } from "@/hooks/useProjects";
-import { HOSTED_MODE } from "@/lib/config";
 import {
   EnvironmentComposer,
   type ComposerSlot,
@@ -86,12 +83,6 @@ export type CreateSuitePayload = {
 
 /** Servers as its own required field — one pill, matching the evals mock. */
 export const EVALS_CREATE_SERVER_SLOTS: readonly ComposerSlot[] = ["servers"];
-
-const getProjectDefaultHostRef = makeFunctionReference<
-  "query",
-  { projectId: string },
-  { id?: string } | null
->("hostConfigsV2:getProjectDefault");
 
 type CreateSuitePageProps = {
   onCancel: () => void;
@@ -183,20 +174,6 @@ export function CreateSuitePage({
   const [previewedHostId] = usePreviewedHostId(
     shouldFetchDefaults ? projectId : null,
   );
-  const projectDefaultArgs =
-    !HOSTED_MODE &&
-    isAuthenticated &&
-    shouldFetchDefaults &&
-    projectId &&
-    shouldQueryProjectId(projectId)
-      ? { projectId }
-      : "skip";
-  const projectDefault = useQuery(
-    getProjectDefaultHostRef,
-    projectDefaultArgs,
-  );
-  const projectDefaultPending =
-    projectDefaultArgs !== "skip" && projectDefault === undefined;
 
   useEffect(() => {
     if (nameEditedRef.current) return;
@@ -252,16 +229,13 @@ export function CreateSuitePage({
   useEffect(() => {
     if (!shouldFetchDefaults) return;
     if (hosts.length === 0) return;
-    if (projectDefaultPending) return;
     if (target.stack.hostIds.length > 0 || target.environmentIds.length > 0) {
       seededHostRef.current = true;
       return;
     }
     if (seededHostRef.current) return;
-    const preferred = HOSTED_MODE
-      ? hosts.find((host) => host.hostId === previewedHostId) ?? hosts[0]
-      : hosts.find((host) => host.hostConfigId === projectDefault?.id) ??
-        hosts[0];
+    const preferred =
+      hosts.find((h) => h.hostId === previewedHostId) ?? hosts[0];
     seededHostRef.current = true;
     setTarget((current) =>
       current.stack.hostIds.length > 0 || current.environmentIds.length > 0
@@ -276,8 +250,6 @@ export function CreateSuitePage({
     shouldFetchDefaults,
     hosts,
     previewedHostId,
-    projectDefault?.id,
-    projectDefaultPending,
     target.stack.hostIds.length,
     target.environmentIds.length,
   ]);
