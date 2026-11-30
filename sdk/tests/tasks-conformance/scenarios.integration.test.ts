@@ -881,3 +881,14 @@ describe("a malformed task the client refuses is still graded (catalog T6.F1, T1
     expect(JSON.stringify(entry.details)).toContain("extension task ttlMs must be a number or null");
   });
 });
+
+describe("tasks-mcp-name-routing when the client refuses the routed task", () => {
+  it("passes: the server served tasks/get with the header, and the payload is another check's", async () => {
+    const entry = check(
+      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), ["tasks-mcp-name-routing"]),
+      "tasks-mcp-name-routing",
+    );
+
+    expect(entry.status).toBe("passed");
+  });
+});

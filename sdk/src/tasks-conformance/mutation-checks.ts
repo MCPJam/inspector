@@ -2,6 +2,7 @@ import { namesTasksExtension } from "./metadata.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
+import { isInvalidTaskExtPayloadError } from "../mcp-client-manager/tasks-ext-guards.js";
 
 import {
   CHECK_METADATA,
@@ -161,8 +162,14 @@ export async function runMutationChecks(context: TaskCheckContext) {
       );
       const mcpName = observed.headers?.["mcp-name"];
       const mcpMethod = observed.headers?.["mcp-method"];
+      // A task payload the client refuses (a malformed status or ttlMs)
+      // means the server served the routed tasks/get: the payload is the
+      // shape checks' to grade (T6, T10), not a routing failure.
+      const served =
+        observed.error === undefined ||
+        isInvalidTaskExtPayloadError(observed.error);
       checks.push(
-        observed.error !== undefined
+        !served
           ? failed(
               "tasks-mcp-name-routing",
               Date.now() - stepStartedAt,

@@ -55,17 +55,10 @@ export async function runReadChecks(context: TaskCheckContext) {
     if (wire === "legacy" && createdTaskId) {
       if (context.legacyCreatedTask) tasks.push(context.legacyCreatedTask);
     }
-    // Raw on both wires: the client refuses a task whose ttlMs is not a
-    // number, so the decoded view never shows the frames this check grades.
+    // The raw tasks/get answers on both wires: the client refuses a task
+    // whose ttlMs is not a number, so the decoded view never shows the frames
+    // this check grades (T6.F1). A creation missing fields is T3's (T3.F4).
     if (createdTaskId) {
-      if (wire === "extension") {
-        const creation = findRawCreationTask(
-          received,
-          createdTaskId,
-          sentRequestIds(sent, "tools/call")
-        );
-        if (creation && isRawTaskShaped(creation)) tasks.push(creation);
-      }
       const getIds = sentRequestIds(sent, "tasks/get");
       tasks.push(...findRawTaskStates(received, createdTaskId, getIds));
     }
