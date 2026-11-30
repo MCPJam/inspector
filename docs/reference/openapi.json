@@ -16080,7 +16080,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "How many calls this rule decides in one iteration. A call past it is denied. Left out, the rule decides every call that fits."
+            "description": "How many calls this rule decides in one iteration. Once they are used up, a later call goes to the next rule that fits; a call that no rule with calls left fits is denied. Left out, the rule decides every call that fits."
           }
         },
         "description": "One rule for a tool call that needs approval. A field left out matches anything."
