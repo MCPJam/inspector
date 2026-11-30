@@ -31,18 +31,23 @@ from ._runtime.driver import Driver
 from ._runtime.errors import (
     CallbackFailedError,
     CallbackPlacementError,
+    ConnectionClosedError,
     DriverError,
     DriverExitedError,
     DriverNotFoundError,
+    DriverProtocolError,
     DriverTimeoutError,
     EngineError,
     HandleNotFoundError,
     InvalidParamsError,
     MCPJamError,
+    MethodNotFoundError,
     NodeVersionError,
+    NotInitializedError,
     ProtocolMismatchError,
     SyncCallInLoopError,
 )
+from ._runtime.remote import call_timeout
 from ._runtime.remote import close_default_driver as close
 from .in_process import InProcessServer, InProcessServerError, serve_in_process, serve_in_process_sync
 
@@ -54,11 +59,13 @@ except _metadata.PackageNotFoundError:
 __all__ = [
     "CallbackFailedError",
     "CallbackPlacementError",
+    "ConnectionClosedError",
     "CustomProvider",
     "Driver",
     "DriverError",
     "DriverExitedError",
     "DriverNotFoundError",
+    "DriverProtocolError",
     "DriverTimeoutError",
     "EngineError",
     "EvalExecutionContext",
@@ -78,7 +85,9 @@ __all__ = [
     "InvalidParamsError",
     "MCPClientManager",
     "MCPJamError",
+    "MethodNotFoundError",
     "NodeVersionError",
+    "NotInitializedError",
     "PromptOptions",
     "PromptResult",
     "ProtocolMismatchError",
@@ -86,6 +95,7 @@ __all__ = [
     "SyncCallInLoopError",
     "ToolList",
     "__version__",
+    "call_timeout",
     "close",
     "serve_in_process",
     "serve_in_process_sync",

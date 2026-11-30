@@ -10,20 +10,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import itertools
 import json
+import logging
 import os
 import sys
 import threading
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from importlib import metadata
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from .callbacks import CallbackRegistry, Origin
 from .errors import (
     ConnectionClosedError,
+    DriverError,
     DriverExitedError,
+    DriverProtocolError,
     DriverTimeoutError,
     SyncCallInLoopError,
     error_from_rpc,
@@ -45,6 +49,8 @@ DEFAULT_CALL_TIMEOUT = 300.0
 _START_TIMEOUT = 60.0
 # One JSON message per line; results such as a suite run can be large.
 _LINE_LIMIT = 256 * 1024 * 1024
+
+_log = logging.getLogger("mcpjam")
 
 
 def _new_loop() -> asyncio.AbstractEventLoop:
@@ -76,21 +82,35 @@ class Driver:
         self._origins: dict[int, Origin] = {}
         self._process: asyncio.subprocess.Process | None = None
         self._tail = bytearray()
+        self._tail_cut = False
         self._exit: DriverExitedError | None = None
         self._readers: list[asyncio.Task[None]] = []
+        self._background: set[asyncio.Task[None]] = set()  # asyncio only holds tasks weakly
+        self._refs_lock = threading.Lock()
+        self._handle_refs: dict[str, int] = {}
+        self._release_queue: list[str] = []
+        self._release_scheduled = False
 
     # ------------------------------------------------------------------ setup
 
     @classmethod
     async def start(cls, **kwargs: Any) -> Driver:
         driver = cls(**kwargs)
-        await asyncio.wrap_future(driver._begin())
+        try:
+            await asyncio.wrap_future(driver._begin())
+        except BaseException:
+            driver.close()  # leaves no Node process or loop thread behind
+            raise
         return driver
 
     @classmethod
     def start_sync(cls, **kwargs: Any) -> Driver:
         driver = cls(**kwargs)
-        driver._begin().result(_START_TIMEOUT)
+        try:
+            driver._begin().result(_START_TIMEOUT)
+        except BaseException:
+            driver.close()
+            raise
         return driver
 
     def _begin(self) -> Any:
@@ -137,7 +157,7 @@ class Driver:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return self.run_coroutine(coroutine).result()
+            return self._run_in_caller_context(coroutine).result()
         coroutine.close()
         raise SyncCallInLoopError(
             "mcpjam.sync_api was called from a thread whose event loop is running. Waiting here would "
@@ -145,8 +165,29 @@ class Driver:
             "In async code use mcpjam (the async API) and await the call."
         )
 
+    def _run_in_caller_context(self, coroutine: Coroutine[Any, Any, _T]) -> Future[_T]:
+        """``run_coroutine``, with the calling thread's context variables, so a
+        ``call_timeout`` block reaches sync-API calls as it does async ones."""
+        context = contextvars.copy_context()
+        result: Future[_T] = Future()
+
+        def settle(task: asyncio.Task[_T]) -> None:
+            if task.cancelled():
+                result.cancel()
+            elif (error := task.exception()) is not None:
+                result.set_exception(error)
+            else:
+                result.set_result(task.result())
+
+        def start() -> None:
+            task = self._loop.create_task(coroutine, context=context)
+            task.add_done_callback(settle)
+
+        self._loop.call_soon_threadsafe(start)
+        return result
+
     async def call(self, method: str, params: dict[str, Any], *, timeout: float | None | object = ...) -> Any:
-        """Calls a driver method from any event loop."""
+        """Calls a driver method from any event loop; ``timeout=None`` waits without a cap."""
         for check in preflight_checks:
             check()
         origin = Origin(asyncio.get_running_loop())
@@ -180,7 +221,9 @@ class Driver:
             self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
             return await asyncio.wait_for(future, timeout)
         except TimeoutError:
-            raise DriverTimeoutError(f'"{method}" got no answer within {timeout} s.') from None
+            raise DriverTimeoutError(
+                f'"{method}" got no answer within {timeout} s; the driver may still be running it.'
+            ) from None
         finally:
             self._pending.pop(request_id, None)
             self._origins.pop(request_id, None)
@@ -190,26 +233,88 @@ class Driver:
             raise ConnectionClosedError("The driver isn't running.")
         self._process.stdin.write((json.dumps(message, separators=(",", ":")) + "\n").encode())
 
+    def _keep(self, task: asyncio.Task[None]) -> None:
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    # ---------------------------------------------------------------- handles
+
+    def retain(self, handle: str) -> None:
+        with self._refs_lock:
+            self._handle_refs[handle] = self._handle_refs.get(handle, 0) + 1
+
+    def drop(self, handle: str) -> None:
+        """A Python object for ``handle`` is gone; with none left, releases it (from any thread)."""
+        with self._refs_lock:
+            left = self._handle_refs.get(handle, 0) - 1
+            if left > 0:
+                self._handle_refs[handle] = left
+                return
+            self._handle_refs.pop(handle, None)
+            self._release_queue.append(handle)
+            if self._release_scheduled or self._loop.is_closed():
+                return
+            self._release_scheduled = True
+        with contextlib.suppress(RuntimeError):  # closed since the check: its handles are gone
+            self._loop.call_soon_threadsafe(self._flush_releases)
+
+    def _flush_releases(self) -> None:
+        with self._refs_lock:
+            handles, self._release_queue = self._release_queue, []
+            self._release_scheduled = False
+        for handle in handles:
+            self.callbacks.release_owner(handle)
+        if handles and self._exit is None and self._process is not None:
+            self._keep(self._loop.create_task(self._release(handles)))
+
+    async def _release(self, handles: list[str]) -> None:
+        try:
+            await self._request("driver.release", {"handles": handles}, Origin(None), self.call_timeout)
+        except (DriverExitedError, ConnectionClosedError):
+            return  # The driver is gone, and its handles with it.
+        except DriverError as error:
+            _log.warning("Couldn't release %d driver handles: %s", len(handles), error)
+
     # ---------------------------------------------------------------- readers
 
     async def _read_stdout(self) -> None:
         assert self._process is not None and self._process.stdout is not None
         stream = self._process.stdout
-        while line := await stream.readline():
-            message = json.loads(line)
-            if "method" in message:
-                self._loop.create_task(self._answer(message))
-                continue
-            future = self._pending.get(message.get("id"))
-            if future is None or future.done():
-                continue
-            if "error" in message:
-                future.set_exception(error_from_rpc(message["error"]))
-            else:
-                future.set_result(message.get("result"))
+        problem: str | None = None
+        try:
+            while line := await stream.readline():
+                self._dispatch(line)
+        except ValueError as error:  # not JSON, or a line past _LINE_LIMIT
+            problem = str(error) or type(error).__name__
+        except Exception as error:  # noqa: BLE001 - any reader failure ends the connection; callers get the reason
+            problem = f"{type(error).__name__}: {error}"
+        finally:
+            await self._finish(problem)
+
+    def _dispatch(self, line: bytes) -> None:
+        message: object = json.loads(line)
+        if not isinstance(message, dict):
+            raise ValueError(f"expected a JSON-RPC object, got {line[:120]!r}")
+        body = cast(dict[str, Any], message)
+        if "method" in body:
+            self._keep(self._loop.create_task(self._answer(body)))
+            return
+        request_id = body.get("id")
+        future = self._pending.get(request_id) if isinstance(request_id, int) else None
+        if future is None or future.done():
+            return
+        if "error" in body:
+            future.set_exception(error_from_rpc(body["error"]))
+        else:
+            future.set_result(body.get("result"))
+
+    async def _finish(self, problem: str | None) -> None:
+        assert self._process is not None
+        if problem is not None and self._process.returncode is None:
+            self._process.kill()
         code = await self._process.wait()
-        self._exit = DriverExitedError(code, self.stderr_tail())
-        for future in self._pending.values():
+        self._exit = (DriverProtocolError if problem else DriverExitedError)(code, self.stderr_tail(), problem)
+        for future in list(self._pending.values()):
             if not future.done():
                 future.set_exception(self._exit)
 
@@ -219,7 +324,9 @@ class Driver:
         assert self._process is not None and self._process.stderr is not None
         while chunk := await self._process.stderr.read(4096):
             self._tail.extend(chunk)
-            del self._tail[:-STDERR_TAIL_BYTES]
+            if len(self._tail) > STDERR_TAIL_BYTES:
+                del self._tail[:-STDERR_TAIL_BYTES]
+                self._tail_cut = True
             with contextlib.suppress(OSError, ValueError):
                 sys.stderr.write(chunk.decode(errors="replace"))
 
@@ -247,7 +354,13 @@ class Driver:
     # ---------------------------------------------------------------- closing
 
     def stderr_tail(self) -> str:
-        return redact(self._tail.decode(errors="replace"))
+        """The last stderr output, redacted. A cut first line goes too: redaction
+        can't see the ``Authorization:`` that began it."""
+        text = self._tail.decode(errors="replace")
+        if self._tail_cut:
+            newline = text.find("\n")
+            text = text[newline + 1 :] if newline >= 0 else ""
+        return redact(text)
 
     @property
     def exited(self) -> DriverExitedError | None:
@@ -258,8 +371,12 @@ class Driver:
         if not self._thread.is_alive():
             return
         future = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
-        with contextlib.suppress(Exception):
+        try:
             future.result(10)
+        except TimeoutError:
+            _log.warning("The mcpjam driver didn't shut down within 10 s; its process may be left running.")
+        except Exception:  # noqa: BLE001 - closing goes on; the failure is logged, not hidden
+            _log.warning("Shutting down the mcpjam driver failed; its process may be left running.", exc_info=True)
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(10)
         if not self._thread.is_alive():
@@ -276,6 +393,6 @@ class Driver:
         except TimeoutError:
             self._process.kill()
             await self._process.wait()
-        for task in self._readers:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
+        for task in self._readers:  # _read_stdout records its own failures
+            with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(task, 1)

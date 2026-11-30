@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from ._api import EvalExecutionContext as _AsyncContext
 from ._api import EvalSuite as _AsyncSuite
@@ -67,10 +67,10 @@ class ToolList(_Sync):
     """Tools from ``MCPClientManager.get_tools``."""
 
     def __iter__(self) -> Any:
-        return iter(self._mcpjam_async)  # type: ignore[call-overload]
+        return iter(cast(_AsyncToolList, self._mcpjam_async))
 
     def __len__(self) -> int:
-        return len(self._mcpjam_async)  # type: ignore[arg-type]
+        return len(cast(_AsyncToolList, self._mcpjam_async))
 
 
 class PromptResult(_Sync):
