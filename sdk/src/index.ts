@@ -856,6 +856,9 @@ export { probeDirectoryClientSignatures } from "./directory-readiness/reviewer/c
 // What a submission's reader resumes from, and the pack its team receives.
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+export { inspectPublishingPlugin } from "./directory-readiness/publishing-pack/manifest.js";
+export { buildPublishingArtifacts, type PublishingPackAssets } from "./directory-readiness/publishing-pack/artifacts.js";
 
 // Claude directory readiness. Pure data and data reasoning only — the runner
 // and the dialing checks are deliberately not re-exported here, so importing

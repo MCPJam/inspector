@@ -501,6 +501,7 @@
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
+.:buildPublishingArtifacts	app-internal
 .:buildRunCompareReport	app-internal
 .:buildRunEvaluatorContext	not-applicable undocumented
 .:buildRunUrl	not-applicable undocumented
@@ -559,6 +560,7 @@
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
 .:compareOpenAISnapshots	not-applicable undocumented
+.:comparePublishingDrafts	app-internal
 .:compareVariantPreferences	not-applicable undocumented
 .:comparisonKey	not-applicable undocumented
 .:composeAbortSignals	app-internal
@@ -659,6 +661,7 @@
 .:draftDirectoryTestPlan	app-internal
 .:driveTaskToTerminal	app-internal
 .:earlyToolInputError	app-internal
+.:editPublishingDraft	app-internal
 .:encodeMcpHeaderValue	not-applicable undocumented
 .:enumeratedResources	app-internal
 .:errorEvaluatorResult	not-applicable undocumented
@@ -744,6 +747,7 @@
 .:gatherMuseReadinessEvidence	deferred PS-1
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
+.:generatePublishingDraft	app-internal
 .:generateRandomString	app-internal
 .:generateUrlPolyfillScript	app-internal
 .:getConfidentialCimdReflectorMetadata	app-internal
@@ -793,6 +797,7 @@
 .:initXaaClientKeyPair	not-applicable undocumented
 .:injectOpenAICompat	app-internal
 .:injectScripts	app-internal
+.:inspectPublishingPlugin	app-internal
 .:isAiExecutionRefusalCode	not-applicable undocumented
 .:isAuthError	app-internal
 .:isAuthorizationRequiredCheck	not-applicable undocumented
@@ -1012,9 +1017,12 @@
 .:projectOAuthTraceSnapshot	not-applicable undocumented
 .:projectToolResultByRule	app-internal
 .:promptsToEvalResult	not-applicable undocumented
+.:proposedPublishingVersion	app-internal
 .:protectedResourceMetadataUrls	app-internal
 .:protocolEra	app-internal
 .:protocolVersionLabel	not-applicable undocumented
+.:publishingHttpsUrl	app-internal
+.:publishingPackGaps	app-internal
 .:readDeclaredInputCapabilities	not-applicable undocumented
 .:readDirectoryJsonPath	not-applicable undocumented
 .:readEvalRunDecisionSummary	app-internal
@@ -1609,6 +1617,7 @@ browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry po
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
+browser:comparePublishingDrafts	app-internal
 browser:comparisonKey	not-applicable JavaScript runtime entry point
 browser:computeCaptureContextHash	not-applicable JavaScript runtime entry point
 browser:computeConformanceScore	not-applicable JavaScript runtime entry point
@@ -1666,6 +1675,7 @@ browser:discoverOAuthMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthProtectedResourceMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthServerInfo	not-applicable JavaScript runtime entry point
 browser:draftDirectoryTestPlan	not-applicable JavaScript runtime entry point
+browser:editPublishingDraft	app-internal
 browser:encodeMcpHeaderValue	not-applicable JavaScript runtime entry point
 browser:evaluateIdJagClientMetadata	not-applicable JavaScript runtime entry point
 browser:evaluateMcpHeaders	not-applicable JavaScript runtime entry point
@@ -1697,6 +1707,7 @@ browser:formatExecutionDeviationLine	not-applicable JavaScript runtime entry poi
 browser:formatExecutionProvenanceLine	not-applicable JavaScript runtime entry point
 browser:formatJWTTimestamp	not-applicable JavaScript runtime entry point
 browser:formatMuseClassificationSheet	not-applicable JavaScript runtime entry point
+browser:generatePublishingDraft	app-internal
 browser:getBrowserDebugDynamicRegistrationMetadata	not-applicable JavaScript runtime entry point
 browser:getDefaultClientCapabilities	not-applicable JavaScript runtime entry point
 browser:getDefaultRegistrationStrategy	not-applicable JavaScript runtime entry point
@@ -1832,8 +1843,11 @@ browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
+browser:proposedPublishingVersion	app-internal
 browser:protocolEra	not-applicable JavaScript runtime entry point
 browser:protocolVersionLabel	not-applicable JavaScript runtime entry point
+browser:publishingHttpsUrl	app-internal
+browser:publishingPackGaps	app-internal
 browser:readEventsHostSetting	not-applicable JavaScript runtime entry point
 browser:readExecutionRecord	not-applicable JavaScript runtime entry point
 browser:readImageDimensions	not-applicable JavaScript runtime entry point
