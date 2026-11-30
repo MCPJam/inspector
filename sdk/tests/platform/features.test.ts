@@ -146,6 +146,7 @@ describe("isOperationAvailable", () => {
       "get_goal_run",
       "cancel_goal_run",
       "cancel_journey_run",
+      "stop_swarm_run",
       "list_studies",
       "get_study",
       "unpublish_study",
@@ -182,6 +183,8 @@ describe("isOperationAvailable", () => {
       "create_trace_destination",
       "resume_trace_destination",
       "launch_goal_run",
+      "launch_swarm_run",
+      "resume_swarm_run",
       "publish_study",
       "upsert_study_member",
       "rotate_share_link",
@@ -194,6 +197,27 @@ describe("isOperationAvailable", () => {
       "restore_project_environment",
     ]) {
       expect(isOperationAvailable(name, {}), name).toBe(false);
+    }
+  });
+
+  it("gates writing to an export destination, never switching one off", () => {
+    for (const name of [
+      "create_export_destination",
+      "test_export_destination",
+    ]) {
+      expect(isOperationAvailable(name, {}), name).toBe(false);
+      expect(
+        isOperationAvailable(name, { "export-destinations": true }),
+        name
+      ).toBe(true);
+    }
+    for (const name of [
+      "list_export_destinations",
+      "get_export_destination",
+      "update_export_destination",
+      "delete_export_destination",
+    ]) {
+      expect(isOperationAvailable(name, {}), name).toBe(true);
     }
   });
 

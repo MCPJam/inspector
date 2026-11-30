@@ -15,7 +15,11 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
 import { GUEST_ISSUER } from "../src/auth.js";
-import { EXCLUDED_FROM_CATALOG } from "../src/tools/platformTools.js";
+import {
+  EXCLUDED_FROM_CATALOG,
+  runPlatformOperation,
+} from "../src/tools/platformTools.js";
+import type { PlatformToolContext } from "../src/server.js";
 import { ALL_OPERATIONS } from "@mcpjam/sdk/platform";
 import { SKILLS_BUNDLE_CONTENTS } from "../src/generated/SkillsBundle.generated.js";
 
@@ -55,6 +59,50 @@ const HELD_TOOLS = [
   "start_eval_description_experiment",
   "get_eval_description_experiment",
   "set_eval_suite_schedule",
+  "list_export_destinations",
+  "get_export_destination",
+  "delete_export_destination",
+  "test_export_destination",
+  "create_mock_server",
+  "update_mock_server",
+  "get_mock_server",
+  "patch_mock_server",
+  "refresh_mock_server",
+  "open_mock_run",
+  "reset_mock_run",
+  "close_mock_run",
+  "get_mock_forwarding_policy",
+  "set_mock_forwarding_policy",
+  "list_directory_flows",
+  "get_directory_flow",
+  "create_directory_submission",
+  "list_directory_submissions",
+  "get_directory_submission",
+  "update_directory_submission",
+  "delete_directory_submission",
+  "start_directory_submission_run",
+  "get_directory_submission_results",
+  "create_reviewer_attempt",
+  "list_reviewer_attempts",
+  "get_reviewer_attempt",
+  "resume_reviewer_attempt",
+  "cancel_reviewer_attempt",
+  "get_directory_submission_handoff",
+  "list_directory_submission_findings",
+  "get_directory_submission_finding",
+  "export_directory_submission",
+  "list_directory_submission_events",
+  "record_directory_submission_status",
+  "record_directory_submission_snapshot",
+  "import_directory_finding",
+  "get_directory_submission_test_plan",
+  "draft_directory_submission_test_plan",
+  "save_directory_submission_test_plan",
+  "get_directory_submission_tool_tests",
+  "get_directory_submission_evals",
+  "set_directory_submission_evals",
+  "import_directory_submission_test_cases",
+  "export_directory_submission_test_cases",
 ];
 
 type GuestAccessSetting = "off" | "mixed" | undefined;
@@ -407,21 +455,11 @@ describe("held beta tools", () => {
 });
 
 describe("directory readiness over MCP alone", () => {
-  it("lists the readiness tools and reads a flow through the catalog", async () => {
+  it("lists the readiness-run tools, and does not run a held submission tool", async () => {
     // An agent with only connected tools: no CLI, no app, one JSON-RPC
-    // endpoint. The tools are listed for every caller while in beta.
-    const flowUrl =
-      "https://app.example.test/api/v1/directory-flows/claude-connector";
-    stubOutboundFetch({
-      [flowUrl]: {
-        id: "claude-connector",
-        steps: [
-          { id: "connection", title: "Connection", fields: [] },
-          { id: "listing", title: "Listing", fields: [{ key: "listing.name" }] },
-        ],
-        placements: [],
-      },
-    });
+    // endpoint. A readiness run is outside the beta unless it grades a
+    // submission, so these are listed for every caller.
+    stubOutboundFetch();
     const env = makeEnv({ guestAccess: "off" });
     const token = await authkitToken();
     const listed = await jsonRpcResult(
@@ -433,38 +471,36 @@ describe("directory readiness over MCP alone", () => {
     expect(names).toEqual(
       expect.arrayContaining([
         "start_claude_readiness_run",
+        "start_openai_readiness_run",
+        "start_muse_readiness_run",
         "get_readiness_run",
-        "get_directory_flow",
-        "create_directory_submission",
-        "update_directory_submission",
-        "start_directory_submission_run",
-        "get_directory_submission_results",
+        "list_readiness_runs",
+        "cancel_readiness_run",
+        "resume_readiness_run",
+        "get_readiness_report",
       ])
     );
 
-    const called = await jsonRpcResult(
-      await worker.fetch(
-        mcpRequest(
-          "tools/call",
-          {
-            name: "get_directory_flow",
-            arguments: { flow: "claude-connector", step: "listing" },
-          },
-          token
-        ),
-        env
-      )
+    const called = await worker.fetch(
+      mcpRequest(
+        "tools/call",
+        {
+          name: "get_directory_flow",
+          arguments: { flow: "claude-connector", step: "listing" },
+        },
+        token
+      ),
+      env
     );
-    expect(called.isError).toBeFalsy();
-    expect(
-      called.structuredContent.steps.map((step: { id: string }) => step.id)
-    ).toEqual(["listing"]);
-    expect(fetched).toContain(flowUrl);
+    expect(await called.text()).toContain("Tool get_directory_flow not found");
+    expect(fetched.filter((url) => url.includes("/api/v1/"))).toEqual([]);
   });
 
   it("resumes a submission from its id: the handoff, the findings it points at, then the pack", async () => {
     // A second agent given only the link's project and submission, with no
     // history: what to do next comes from the record, as data it can call.
+    // The tools are held from tools/list, so this runs them the way the
+    // worker will once the hold lifts.
     const api = "https://app.example.test/api/v1";
     const submission = `${api}/projects/project-1/directory-submissions/sub-1`;
     const scope = { project: "project-1", submission: "sub-1" };
@@ -493,30 +529,23 @@ describe("directory readiness over MCP alone", () => {
       },
       [`${submission}/export?format=markdown`]: pack,
     });
-    const env = makeEnv({ guestAccess: "off" });
-    const token = await authkitToken();
-    const call = async (name: string, args: Record<string, unknown>) =>
-      jsonRpcResult(
-        await worker.fetch(
-          mcpRequest("tools/call", { name, arguments: args }, token),
-          env
-        )
-      );
-    const listed = await jsonRpcResult(
-      await worker.fetch(mcpRequest("tools/list", {}, token), env)
-    );
-    expect(listed.tools.map((tool: { name: string }) => tool.name)).toEqual(
-      expect.arrayContaining([
-        "get_directory_submission_handoff",
-        "list_directory_submission_findings",
-        "get_directory_submission_finding",
-        "export_directory_submission",
-        "list_directory_submission_events",
-        "record_directory_submission_status",
-        "record_directory_submission_snapshot",
-        "import_directory_finding",
-      ])
-    );
+    const context: PlatformToolContext = {
+      getBearerToken: async () => ({ ok: true, token: await authkitToken() }),
+      runtimeEnv: { PLATFORM_API_URL: api, MCPJAM_APP_ORIGIN: "https://app.example.test" },
+    };
+    type Called = {
+      isError?: boolean;
+      structuredContent: {
+        currentStep: string;
+        nextActions: Array<{ operation: string; input: Record<string, unknown> }>;
+        findings: Array<{ checkId: string }>;
+      };
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const operation = ALL_OPERATIONS.find((candidate) => candidate.name === name);
+      if (!operation) throw new Error(`No operation named ${name}`);
+      return (await runPlatformOperation(context, operation, args)) as Called;
+    };
 
     const handoff = await call("get_directory_submission_handoff", scope);
     expect(handoff.isError).toBeFalsy();

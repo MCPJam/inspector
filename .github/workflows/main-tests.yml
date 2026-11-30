@@ -1,0 +1,68 @@
+name: Main Tests
+
+# The whole suite on every merge to main. Pull requests skip the browser and
+# packaging jobs (see the `github.event_name` checks in test.yml), so this is
+# where a break only those jobs show is caught: minutes after merge, not at
+# the next release. Release still runs the suite on the commit it ships.
+#
+# Nobody waits on this run, so it uses GitHub's standard runners, free for
+# this public repo, rather than Blacksmith. The `runner` input moves every job
+# in test.yml and lint.yml there, whatever TEST_RUNNER says. These runs are on
+# main, so their node_modules caches are saved there for the next one.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time. Merges that land meanwhile wait as one pending run:
+# GitHub replaces a pending run with a newer one, so a burst of merges is
+# tested together and the report names all of them. The running one is never
+# cancelled; it is the only answer to whether its commits are green.
+concurrency:
+  group: main-tests
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+    with:
+      runner: ubuntu-latest
+    secrets:
+      BACKEND_PREVIEW_DISPATCH_TOKEN: ${{ secrets.BACKEND_PREVIEW_DISPATCH_TOKEN }}
+      E2E_GUEST_SESSION_SHARED_SECRET: ${{ secrets.E2E_GUEST_SESSION_SHARED_SECRET }}
+
+  build-and-test:
+    uses: ./.github/workflows/lint.yml
+    with:
+      runner: ubuntu-latest
+
+  # Opens or updates the "Main is failing tests" issue and tells Slack when
+  # main turns red, and closes it when main is green again
+  # (.github/scripts/main-red.mjs). Runs only code from main.
+  report:
+    needs: [tests, build-and-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the run's failed jobs and the last green run
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - name: Report the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.tests.result == 'success' && needs.build-and-test.result == 'success' && 'success' || 'failure' }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ vars.SLACK_DEPLOYS_CHANNEL || 'C0BF4A8A1QQ' }}
+        run: node .github/scripts/main-red.mjs
