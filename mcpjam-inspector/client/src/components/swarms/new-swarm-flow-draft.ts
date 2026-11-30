@@ -99,9 +99,16 @@ export function buildEnvironmentSelectionKey(input: {
 
 /** Ids a retry must reuse so the backend replays rows instead of doubling them. */
 export type NewSwarmLaunchIdentity = {
+  /** Saved before anything is created: every row's key and the launch's derive from it. */
   flowId: string | null;
   swarmId: string | null;
-  runGroupId: string | null;
+  /**
+   * The swarm run the server launch replied with, so a reload shows its
+   * progress. Null until it replied, and in drafts written before it existed.
+   */
+  swarmRunId: string | null;
+  /** Part of the launch's key; see `newSwarmLaunchKey`. 0 when absent. */
+  launchAttempt?: number;
   targets: LaunchTarget[] | null;
   /** `environmentSelectionKey` those targets were created for. */
   environmentKey: string | null;
@@ -131,7 +138,11 @@ export type NewSwarmFlowDraft = {
   reusedIds: string[];
   proposed: ProposedPersona[];
   launchedRuns: SwarmLaunchedRun[];
-  /** Startup belongs to the mounted flow and cannot resume after a reload. */
+  /**
+   * The launch request was still waiting for the server. Its answer died with
+   * the page, so a reload asks for Start swarm again, which replays the launch
+   * by its key.
+   */
   launching?: boolean;
   /** `launchedRunLabelsRef` as entries — a Map is not JSON. */
   runLabels: [string, string][];
@@ -300,14 +311,19 @@ function isEnvironmentArray(value: unknown): value is ProjectEnvironmentView[] {
   );
 }
 
-function isLaunchIdentity(value: unknown): value is NewSwarmLaunchIdentity {
+/** The fields every draft has; the swarm run id and the attempt came later. */
+function isLaunchIdentity(
+  value: unknown,
+): value is Omit<NewSwarmLaunchIdentity, "swarmRunId" | "launchAttempt"> & {
+  swarmRunId?: unknown;
+  launchAttempt?: unknown;
+} {
   if (!isRecord(value)) return false;
   const nullableString = (field: unknown) =>
     field === null || typeof field === "string";
   return (
     nullableString(value.flowId) &&
     nullableString(value.swarmId) &&
-    nullableString(value.runGroupId) &&
     nullableString(value.environmentKey) &&
     (value.targets === null || isLaunchTargetArray(value.targets))
   );
@@ -390,6 +406,14 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
       typeof value.attachingFile === "string" ? value.attachingFile : null,
     launch: {
       ...value.launch,
+      swarmRunId:
+        typeof value.launch.swarmRunId === "string"
+          ? value.launch.swarmRunId
+          : null,
+      launchAttempt:
+        typeof value.launch.launchAttempt === "number"
+          ? value.launch.launchAttempt
+          : 0,
       targets: value.launch.targets?.map((target) => {
         if (target.iterationsKey !== undefined) return target;
         if (reusedIds.includes(target.personaId))

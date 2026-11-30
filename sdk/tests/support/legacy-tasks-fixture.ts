@@ -52,6 +52,18 @@ export interface LegacyTasksFixtureOptions {
    * the original single-task tests keep working without registering an id.
    */
   rejectUnknownTaskIds?: boolean;
+  /**
+   * With {@link rejectUnknownTaskIds}: answer an unknown `taskId` on these
+   * methods some other way than `-32602`. `code` rejects with that code,
+   * `answer` returns a normal result (true) or a malformed result (null), and `httpStatus`
+   * sends the rejection on that HTTP status (a rate limiter's 429).
+   */
+  unknownTaskReplies?: Partial<
+    Record<
+      "tasks/get" | "tasks/result" | "tasks/cancel",
+      { code?: number; answer?: true | null; httpStatus?: number }
+    >
+  >;
   /** Report created tasks from `tasks/list`. Default false (always empty). */
   trackForList?: boolean;
   /**
@@ -111,7 +123,11 @@ export interface ServedLegacyTasksFixture {
 }
 
 class JsonRpcFailure extends Error {
-  constructor(readonly code: number, message: string) {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly httpStatus = 200
+  ) {
     super(message);
   }
 }
@@ -192,19 +208,6 @@ export async function serveLegacyTasksFixture(
     }
   };
 
-  const requireKnownTask = (
-    params: Record<string, unknown> | undefined
-  ): void => {
-    if (!options.rejectUnknownTaskIds) return;
-    const taskId = params?.taskId;
-    if (taskId !== LEGACY_TASK_ID || !state.created) {
-      throw new JsonRpcFailure(
-        LEGACY_UNKNOWN_TASK_CODE,
-        `Failed to retrieve task: Task not found (${String(taskId)})`
-      );
-    }
-  };
-
   const taskFields = (status: string): Record<string, unknown> => ({
     taskId: LEGACY_TASK_ID,
     status,
@@ -216,7 +219,26 @@ export async function serveLegacyTasksFixture(
   const resultFor = (
     method: string,
     params: Record<string, unknown> | undefined
-  ): Record<string, unknown> => {
+  ): Record<string, unknown> | null => {
+    if (
+      options.rejectUnknownTaskIds &&
+      (params?.taskId !== LEGACY_TASK_ID || !state.created) &&
+      (method === "tasks/get" ||
+        method === "tasks/result" ||
+        method === "tasks/cancel")
+    ) {
+      const reply = options.unknownTaskReplies?.[method];
+      if (reply?.answer === null) return null;
+      if (reply?.answer) {
+        if (method === "tasks/result") return DEFAULT_RESULT;
+        return taskFields(method === "tasks/cancel" ? "cancelled" : "working");
+      }
+      throw new JsonRpcFailure(
+        reply?.code ?? LEGACY_UNKNOWN_TASK_CODE,
+        `Failed to retrieve task: Task not found (${String(params?.taskId)})`,
+        reply?.httpStatus
+      );
+    }
     switch (method) {
       case "initialize":
         return initialize(options.tasksCapability);
@@ -242,17 +264,14 @@ export async function serveLegacyTasksFixture(
         }
         return { content: [{ type: "text", text: "plain call" }] };
       case "tasks/get": {
-        requireKnownTask(params);
         if (state.cancelled) return taskFields("cancelled");
         advanceIfDue();
         state.pollsOnPhase += 1;
         return taskFields(currentPhase().status);
       }
       case "tasks/result":
-        requireKnownTask(params);
         return currentPhase().result ?? DEFAULT_RESULT;
       case "tasks/cancel":
-        requireKnownTask(params);
         state.cancelled = true;
         return taskFields("cancelled");
       case "tasks/list":
@@ -303,6 +322,7 @@ export async function serveLegacyTasksFixture(
       }
 
       let payload: Record<string, unknown>;
+      let status = 200;
       try {
         payload = {
           jsonrpc: "2.0",
@@ -318,9 +338,10 @@ export async function serveLegacyTasksFixture(
               ? { code: error.code, message: error.message }
               : { code: -32603, message: String(error) },
         };
+        if (error instanceof JsonRpcFailure) status = error.httpStatus;
       }
 
-      res.writeHead(200, {
+      res.writeHead(status, {
         "content-type": "application/json",
         "mcp-protocol-version": "2025-11-25",
       });
