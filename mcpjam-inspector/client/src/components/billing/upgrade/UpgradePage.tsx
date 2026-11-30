@@ -19,6 +19,7 @@ import {
   NewSubscriptionCheckout,
   type StripeTotals,
 } from "./NewSubscriptionCheckout";
+import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
 import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
@@ -51,13 +52,19 @@ export function UpgradePage() {
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
   const params = readUpgradeParams(search);
-  const { tier, interval, source, returned } = params;
+  const { tier, source, returned } = params;
   const { activeOrganizationId } = useAppRouteContext();
   const organizationId = search.get("org") ?? activeOrganizationId ?? null;
   const { billingStatus, planCatalog } = useOrganizationBilling(organizationId);
   const [totals, setTotals] = useState<StripeTotals | null>(null);
 
   const entry = planCatalog?.plans[tier];
+  const available = (["annual", "monthly"] as const).filter((candidate) =>
+    canCheckoutPlanEntry(entry, tier, candidate),
+  );
+  const interval: BillingInterval = available.includes(params.interval)
+    ? params.interval
+    : (available[0] ?? params.interval);
   const isPaid =
     billingStatus?.source === "subscription" ||
     billingStatus?.source === "trial";
@@ -115,6 +122,7 @@ export function UpgradePage() {
         </h2>
         <UpgradeIntervalChoice
           entry={entry}
+          available={available}
           interval={interval}
           currency={currency}
           disabled={returned}
@@ -133,7 +141,7 @@ export function UpgradePage() {
   let payment: React.ReactNode;
   if (!organizationId || !billingStatus || !planCatalog) {
     payment = <LoadingColumn />;
-  } else if (!entry?.checkout || price == null) {
+  } else if (!canCheckoutPlanEntry(entry, tier, interval)) {
     payment = (
       <Notice
         title="This plan isn't available to buy here"

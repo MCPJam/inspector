@@ -48,6 +48,8 @@ export function UpgradeChecklist(props: { entry: PlanCatalogEntry }) {
 
 export function UpgradeIntervalChoice(props: {
   entry: PlanCatalogEntry;
+  /** Intervals self-serve checkout sells for this plan. */
+  available: readonly BillingInterval[];
   interval: BillingInterval;
   currency: string;
   disabled?: boolean;
@@ -61,7 +63,7 @@ export function UpgradeIntervalChoice(props: {
     detail: string;
     badge?: string;
   }> = [];
-  if (annual != null) {
+  if (annual != null && props.available.includes("annual")) {
     options.push({
       id: "annual",
       title: "Annual",
@@ -69,7 +71,7 @@ export function UpgradeIntervalChoice(props: {
       badge: savings > 0 ? `Save ${savings}%` : undefined,
     });
   }
-  if (monthly != null) {
+  if (monthly != null && props.available.includes("monthly")) {
     options.push({
       id: "monthly",
       title: "Monthly",

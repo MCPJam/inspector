@@ -24,6 +24,7 @@ vi.mock("../NewSubscriptionCheckout", () => ({
 const proEntry = {
   plan: "pro",
   displayName: "Pro",
+  isSelfServe: true,
   prices: { monthly: 2_900, annual: 28_800 },
   checkout: { plan: "pro", supportedIntervals: ["monthly", "annual"] },
   display: {
@@ -180,5 +181,22 @@ describe("UpgradePage", () => {
     expect(
       screen.getByText("This plan isn't available to buy here"),
     ).toBeInTheDocument();
+  });
+  it("offers only the intervals checkout sells", () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: {
+        pro: {
+          ...proEntry,
+          isSelfServe: true,
+          checkout: { plan: "pro", supportedIntervals: ["monthly"] },
+        },
+      },
+    };
+    renderPage("?plan=pro&interval=annual");
+    expect(screen.queryByRole("radio", { name: /annual/i })).toBeNull();
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "monthly",
+    );
   });
 });
