@@ -111,6 +111,8 @@ test("review guidance and the PR template link to the Storybook surface section"
   assert.match(checkSurfaceGuide(storybook, reviewer, hiddenLink)[0], /pull_request_template\.md/);
   const interruptedLink = template.replace("](https://github.com/", "](<!-- comment -->https://github.com/");
   assert.match(checkSurfaceGuide(storybook, reviewer, interruptedLink)[0], /pull_request_template\.md/);
+  const gluedHeading = "prefix<!-- note -->## Pick the surface\n";
+  assert.match(checkSurfaceGuide(gluedHeading, reviewer, template)[0], /must define the Pick the surface section/);
   const brokenLink = reviewer.replace("../../../mcpjam-inspector/stories/", "../../mcpjam-inspector/stories/");
   assert.match(checkSurfaceGuide(storybook, brokenLink, template)[0], /error-message-review\/SKILL\.md/);
 });

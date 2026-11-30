@@ -43,15 +43,16 @@ export function checkErrorRules(design, skill, rubric) {
 
 export function checkSurfaceGuide(storybook, reviewer, template) {
   const errors = [];
-  const visibleSections = text => text.split(/<!--[\s\S]*?(?:-->|$)/g);
-  if (!visibleSections(storybook).some(section => /^## Pick the surface\r?$/m.test(section))) {
+  // A placeholder keeps text on either side of a comment from joining into a heading or link.
+  const visible = text => text.replace(/<!--[\s\S]*?(?:-->|$)/g, "\u0000");
+  if (!/^## Pick the surface\r?$/m.test(visible(storybook))) {
     errors.push(`${STORYBOOK} must define the Pick the surface section.`);
   }
   for (const [path, contents, target] of [
     [REVIEW, reviewer, `../../../${SURFACE_GUIDE}`],
     [PR_TEMPLATE, template, `https://github.com/MCPJam/inspector/blob/main/${SURFACE_GUIDE}`],
   ]) {
-    if (!visibleSections(contents).some(section => section.includes(`](${target})`))) {
+    if (!visible(contents).includes(`](${target})`)) {
       errors.push(`${path} must link to ${SURFACE_GUIDE}.`);
     }
   }
