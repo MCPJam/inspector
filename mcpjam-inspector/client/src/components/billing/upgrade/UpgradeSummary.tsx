@@ -128,11 +128,14 @@ export function UpgradeTotals(props: {
 }) {
   const price = props.entry.prices[props.interval] ?? 0;
   const period = props.interval === "annual" ? "year" : "month";
+  // Per-seat prices are per member; Stripe's total covers every seat.
+  const unit = props.entry.billingModel === "per_seat" ? " per seat" : "";
   return (
     <dl className="space-y-2 text-sm" data-testid="upgrade-totals">
       <div className="flex justify-between gap-4">
         <dt className="text-foreground/80">
           {props.entry.displayName}, 1 {period}
+          {unit}
         </dt>
         <dd>{formatCents(price, props.currency)}</dd>
       </div>
@@ -153,8 +156,8 @@ export function UpgradeTotals(props: {
         </dd>
       </div>
       <p className="text-xs text-foreground/80">
-        Renews at {formatCents(price, props.currency)} per {period}. Cancel
-        anytime in Billing.
+        Renews at {formatCents(price, props.currency)}
+        {unit} per {period}. Cancel anytime in Billing.
       </p>
     </dl>
   );
