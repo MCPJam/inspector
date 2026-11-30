@@ -202,7 +202,7 @@ export function PackRehearsal({
       const saved = await saveTestPlan(scope, fresh.currentRevision, plan);
       if (saved.issues.length)
         throw new Error(
-          "The one-case plan needs different arguments. Check the tool schema and retry.",
+          "This tool needs different inputs. Check its required fields and retry.",
         );
       const receipt = await startDirectorySubmissionRun(
         scope,
