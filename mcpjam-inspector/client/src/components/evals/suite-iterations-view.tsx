@@ -1750,7 +1750,7 @@ export function SuiteIterationsView({
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
-  // A failed setup or cleanup script's card leads to Setup and cleanup.
+  // A failed script's card leads back to its settings.
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);

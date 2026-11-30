@@ -1,5 +1,5 @@
-import { useId, useState, type Dispatch, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useId, type Dispatch, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import { FieldError } from "@mcpjam/design-system/field-error";
@@ -24,7 +24,7 @@ import {
   type SuiteScripts,
 } from "./code-grading-values";
 
-export const SETUP_CLEANUP_HINT =
+const SETUP_CLEANUP_HINT =
   "Bash that runs in an MCPJam cloud sandbox, never on this machine. Setup can run for up to 5 minutes and cleanup for up to 2.";
 
 /** Monospace with ligatures off: JetBrains Mono would draw `!=` as one glyph. */
@@ -32,10 +32,8 @@ export const SCRIPT_TEXT_CLASS =
   "font-code text-xs leading-relaxed [font-variant-ligatures:none] md:text-xs";
 
 /**
- * "Setup and cleanup" on the Settings tab: four bash slots around the run and
- * each iteration, saved through the settings draft as one `scripts` object.
- * Without its flag the row lists what the suite holds, read-only, and keeps
- * the remove buttons, since the backend never gates clearing.
+ * All four script slots save as one settings draft value. Without edit access,
+ * stored scripts still appear and can be cleared.
  */
 export function SetupCleanupRow({
   suite,
@@ -53,22 +51,12 @@ export function SetupCleanupRow({
   runRefusal?: string | null;
   accessory?: ReactNode;
 }) {
-  // Slots opened or edited here: an emptied slot stays open to type into.
-  const [touched, setTouched] = useState<ReadonlySet<ScriptSlot>>(new Set());
   const scripts = draft.current.scripts;
   const saved = draft.base.scripts;
   const stored = hasScripts(scripts) || hasScripts(saved);
   if (!gate.canEdit && !gate.showEmpty && !stored) return null;
 
-  const setTouchedSlot = (slot: ScriptSlot, on: boolean) =>
-    setTouched((previous) => {
-      const next = new Set(previous);
-      if (on) next.add(slot);
-      else next.delete(slot);
-      return next;
-    });
-  const edit = (slot: ScriptSlot, text: string | undefined, open: boolean) => {
-    setTouchedSlot(slot, open);
+  const edit = (slot: ScriptSlot, text: string | undefined) => {
     dispatch({
       type: "edit",
       key: "scripts",
@@ -85,6 +73,7 @@ export function SetupCleanupRow({
       settingKey="scripts"
       chained={false}
       data-subsection-id="scripts"
+      description="Give each test a fresh starting point. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run."
       hint={SETUP_CLEANUP_HINT}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}
@@ -93,18 +82,14 @@ export function SetupCleanupRow({
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
         {SCRIPT_SLOTS.map((slot) => {
           const text = scripts?.[slot.key];
-          const open = text !== undefined || touched.has(slot.key);
-          if (!open && !gate.canEdit) return null;
+          if (!gate.canEdit && text === undefined) return null;
           return (
             <ScriptSlotEditor
               key={slot.key}
               slot={slot}
               text={text}
-              open={open}
               editable={gate.canEdit}
-              onOpen={() => setTouchedSlot(slot.key, true)}
-              onChange={(next) => edit(slot.key, next, true)}
-              onRemove={() => edit(slot.key, undefined, false)}
+              onChange={(next) => edit(slot.key, next)}
             />
           );
         })}
@@ -136,78 +121,57 @@ export function SetupCleanupRow({
 function ScriptSlotEditor({
   slot,
   text,
-  open,
   editable,
-  onOpen,
   onChange,
-  onRemove,
 }: {
   slot: (typeof SCRIPT_SLOTS)[number];
   text: string | undefined;
-  open: boolean;
   editable: boolean;
-  onOpen: () => void;
   onChange: (text: string | undefined) => void;
-  onRemove: () => void;
 }) {
   const fieldId = useId();
-  // Add script opens the field; it takes focus as it mounts.
-  const [focusWhenOpened, setFocusWhenOpened] = useState(false);
   const sizeHint = scriptSizeHint(text);
   return (
     <div className="space-y-2" data-script-slot={slot.key}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">{slot.title}</p>
-          <p className="text-xs text-muted-foreground">{slot.note}</p>
+          <label
+            htmlFor={fieldId}
+            className="block text-sm font-medium text-foreground"
+          >
+            {slot.title}
+          </label>
+          <p id={`${fieldId}-note`} className="text-xs text-muted-foreground">
+            {slot.note}
+          </p>
         </div>
-        {open ? (
+        {!editable ? (
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="size-8 shrink-0 text-muted-foreground"
-            aria-label={`Remove the ${slot.title} script`}
-            onClick={onRemove}
+            aria-label={`Clear script: ${slot.title}`}
+            onClick={() => onChange(undefined)}
           >
             <Trash2 aria-hidden="true" />
           </Button>
-        ) : editable ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            aria-label={`Add script: ${slot.title}`}
-            onClick={() => {
-              setFocusWhenOpened(true);
-              onOpen();
-            }}
-          >
-            <Plus aria-hidden="true" />
-            Add script
-          </Button>
         ) : null}
       </div>
-      {open ? (
-        <>
-          <Textarea
-            id={fieldId}
-            autoFocus={focusWhenOpened}
-            value={text ?? ""}
-            readOnly={!editable}
-            spellCheck={false}
-            aria-label={`${slot.title} script`}
-            aria-invalid={sizeHint ? true : undefined}
-            aria-describedby={sizeHint ? `${fieldId}-hint` : undefined}
-            onChange={(event) => onChange(event.target.value || undefined)}
-            className={cn(SCRIPT_TEXT_CLASS, "min-h-20 resize-y")}
-          />
-          <FieldError id={`${fieldId}-hint`} className="text-xs">
-            {sizeHint}
-          </FieldError>
-        </>
-      ) : null}
+      <Textarea
+        id={fieldId}
+        value={text ?? ""}
+        placeholder={editable ? slot.placeholder : undefined}
+        readOnly={!editable}
+        spellCheck={false}
+        aria-invalid={sizeHint ? true : undefined}
+        aria-describedby={`${fieldId}-note${sizeHint ? ` ${fieldId}-hint` : ""}`}
+        onChange={(event) => onChange(event.target.value || undefined)}
+        className={cn(SCRIPT_TEXT_CLASS, "resize-y")}
+      />
+      <FieldError id={`${fieldId}-hint`} className="text-xs">
+        {sizeHint}
+      </FieldError>
     </div>
   );
 }

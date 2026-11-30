@@ -96,11 +96,8 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
   it("saves a new script in the settings save", async () => {
     const user = userEvent.setup();
     renderSettingsSheet();
-    await user.click(
-      screen.getByRole("button", { name: "Add script: Before each iteration" }),
-    );
     await user.type(
-      screen.getByRole("textbox", { name: "Before each iteration script" }),
+      screen.getByRole("textbox", { name: "Prepare each iteration" }),
       "reset-db --seed",
     );
     const args = await saveAndReadArgs(user);
@@ -133,10 +130,10 @@ describe("Setup and cleanup and Grading save with the rest of the settings", () 
       suite: { ...baseSuite, scripts: { runCleanup: "drop-db" } },
     });
     expect(
-      screen.getByRole("textbox", { name: "After the run script" }),
+      screen.getByRole("textbox", { name: "Clean up after the run" }),
     ).toHaveAttribute("readonly");
     await user.click(
-      screen.getByRole("button", { name: "Remove the After the run script" }),
+      screen.getByRole("button", { name: "Clear script: Clean up after the run" }),
     );
     const args = await saveAndReadArgs(user);
     expect(args).toMatchObject({ suiteId: "suite-1", scripts: null });

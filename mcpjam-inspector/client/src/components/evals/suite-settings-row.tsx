@@ -52,6 +52,7 @@ export type SuiteSettingsRowProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   actionLabel?: { open: string; closed: string };
+  description?: string;
   hint?: ReactNode;
   disabledReason?: string;
   accessory?: ReactNode;
@@ -87,6 +88,7 @@ function firstFocusable(
 
 function SectionHeader({
   title,
+  description,
   hint,
   accessory,
   summary,
@@ -98,6 +100,7 @@ function SectionHeader({
   onFixError,
 }: {
   title: string;
+  description?: string;
   hint?: ReactNode;
   accessory?: ReactNode;
   summary?: ReactNode;
@@ -137,6 +140,11 @@ function SectionHeader({
             ) : null}
             {accessory}
           </div>
+          {description ? (
+            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          ) : null}
           {hint ? (
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
               {hint}
@@ -196,6 +204,7 @@ export function SuiteSettingsRow({
   defaultOpen = false,
   onOpenChange,
   actionLabel = DEFAULT_ACTION,
+  description,
   hint,
   disabledReason,
   accessory,
@@ -262,6 +271,7 @@ export function SuiteSettingsRow({
   const header = (
     <SectionHeader
       title={resolvedLabel}
+      description={description}
       hint={hint}
       accessory={accessory}
       summary={summary}
