@@ -153,3 +153,86 @@ describe("2026-07-28: a completed task without its result fails (T7.F1)", () => 
     );
   });
 });
+
+describe("the result and error are checked against the schema (Nacho's review on #8485)", () => {
+  const related = { _meta: { [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } } };
+
+  it("2025-11-25: fails a content entry that is not a content block", async () => {
+    const check = await runLegacy({ tasksResultAnswer: { content: [{}], ...related } });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "tasks/result content[0] is not a valid content block"
+    );
+  });
+
+  it("2025-11-25: passes a valid result that also carries resultType \"task\"", async () => {
+    // The 2025-11-25 CallToolResult allows extra members, and resultType is
+    // the extension's discriminator, not this wire's.
+    const check = await runLegacy({
+      tasksResultAnswer: { content: [], resultType: "task", ...related },
+    });
+
+    expect(verdict(check)).toBe("passed");
+  });
+
+  async function runExtension(final: Record<string, unknown>) {
+    const fixture = await serveExtensionTasksFixture({
+      tools: {
+        [TASK_TOOL_NAME]: taskTool([
+          { status: "working", ttlMs: 60_000, pollIntervalMs: 5 },
+          { ttlMs: 30_000, ...final } as never,
+        ]),
+      },
+    });
+    closers.push(() => fixture.close());
+    return inline(
+      await new MCPTasksConformanceTest({
+        url: fixture.url,
+        mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+        timeout: 10_000,
+        toolName: TASK_TOOL_NAME,
+        pollTimeoutMs: 5_000,
+        checkIds: ["tasks-inline-result"],
+      } as never).run()
+    );
+  }
+
+  it("2026-07-28: fails a completed task whose result is a string", async () => {
+    const check = await runExtension({ status: "completed", result: {}, extra: { result: "done" } });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "a completed task's result must be the tools/call result, a CallToolResult object; got a string"
+    );
+  });
+
+  it("2026-07-28: fails a completed task whose result has a content entry that is not a content block", async () => {
+    const check = await runExtension({ status: "completed", result: { content: [{}] } });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain("result content[0] is not a valid content block");
+  });
+
+  it("2026-07-28: fails a failed task whose error code is a string", async () => {
+    const check = await runExtension({
+      status: "failed",
+      error: { code: -32603, message: "x" },
+      extra: { error: { code: "bad", message: "failure" } },
+    });
+
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "a failed task's error must be a JSON-RPC error object with a numeric code and a string message"
+    );
+  });
+
+  it("2026-07-28: still passes a completed task with a valid result and a failed one with a valid error", async () => {
+    expect(
+      verdict(await runExtension({ status: "completed", result: { content: [{ type: "text", text: "done" }], isError: false } }))
+    ).toBe("passed");
+    expect(
+      verdict(await runExtension({ status: "failed", error: { code: -32603, message: "it broke" } }))
+    ).toBe("passed");
+  });
+});

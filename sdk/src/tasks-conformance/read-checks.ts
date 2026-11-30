@@ -24,6 +24,8 @@ import {
   sentRequestIds,
 } from "./evidence.js";
 import {
+  completedTaskResultProblem,
+  failedTaskErrorProblem,
   findRawTaskResults,
   taskResultPayloadViolations,
 } from "./task-result-payload.js";
@@ -136,21 +138,23 @@ export async function runReadChecks(context: TaskCheckContext) {
         )
       );
     } else if (wire === "extension") {
-      const hasInline =
-        graded.status !== "completed" || graded.result !== undefined;
-      const failedCarriesError =
-        graded.status !== "failed" || isRecord(graded.error);
+      // The inline result is the tools/call result, and the error a JSON-RPC
+      // error: each is graded against the schema, not just for presence.
+      const problem =
+        graded.status === "completed"
+          ? completedTaskResultProblem(graded.result)
+          : graded.status === "failed"
+            ? failedTaskErrorProblem(graded.error)
+            : undefined;
       checks.push(
-        hasInline && failedCarriesError
+        problem === undefined
           ? passed("tasks-inline-result", Date.now() - stepStartedAt, {
               status: graded.status,
             })
           : failed(
               "tasks-inline-result",
               Date.now() - stepStartedAt,
-              hasInline
-                ? "a failed task must carry a JSON-RPC error object"
-                : "a completed task must carry its result INLINE on tasks/get (the extension has no tasks/result)",
+              problem,
               {
                 status: graded.status,
                 ...(rawTerminal
