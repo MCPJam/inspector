@@ -1389,11 +1389,16 @@ export function SuiteIterationsView({
   const sandboxPhaseRefusal = evalSandboxPhaseRefusal("suite", suite, {
     ephemeralCloudAvailable,
   });
-  const evalRunsDisabledReason =
+  // What blocks every run, a replay included.
+  const sharedRunBlockReason =
     evalRunsDisabledReasonProp ??
     (suitePinsSandboxImage && ephemeralCloudAvailable === false
       ? EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE
-      : (sandboxPhaseRefusal?.message ?? null));
+      : null);
+  // The suite's own scripts and graders only block a new run. A replay runs the
+  // run's frozen config, which its own button checks.
+  const evalRunsDisabledReason =
+    sharedRunBlockReason ?? sandboxPhaseRefusal?.message ?? null;
   // Out of credits, a run whose every model is a locked MCPJam one could only
   // be refused, so its buttons say so before the click. Each control asks
   // about the cases it launches: the suite for Run all, one case for its Run.
@@ -1422,6 +1427,10 @@ export function SuiteIterationsView({
   const suiteRunsDisabledReason = useMemo(
     () => evalRunsDisabledReason ?? creditsReasonFor(cases),
     [evalRunsDisabledReason, creditsReasonFor, cases],
+  );
+  const replayDisabledReason = useMemo(
+    () => sharedRunBlockReason ?? creditsReasonFor(cases),
+    [sharedRunBlockReason, creditsReasonFor, cases],
   );
 
   // Use custom hooks for data calculations
@@ -2275,6 +2284,7 @@ export function SuiteIterationsView({
             canGenerateTestCases={canGenerateTestCases}
             generateTestCasesDisabledReason={generateTestCasesDisabledReason}
             evalRunsDisabledReason={suiteRunsDisabledReason}
+            evalReplayDisabledReason={replayDisabledReason}
             isGeneratingTestCases={isGeneratingTestCases}
             onRunTestCase={onRunTestCaseWithOverride}
             blockTestCaseRuns={Boolean(rerunningSuiteId || replayingRunId)}

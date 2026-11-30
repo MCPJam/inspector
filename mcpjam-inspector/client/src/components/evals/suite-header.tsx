@@ -136,6 +136,8 @@ interface SuiteHeaderProps {
   canGenerateTestCases?: boolean;
   generateTestCasesDisabledReason?: string;
   evalRunsDisabledReason?: string | null;
+  /** The reason for a replay, which leaves out what only a new run of the suite needs. */
+  evalReplayDisabledReason?: string | null;
   isGeneratingTestCases?: boolean;
   onCreateTestCase?: () => void;
   /** Per-case runs from the test cases list / sidebar; not shown in the suite header. */
@@ -204,6 +206,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     // owns every run control, so the cloud-sandbox preflight is folded in
     // there, not here (deriving here left the per-case buttons ungated).
     evalRunsDisabledReason = null,
+    evalReplayDisabledReason,
     isGeneratingTestCases = false,
     onCreateTestCase,
     blockTestCaseRuns: _blockTestCaseRuns = false,
@@ -317,6 +320,12 @@ export function SuiteHeader(props: SuiteHeaderProps) {
   const replayableLatestRun = replayEligibility.replayableLatestRun;
   const isReplayingLatestRun =
     replayableLatestRun != null && replayingRunId === replayableLatestRun._id;
+  // A replay runs the run's frozen config, so what only a new run of the suite
+  // needs doesn't gate it. Without a replay reason it takes the shared one.
+  const latestReplayDisabledReason =
+    evalReplayDisabledReason !== undefined
+      ? evalReplayDisabledReason
+      : evalRunsDisabledReason;
 
   if (isEditMode) {
     const nameValue = settingsDraftName?.value ?? suite.name;
@@ -450,6 +459,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
               hasServersConfigured={hasServersConfigured}
               missingServers={missingServers}
               runsDisabledReason={evalRunsDisabledReason}
+              replayDisabledReason={evalReplayDisabledReason}
               showCloseButton
               onBackToOverview={() => onViewModeChange("overview")}
             />
@@ -522,6 +532,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                 hasServersConfigured={hasServersConfigured}
                 missingServers={missingServers}
                 runsDisabledReason={evalRunsDisabledReason}
+                replayDisabledReason={evalReplayDisabledReason}
                 showCloseButton
                 onBackToOverview={() => onViewModeChange("overview")}
               />
@@ -972,7 +983,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                   replayableLatestRun
                     ? isReplayingLatestRun ||
                       !onReplayRun ||
-                      Boolean(evalRunsDisabledReason)
+                      Boolean(latestReplayDisabledReason)
                     : !canTriggerLiveRun ||
                       isRerunning ||
                       Boolean(evalRunsDisabledReason)
@@ -998,8 +1009,8 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           </TooltipTrigger>
           <TooltipContent>
             {replayableLatestRun
-              ? evalRunsDisabledReason
-                ? evalRunsDisabledReason
+              ? latestReplayDisabledReason
+                ? latestReplayDisabledReason
                 : "Replay the latest CI run"
               : evalRunsDisabledReason
                 ? evalRunsDisabledReason
