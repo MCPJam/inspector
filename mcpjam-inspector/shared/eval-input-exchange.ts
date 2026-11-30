@@ -27,6 +27,27 @@ export interface InputExchange {
 
 const MESSAGE_PREVIEW_CHARS = 120;
 
+/** How an exchange span's name starts, by kind. Exporters match this shape. */
+const ASKED_LABEL: Record<InputExchange["kind"], string> = {
+  question: "Question",
+  model_request: "Request to the model",
+};
+
+/**
+ * Whether a span is an exchange `exchangeSpan` built. It is `step`-category, as
+ * model steps are, but it is a record of the call above it, not a step.
+ */
+export function isExchangeSpan(
+  span: Pick<EvalTraceSpan, "category" | "name">,
+): boolean {
+  return (
+    span.category === "step" &&
+    Object.values(ASKED_LABEL).some((asked) =>
+      span.name.startsWith(`${asked}: "`),
+    )
+  );
+}
+
 /** The span that shows the exchange, as a child of the call that asked. */
 export function exchangeSpan(
   exchange: InputExchange,
@@ -44,8 +65,7 @@ export function exchangeSpan(
     exchange.message.length > MESSAGE_PREVIEW_CHARS
       ? `${exchange.message.slice(0, MESSAGE_PREVIEW_CHARS)}…`
       : exchange.message;
-  const asked =
-    exchange.kind === "question" ? "Question" : "Request to the model";
+  const asked = ASKED_LABEL[exchange.kind];
   const reply =
     exchange.note ??
     (exchange.action === "answered" ? "answered" : exchange.action);

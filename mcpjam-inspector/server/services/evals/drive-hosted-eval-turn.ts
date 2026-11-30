@@ -1030,10 +1030,11 @@ export async function driveHostedEvalTurn(
   // produced (tool spans, partial transcript, usage), so the persisted
   // iteration shows what completed before the failure point.
   //
-  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap's tool
-  // spans land with `stepIndex: -1` (no `prepareStep` bridge to the engine);
-  // the engine's own LLM-step spans land on `turnTrace.spans` with correct
-  // per-step indices. Merge both.
+  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap has no
+  // `prepareStep` bridge to the engine, so its tool spans (and the questions
+  // recorded under them) take the step from the engine's tool wrapper around
+  // it (`engine-tool-step.ts`); the engine's own LLM-step spans land on
+  // `turnTrace.spans` with correct per-step indices. Merge both.
   //
   // EVIDENCE runs BEFORE the drain, not after: the spans it annotates are the
   // ones being pushed here, and annotating a copy the accumulator already
