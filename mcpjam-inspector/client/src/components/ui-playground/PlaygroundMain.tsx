@@ -3902,7 +3902,11 @@ export function PlaygroundMain({
       // the param first, as `onBeforeBranch` does.
       clearConversationUrlRef.current();
       setPendingDirectVisibility("private");
-      setLoadedThreadOwnerUserId(null);
+      // A conflict fork is this user's own private conversation, not a replay
+      // of the source's owner, so it keeps local execution ("This machine").
+      setLoadedThreadOwnerUserId(
+        opts?.preserveAppSession ? (currentUserForSender?._id ?? null) : null,
+      );
 
       // The eval preview is an ephemeral sandbox: its own Quick Run / replay
       // mutates the session (e.g. a replayed "Add to cart" click fires a tool
@@ -3953,6 +3957,7 @@ export function PlaygroundMain({
     },
     [
       cancelPendingHistorySelection,
+      currentUserForSender?._id,
       isThreadEmpty,
       activeInjectedToolRenderOverrides,
       restoredToolRenderOverrides,
