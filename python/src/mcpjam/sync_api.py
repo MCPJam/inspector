@@ -11,7 +11,7 @@ so every async method has a blocking twin with the same signature.
 
 from typing import Any
 
-from ._api import has_tool_call
+from ._api import has_tool_call, step_count_is
 from ._generated.protocol import EvalRunReporterInput
 from ._generated.sync_api import (
     EvalExecutionContext,
@@ -61,6 +61,7 @@ __all__ = [
     "report_eval_results",
     "report_eval_results_safely",
     "resolve_match_options",
+    "step_count_is",
     "supported_reasoning_efforts",
     "upload_eval_artifact",
 ]

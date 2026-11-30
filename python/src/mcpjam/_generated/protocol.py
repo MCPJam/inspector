@@ -467,8 +467,9 @@ class PromptResultData(_Model):
 
 class StopCondition(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    kind: Literal["hasToolCall"]
-    tool_name: str = Field(alias="toolName")
+    kind: Literal["hasToolCall", "stepCountIs"]
+    tool_name: str | None = Field(default=None, alias="toolName")
+    step_count: int | None = Field(default=None, alias="stepCount")
 
 
 class PromptOptionsTimeout1(_Model):
