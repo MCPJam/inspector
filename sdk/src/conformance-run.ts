@@ -360,8 +360,11 @@ export async function runConformance(
   }
 
   const oauthSelected = requestedSuites.includes("oauth");
-  if (config.login && oauthSelected) await runOAuthSuite();
   const requestedVersion = requestedRunProtocolVersion(config);
+  if (config.login && oauthSelected) {
+    if (requestedVersion) config = { ...config, protocolVersion: requestedVersion };
+    await runOAuthSuite();
+  }
   try {
     // OAuth-only runs acquire their own credentials before contacting MCP.
     if (independent.length > 0 || (!config.login && requestedVersion !== undefined)) {

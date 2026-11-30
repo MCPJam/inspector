@@ -399,13 +399,17 @@ describe("OAuthConformanceTest", () => {
     ]);
   });
 
-  it.each([false, true])("verifies a client_credentials grant on its MCP wire (negotiate modern after login: %s)", async (negotiateModern) => {
+  it.each(["legacy", "modern", "unavailable"])("verifies a client_credentials grant with %s wire negotiation", async (negotiation) => {
+    const negotiateModern = negotiation === "modern";
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
     const mcpRequests: Array<Record<string, any>> = [];
-    const resolveAuthenticatedVersion = jest.fn(async () => "2026-07-28" as const);
+    const resolveAuthenticatedVersion = jest.fn(async () => {
+      if (negotiation === "unavailable") throw new Error("version request failed");
+      return "2026-07-28" as const;
+    });
 
     const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
@@ -486,7 +490,7 @@ describe("OAuthConformanceTest", () => {
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    }, negotiateModern ? { resolveAuthenticatedVersion } : {});
+    }, negotiation === "legacy" ? {} : { resolveAuthenticatedVersion });
 
     const result = await test.run();
 
@@ -506,6 +510,11 @@ describe("OAuthConformanceTest", () => {
     expect(
       result.steps.find((step) => step.step === "token_request")?.httpAttempts,
     ).toHaveLength(1);
+    if (negotiation === "unavailable") {
+      expect(result.credentials?.accessToken).toBe("client-credentials-token");
+      expect(result.steps.find((step) => step.step === "received_access_token")?.warnings)
+        .toContain("Could not negotiate the authenticated MCP version. Continuing verification with 2025-06-18.");
+    }
     // Two tokenless probes precede the authenticated verification.
     expect(mcpRequests).toHaveLength(3);
     if (negotiateModern) {

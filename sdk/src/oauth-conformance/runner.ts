@@ -960,10 +960,20 @@ export class OAuthConformanceTest {
           state.accessToken &&
           this.deps.resolveAuthenticatedVersion
         ) {
-          const negotiated = await this.deps.resolveAuthenticatedVersion(state.accessToken);
-          if (negotiated && negotiated !== wireVersion) {
-            wireVersion = negotiated;
-            machine = machineForVersion(wireVersion);
+          try {
+            const negotiated = await this.deps.resolveAuthenticatedVersion(
+              state.accessToken,
+            );
+            if (negotiated && negotiated !== wireVersion) {
+              wireVersion = negotiated;
+              machine = machineForVersion(wireVersion);
+            }
+          } catch {
+            this.config.signal?.throwIfAborted();
+            const warning = `Could not negotiate the authenticated MCP version. Continuing verification with ${wireVersion}.`;
+            const grant = steps.find((step) => step.step === "received_access_token");
+            if (grant) grant.warnings = [...(grant.warnings ?? []), warning];
+            this.config.onProgress(warning);
           }
         }
         const startStep = state.currentStep;

@@ -316,12 +316,12 @@ describe("shared login for CLI runs", () => {
     return { url, baseFetch, calls };
   }
 
-  it("runs OAuth first and uses its token for version negotiation and the MCP suites", async () => {
+  it.each([undefined, "2026-07-28"] as const)("runs OAuth first and shares its token with server pin %s", async (pin) => {
     const { calls, ...server } = fixture("issued-suite-token");
     const login = vi.fn();
     const started: string[] = [];
     const report = await runConformance({
-      server,
+      server: { ...server, mcpProtocolVersion: pin },
       login,
       suites: ["protocol", "apps", "tasks", "oauth"],
       oauth: {
@@ -335,7 +335,7 @@ describe("shared login for CLI runs", () => {
       },
     });
     expect(started[0]).toBe("oauth");
-    expect(oauth).toHaveBeenCalledTimes(1);
+    expect(oauth).toHaveBeenCalledWith(expect.objectContaining({ protocolVersion: pin ?? "2025-11-25" }));
     expect(login).not.toHaveBeenCalled();
     expect(report.protocolVersion).toBe("2026-07-28");
     expect(report.reports.apps?.outcome).toBe("passed");
