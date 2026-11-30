@@ -1133,7 +1133,7 @@ describe("Overview — empty and loading states", () => {
 
 describe("Swarm header chrome", () => {
   const HEADLINE =
-    "Simulated users try your server in each client and show you how it performs";
+    "Simulated users try your server in each client and show you how it performs.";
 
   it("keeps tabs inline and shows the headline on the empty state", async () => {
     personasData = [];

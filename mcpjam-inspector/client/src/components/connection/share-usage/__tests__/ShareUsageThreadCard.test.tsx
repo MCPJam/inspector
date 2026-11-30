@@ -112,6 +112,18 @@ describe("ThreadCard feedback line", () => {
     expect(screen.queryByLabelText("Synthetic session")).toBeNull();
     expect(screen.queryByLabelText("Not ready, 1 issue")).toBeNull();
   });
+
+  it("keeps the synthetic and readiness marks on non-Swarm session rows", () => {
+    renderCard(
+      thread(null, {
+        sourceType: "scenario",
+        synthetic: true,
+        readiness: { status: "completed", verdict: "not_ready", issueCount: 1 },
+      }),
+    );
+    expect(screen.getByLabelText("Synthetic session")).toBeInTheDocument();
+    expect(screen.getByLabelText("Not ready, 1 issue")).toBeInTheDocument();
+  });
 });
 
 /**
