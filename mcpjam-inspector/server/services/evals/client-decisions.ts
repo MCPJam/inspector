@@ -1,6 +1,20 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { TranscriptClientDecision } from "@mcpjam/sdk/predicates";
 import type { InputExchange } from "../../../shared/eval-input-exchange.js";
+import type { OffRecordingMark } from "../../../shared/eval-step-replay.js";
+
+/** Why the run denied a call itself: no rule fit it, or its rule's cap was used up. */
+export type ApprovalOffRecording = "no-rule" | "over-cap";
+
+/** Where a decision happened and what it cost, beside the transcript entry. */
+export type ClientDecisionDetail = {
+  /** The authored step running when it was made. */
+  stepId?: string;
+  /** How long the run took to present and settle it. */
+  ms: number;
+  /** Set when the run left the recording here. */
+  mark?: OffRecordingMark;
+};
 
 /**
  * One iteration's decisions channel: every question a server asked and every
@@ -11,32 +25,55 @@ import type { InputExchange } from "../../../shared/eval-input-exchange.js";
 export interface ClientDecisionLog {
   /** Live, in order. The step executor's point-in-time checks read it. */
   readonly decisions: TranscriptClientDecision[];
-  /** How long the run took to present and settle each decision, by position. */
-  readonly durationsMs: number[];
+  /** One per decision, by position. */
+  readonly details: ClientDecisionDetail[];
+  /** The authored step now running; the executor reports it as each step starts. */
+  setActiveStep(stepId: string | undefined): void;
+  activeStep(): string | undefined;
   question(exchange: InputExchange, ms: number): void;
   approval(
-    decision: { server?: string; tool: string; approved: boolean; offRecording: boolean },
+    decision: { server?: string; tool: string; approved: boolean; offRecording?: ApprovalOffRecording },
     ms: number,
   ): void;
 }
 
+const APPROVAL_MARK_REASON: Record<ApprovalOffRecording, string> = {
+  "no-rule": "No approval rule fits this call, so the run denied it.",
+  "over-cap": "This call went past its approval rule's limit, so the run denied it.",
+};
+
 export function createClientDecisionLog(): ClientDecisionLog {
   const decisions: TranscriptClientDecision[] = [];
-  const durationsMs: number[] = [];
-  const add = (decision: TranscriptClientDecision, ms: number) => {
+  const details: ClientDecisionDetail[] = [];
+  let active: string | undefined;
+  const add = (decision: TranscriptClientDecision, ms: number, mark?: OffRecordingMark) => {
     decisions.push(decision);
-    durationsMs.push(Math.max(0, ms));
+    details.push({
+      ...(active !== undefined && { stepId: active }),
+      ms: Math.max(0, ms),
+      ...(mark && { mark }),
+    });
   };
   return {
     decisions,
-    durationsMs,
+    details,
+    setActiveStep: (stepId) => {
+      active = stepId;
+    },
+    activeStep: () => active,
     question(exchange, ms) {
       // A request to the run's model is not a question to the person.
       if (exchange.kind !== "question") return;
-      add({
-        kind: "question",
+      // A form question no saved reply fit. A URL question is declined by
+      // design, since an eval cannot follow a link, so it marks nothing.
+      const offRecording = exchange.replyIndex === undefined && exchange.mode === "form";
+      const where = {
         ...(exchange.server !== undefined && { server: exchange.server }),
         ...(exchange.tool !== undefined && { tool: exchange.tool }),
+      };
+      add({
+        kind: "question",
+        ...where,
         message: exchange.message,
         outcome:
           exchange.action === "accept"
@@ -44,11 +81,13 @@ export function createClientDecisionLog(): ClientDecisionLog {
             : exchange.action === "decline"
               ? "declined"
               : "cancelled",
-        // A form question no saved reply fit. A URL question is declined by
-        // design, since an eval cannot follow a link, so it marks nothing.
-        ...(exchange.replyIndex === undefined &&
-          exchange.mode === "form" && { offRecording: true }),
-      }, ms);
+        ...(offRecording && { offRecording: true }),
+      }, ms, offRecording ? {
+        kind: "question",
+        ...where,
+        message: exchange.message,
+        reason: "No saved reply fits this question, so the run declined it.",
+      } : undefined);
     },
     approval({ server, tool, approved, offRecording }, ms) {
       add({
@@ -57,9 +96,26 @@ export function createClientDecisionLog(): ClientDecisionLog {
         tool,
         outcome: approved ? "approved" : "denied",
         ...(offRecording && { offRecording: true }),
-      }, ms);
+      }, ms, offRecording && {
+        kind: "approval",
+        ...(server !== undefined && { server }),
+        tool,
+        reason: APPROVAL_MARK_REASON[offRecording],
+      });
     },
   };
+}
+
+/** The marks each authored step left, for its step result. */
+export function offRecordingMarksByStep(
+  log: ClientDecisionLog | undefined,
+): Map<string, OffRecordingMark[]> {
+  const byStep = new Map<string, OffRecordingMark[]>();
+  for (const { stepId, mark } of log?.details ?? []) {
+    if (!stepId || !mark) continue;
+    byStep.set(stepId, [...(byStep.get(stepId) ?? []), mark]);
+  }
+  return byStep;
 }
 
 const logScope = new AsyncLocalStorage<ClientDecisionLog | undefined>();

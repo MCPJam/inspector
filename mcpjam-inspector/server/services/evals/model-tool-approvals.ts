@@ -7,7 +7,7 @@ import { z } from "zod";
 import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
-import type { ClientDecisionLog } from "./client-decisions";
+import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 
 type ApprovalDriver = {
@@ -24,6 +24,12 @@ type ApprovalDriver = {
 };
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
+
+/** How the trace names a denial the recording didn't cover. */
+const OFF_RECORDING_SPAN: Record<ApprovalOffRecording, string> = {
+  "no-rule": "no rule fits this call",
+  "over-cap": "past the rule's limit",
+};
 
 export class InvalidModelToolApprovalsError extends Error {
   constructor() {
@@ -92,9 +98,14 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
+      const offRecording = "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
-        name: approved ? "Saved client approval granted" : "Saved client approval denied",
+        name: approved
+          ? "Saved client approval granted"
+          : offRecording
+            ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
+            : "Saved client approval denied",
         category: "step",
         promptIndex,
         serverId,
@@ -106,7 +117,7 @@ export function withModelToolApprovals<T>(options: {
         ...(server !== undefined && { server }),
         tool: toolName,
         approved,
-        offRecording: "reason" in decision,
+        ...(offRecording && { offRecording }),
       }, Date.now() - askedAt);
       return approved;
     },

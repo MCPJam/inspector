@@ -45,7 +45,7 @@ async function iteration(
     const execute = bindEvalModelToolApprovals(f.tools, 0).save.execute!;
     const results: unknown[] = [];
     for (const [index, input] of calls.entries()) {
-      results.push(await execute(input, { toolCallId: `call-${index}`, messages: [] }));
+      results.push(await execute(input, { toolCallId: `call-${index}`, messages: [], context: {} }));
     }
     return results;
   });
@@ -83,7 +83,10 @@ describe("approval rules by tool", () => {
     expect(f.decisions.decisions).toEqual([
       { kind: "approval", server: "parts", tool: "save", outcome: "denied", offRecording: true },
     ]);
-    expect(f.onDecision.mock.calls.map(([span]) => span.name)).toEqual(["Saved client approval denied"]);
+    // The trace says why the run left its recording here.
+    expect(f.onDecision.mock.calls.map(([span]) => span.name)).toEqual([
+      "Saved client approval denied, no rule fits this call",
+    ]);
   });
 
   it("caps a rule at `times` calls in one iteration and starts again in the next", async () => {

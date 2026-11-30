@@ -33,19 +33,27 @@ export async function executeStepsWithClientControls(
   options: ClientControlOptions,
 ): ReturnType<typeof executeSteps> {
   const decisions = options.eligible ? createClientDecisionLog() : undefined;
-  if (decisions) params.state.clientDecisions = decisions.decisions;
+  if (decisions) params.state.clientDecisionLog = decisions;
   return withClientDecisionLog(decisions, () =>
     runWithClientControls(
       {
         ...params,
-        // A scripted toolCall step's approval is a decision too.
         ...(decisions && {
+          // A scripted toolCall step's approval is a decision too.
           onScriptedApproval: async (step, approved) => {
-            decisions.approval(
-              { server: step.serverName, tool: step.toolName, approved, offRecording: false },
-              0,
-            );
+            decisions.approval({ server: step.serverName, tool: step.toolName, approved }, 0);
             await params.onScriptedApproval?.(step, approved);
+          },
+          // Each decision belongs to the step that was running when it came.
+          onStepStatus: (event) => {
+            if (event.status === "running") decisions.setActiveStep(event.stepId);
+            params.onStepStatus?.(event);
+          },
+          onClientDecision: (span) => {
+            const stepId = decisions.activeStep();
+            params.onClientDecision?.(
+              stepId && !span.authoredStepId ? { ...span, authoredStepId: stepId } : span,
+            );
           },
         }),
       },

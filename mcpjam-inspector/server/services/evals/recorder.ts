@@ -33,7 +33,10 @@ import { rerunRefusalError } from "./rerun-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
-import type { IterationStatus as ContractIterationStatus } from "@mcpjam/sdk/contract";
+import type {
+  IterationEffort,
+  IterationStatus as ContractIterationStatus,
+} from "@mcpjam/sdk/contract";
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { ConvexError } from "convex/values";
@@ -189,6 +192,8 @@ export type SuiteRunRecorder = {
     convexAuthToken?: string;
     /** Explicit harness lifecycle status; never infer it from the verdict. */
     status: IterationStatus;
+    /** What the person's side took. Pure pass-through to `finalizeEvalIteration`. */
+    effort?: IterationEffort;
     startedAt?: number;
     error?: string;
     errorDetails?: string;

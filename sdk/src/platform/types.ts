@@ -3714,13 +3714,15 @@ export interface PlatformEvalIteration {
   iterationNumber: number;
   /**
    * LIFECYCLE, not verdict: `pending`, `running`, `completed`, `failed`,
-   * `cancelled`, `timed_out`, `setup_failed`, `skipped`.
+   * `cancelled`, `timed_out`, `setup_failed`, `skipped`, `left_recording`.
    *
    * A normally-executed trial that graded badly is `completed` with
    * `result: "failed"` — reading `status === "failed"` as "the case failed"
    * counts harness noise as server defects. `setup_failed` (environment never
    * came up) and `skipped` (deliberately not run) are the two states an older
-   * deployment cannot emit.
+   * deployment cannot emit. `left_recording` failed after the run met a
+   * question or approval its recording didn't cover; its `result` is `failed`,
+   * but no rate or gate counts it.
    */
   status: string;
   /** Task verdict once terminal: `"passed" | "failed" | null`. */

@@ -26,7 +26,7 @@ import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js
  */
 
 import type { ModelMessage } from "ai";
-import type { TranscriptClientDecision, TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
+import type { TranscriptToolDeclaration } from "@mcpjam/sdk/predicates";
 import type { PredicateResult, ToolErrorRecord } from "@/shared/eval-matching";
 import {
   buildIterationTranscript,
@@ -67,6 +67,7 @@ import type { PinnedCallEvidence } from "./pinned-turn";
 import { extractTranscriptEvidence } from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
+import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
 export interface UsageSummary {
@@ -154,7 +155,7 @@ export interface StepExecutionState {
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
   /** The decisions channel so far (live); absent where the runner can't see it. */
-  clientDecisions?: TranscriptClientDecision[];
+  clientDecisionLog?: ClientDecisionLog;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -388,8 +389,8 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
-  return state.clientDecisions
-    ? { ...transcript, clientDecisions: [...state.clientDecisions] }
+  return state.clientDecisionLog
+    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
     : transcript;
 }
 
