@@ -26,6 +26,10 @@ export class HarnessViewDocument {
     frame?: Frame;
   }>();
 
+  ownsHostUrl(url: string): boolean {
+    return url === this.current?.url;
+  }
+
   async serve(route: Route): Promise<boolean> {
     const request = route.request();
     const url = new URL(request.url());

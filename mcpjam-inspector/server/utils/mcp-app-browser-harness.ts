@@ -384,7 +384,8 @@ interface MountedWidget {
 
 export class McpAppBrowserHarness {
   private isHostBindingSource(source: { page: Page; frame: Frame }) {
-    return source.page === this.page && source.frame === this.page?.mainFrame();
+    return source.page === this.page && source.frame === this.page?.mainFrame() &&
+      this.viewDocument.ownsHostUrl(source.frame.url());
   }
   private readonly viewDocument = new HarnessViewDocument();
   private readonly workspaceRecorder = new PluginWorkspaceRecorder();
