@@ -119,8 +119,13 @@ export function CopyOptionPrompt({
         onClick={() => {
           void copyToClipboard(prompt).then((ok) => {
             setStatus(ok ? "copied" : "unavailable");
-            if (ok) setTimeout(() => setStatus("idle"), 2000);
           });
+        }}
+        onMouseLeave={() => {
+          if (status === "copied") setStatus("idle");
+        }}
+        onBlur={() => {
+          if (status === "copied") setStatus("idle");
         }}
       >
         {status === "copied" ? (
