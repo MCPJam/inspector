@@ -69,7 +69,7 @@ export function useCaseStepsDraft({
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
-  /** A New case's starting draft, in place of a blank one. */
+  /** The starting draft, in place of a blank one or the stored case's. */
   seed?: CaseStepsDraft;
 }) {
   const canQuery = useActorCanQuery();
@@ -110,8 +110,8 @@ export function useCaseStepsDraft({
     baseline.current = testCase;
     if (seededFor.current !== seedKey) {
       seededFor.current = seedKey;
-      if (testCase) setDraftState(seedCaseStepsDraft(testCase));
-      else if (seed) setDraftState(seed);
+      if (seed) setDraftState(seed);
+      else if (testCase) setDraftState(seedCaseStepsDraft(testCase));
       else {
         const blank = buildDraftTestCase("draft:prompt", testCases);
         setDraftState(blankCaseStepsDraft(blank.title, blank.runs));

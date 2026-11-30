@@ -37,9 +37,8 @@ vi.mock("convex/react", () => ({
 vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: () => recorded.on,
 }));
-vi.mock("@/hooks/use-decision-recording", () => ({
-  EVAL_RECORDED_CASES_FLAG: "eval-recorded-cases",
-  decisionReceiptsWritten: recorded.receiptsWritten,
+vi.mock("@/lib/recording-writes", () => ({
+  recordingWritten: recorded.receiptsWritten,
 }));
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryState: recorded.getState,

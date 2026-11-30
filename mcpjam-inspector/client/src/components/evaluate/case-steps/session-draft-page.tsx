@@ -2,7 +2,8 @@
  * A case proposed from a recorded session (`draft:session`), behind
  * `eval-recorded-cases`: the steps on the left, the recorded session beside
  * them where the layout allows it. Proposed checks are saved unless removed;
- * Save case creates the case in the suite picked beside it.
+ * Save case creates the case in the suite picked beside it, or updates the
+ * saved case a recording was made in.
  */
 import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -35,6 +36,12 @@ import {
 } from "./session-draft-store";
 import { useCaseStepsDraft } from "./use-case-steps-draft";
 import { useCaseTools } from "./use-case-tools";
+
+const ORIGIN = {
+  chat: { built: "Built from your chat.", from: "From your chat" },
+  recording: { built: "Built from your recording.", from: "Your recording" },
+  session: { built: "Built from the recorded session.", from: "From a recorded session" },
+} as const;
 
 type Props = Pick<
   CaseStepsPageProps,
@@ -71,7 +78,7 @@ function SessionDraftEditor({
   navigation,
   session,
 }: Props & { session: SessionCaseDraft }) {
-  const data = useCaseStepsDraft({ suiteId, testCaseId: null, seed: session.draft });
+  const data = useCaseStepsDraft({ suiteId, testCaseId: session.testCaseId ?? null, seed: session.draft });
   const tools = useCaseTools(projectId, data.suite);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const overview = useQuery(
@@ -102,8 +109,9 @@ function SessionDraftEditor({
 
   const save = async () => {
     const result = await data.save();
-    if (!result.ok || !result.testCaseId) return;
-    navigation.toTestEdit(suiteId, result.testCaseId, { replace: true });
+    const savedId = result.testCaseId ?? session.testCaseId;
+    if (!result.ok || !savedId) return;
+    navigation.toTestEdit(suiteId, savedId, { replace: true });
     setSessionCaseDraft(null);
   };
   // The draft, edits included, goes with the author to the other suite.
@@ -115,7 +123,7 @@ function SessionDraftEditor({
   const missing = session.serverNames.filter((name) => !suite.environment.servers.includes(name));
   const locked = readOnly || data.readOnly;
   const count = proposed.size;
-  const builtFrom = session.fromChat ? "Built from your chat." : "Built from the recorded session.";
+  const origin = ORIGIN[session.origin];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="session-draft-page">
@@ -129,27 +137,32 @@ function SessionDraftEditor({
         <span className="text-xs tabular-nums text-muted-foreground">
           {count === 0 ? "No proposed checks" : `${count} proposed ${count === 1 ? "check" : "checks"}`}
         </span>
-        <Label htmlFor="session-draft-suite" className="text-xs text-muted-foreground">
-          Suite
-        </Label>
-        <Select value={suiteId} onValueChange={moveToSuite} disabled={data.saving}>
-          <SelectTrigger id="session-draft-suite" className="h-8 w-44 text-sm">
-            <SelectValue placeholder={suite.name} />
-          </SelectTrigger>
-          <SelectContent>
-            {suites.map((item) => (
-              <SelectItem key={item._id} value={item._id}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {/* A saved case stays in its suite. */}
+        {session.testCaseId ? null : (
+          <>
+            <Label htmlFor="session-draft-suite" className="text-xs text-muted-foreground">
+              Suite
+            </Label>
+            <Select value={suiteId} onValueChange={moveToSuite} disabled={data.saving}>
+              <SelectTrigger id="session-draft-suite" className="h-8 w-44 text-sm">
+                <SelectValue placeholder={suite.name} />
+              </SelectTrigger>
+              <SelectContent>
+                {suites.map((item) => (
+                  <SelectItem key={item._id} value={item._id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        )}
       </NewCaseHeader>
       <CaseWorkspaceLayout
         left={
           <>
             <p className="text-sm text-muted-foreground">
-              {`${builtFrom} ${
+              {`${origin.built} ${
                 count > 0
                   ? "Proposed checks pass on this run and are saved with the case unless you remove them."
                   : "Add an assertion to say what this case checks."
@@ -198,7 +211,7 @@ function SessionDraftEditor({
           <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5">
             <span className="text-xs font-medium">Recorded run</span>
             <span className="truncate text-[11px] text-muted-foreground">
-              {session.fromChat ? "From your chat" : "From a recorded session"}
+              {origin.from}
             </span>
           </header>
         }

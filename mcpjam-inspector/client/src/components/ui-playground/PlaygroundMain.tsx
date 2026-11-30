@@ -650,7 +650,7 @@ interface PlaygroundMainProps {
    * capture the conversation (prompts + observed tool calls) back into the case
    * spec. Pass a STABLE callback (useCallback) — it's an effect dependency.
    */
-  onMessagesChange?: (messages: UIMessage[]) => void;
+  onMessagesChange?: (messages: UIMessage[], chatSessionId: string) => void;
   /**
    * Fires when the live chat's streaming state changes. The eval preview uses
    * the true→false edge to detect that a Quick Run finished. Pass a STABLE
@@ -5306,8 +5306,8 @@ export function PlaygroundMain({
   // Surface the live conversation to embedders (eval preview captures it back
   // into the case spec). Effect-driven so it tracks streaming updates too.
   useEffect(() => {
-    onMessagesChange?.(messages);
-  }, [messages, onMessagesChange]);
+    onMessagesChange?.(messages, chatSessionId);
+  }, [messages, chatSessionId, onMessagesChange]);
 
   // Surface "is the run busy" to embedders. The eval preview uses the
   // true→false edge to know a Quick Run finished and grade/replay the result.

@@ -82,7 +82,7 @@ const session: SessionCaseDraft = {
   projectId: "project-1",
   suiteId: "suite-1",
   serverNames: ["flights"],
-  fromChat: true,
+  origin: "chat",
   proposed: ["check-1", "check-2"],
   notes: ["One click had no element to target, so it was left out."],
   draft: {
