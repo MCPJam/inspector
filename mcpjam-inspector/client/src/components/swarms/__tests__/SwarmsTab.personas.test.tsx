@@ -204,6 +204,9 @@ describe("SwarmsTab — persona create/edit", () => {
     fireEvent.change(role, { target: { value: "finance ops" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t save persona changes. Try again.",
+    );
     await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
     expect(role).toHaveValue("finance ops");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -214,6 +217,18 @@ describe("SwarmsTab — persona create/edit", () => {
       personaRefId: "persona-1",
       role: "finance ops",
     });
+  });
+
+  it("requires a role before saving and keeps edits to other fields", async () => {
+    renderPersonasTab();
+    const role = await screen.findByLabelText("Role");
+    const notes = screen.getByLabelText("Use cases and context");
+    fireEvent.change(role, { target: { value: "" } });
+    fireEvent.change(notes, { target: { value: "Review disputed payouts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a role before saving.");
+    expect(updatePersonaMutation).not.toHaveBeenCalled();
+    expect(notes).toHaveValue("Review disputed payouts");
   });
 
   it("switches personas from the title and confirms deletion before selecting the next persona", async () => {

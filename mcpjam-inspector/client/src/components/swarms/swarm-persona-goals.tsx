@@ -98,12 +98,8 @@ function EditGoal({
             try {
               await onSave(journey._id, goal);
               setOpen(false);
-            } catch (error) {
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : "Failed to update goal",
-              );
+            } catch {
+              toast.error("Couldn’t save goal changes. Try again.");
             } finally {
               setSaving(false);
             }

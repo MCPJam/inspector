@@ -236,8 +236,8 @@ export function SwarmPersonaWorkspace({
                 try {
                   await onDelete();
                   setConfirmDelete(false);
-                } catch (error) {
-                  toast.error(error instanceof Error ? error.message : "Couldn’t delete this persona. Try again.");
+                } catch {
+                  toast.error("Couldn’t delete this persona. Try again.");
                 } finally {
                   setDeleting(false);
                 }
@@ -294,6 +294,10 @@ function PersonaConfiguration({
       onSubmit={async (event) => {
         event.preventDefault();
         if (saving || !changed.length || !fields.name.trim()) return;
+        if (changed.includes("role") && !fields.role.trim()) {
+          setSaveError("Enter a role before saving.");
+          return;
+        }
         const patch: Partial<SwarmPersonaIdentity> = {};
         for (const field of changed) patch[field] = fields[field].trim();
         setSaveError(undefined);
@@ -301,12 +305,8 @@ function PersonaConfiguration({
         try {
           await onSave(patch);
           finish();
-        } catch (error) {
-          setSaveError(
-            error instanceof Error
-              ? error.message
-              : "Couldn’t save changes. Try again.",
-          );
+        } catch {
+          setSaveError("Couldn’t save persona changes. Try again.");
         } finally {
           setSaving(false);
         }
