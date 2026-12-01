@@ -101,7 +101,7 @@ import {
 } from "@/shared/journey-rubric";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
-import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
+import { useProjectEnvironmentsEnabledState } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
@@ -411,7 +411,8 @@ export function NewSwarmCreateFlow({
   const skillsEnabled = useSkillsEnabled();
   // Materialized targets carry an image pin only under its own flag.
   const sandboxImagesEnabled = useSandboxImagesEnabled();
-  const environmentsEnabled = useProjectEnvironmentsEnabled();
+  const environmentsFlag = useProjectEnvironmentsEnabledState();
+  const environmentsEnabled = environmentsFlag === true;
   // Ad-hoc AND archived, because this is the lookup Confirm uses to say where a
   // reused goal is set up to run, and both kinds are exactly what a journey
   // ends up pointing at. It never feeds a list anyone picks from.
@@ -737,6 +738,12 @@ export function NewSwarmCreateFlow({
 
   useEffect(() => {
     if (targetSeededRef.current) return;
+    if (
+      environmentsFlag === undefined &&
+      lastSetup?.targetState.environmentIds.length
+    ) {
+      return;
+    }
     // Wait until the queries that feed the seed have settled — but only when
     // those queries are actually enabled. A skipped host/attachment query
     // reports loading forever (`undefined`), which used to block seeding for
@@ -796,6 +803,7 @@ export function NewSwarmCreateFlow({
     envList,
     environments,
     environmentsEnabled,
+    environmentsFlag,
     hosts,
     hostsLoading,
     hostsQueryEnabled,

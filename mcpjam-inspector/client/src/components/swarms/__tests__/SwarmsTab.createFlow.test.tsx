@@ -42,11 +42,12 @@ const { swarmRunViewRef } = vi.hoisted(() => ({
 
 /** Swarms and environments have separate flags; test both combinations. */
 const { environmentsFlagRef } = vi.hoisted(() => ({
-  environmentsFlagRef: { current: true },
+  environmentsFlagRef: { current: true as boolean | undefined },
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
-  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current,
+  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
+  useProjectEnvironmentsEnabledState: () => environmentsFlagRef.current,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -776,6 +777,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     rendered.unmount();
     sessionStorage.clear();
     environmentsRef.current.reverse();
+    environmentsFlagRef.current = undefined;
     openDescribe();
     expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
       "Shoppers checking their order status",
@@ -783,6 +785,8 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
       "Ana",
     );
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /cursor/i,
     );
