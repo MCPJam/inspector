@@ -54,6 +54,7 @@ export function PersonaPickerPopover({
   mode,
   groupLabel,
   triggerLabel = "Add existing personas",
+  triggerDescription,
   triggerSize,
   triggerClassName,
   triggerTestId,
@@ -69,6 +70,7 @@ export function PersonaPickerPopover({
   /** Names the list for assistive tech; the two sites describe it differently. */
   groupLabel: string;
   triggerLabel?: string;
+  triggerDescription?: string;
   triggerSize?: "sm";
   triggerClassName?: string;
   triggerTestId?: string;
@@ -90,7 +92,16 @@ export function PersonaPickerPopover({
         >
           {triggerIcon ??
             (showTriggerIcon ? <Plus className="mr-1.5 size-4" /> : null)}
-          {triggerLabel}
+          {triggerDescription ? (
+            <span className="grid gap-0.5">
+              <span className="font-semibold">{triggerLabel}</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {triggerDescription}
+              </span>
+            </span>
+          ) : (
+            triggerLabel
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-1">

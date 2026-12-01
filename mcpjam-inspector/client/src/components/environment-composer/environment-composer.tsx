@@ -526,6 +526,7 @@ export function EnvironmentComposer({
             disabled={slotsDisabled || Boolean(lockedSlots?.servers)}
             emptyTriggerLabel={emptyServerLabel}
             triggerTestId={testId("servers-picker")}
+            variant={layout === "grid" ? "field" : "pill"}
             onClearSelection={() =>
               patchStack({ serverAttachmentId: null })
             }
@@ -543,6 +544,7 @@ export function EnvironmentComposer({
         {...stackSkillChoices(value.stack, patchStack)}
         disabled={slotsDisabled}
         testId={testId("skills-picker")}
+        variant={layout === "grid" ? "field" : "pill"}
         inModal={inModal}
       />
     ) : null,
@@ -564,7 +566,7 @@ export function EnvironmentComposer({
       <div
         className={
           layout === "grid"
-            ? "grid min-w-0 gap-3 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-4"
+            ? "grid min-w-0 gap-2.5 @min-[19rem]:grid-cols-2 @min-[40rem]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] @min-[40rem]:has-[[data-slot=skills]]:has-[[data-slot=models]]:grid-cols-[minmax(0,1.12fr)_minmax(0,0.75fr)_minmax(0,1.31fr)_minmax(0,1.25fr)]"
             : "flex min-w-0 flex-wrap items-center gap-2"
         }
         data-testid={testId("lego-strip")}
@@ -573,11 +575,13 @@ export function EnvironmentComposer({
           const control = slotControls[slot];
           if (!control) return null;
           return layout === "grid" ? (
-            <div key={slot} className="min-w-0 space-y-1.5">
+            <div key={slot} data-slot={slot} className="min-w-0 space-y-1.5">
               <span className="block text-xs font-medium text-muted-foreground">
                 {GRID_SLOT_LABELS[slot]}
               </span>
-              <div className="min-w-0 [&_button]:max-w-full">{control}</div>
+              <div className="min-w-0 [&_button]:max-w-full dark:[&_button[data-state=closed]]:bg-muted/30">
+                {control}
+              </div>
             </div>
           ) : (
             <Fragment key={slot}>{control}</Fragment>

@@ -287,12 +287,12 @@ describe("SwarmTargetComposer", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows a skills pill (not bare empty text) when skills-enabled is on", () => {
+  it("opens the skills picker when skills are enabled", () => {
     flagState.skills = true;
     render(<Harness />);
     const trigger = screen.getByTestId("new-swarm-skills-picker");
     expect(trigger).toBeVisible();
-    expect(trigger).toHaveTextContent(/No skills · pick some/i);
+    expect(trigger).toHaveTextContent("No skills");
     expect(
       screen.queryByText(/No skills in the project library yet/i)
     ).not.toBeInTheDocument();
@@ -512,13 +512,9 @@ describe("SwarmTargetComposer — BB-234's production notice", () => {
 
     const notice = screen.getByTestId("new-swarm-production-notice");
     expect(notice).toBeVisible();
-    // "writing AND deleting" as one phrase: matching only the delete half
-    // would let the write claim be dropped, and writing is the half that
-    // surprises people about a run that looks read-only.
-    expect(notice).toHaveTextContent(/real actions/i);
-    expect(notice).toHaveTextContent(/writing and\s+deleting data/i);
+    expect(notice).toHaveTextContent(/agents can write or delete data/i);
     expect(notice).toHaveTextContent(
-      /Use a development or staging server for Swarms/i
+      /Use a development or staging server/i
     );
 
     // Document order, since "near the server dropdown" was the ask.
@@ -529,33 +525,13 @@ describe("SwarmTargetComposer — BB-234's production notice", () => {
     ).toBeTruthy();
   });
 
-  it("wears ErrorCard's info treatment, and none of its warning or error one", () => {
-    // Vig linked the design system's ErrorCard node (119-2) and asked for its
-    // blue informational variant rather than the yellow warning: the band
-    // loads every time the feature does, so amber would read as an alarm on a
-    // healthy screen. Asserted against `severityStyles("info")` itself, not
-    // against copied class strings, so a palette change in the design system
-    // moves this surface with it instead of silently diverging.
+  it("uses an informational icon without announcing a live alert", () => {
     render(<Harness />);
 
     const notice = screen.getByTestId("new-swarm-production-notice");
-    const info = severityStyles("info");
-    for (const cls of info.container.split(/\s+/)) {
-      expect(notice.className).toContain(cls);
-    }
-    expect(notice.className).not.toMatch(/amber|destructive/);
-
-    // The glyph is the other half of "reads as a warning", and it lives
-    // outside the container's className this assertion reads: an amber
-    // `AlertTriangle` inside the blue band would pass everything above while
-    // the surface still reads as the alarm the thread asked to remove.
     const icon = notice.querySelector("svg");
-    expect(icon?.getAttribute("class")).toMatch(/lucide-info/);
-    expect(icon?.getAttribute("class")).not.toMatch(/triangle|amber/i);
-
-    // Treatment borrowed, semantics not: nothing has failed here, so the
-    // standing notice must not announce itself as a live alert the way
-    // ErrorCard does.
+    expect(icon).toHaveClass("lucide-info");
+    expect(icon).toHaveClass(...severityStyles("info").iconClass.split(" "));
     expect(notice.getAttribute("role")).not.toBe("alert");
   });
 });

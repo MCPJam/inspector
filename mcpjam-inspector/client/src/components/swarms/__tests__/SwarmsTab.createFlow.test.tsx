@@ -2983,10 +2983,10 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     openDescribe();
 
     const description = screen.getByTestId("new-swarm-describe-input");
-    fireEvent.click(screen.getByRole("button", { name: "Write a description" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Write a description/ }));
     expect(description).toHaveFocus();
     expect(
-      screen.getByRole("button", { name: "Use saved personas" }),
+      screen.getByRole("button", { name: /^Use saved personas/ }),
     ).toBeVisible();
 
     // Nothing attached yet: the rows only exist once a persona is picked.

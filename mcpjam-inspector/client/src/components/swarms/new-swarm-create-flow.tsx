@@ -2255,7 +2255,7 @@ export function NewSwarmCreateFlow({
               </Button>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
               {generating || materializing ? (
                 <p
                   id="new-swarm-generate-progress"
