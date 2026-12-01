@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -113,10 +113,12 @@ import {
   type SuiteFileFailureStage,
 } from "@mcpjam/sdk";
 import {
+  EVAL_RUN_MODES,
   EVAL_SUITE_SCHEMA_VERSION,
   EVAL_SUITE_SCHEMA_VERSIONS,
   composeSuiteGateWithBaseReport,
   isEvalRunTerminalStatus,
+  type EvalRunMode,
   type EvalSuiteSchemaVersion,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -182,7 +184,9 @@ import {
   policyNeedsIterations,
   importEvidenceBlocksGate,
   importIneligibleReport,
+  iterationsToCountLeftRecording,
   reportForRun,
+  suiteGateLeftRecording,
   type EvalGateOptions,
 } from "../lib/eval-gate.js";
 import {
@@ -339,6 +343,14 @@ function selectorField(
   return values.length === 1
     ? { [singular]: values[0]! }
     : { [plural]: values };
+}
+
+/** `--mode`, shared by every command that starts a run. */
+function runModeOption(): Option {
+  return new Option(
+    "--mode <mode>",
+    "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
+  ).choices(EVAL_RUN_MODES);
 }
 
 /**
@@ -1871,6 +1883,18 @@ async function runEvalGate(
           };
         }
 
+        // The report counts the iterations that left the recording from any
+        // walk it is given, whatever the policy. A legacy run has no verdict
+        // summary to count them, so it gets a walk here, and the decision
+        // summary below is assembled from that same walk.
+        if (!iterations && iterationError === undefined) {
+          iterations = await iterationsToCountLeftRecording(
+            client,
+            signal,
+            project.id,
+            run
+          );
+        }
         // Assembled from the walk this gate already paid for, through the
         // canonical assembler. The gate's own verdict is untouched: this
         // EXPLAINS the run, it does not re-decide it, and the summary's verdict
@@ -1914,11 +1938,7 @@ async function runEvalGate(
                 },
               ],
             }
-          : reportForRun(
-              run,
-              policyNeedsIterations(policy) ? iterations : undefined,
-              policy
-            );
+          : reportForRun(run, iterations, policy);
 
         // A failed fetch is never "complete", whether or not a report was
         // requested — `!needsReport` is a default for the "nobody asked"
@@ -2126,6 +2146,10 @@ async function runEvalGate(
         ]
       : report.verdicts,
   };
+  if (composedReport.leftRecording === undefined) {
+    const leftRecording = suiteGateLeftRecording(suiteGate);
+    if (leftRecording > 0) composedReport.leftRecording = leftRecording;
+  }
   const exitCode = evalGateExitCode(composedReport);
   const structured = needsReport
     ? buildEvalRunReport(
@@ -3620,6 +3644,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
+    .addOption(runModeOption())
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3724,6 +3749,7 @@ export function registerEvalCommands(program: Command): void {
           minPassRate?: number;
           matchOptions?: string;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3891,6 +3917,7 @@ export function registerEvalCommands(program: Command): void {
                       ...(options.idempotencyKey
                         ? { idempotencyKey: options.idempotencyKey }
                         : {}),
+                      ...(options.mode ? { mode: options.mode } : {}),
                       ...(approvals ? { approvals } : {}),
                       ...composeField(options),
                     },
@@ -3944,6 +3971,7 @@ export function registerEvalCommands(program: Command): void {
                     ...(options.idempotencyKey
                       ? { idempotencyKey: options.idempotencyKey }
                       : {}),
+                    ...(options.mode ? { mode: options.mode } : {}),
                     ...composeField(options),
                   },
                   {
@@ -6371,6 +6399,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry-safety key: repeating the call returns the run it already started"
     )
+    .addOption(runModeOption())
     .option(
       "--compose-client <id-or-name>",
       "Compose a stack to run this case instead of naming a saved environment: the client it runs as. Default is EPHEMERAL."
@@ -6434,6 +6463,7 @@ export function registerEvalCommands(program: Command): void {
           repetitions?: number;
           iterations?: number;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
         },
         command
       ) => {
@@ -6467,6 +6497,7 @@ export function registerEvalCommands(program: Command): void {
                 ...(options.idempotencyKey
                   ? { idempotencyKey: options.idempotencyKey }
                   : {}),
+                ...(options.mode ? { mode: options.mode } : {}),
                 ...composeField(options),
               },
               options,
