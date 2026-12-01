@@ -81,11 +81,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
-  // Sends initialize with a forged Host and Origin.
+  // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
-  // Sends its own initialize, finishes the handshake and ends the session
-  // with DELETE.
-  "localhost-host-valid-accepted": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams
   // and ends them with DELETE.
   "server-sse-polling-session": "side-effecting",
@@ -127,13 +124,12 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
 
 /** MCP Apps suite: lists, reads of `ui://` resources, and grading. */
 export const APPS_CHECK_INTRUSIVENESS = {
-  "ui-tools-present": "read-only",
   "ui-tool-metadata-valid": "passive",
-  "ui-tool-input-schema-valid": "passive",
   "ui-listed-resources-valid": "read-only",
   // The read checks grade the `ui://` reads a background run sends itself and
   // abandons when the server asks for input (see the header).
   "ui-resources-readable": "read-only",
+  "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;

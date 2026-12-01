@@ -38,10 +38,7 @@ export const SUBSCRIPTION_ACK_METHOD =
   "notifications/subscriptions/acknowledged";
 
 /**
- * Change-notification methods a subscription can carry, mapped to the filter
- * member that requests them. A method outside this map is neither a change
- * notification nor the ack, so the filter assertion ignores it (a server may
- * legitimately carry unrelated protocol traffic on the stream).
+ * Change-notification methods mapped to the filter member that requests them.
  */
 export const SUBSCRIPTION_NOTIFICATION_FILTER_KEYS = {
   "notifications/tools/list_changed": "toolsListChanged",
@@ -149,7 +146,7 @@ export function subscriptionTagOf(message: Record<string, unknown>): unknown {
 export function isSubscriptionNotificationMethod(
   method: string
 ): method is SubscriptionNotificationMethod {
-  return method in SUBSCRIPTION_NOTIFICATION_FILTER_KEYS;
+  return Object.hasOwn(SUBSCRIPTION_NOTIFICATION_FILTER_KEYS, method);
 }
 
 /** Whether `filter` asked for `method` (URI-aware for resource updates). */
@@ -165,6 +162,40 @@ export function filterRequests(
     );
   }
   return Boolean(filter[SUBSCRIPTION_NOTIFICATION_FILTER_KEYS[method]]);
+}
+
+/** Compare every data notification on the listen stream with the requested filter. */
+export function checkSubscriptionFilter(observation: ListenObservation) {
+  const notificationMethods: string[] = [];
+  const unrequested: string[] = [];
+  for (const message of observation.messages) {
+    const { method } = message;
+    if (
+      typeof method !== "string" ||
+      "id" in message ||
+      method === SUBSCRIPTION_ACK_METHOD
+    ) {
+      continue;
+    }
+    notificationMethods.push(method);
+    if (
+      method === "notifications/cancelled" &&
+      getWireField(message, "params.requestId") === observation.subscriptionId
+    ) {
+      continue;
+    }
+    if (
+      !isSubscriptionNotificationMethod(method) ||
+      !filterRequests(
+        observation.requestedFilter,
+        method,
+        getWireField(message, "params.uri")
+      )
+    ) {
+      unrequested.push(method);
+    }
+  }
+  return { notificationMethods, unrequested };
 }
 
 /** What comparing the acknowledged filter with the requested one found. */

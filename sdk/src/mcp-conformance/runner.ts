@@ -104,7 +104,6 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
@@ -449,6 +448,12 @@ async function runClientChecks(
           listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
+          promptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,

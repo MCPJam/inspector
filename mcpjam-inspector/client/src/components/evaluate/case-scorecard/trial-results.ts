@@ -317,6 +317,7 @@ const TERMINAL_STATUSES = new Set([
   "timed_out",
   "setup_failed",
   "skipped",
+  "left_recording",
 ]);
 
 function isTerminal(iteration: EvalIteration | null): boolean {

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareUsageThreadDetail } from "../ShareUsageThreadDetail";
@@ -391,6 +397,19 @@ describe("ShareUsageThreadDetail", () => {
     expect(mockTraceViewer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Raw" }));
     await waitFor(() => expect(mockTraceViewer).toHaveBeenCalled());
+  });
+
+  it("shows a chat that saved no host configuration in the fallback host style", async () => {
+    mockHostConfigState.config = null;
+    const { unmount } = render(<ShareUsageThreadDetail threadId="thread-1" />);
+    expect(await screen.findByText("Could not load this session's host configuration.")).toBeInTheDocument();
+    unmount();
+    render(<ShareUsageThreadDetail threadId="thread-1" fallbackHostStyle="mcpjam" />);
+    await waitFor(() =>
+      expect(mockTraceViewer).toHaveBeenCalledWith(
+        expect.objectContaining({ hostSnapshot: { hostStyle: "mcpjam" } }),
+      ),
+    );
   });
 
   it("offers Analyze now in the header of a User Testing session still waiting on its pass", async () => {
@@ -1252,6 +1271,46 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
     ).toHaveTextContent(/did not finish/i);
     expect(
       screen.queryByTestId("swarm-session-not-run"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an unfinished-turn error with a saved prompt while judging", async () => {
+    mockThreadState.messageCount = 2;
+    mockThreadState.goalScore = { status: "running" };
+    const rawError =
+      "Harness session synthetic-session has an unfinished turn and must be continued before accepting a new prompt.";
+    mockThreadState.runAttemptErrorMessage = rawError;
+    mockAdaptTraceToUiMessages.mockReturnValue({
+      messages: [
+        {
+          id: "prompt-1",
+          role: "user",
+          parts: [{ type: "text", text: "Saved prompt" }],
+        },
+      ],
+      toolRenderOverrides: {},
+    });
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(
+      await screen.findByText(/Judging against the journey goal/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("swarm-session-attempt-failure"),
+    ).toBeInTheDocument();
+    const failure = screen.getByTestId("swarm-session-attempt-failure");
+    expect(failure).toHaveTextContent(
+      "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
+    );
+    fireEvent.click(
+      within(failure).getByRole("button", { name: /show details/i }),
+    );
+    expect(failure).toHaveTextContent(rawError);
+    expect(
+      screen.getByText(/Judging against the journey goal/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /continue/i }),
     ).not.toBeInTheDocument();
   });
 });
