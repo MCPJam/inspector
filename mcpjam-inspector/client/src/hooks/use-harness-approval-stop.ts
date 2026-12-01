@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { isToolUIPart, type UIMessage } from "ai";
+import { useSoftQuery } from "./use-soft-query";
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
@@ -17,6 +18,24 @@ const cancelMutation = makeFunctionReference<
 const cancelActiveMutation = makeFunctionReference<
   "mutation", Owner & { requestId: string; approvalIds?: string[] }, null
 >("harnessApprovalCancellation:cancelActiveTurn");
+
+/** A retained lease can outlast a page reload. Keep the transcript readable
+ * while the subscription resolves, including when a Stop races setup cleanup. */
+export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | undefined) {
+  const { data, error } = useSoftQuery<boolean>(
+    "harnessApprovalCancellation:stoppedTurnBlocksSend",
+    owner && member ? owner : "skip",
+  );
+  let reason: string | null = null;
+  if (owner && member !== false) {
+    if (error) reason = "Couldn't check whether this chat can continue. Refresh the page to try again.";
+    else if (data === undefined) reason = "Checking whether this chat can continue.";
+    else if (data) reason = "The last action may have completed. Check its result before trying it again in a new chat.";
+  }
+  const currentReason = useRef(reason);
+  currentReason.current = reason;
+  return { reason, currentReason };
+}
 
 export function pendingHarnessApprovalIds(messages: UIMessage[]): string[] {
   return messages.flatMap((message) => message.parts.flatMap((part) =>
