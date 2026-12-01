@@ -147,6 +147,10 @@ import {
   createBrowserSessionContext,
   type BrowserSessionContext,
 } from "../browser-session-context.js";
+import {
+  isScreenshotOnlyComputerAction,
+  markInternalComputerScreenshotSpans,
+} from "../../utils/computer-use-tool.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -1322,6 +1326,7 @@ export async function runSyntheticHostSession(
       });
 
       let failedTurn: RecordedAssistantTurnError | undefined;
+      const internalComputerScreenshotToolCallIds = new Set<string>();
       const {
         history: updatedHistory,
         turnTrace,
@@ -1360,6 +1365,16 @@ export async function runSyntheticHostSession(
             },
             hooks: {
               onToolCall: (event) => {
+                if (
+                  event.toolName === "computer" &&
+                  Object.prototype.hasOwnProperty.call(
+                    browser!.computerWidgetTools,
+                    event.toolName,
+                  ) &&
+                  isScreenshotOnlyComputerAction(event.input)
+                ) {
+                  internalComputerScreenshotToolCallIds.add(event.toolCallId);
+                }
                 browser!.noteToolCallInput(event);
                 const args =
                   event.input &&
@@ -1605,6 +1620,14 @@ export async function runSyntheticHostSession(
         // a pinned target's turn was handed.
         turnTrace: turnTrace && {
           ...turnTrace,
+          ...(internalComputerScreenshotToolCallIds.size > 0
+            ? {
+                spans: markInternalComputerScreenshotSpans(
+                  turnTrace.spans,
+                  internalComputerScreenshotToolCallIds,
+                ),
+              }
+            : {}),
           ...(clientActions?.length ? { clientActions } : {}),
           ...(sessionSkills.skillsAtTurn
             ? { skillsAtTurn: sessionSkills.skillsAtTurn }
