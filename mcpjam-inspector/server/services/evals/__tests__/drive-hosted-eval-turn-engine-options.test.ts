@@ -419,6 +419,7 @@ describe("hosted eval turn engine options", () => {
         ],
         newMessages: [{ role: "assistant", content: "ok" }],
         usage: {},
+        turnResult: { state: "finished", dispatch: "not-started" },
         turnTrace: { spans: [] },
         harnessSessionCommit: checkpoint,
       };
