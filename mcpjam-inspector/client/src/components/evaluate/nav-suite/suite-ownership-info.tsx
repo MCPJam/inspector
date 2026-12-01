@@ -1,6 +1,11 @@
 import { Info } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -11,26 +16,33 @@ const SUITE_OWNERSHIP_INFO_COPY =
 
 export function SuiteOwnershipInfoButton() {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground"
-          aria-label="Why can't I edit this suite?"
-          data-testid="suite-detail-ownership-info"
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground"
+              aria-label="Why can't I edit this suite?"
+              data-testid="suite-detail-ownership-info"
+            >
+              <Info className="size-4" aria-hidden />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent
+          variant="muted"
+          side="bottom"
+          className="max-w-[20rem] text-left leading-relaxed"
         >
-          <Info className="size-4" aria-hidden />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent
-        variant="muted"
-        side="bottom"
-        className="max-w-[20rem] text-left leading-relaxed"
-      >
+          {SUITE_OWNERSHIP_INFO_COPY}
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent className="text-left leading-relaxed">
         {SUITE_OWNERSHIP_INFO_COPY}
-      </TooltipContent>
-    </Tooltip>
+      </PopoverContent>
+    </Popover>
   );
 }
