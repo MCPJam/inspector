@@ -1,6 +1,8 @@
 import { driveClientControl, type ScriptedClientAction } from "./browser-harness/drive-client-control";
 import { MAX_RECORDED_APP_BROWSER_STEPS } from "@mcpjam/sdk/contract";
 import { HarnessViewDocument } from "./browser-harness/view-document.js";
+import { VIEW_ACTION_TIMEOUT_MS } from "./webmcp-view/action-queue.js";
+import { AppCallCollector, type CollectedAppCalls, type RunningAppCall } from "./browser-harness/app-call-collector";
 import { PluginWorkspaceRecorder } from "./plugin-workspace-recorder.js";
 import type { PluginWorkspaceRecording } from "../../shared/plugin-workspace-recording.js";
 import { McpAppViewTools, type ViewToolCallRecord } from "./mcp-app-view-tools.js";
@@ -222,6 +224,12 @@ export interface ScriptedStepResult {
   /** `ui/message` follow-up text the widget emitted DURING this step, in order. */
   followUps: string[];
   elapsedMs: number;
+  /** How long the step waited, after its action, for the app's tool calls. */
+  appCallWaitMs?: number;
+  /** Calls the action started that were still running when the step stopped waiting; a later step collects them. */
+  appCallsRunning?: RunningAppCall[];
+  /** How many of `widgetToolCalls` an earlier action started: they ended after its wait. */
+  earlierAppCalls?: number;
   /** `"no_rendered_widget"` when no widget is mounted. */
   note?: string;
 }
@@ -233,6 +241,8 @@ export interface HarnessBudgets {
   screenshotMaxBytes: number;
   /** After each action, wait min(network idle, this) + 50ms before screenshot. */
   settleTimeoutMs: number;
+  /** How long after an action starts it may wait for the app tool calls it made, if longer than `settleTimeoutMs`. */
+  appCallTimeoutMs: number;
   /** During render, wait this long for iframe load + bridge init. */
   renderTimeoutMs: number;
   /**
@@ -253,6 +263,13 @@ export const DEFAULT_HARNESS_BUDGETS: HarnessBudgets = {
   maxBrowserStepsPerWidget: MAX_RECORDED_APP_BROWSER_STEPS,
   screenshotMaxBytes: 256 * 1024,
   settleTimeoutMs: 2000,
+  // A call an action made is part of its result, and real servers often take
+  // several seconds, so the settle budget is no bound for it. With view tools
+  // or retained Apps an action runs as a view action, cut off at 30 s with its
+  // App dismissed, so the wait ends 5 s inside that, leaving time for the
+  // screenshot. A call still running then is reported, and a later action
+  // collects its record.
+  appCallTimeoutMs: VIEW_ACTION_TIMEOUT_MS - 5_000,
   renderTimeoutMs: 3000,
   paintTimeoutMs: 8000,
   totalScreenshotsPerIteration: 60,
@@ -446,12 +463,12 @@ export class McpAppBrowserHarness {
   }
   private consoleErrors: string[] = [];
   private blockedRequests: string[] = [];
-  private toolCallBuffer: WidgetToolCall[] = [];
+  private readonly appCalls = new AppCallCollector<WidgetToolCall>();
   /** In-flight app->host RPC count, so an action waits for slow tool calls. */
   private pendingRpcCount = 0;
   /**
    * `ui/message` follow-up text emitted by widgets, drained per action (like
-   * {@link toolCallBuffer}). The runner replays each as a new user turn.
+   * {@link appCalls}). The runner replays each as a new user turn.
    */
   private followUpBuffer: string[] = [];
   private screenshotCount = 0;
@@ -491,8 +508,8 @@ export class McpAppBrowserHarness {
       enabled: opts.enableViewTools === true, page: () => this.page,
       mount: () => { const viewId = this.getMountedWidgetId(); const mount = viewId ? this.mounted.get(viewId) : null; return viewId && mount ? { viewId, serverId: mount.serverId, resourceUri: mount.resourceUri } : null; },
       dismiss: id => this.unmount(id),
-      beginAction: () => { this.toolCallBuffer = []; this.followUpBuffer = []; },
-      drain: async () => ({ widgetToolCalls: await this.drainAfterAction(), followUps: this.followUpBuffer.splice(0) }),
+      beginAction: (viewId) => { this.appCalls.begin(viewId); this.followUpBuffer = []; },
+      drain: async () => ({ widgetToolCalls: (await this.drainAfterAction()).records, followUps: this.followUpBuffer.splice(0) }),
     });
   }
 
@@ -823,7 +840,8 @@ export class McpAppBrowserHarness {
         }
         // Metadata admission is in flight too; action draining must await it.
         this.pendingRpcCount += 1;
-        const ownedBuffer = this.opts.enableViewTools || this.retainsWidgets ? this.toolCallBuffer : undefined;
+        const ended = this.appCalls.start(payload.name, payload.widgetId);
+        let record: WidgetToolCall | undefined;
         try {
           const serverId = widget.serverId;
           let visibility: Array<"model" | "app"> | undefined;
@@ -856,29 +874,30 @@ export class McpAppBrowserHarness {
               payload.args,
             );
             completeRecording(true);
-            (ownedBuffer ?? this.toolCallBuffer).push({
+            record = {
               name: payload.name,
               args: payload.args,
               ok: true,
               elapsedMs: Date.now() - startedAt,
               result,
               ...(visibility ? { visibility } : {}),
-            });
+            };
             return { result };
           } catch (err) {
             completeRecording(false);
             const error = err instanceof Error ? err.message : String(err);
-            (ownedBuffer ?? this.toolCallBuffer).push({
+            record = {
               name: payload.name,
               args: payload.args,
               ok: false,
               error,
               elapsedMs: Date.now() - startedAt,
               ...(visibility ? { visibility } : {}),
-            });
+            };
             return { error };
           }
         } finally {
+          ended(record);
           this.pendingRpcCount -= 1;
         }
       },
@@ -1166,6 +1185,9 @@ export class McpAppBrowserHarness {
       ]);
     }
 
+    // Tool calls a widget makes from its render until the next action are not
+    // part of an action result, so they are not recorded.
+    this.appCalls.beginRender(input.toolCallId);
     let pageResult: HarnessPageRenderResult;
     try {
       pageResult = await page.evaluate(
@@ -1204,11 +1226,9 @@ export class McpAppBrowserHarness {
       };
     }
 
-    // Tool calls a widget makes during render are not part of an action
-    // result, so drop them. But `ui/message` follow-ups emitted during render
+    // Unlike its tool calls, `ui/message` follow-ups emitted during render
     // (auto-send-on-render widgets) ARE intended model-continuation turns —
     // carry them out on the observation so the runner can drain them.
-    this.toolCallBuffer = [];
     const renderFollowUps = this.followUpBuffer.splice(0);
 
     if (!pageResult.mounted) {
@@ -1421,7 +1441,7 @@ export class McpAppBrowserHarness {
       };
     }
     widget.actionCount += 1;
-    this.toolCallBuffer = [];
+    this.appCalls.begin(input.toolCallId);
     this.followUpBuffer = [];
 
     await this.applyAction(input.action);
@@ -1430,7 +1450,7 @@ export class McpAppBrowserHarness {
     // The app->host round-trip (postMessage -> host bridge -> exposeBinding ->
     // Node -> back) is async across the CDP boundary, so a fixed settle tail is
     // racy. Debounce-collect until the tool-call buffer is stable (bounded).
-    const widgetToolCalls = await this.drainAfterAction();
+    const { records: widgetToolCalls } = await this.drainAfterAction();
     let screenshotBase64: string | undefined;
     try {
       screenshotBase64 = await this.captureScreenshot();
@@ -1513,6 +1533,8 @@ export class McpAppBrowserHarness {
     priorWidgetToolCalls?: WidgetToolCall[];
     /** How long the step's locator may wait; an Interact step's app wait sets it. */
     timeoutMs?: number;
+    /** Ends the wait for the app's tool calls early, as an agent step's deadline does; calls still running are reported. */
+    signal?: AbortSignal;
   }): Promise<ScriptedStepResult> {
     return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input), undefined,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
@@ -1569,7 +1591,7 @@ export class McpAppBrowserHarness {
       };
     }
     widget.actionCount += 1;
-    this.toolCallBuffer = [];
+    this.appCalls.begin(input.toolCallId);
     this.followUpBuffer = [];
 
     let ok = true;
@@ -1630,8 +1652,10 @@ export class McpAppBrowserHarness {
       reason = err instanceof Error ? err.message : String(err);
     }
 
+    const actedAt = Date.now();
     await this.settle();
-    const stepCalls = await this.drainAfterAction();
+    const { records: stepCalls, earlier, running } = await this.drainAfterAction(input.signal);
+    const appCallWaitMs = Date.now() - actedAt;
     // `ui/message` follow-ups land via a fire-and-forget binding; settle() +
     // drainAfterAction give them time to arrive, then we splice this step's.
     const followUps = this.followUpBuffer.splice(0);
@@ -1650,6 +1674,9 @@ export class McpAppBrowserHarness {
       widgetToolCalls: stepCalls,
       followUps,
       elapsedMs: Date.now() - started,
+      appCallWaitMs,
+      ...(running.length ? { appCallsRunning: running } : {}),
+      ...(earlier ? { earlierAppCalls: earlier } : {}),
     };
   }
 
@@ -1769,23 +1796,28 @@ export class McpAppBrowserHarness {
     await page.waitForTimeout(50);
   }
 
-  /** Collect widget tool calls triggered by the action. Waits until no RPC is
-   *  in flight AND the buffer is stable across one interval, so slow tool calls
-   *  aren't dropped (bounded by settleTimeoutMs). */
-  private async drainAfterAction(): Promise<WidgetToolCall[]> {
+  /** Collect the widget tool calls that ended since the action began. Waits,
+   *  up to settleTimeoutMs, until no RPC is in flight and no record arrived
+   *  for one interval; and, until appCallTimeoutMs after the action began, for
+   *  every call the action made, so a slow call stays with its action. */
+  private async drainAfterAction(signal?: AbortSignal): Promise<CollectedAppCalls<WidgetToolCall> & { running: RunningAppCall[] }> {
     const page = this.page!;
-    const deadline = Date.now() + this.budgets.settleTimeoutMs;
+    const started = Date.now();
     let prev = -1;
-    while (Date.now() < deadline) {
-      const n = this.toolCallBuffer.length;
-      // Stop only when nothing is in flight and the buffer didn't grow this
-      // interval — a slow `await callTool` keeps pendingRpcCount > 0 until it
-      // resolves and pushes its record.
-      if (this.pendingRpcCount === 0 && n === prev) break;
+    const { settleTimeoutMs, appCallTimeoutMs } = this.budgets;
+    for (;;) {
+      const n = this.appCalls.endedCount;
+      const ownRunning = this.appCalls.runningNow().length > 0;
+      const elapsed = Date.now() - started;
+      // One interval with no new record after the last call ends, so a call
+      // the app makes on that call's result is caught too.
+      if (!ownRunning && n === prev && (this.pendingRpcCount === 0 || elapsed >= settleTimeoutMs)) break;
+      const outOfTime = elapsed >= settleTimeoutMs && (!ownRunning || this.appCalls.actionElapsedMs() >= appCallTimeoutMs);
+      if (signal?.aborted || outOfTime) break;
       prev = n;
       await page.waitForTimeout(60);
     }
-    return this.toolCallBuffer.splice(0);
+    return { ...this.appCalls.collect(), running: this.appCalls.runningNow() };
   }
 
   private async captureScreenshot(): Promise<string> {
@@ -1982,6 +2014,7 @@ export class McpAppBrowserHarness {
     }
     this.workspaceRecorder.close(toolCallId);
     this.mounted.delete(toolCallId);
+    this.appCalls.forget(toolCallId);
     this.modelContexts.delete(toolCallId);
     this.viewDocument.closeWidget(toolCallId);
     if (this.activeWidgetId === toolCallId) {
