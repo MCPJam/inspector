@@ -31,6 +31,27 @@ const NODE_BUILTIN = {
   message:
     "shared/ also runs in the browser, so it cannot import Node built-ins. Put this in server/.",
 };
+// posthog-js holds only the flags the server evaluated, so a key missing from
+// shared/client-feature-flags.ts reads as off. The reads in this module take
+// only listed keys, which turns that into a type error.
+const TYPED_FLAG_READS = "client/src/lib/feature-flags.ts";
+const FLAG_READ_MESSAGE =
+  "Read flags through @/lib/feature-flags. Its key type is the list /api/web/flags evaluates, so an unlisted key fails typecheck instead of reading as off.";
+const POSTHOG_FLAG_HOOKS = {
+  name: "posthog-js/react",
+  importNames: [
+    "useFeatureFlagEnabled",
+    "useFeatureFlagVariantKey",
+    "useFeatureFlagPayload",
+    "useFeatureFlagResult",
+  ],
+  message: FLAG_READ_MESSAGE,
+};
+const POSTHOG_FLAG_CALLS = {
+  selector:
+    "CallExpression[callee.property.name=/^(isFeatureEnabled|getFeatureFlag|getFeatureFlagPayload|getFeatureFlagResult)$/]",
+  message: FLAG_READ_MESSAGE,
+};
 // Tests are left out: a parity test has to load both sides it compares.
 const TESTS = ["**/__tests__/**", "**/*.test.{ts,tsx}"];
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -83,7 +104,8 @@ const layers = {
     },
   },
 };
-const restrictImports = (...targets) => ({
+const restrictImports = (targets, paths = []) => ({
+  "no-restricted-imports": ["error", { paths }],
   "layers/no-cross-layer-imports": ["error", ...targets],
 });
 
@@ -124,22 +146,32 @@ export default [
   {
     files: ["client/src/**/*.{ts,tsx}"],
     ignores: TESTS,
-    rules: restrictImports(SERVER_BY_PATH, SDK_BY_PATH),
+    rules: {
+      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH], [POSTHOG_FLAG_HOOKS]),
+      "no-restricted-syntax": ["error", POSTHOG_FLAG_CALLS],
+    },
+  },
+  {
+    files: [TYPED_FLAG_READS],
+    rules: {
+      ...restrictImports([SERVER_BY_PATH, SDK_BY_PATH]),
+      "no-restricted-syntax": "off",
+    },
   },
   {
     files: ["server/**/*.ts"],
     ignores: TESTS,
-    rules: restrictImports(CLIENT_BY_PATH, SDK_BY_PATH),
+    rules: restrictImports([CLIENT_BY_PATH, SDK_BY_PATH]),
   },
   {
     files: ["shared/**/*.ts"],
     ignores: TESTS,
-    rules: restrictImports(
+    rules: restrictImports([
       SERVER_BY_PATH,
       CLIENT_BY_PATH,
       SDK_BY_PATH,
       NODE_BUILTIN,
-    ),
+    ]),
   },
   {
     files: ["server/routes/**/*.ts"],

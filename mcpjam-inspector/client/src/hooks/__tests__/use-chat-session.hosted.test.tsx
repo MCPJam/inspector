@@ -956,6 +956,27 @@ describe("useChatSession hosted mode", () => {
     });
   });
 
+  it.each(["chatgpt-web", "claude-web"] as const)(
+    "keeps an empty system prompt for %s and preserves explicit edits",
+    (harnessId) => {
+      const { result, rerender, unmount } = renderHook(
+        ({ hostLoaded }) => useChatSession({
+          selectedServers: [],
+          harnessModelTarget: hostLoaded ? { harnessId } : null,
+        }),
+        { initialProps: { hostLoaded: false } },
+      );
+      expect(result.current.systemPrompt.length).toBeGreaterThan(0);
+      rerender({ hostLoaded: true });
+      expect(result.current.systemPrompt).toBe("");
+      act(() => result.current.setSystemPrompt("My instructions"));
+      expect(result.current.systemPrompt).toBe("My instructions");
+      act(() => result.current.setSystemPrompt(""));
+      expect(result.current.systemPrompt).toBe("");
+      unmount();
+    },
+  );
+
   it("offers a Codex client only Codex models and never falls back to a Claude one", async () => {
     // The user's saved lead is a Claude model, which Codex cannot run.
     mockState.selectedModelId = "anthropic/claude-haiku-4.5";
@@ -987,6 +1008,27 @@ describe("useChatSession hosted mode", () => {
     // Unresolved: the shown fallback is never mirrored over the saved lead.
     expect(result.current.isSelectedModelResolved).toBe(false);
     unmount();
+  });
+
+  it.each([
+    ["claude-code", "openai/gpt-5.4-pro", "anthropic/claude-haiku-4.5"],
+    ["codex", "anthropic/claude-haiku-4.5", "openai/gpt-5.4-pro"],
+  ])("opens %s with a runnable model after another client saved its hosted choice", (harnessId, oldId, preferredModelId) => {
+    mockState.selectedModelId = oldId;
+    const choice = { modelId: oldId, source: "hosted" as const, fallback: { provider: "none", model: "none" } as const };
+    mockState.selectedModelSelection = choice;
+    const { result, rerender } = renderHook(({ pinned }) => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-2", selectedServerIds: ["server-id-1"] },
+      harnessModelTarget: { harnessId },
+      preferredModelId,
+      pickedModelSelection: pinned ? choice : undefined,
+    }), { initialProps: { pinned: false } });
+    expect(result.current.selectedModel.id).toBe(preferredModelId);
+    expect(result.current.selectedModel.disabled).toBeFalsy();
+    expect(result.current.isSelectedModelResolved).toBe(false);
+    rerender({ pinned: true });
+    expect(result.current.selectedModel).toMatchObject({ id: oldId, disabled: true });
   });
 
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(

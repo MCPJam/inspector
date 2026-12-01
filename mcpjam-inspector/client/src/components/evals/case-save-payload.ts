@@ -6,7 +6,9 @@
  * editor answers the tool question its own way.
  */
 import { useMutation } from "convex/react";
+import type { InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
 import { collectUniqueModelsFromTestCases } from "@/lib/evals/collect-unique-suite-models";
+import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import type { CasePredicates, EvalMatchOptions } from "@/shared/eval-matching";
 import {
   deriveExpectedToolCalls,
@@ -20,6 +22,7 @@ import type { EvalCase, EvalJudgeConfigOverride } from "./types";
 
 export interface CaseSaveForm {
   title: string;
+  accounts?: SharedEvalAccountSelection[];
   runs: number;
   scenario?: string;
   steps: TestStep[];
@@ -36,6 +39,24 @@ export interface CaseSaveForm {
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
   kind?: "capability" | "regression";
+  /** Replies and approval rules; a create sends them only when set. */
+  inputAnswers?: InputAnswer[];
+  toolApprovals?: ToolApproval[];
+}
+
+export function caseAccountsChanged(
+  form: CaseSaveForm | null,
+  saved: EvalCase | null,
+) {
+  const chosen = form?.accounts;
+  if (!chosen) return false;
+  const stored = new Map(
+    saved?.accounts?.map(({ serverId, connectionId }) => [serverId, connectionId]),
+  );
+  return (
+    chosen.length !== stored.size ||
+    chosen.some(({ serverId, connectionId }) => connectionId !== stored.get(serverId))
+  );
 }
 
 export function normalizeAdvancedConfig(
@@ -131,6 +152,8 @@ export function buildCaseSavePayload(
       ? { judgeConfigOverride: form.judgeConfigOverride }
       : {}),
     ...(form.kind !== undefined ? { kind: form.kind } : {}),
+    ...(form.inputAnswers ? { inputAnswers: form.inputAnswers } : {}),
+    ...(form.toolApprovals ? { toolApprovals: form.toolApprovals } : {}),
   };
 }
 
@@ -154,6 +177,10 @@ export function buildCaseUpdatePayload(
     matchOptions: payload.matchOptions ?? null,
     predicates: payload.predicates ?? null,
     judgeConfigOverride: payload.judgeConfigOverride ?? null,
+    // The draft is seeded with the stored replies and rules, so none here
+    // means none are wanted: a recording without them replaces the old ones.
+    inputAnswers: payload.inputAnswers ?? null,
+    toolApprovals: payload.toolApprovals ?? null,
     advancedConfig: advancedConfigForUpdate(
       payload.advancedConfig,
       opts.storedAdvancedConfig,
