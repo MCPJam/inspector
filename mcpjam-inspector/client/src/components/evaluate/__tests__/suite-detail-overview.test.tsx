@@ -26,6 +26,10 @@ import type {
   EvalSuiteRun,
 } from "../../evals/types";
 
+const OWNERSHIP_INFO_COPY =
+  "This suite’s settings are managed outside the app and are read-only here. " +
+  "Update the source that defines the suite, or duplicate it to edit a copy.";
+
 vi.mock("../suite-run-matrix", () => ({
   ConfiguredSuiteRunReview: (props: SuiteRunReviewProps) => (
     <SuiteRunReviewContent {...props} />
@@ -1142,17 +1146,16 @@ describe("SuiteDetailOverview — a CI-managed suite", () => {
     return { onEditSuite, onDuplicateSuite, onRerun };
   }
 
-  it("replaces Edit with the reason and a way forward", () => {
+  it("replaces Edit with ownership info and a way forward", async () => {
     renderLocked({ declaredSuiteId: "s_from_file" });
 
     expect(
       screen.queryByRole("button", { name: "Suite settings" }),
     ).toBeNull();
-    // The reason and the remedy TOGETHER. A disabled Edit with a tooltip would
-    // make the way out discoverable only by hovering the thing that does not
-    // work.
-    expect(screen.getByTestId("suite-detail-ci-owned")).toHaveTextContent(
-      /Managed by CI/i,
+    const ownershipInfo = screen.getByTestId("suite-detail-ownership-info");
+    await userEvent.setup().hover(ownershipInfo);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      OWNERSHIP_INFO_COPY,
     );
     expect(screen.getByTestId("suite-detail-duplicate-to-edit")).toBeTruthy();
   });
@@ -1180,7 +1183,7 @@ describe("SuiteDetailOverview — a CI-managed suite", () => {
 
   it("locks an SDK-created suite the same way", () => {
     renderLocked({ source: "sdk" });
-    expect(screen.getByTestId("suite-detail-ci-owned")).toBeTruthy();
+    expect(screen.getByTestId("suite-detail-ownership-info")).toBeTruthy();
   });
 
   it("leaves an app-authored suite alone", () => {
@@ -1205,7 +1208,7 @@ describe("SuiteDetailOverview — a CI-managed suite", () => {
     expect(
       screen.getByRole("button", { name: "Suite settings" }),
     ).toBeTruthy();
-    expect(screen.queryByTestId("suite-detail-ci-owned")).toBeNull();
+    expect(screen.queryByTestId("suite-detail-ownership-info")).toBeNull();
     // …and the escape hatch is not offered where there is nothing to escape.
     expect(screen.queryByTestId("suite-detail-duplicate-to-edit")).toBeNull();
   });
@@ -1581,7 +1584,10 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
   const headerButtons = () =>
     within(screen.getByTestId("suite-page-header"))
       .getAllByRole("button")
-      .map((button) => button.textContent?.trim());
+      .map(
+        (button) =>
+          button.getAttribute("aria-label") ?? button.textContent?.trim(),
+      );
 
   it("shows Export as SDK, Suite settings and Run, in that order, and the pills", () => {
     renderSuitePage();
@@ -1623,7 +1629,12 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     [{ onSetupSdk: undefined }, ["Suite settings", "Run"]],
     [
       { configLocked: true, onDuplicateSuite: vi.fn() },
-      ["Duplicate to edit", "Export as SDK", "Run"],
+      [
+        "Why can't I edit this suite?",
+        "Duplicate to edit",
+        "Export as SDK",
+        "Run",
+      ],
     ],
   ])("drops what the reader cannot use (%#)", (overrides, buttons) => {
     renderSuitePage(overrides);

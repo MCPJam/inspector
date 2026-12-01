@@ -99,6 +99,7 @@ import type { ProjectRunHistoryDetail } from "../evals/use-project-run-history";
 import { SuiteRunHistorySnapshot } from "./suite-run-history-snapshot";
 import { SUITE_COLUMN_HINTS } from "./nav-suite/suite-page-hints";
 import { SuitePageHeader } from "./nav-suite/suite-page-header";
+import { SuiteOwnershipInfoButton } from "./nav-suite/suite-ownership-info";
 import { SuiteNoRunsEmpty } from "./nav-suite/suite-runs-health";
 import { SuitePageTabs, type SuitePageTab } from "./nav-suite/suite-page-tabs";
 import { useSuitePageViewed } from "./nav-suite/use-suite-page-viewed";
@@ -106,7 +107,6 @@ import { newestLaunchPills } from "./nav-suite/newest-launch-pills";
 import { SuitePills } from "./landing/suite-pills";
 import { resolveSuitePassThreshold } from "./run-compare-lanes-model";
 import { useSuiteResultsPageEnabled } from "@/hooks/use-suite-results-page-enabled";
-import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { targetKeyLabel } from "@/lib/eval-target-key";
 
 export const SUITE_EMPTY_CASES_TITLE = "No cases yet";
@@ -858,15 +858,7 @@ export function SuiteDetailOverview({
               </Button>
             )}
             {configLocked ? (
-              // The reason and the way out, together. A disabled Edit button with
-              // a tooltip would make the remedy discoverable only by hovering the
-              // thing that does not work.
-              <span
-                className="text-xs text-muted-foreground"
-                data-testid="suite-detail-ci-owned"
-              >
-                {CI_OWNED_REASON_COPY}
-              </span>
+              <SuiteOwnershipInfoButton />
             ) : !readOnlyConfig ? (
               <Button
                 type="button"
