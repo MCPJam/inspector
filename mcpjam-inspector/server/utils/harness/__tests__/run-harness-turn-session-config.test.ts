@@ -406,6 +406,22 @@ describe("a fingerprinting runtime's MCP config", () => {
     warn.mockRestore();
   });
 
+  it("refuses a durable API call when the broker cannot authorize its stable proxy", async () => {
+    adapterState.brokered = true;
+    brokerStarts.grantOrigin = "https://elsewhere.test";
+    const onEngineError = vi.fn();
+    await runHarnessTurn(turn({
+      onEngineError,
+      harnessApiApproval: { turnId: "turn", executionOwnerToken: "owner", hostConfigId: "config", resumeRequestJson: "{}", resuming: false },
+    }) as never, "none");
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      phase: "setup",
+      infra: expect.objectContaining({ code: "harness_session_grant_unavailable" }),
+    }));
+    expect(harnessState.createRuntime).not.toHaveBeenCalled();
+    expect(revoked).toHaveLength(1);
+  });
+
   it("keeps per-turn tokens through a relay, where no session grant can reach the proxy", async () => {
     await runHarnessTurn(
       turn({ harnessMcpProxy: { plane: "web-authorized", mode: "relay" } }) as never,
