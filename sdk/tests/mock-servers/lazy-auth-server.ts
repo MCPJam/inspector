@@ -1513,6 +1513,10 @@ export async function startLazyAuthServer(
       return;
     }
 
+    if (req.method === "GET" && path === "/") {
+      sendJson(res, 200, { service: "Jamroom OAuth consent fixture" });
+      return;
+    }
     if (req.method === "GET" && path.startsWith("/qa/receipt/")) {
       const key = path.slice("/qa/receipt/".length);
       sendJson(res, 200, cases.get(key) ?? {challenges:0, commits:0, receipt:null});
