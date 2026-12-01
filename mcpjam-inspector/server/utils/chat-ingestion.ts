@@ -1,4 +1,4 @@
-import { completedTurnPersistence, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
+import { completedTurnPersistence, retryableIngest, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { SetupAtTurn } from "../services/chat-turn/setup-manifest.js";
 import type { PersistedRequestPayloadEntry } from "@/shared/live-chat-trace";
@@ -367,6 +367,7 @@ interface PersistChatSessionOptions {
   modelSource: "mcpjam" | "byok" | "local_byok" | "external-account";
   authHeader?: string;
   authorizationFailure?: { status?: number };
+  refreshInterruptedAuthorization?: () => Promise<string>;
   retryOwner?: CompletedTurnOwner;
   projectId?: string;
   sourceType?: "scenario" | "direct" | "eval" | "swarm" | "event";
@@ -878,6 +879,16 @@ export async function persistChatSessionToConvex(
   options: PersistChatSessionOptions,
   c?: Context,
 ): Promise<PersistChatOutcome> {
+  const outcome = await ingestChatSession(options, c);
+  if (options.turnTrace?.finishReason === "interrupted" && options.turnTrace.turnId && options.retryOwner) {
+    completedTurnPersistence.rememberInterrupted({
+      ...options.retryOwner, chatSessionId: options.chatSessionId, turnId: options.turnTrace.turnId,
+    }, outcome);
+  }
+  return outcome;
+}
+
+async function ingestChatSession(options: PersistChatSessionOptions, c?: Context): Promise<PersistChatOutcome> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
   if (!convexUrl) {
     return { outcome: "not-attempted", reason: "no-convex-url" };
@@ -895,11 +906,18 @@ export async function persistChatSessionToConvex(
     ...options.forwardHeaders,
   };
   const body = buildIngestBody(options);
-  const retain = (outcome: PersistChatOutcome): PersistChatOutcome => {
+  const retain = async (outcome: PersistChatOutcome): Promise<PersistChatOutcome> => {
     if (outcome.outcome !== "failed" || !options.retryOwner || !options.turnTrace?.turnId) return outcome;
-    const status = outcome.status;
-    if (status !== undefined && status >= 400 && status < 500 &&
-        ![401, 408, 425, 429].includes(status)) return outcome;
+    if (!retryableIngest(outcome)) return outcome;
+    if (options.refreshInterruptedAuthorization && options.turnTrace.finishReason === "interrupted") {
+      // A hosted browser's generation fetch is gone. Reauthorize the same owner
+      // and replay only the already scrubbed, idempotent ingest on this replica.
+      const authorization = await options.refreshInterruptedAuthorization();
+      const retry = await attemptChatIngest(`${convexUrl}/ingest-chat`, { ...ingestHeaders, authorization }, body, perAttemptTimeoutMs);
+      return retry.kind === "settled" ? retry.outcome : {
+        outcome: "failed", failureKind: retry.failureKind, status: retry.status,
+      };
+    }
     const retryHandle = completedTurnPersistence.register(options.retryOwner, body, options.chatSessionId, options.turnTrace.turnId);
     return retryHandle ? { ...outcome, retryHandle, retryProjectId: options.retryOwner.projectId } : outcome;
   };

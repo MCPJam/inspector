@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { createStoppedTurnRecovery } from "../stopped-turn-persistence";
 import { createPersistReceiptRecovery } from "../persist-receipt-recovery";
 import type { PersistReceiptData } from "@/shared/persist-receipt";
 
@@ -18,4 +19,37 @@ it("shares only in-flight saves and allows another retry after a failed save", a
   fetcher.mockResolvedValueOnce(Response.json(saved));
   expect(await recover(receipt)).toEqual(saved);
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("recovers only the stopped request in the same signed-in tab after a reload and brief network loss", async () => {
+  vi.useFakeTimers();
+  try {
+    const scope = { subject: "actor", projectId: "project", chatSessionId: "chat" };
+    const storage = { open: () => window.sessionStorage, failed: vi.fn() };
+    let closeOldFetch!: (response: Response) => void;
+    const oldFetch = vi.fn<typeof fetch>(() => new Promise((resolve) => { closeOldFetch = resolve; }));
+    const firstPage = createStoppedTurnRecovery(oldFetch, storage);
+    const oldRequest = firstPage(scope, "original-request");
+    expect(oldFetch).toHaveBeenCalledOnce();
+    expect(window.sessionStorage.length).toBeGreaterThan(0);
+    const receipt = { outcome: "saved", chatSessionId: "chat", turnId: "original-request", version: 4 };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("Network disconnected"))
+      .mockResolvedValueOnce(Response.json({ pending: true }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(receipt));
+    const newPage = createStoppedTurnRecovery(fetcher, storage);
+    expect(await newPage({ ...scope, subject: "different-member" })).toEqual([]);
+    const resumed = newPage(scope);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await resumed).toEqual([receipt]);
+    for (const [url, init] of fetcher.mock.calls) {
+      expect(url).toBe("/api/web/chat-persistence");
+      expect(JSON.parse(String(init?.body))).toEqual({ projectId: "project", chatSessionId: "chat", turnId: "original-request" });
+    }
+    expect(await newPage(scope)).toEqual([]);
+    closeOldFetch(Response.json(receipt));
+    await oldRequest;
+  } finally {
+    vi.useRealTimers();
+  }
 });

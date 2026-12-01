@@ -11,6 +11,13 @@ const MAX_ACTOR_BYTES = 16 * 1024 * 1024;
 const MAX_RECORDS = 16;
 const MAX_ACTOR_RECORDS = 2;
 export type CompletedTurnOwner = { subject: string; projectId: string };
+export function retryableIngest(outcome: PersistChatOutcome): boolean {
+  if (outcome.outcome !== "failed") return false;
+  const status = outcome.status;
+  return status === undefined || status >= 500 || [401, 408, 425, 429].includes(status);
+}
+
+type InterruptedOwner = CompletedTurnOwner & { chatSessionId: string; turnId: string };
 type RecordEntry = CompletedTurnOwner & {
   body: string;
   bytes: number;
@@ -31,6 +38,28 @@ const unavailable = (): PersistChatOutcome => ({
 /** Holds only the already-scrubbed ingest bytes, never execution or credentials. */
 export class CompletedTurnPersistence {
   private records = new Map<string, RecordEntry>();
+  // A local browser knows the stopped request ID before its generation fetch closes.
+  // Keep only its outcome here; retry bytes retain their usual size and expiry limits.
+  private interrupted = new Map<string, { outcome: PersistChatOutcome; expiresAt: number }>();
+
+  rememberInterrupted(owner: InterruptedOwner, outcome: PersistChatOutcome) {
+    if (HOSTED_MODE) return;
+    const key = JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]);
+    for (const [id, entry] of this.interrupted) {
+      if (entry.expiresAt <= Date.now()) this.interrupted.delete(id);
+    }
+    if (this.interrupted.size >= 256 && !this.interrupted.has(key)) {
+      const oldest = this.interrupted.keys().next();
+      if (!oldest.done) this.interrupted.delete(oldest.value);
+    }
+    this.interrupted.set(key, { outcome, expiresAt: Date.now() + COMPLETED_TURN_RETRY_TTL_MS });
+  }
+
+  interruptedOutcome(owner: InterruptedOwner): PersistChatOutcome | undefined {
+    if (HOSTED_MODE) return;
+    const entry = this.interrupted.get(JSON.stringify([owner.subject, owner.projectId, owner.chatSessionId, owner.turnId]));
+    return entry && entry.expiresAt > Date.now() ? entry.outcome : undefined;
+  }
 
   register(
     owner: CompletedTurnOwner,
@@ -102,6 +131,7 @@ export class CompletedTurnPersistence {
     id: string,
     owner: CompletedTurnOwner & { chatSessionId: string; turnId: string },
     persist: (body: string, signal: AbortSignal) => Promise<PersistChatOutcome>,
+    interrupted = false,
   ): Promise<PersistChatOutcome | "missing" | "busy"> {
     if (id.startsWith(HOSTED_PERSIST_RETRY_PREFIX)) {
       const body = readCompletedTurnTicket(id, owner);
@@ -132,14 +162,12 @@ export class CompletedTurnPersistence {
     void work.then(settled, settled);
     try {
       const outcome = await abortable(work, record.controller.signal);
-      record.finish(outcome);
+      if (!interrupted || !retryableIngest(outcome)) record.finish(outcome);
       return outcome;
     } catch (error) {
       if (record.controller.signal.aborted) return unavailable();
-      throw error;
-    } finally {
-      // Includes denied membership or a failed transport. No hidden retry loop.
       record.finish(unavailable());
+      throw error;
     }
   }
 }

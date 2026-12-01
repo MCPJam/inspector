@@ -1452,10 +1452,10 @@ export async function streamChatTurn(
       // rather than inferring it from a version poll.
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
+      const getAuthorization = interrupted
+        ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+        : persist.getAuthorization;
       try {
-        const getAuthorization = interrupted
-          ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
-          : persist.getAuthorization;
         authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
         const status = error instanceof WebRouteError ? error.status : undefined;
@@ -1467,6 +1467,7 @@ export async function streamChatTurn(
       const persistOptions: Parameters<typeof persistChatSessionToConvex>[0] = {
         chatSessionId: hostedChatSessionId,
         authorizationFailure,
+        ...(interrupted && HOSTED_MODE && getAuthorization ? { refreshInterruptedAuthorization: getAuthorization } : {}),
         retryOwner: persist.retryOwner,
         // Applied to the SERIALIZED ingest body, so it covers every payload
         // this call can carry — session messages, the tool snapshot, assistant

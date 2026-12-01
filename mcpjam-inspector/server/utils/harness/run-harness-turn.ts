@@ -5302,10 +5302,7 @@ export async function runHarnessTurn(
           undefined,
           capturedTurnResult,
         );
-        // Stop ended generation. The separate, bounded transcript retry may
-        // still receive fresh authorization while the browser reads its receipt.
-        const persisted = await finishPendingPersist(outcome, receiptWriter, receipt);
-        if (persisted) writePersistReceipt(receiptWriter, persisted, receipt);
+        if (outcome) writePersistReceipt(receiptWriter, outcome, receipt);
       } catch (error) {
         writePersistReceipt(receiptWriter, { outcome: "failed", failureKind: "exception" }, receipt);
         logger.warn("[harness] interrupted transcript save failed", {

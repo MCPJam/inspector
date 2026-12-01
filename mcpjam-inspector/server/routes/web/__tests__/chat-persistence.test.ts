@@ -40,6 +40,7 @@ import routes from "../chat-persistence.js";
 import { persistChatSessionToConvex } from "../../../utils/chat-ingestion.js";
 import { finishPendingPersist } from "../../../utils/completed-turn-finalization.js";
 import { completedTurnPersistence } from "../../../services/completed-turn-persistence.js";
+import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
 import { createPersistReceiptRecovery } from "../../../../client/src/lib/persist-receipt-recovery.js";
 
 const app = new Hono().route("/api/web/chat-persistence", routes);
@@ -250,4 +251,50 @@ it("saves hosted completed bytes with fresh authority on another replica after a
   expect(await result.json()).toMatchObject({ outcome: "saved", version: 2 });
   expect(bodies).toHaveLength(1);
   expect(bodies[0]).toContain("Completed operation, never repeat it");
+});
+
+it("recovers an interrupted local write with fresh browser auth and the request ID after its response was cancelled", async () => {
+  const identity = { projectId: "project", chatSessionId: "chat", turnId: "stopped-local" };
+  const request = (actor: string, scope = identity) => app.request("/api/web/chat-persistence", {
+    method: "POST", headers: { authorization: `Bearer fresh-${actor}`, "content-type": "application/json" },
+    body: JSON.stringify(scope),
+  });
+  expect((await request("actor")).status).toBe(202);
+  const outcome = await persistChatSessionToConvex({
+    ...identity, modelId: "model", modelSource: "mcpjam", origin: "playground", startedAt: 1,
+    authHeader: "Bearer expired", retryOwner: { subject: "actor", projectId: identity.projectId },
+    turnTrace: { turnId: identity.turnId, finishReason: "interrupted", spans: [], modelId: "model", promptIndex: 0, startedAt: 1, endedAt: 2 },
+    sessionMessages: [{ role: "user", content: "write a note" }],
+  });
+  expect(outcome.outcome).toBe("failed");
+  expect((await request("other")).status).toBe(202);
+  expect((await request("actor", { ...identity, turnId: "another-request" })).status).toBe(202);
+  mocks.membership = false;
+  expect((await request("actor")).status).toBe(403);
+  mocks.membership = true;
+  const recover = createStoppedTurnRecovery(async (_url, init) => {
+    expect(JSON.parse(String(init?.body))).toEqual(identity);
+    return request("actor");
+  }, { open: () => undefined, failed: vi.fn() });
+  const [retry] = await recover({ ...identity, subject: "actor" }, identity.turnId);
+  expect(retry).toMatchObject({ outcome: "saved", version: 2 });
+  expect(await (await request("actor")).json()).toMatchObject({ outcome: "saved", version: 2 });
+  expect(new Set(bodies).size).toBe(1);
+  expect(bodies).toHaveLength(4);
+});
+
+it("reauthorizes a hosted interrupted ingest and saves the same bytes after disconnect", async () => {
+  mocks.hosted = true;
+  const refresh = vi.fn(async () => "Bearer fresh-actor");
+  const saved = await persistChatSessionToConvex({
+    chatSessionId: "chat", modelId: "model", modelSource: "mcpjam", origin: "playground", startedAt: 1,
+    projectId: "project", authHeader: "Bearer expired", retryOwner: { subject: "actor", projectId: "project" },
+    refreshInterruptedAuthorization: refresh,
+    turnTrace: { turnId: "stopped-hosted", finishReason: "interrupted", spans: [], modelId: "model", promptIndex: 0, startedAt: 1, endedAt: 2 },
+    sessionMessages: [{ role: "user", content: "write a note" }],
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(saved).toEqual({ outcome: "saved", version: 2 });
+  expect(new Set(bodies).size).toBe(1);
+  expect(bodies).toHaveLength(4);
 });

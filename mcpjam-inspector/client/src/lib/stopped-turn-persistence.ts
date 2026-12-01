@@ -1,0 +1,84 @@
+import { isPersistReceiptDataPart } from "@/shared/persist-receipt";
+import type { PersistReceiptData } from "@/shared/persist-receipt";
+import { z } from "zod";
+import { delay } from "@ai-sdk/provider-utils";
+
+type StopScope = { subject: string; projectId: string; chatSessionId: string };
+const savedRequests = z.array(z.object({ turnId: z.string().min(1), expiresAt: z.number() }));
+const recoveryWindowMs = 60_000;
+
+type StorageSource = {
+  open(): Storage | undefined;
+  failed(error: unknown): void;
+};
+
+function readRequests(storage: StorageSource, key: string) {
+  try {
+    const raw = storage.open()?.getItem(key);
+    if (!raw) return [];
+    const parsed = savedRequests.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data.filter(({ expiresAt }) => expiresAt > Date.now()) : [];
+  } catch (error) {
+    storage.failed(error);
+    return [];
+  }
+}
+
+function writeRequests(storage: StorageSource, key: string, pending: z.infer<typeof savedRequests>) {
+  try {
+    if (pending.length) storage.open()?.setItem(key, JSON.stringify(pending));
+    else storage.open()?.removeItem(key);
+  } catch (error) {
+    storage.failed(error);
+  }
+}
+
+/** The browser can retry a stopped save using IDs it had before cancelling generation. */
+export function createStoppedTurnRecovery(fetcher: typeof fetch, storage: StorageSource) {
+  const active = new Map<string, Promise<PersistReceiptData | undefined>>();
+
+  async function poll(scope: StopScope, turnId: string, expiresAt: number) {
+    const signal = AbortSignal.timeout(Math.max(1, expiresAt - Date.now()));
+    const body = JSON.stringify({ projectId: scope.projectId, chatSessionId: scope.chatSessionId, turnId });
+    let backoffMs = 250;
+    while (!signal.aborted && Date.now() < expiresAt) {
+      const response = await fetcher("/api/web/chat-persistence", {
+        method: "POST", headers: { "content-type": "application/json" }, body, signal,
+      }).catch((error: unknown) => {
+        if (error instanceof TypeError || signal.aborted) return undefined;
+        throw error;
+      });
+      if (response && response.status !== 202 && response.status !== 409 &&
+          response.status !== 429 && response.status < 500) {
+        if (!response.ok) return;
+        const part = { type: "data-persist-receipt", data: await response.json() };
+        if (isPersistReceiptDataPart(part) && part.data.chatSessionId === scope.chatSessionId &&
+            part.data.turnId === turnId) return part.data;
+        return;
+      }
+      await delay(Math.min(backoffMs, Math.max(0, expiresAt - Date.now())));
+      backoffMs = Math.min(4_000, backoffMs * 2);
+    }
+  }
+
+  return async (scope: StopScope, stoppedRequestId?: string) => {
+    const key = "mcpjam:stopped-turn-saves:" + JSON.stringify([scope.subject, scope.projectId, scope.chatSessionId]);
+    const requests = readRequests(storage, key);
+    if (stoppedRequestId && !requests.some(({ turnId }) => turnId === stoppedRequestId)) {
+      requests.push({ turnId: stoppedRequestId, expiresAt: Date.now() + recoveryWindowMs });
+      writeRequests(storage, key, requests);
+    }
+    return Promise.all(requests.map(({ turnId, expiresAt }) => {
+      const id = JSON.stringify([key, turnId]);
+      const pending = active.get(id);
+      if (pending) return pending;
+      const work = poll(scope, turnId, expiresAt).then((receipt) => {
+        const remaining = readRequests(storage, key).filter((entry) => entry.turnId !== turnId);
+        writeRequests(storage, key, remaining);
+        return receipt;
+      }).finally(() => active.delete(id));
+      active.set(id, work);
+      return work;
+    }));
+  };
+}

@@ -1,3 +1,7 @@
+import { Hono } from "hono";
+import * as bearerAuth from "../../../middleware/bearer-auth.js";
+import { persistChatSessionToConvex, type PersistedTurnTrace } from "../../chat-ingestion.js";
+import { createStoppedTurnRecovery } from "../../../../client/src/lib/stopped-turn-persistence.js";
 import { buildLiveEffectiveCapabilities } from "../../../services/environments/effective-capabilities";
 import type { UIMessageChunk } from "ai";
 import { generateKeyPair, SignJWT } from "jose";
@@ -880,26 +884,47 @@ describe("runHarnessTurn local continuity", () => {
       { type: "tool-result", toolCallId: "write-note", toolName: "Write", output: "later" },
     ];
     const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: "local-request-1" };
-    let retryHandle = "";
-    const onConversationComplete = vi.fn(async () => {
-      retryHandle = completedTurnPersistence.register(owner, "interrupted-body", owner.chatSessionId, owner.turnId)!;
-      return { outcome: "failed" as const, failureKind: "http_error" as const, retryHandle, retryProjectId: owner.projectId };
+    vi.stubEnv("CONVEX_HTTP_URL", "https://test.convex.site");
+    const savedBodies: string[] = [];
+    const authorizeFixture = vi.spyOn(bearerAuth, "bearerAuthMiddleware").mockImplementation(async (c, next) => {
+      if (c.req.header("authorization") !== "Bearer fresh-actor") return c.json({ error: "expired" }, 401);
+      c.set("authMethod", "authkit_jwt");
+      c.set("workosUserId", owner.subject);
+      c.set("workosSessionId", "session");
+      return next();
     });
+    const { default: routes } = await import("../../../routes/web/chat-persistence.js");
+    const app = new Hono().route("/api/web/chat-persistence", routes);
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/web/authorize-project")) return Response.json({ chatEnvironments: true });
+      expect(String(url)).toBe("https://test.convex.site/ingest-chat");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fresh-actor");
+      savedBodies.push(String(init?.body));
+      return Response.json({ version: 2 });
+    });
+    const onConversationComplete = vi.fn(async (history: ModelMessage[], trace: PersistedTurnTrace) =>
+      persistChatSessionToConvex({
+        ...owner, startedAt: 1, modelId: "model", modelSource: "mcpjam", origin: "playground",
+        retryOwner: owner, authorizationFailure: { status: 401 }, turnTrace: trace, sessionMessages: history,
+      }));
     const onToolCall = vi.fn(() => stop.abort());
     const result = await runHarnessTurn(localOptions({
       messages, abortSignal: stop.signal, harnessStartupRequestId: "local-request-1",
       onToolCall, onConversationComplete,
     }), "ui");
-    const response = result.response!.text();
-    await vi.waitFor(() => expect(retryHandle).toBeTruthy());
-    const saved = await completedTurnPersistence.retry(retryHandle, owner, async (body) => {
-      expect(body).toBe("interrupted-body");
-      return { outcome: "saved", version: 2 };
-    });
-    expect(saved).toEqual({ outcome: "saved", version: 2 });
-    const wire = await response;
-    expect(wire).toContain('"retryHandle":' + JSON.stringify(retryHandle));
-    expect(wire).toContain('"outcome":"saved","chatSessionId":"chat-1","turnId":"local-request-1"');
+    await result.response!.body!.cancel();
+    await vi.waitFor(() => expect(onConversationComplete).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(harnessState.teardown).toHaveBeenCalledOnce());
+    const recover = createStoppedTurnRecovery((url, init) => app.request(String(url), {
+      ...init, headers: { "content-type": "application/json", authorization: "Bearer fresh-actor" },
+    }), { open: () => undefined, failed: vi.fn() });
+    const [receipt] = await recover(owner, "local-request-1");
+    transport.mockRestore();
+    authorizeFixture.mockRestore();
+    expect(receipt).toMatchObject({ outcome: "saved", version: 2, turnId: owner.turnId });
+    expect(savedBodies).toHaveLength(1);
+    expect(savedBodies[0]).toContain("write-note");
+    expect(savedBodies[0]).toContain("interrupted");
     expect(onToolCall).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledWith(
