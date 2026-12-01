@@ -190,10 +190,6 @@ describe("agent op registry", () => {
         // call no tool until someone runs the suite.
         "set_directory_submission_evals",
         "import_directory_submission_test_cases",
-        "generate_publishing_pack",
-        "update_publishing_pack",
-        "verify_publishing_pack_video",
-        "save_publishing_pack_revision",
         // Stops a reviewer sign-in, as cancel_readiness_run stops a run.
         "cancel_reviewer_attempt",
         // What happened in the directory, as the user told it or as seen in
