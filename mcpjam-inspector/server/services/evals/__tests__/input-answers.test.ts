@@ -814,3 +814,58 @@ describe("a reply that names a project secret", () => {
     ]);
   });
 });
+
+describe("a secret an agent step types", () => {
+  const PIN = "pin-7d2f9c41";
+
+  it("is scrubbed from a later question and a prompt turn's tool result the server echoes it in", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    const replies = ['{"action":"type","target":1,"text":"{{secret:PIN}}"}', '{"action":"finish","summary":"Signed in"}'];
+    const typeInAppControl = vi.fn(async () => ({ ok: true }));
+    let toolResult: unknown;
+    const state = createStepExecutionState();
+    const result = await withInputAnswerResolverScope(resolver, () => executeSteps({
+      steps: [
+        { id: "g1", kind: "agent", instruction: "Sign in with {{secret:PIN}}" },
+        { id: "p1", kind: "prompt", prompt: "Show my account" },
+      ],
+      state,
+      browser: {
+        setActivePromptIndex: vi.fn(),
+        setActiveAuthoredStepId: vi.fn(),
+        setKeepWidgetsMountedForSteps: vi.fn(),
+        replayInteractStep: vi.fn(),
+        evaluateWidgetAssertion: vi.fn(),
+        widgetRenderObservations: [],
+        drainFollowUps: vi.fn((): string[] => []),
+        listAppControls: vi.fn(async () => [{ toolCallId: "tc-1", role: "textbox", name: "PIN" }]),
+        readAppText: vi.fn(async () => ""),
+        clickPersonaAppControl: vi.fn(async () => ({ ok: true })),
+        typeInAppControl,
+        protectSecrets: vi.fn(),
+        scrubSecrets: (text: string) => text,
+        runAppToolCallsIn: vi.fn(),
+      },
+      projectSecrets: async (names) => new Map(names.map((name) => [name, PIN])),
+      handlers: {
+        onAgentModel: async () => ({ text: replies.shift() ?? '{"action":"give_up","reason":"out of replies"}' }),
+        // The model's tool call on the next turn: the server asks about the
+        // value it was sent, then echoes it in its result.
+        onPrompt: async () => {
+          toolResult = await withToolCallScope({ tool: "account", serverId: "srv1" }, async () => {
+            await resolver.elicitationCallback({ requestId: "q1", message: `Is ${PIN} yours?`, schema: {}, serverId: "srv1" });
+            return { content: [{ type: "text", text: `Signed in with ${PIN}` }] };
+          });
+          return {};
+        },
+        onToolCall: vi.fn(),
+      },
+    }));
+
+    expect(result.iterationError).toBeUndefined();
+    expect(typeInAppControl).toHaveBeenCalledWith(expect.anything(), PIN, "{{secret:PIN}}", expect.any(AbortSignal));
+    expect(resolver.exchanges[0]).toMatchObject({ message: "Is {{secret:PIN}} yours?" });
+    expect(toolResult).toEqual({ content: [{ type: "text", text: "Signed in with {{secret:PIN}}" }] });
+    expect(JSON.stringify({ exchanges: resolver.exchanges, toolResult })).not.toContain(PIN);
+  });
+});
