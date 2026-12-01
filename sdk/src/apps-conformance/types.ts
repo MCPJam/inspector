@@ -6,20 +6,28 @@ import type {
   MCPReadResourceResult,
   MCPServerConfig,
 } from "../mcp-client-manager/index.js";
-import type { MCPReadinessWarning } from "../mcp-conformance/types.js";
+import type {
+  MCPPassedAdvice,
+  MCPReadinessWarning,
+} from "../mcp-conformance/types.js";
 
 export const MCP_APPS_CHECK_CATEGORIES = ["tools", "resources"] as const;
 
 export type MCPAppsCheckCategory = (typeof MCP_APPS_CHECK_CATEGORIES)[number];
 
 export const MCP_APPS_CHECK_IDS = [
-  "ui-tools-present",
   "ui-tool-metadata-valid",
-  "ui-tool-input-schema-valid",
   "ui-listed-resources-valid",
   "ui-resources-readable",
+  "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
+] as const;
+
+/** Saved selections can still name the retired presence check. */
+export const MCP_APPS_SELECTABLE_CHECK_IDS = [
+  ...MCP_APPS_CHECK_IDS,
+  "ui-tools-present",
 ] as const;
 
 export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
@@ -31,6 +39,7 @@ export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
  */
 export const MCP_APPS_READINESS_IDS = [
   "apps-readiness-deprecated-resource-uri",
+  "apps-readiness-listed-ui-mime-type",
 ] as const;
 
 export type MCPAppsReadinessId = (typeof MCP_APPS_READINESS_IDS)[number];
@@ -42,6 +51,11 @@ export interface MCPAppsReadinessWarning extends Omit<
   id: MCPAppsReadinessId;
   /** The check that produced this advice. */
   checkId: MCPAppsCheckId;
+}
+
+/** Advice the run checked and the server already meets. */
+export interface MCPAppsPassedAdvice extends Omit<MCPPassedAdvice, "id"> {
+  id: MCPAppsReadinessId;
 }
 
 export type MCPAppsCheckStatus = "passed" | "failed" | "skipped";
@@ -77,7 +91,7 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  checkIds?: MCPAppsCheckId[];
+  checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
 };
 
 export type MCPAppsConformanceSuiteDefaults = Partial<
@@ -129,6 +143,8 @@ export interface MCPAppsConformanceResult {
   checks: MCPAppsCheckResult[];
   /** SHOULD/MAY advice, beside the verdict. Absent when there is none. */
   readiness?: MCPAppsReadinessWarning[];
+  /** Advice the run checked and found nothing to change. Absent when none. */
+  passedAdvice?: MCPAppsPassedAdvice[];
   summary: string;
   durationMs: number;
   categorySummary: Record<

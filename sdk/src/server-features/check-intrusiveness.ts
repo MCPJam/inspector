@@ -81,14 +81,11 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
-  // Sends initialize with a forged Host and Origin.
+  // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
-  // Sends its own initialize, which opens a session it never closes.
-  "localhost-host-valid-accepted": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams
   // and ends them with DELETE.
   "server-sse-polling-session": "side-effecting",
-  "server-accepts-multiple-post-streams": "side-effecting",
   "server-sse-streams-functional": "side-effecting",
   "notification-post-accepted": "side-effecting",
   "get-stream-or-405": "side-effecting",
@@ -112,7 +109,6 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-header-names-case-insensitive": "side-effecting",
   // Calls the tool the user names for it.
   "modern-undeclared-capability-error": "side-effecting",
-  "modern-no-session-id": "read-only",
   // Sends resources/subscribe and logging/setLevel, among others.
   "modern-removed-methods-not-found": "side-effecting",
   "modern-resource-not-found-invalid-params": "read-only",
@@ -123,27 +119,23 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Open a subscriptions/listen stream.
   "modern-subscription-ack-precedes-notifications": "side-effecting",
   "modern-subscription-filter-and-tagging": "side-effecting",
-  "modern-subscription-graceful-close": "side-effecting",
   "wire-schema-valid": "passive",
 } as const satisfies Record<MCPCheckId, DirectoryIntrusiveness>;
 
 /** MCP Apps suite: lists, reads of `ui://` resources, and grading. */
 export const APPS_CHECK_INTRUSIVENESS = {
-  "ui-tools-present": "read-only",
   "ui-tool-metadata-valid": "passive",
-  "ui-tool-input-schema-valid": "passive",
   "ui-listed-resources-valid": "read-only",
   // The read checks grade the `ui://` reads a background run sends itself and
   // abandons when the server asks for input (see the header).
   "ui-resources-readable": "read-only",
+  "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;
 
 /** Tasks suite. Every check that calls a tool or creates a task is side-effecting by type. */
 export const TASKS_CHECK_INTRUSIVENESS = {
-  "tasks-wire-resolvable": "passive",
-  "tasks-declaration-hygiene": "passive",
   "tasks-result-type-discipline": "side-effecting",
   "tasks-undeclared-creation-refused": "side-effecting",
   "tasks-undeclared-capability-rejected": "side-effecting",
@@ -178,6 +170,7 @@ export const EVENTS_CHECK_INTRUSIVENESS = {
   "events-private-callback-rejected": "side-effecting",
   "events-delivery-signature": "side-effecting",
   "events-webhook-id-equals-event-id": "side-effecting",
+  "events-webhook-message-id": "side-effecting",
   "events-subscription-id-header": "side-effecting",
   "events-delivery-content-type": "side-effecting",
   "events-delivery-body-size": "side-effecting",

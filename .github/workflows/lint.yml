@@ -6,9 +6,15 @@ on:
   # below it until that one merges — never matched `main` and was never built
   # or linted.
   pull_request:
-  # Release (release.yml) calls this on the commit it is about to ship. No
-  # `push: main`, for the reason in test.yml.
+  # Release (release.yml) calls this on the commit it is about to ship, and
+  # Main Tests (main-tests.yml) after every merge to main; see test.yml.
   workflow_call:
+    inputs:
+      # Main Tests passes `ubuntu-latest`, as it does for test.yml.
+      runner:
+        description: Runner for every job, instead of the pull request one
+        type: string
+        default: ""
 
 # A newer push to the same branch makes in-flight runs obsolete — cancel them
 # so superseded runs don't keep burning a runner. Matters more now that this
@@ -18,17 +24,26 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
   # This workflow typechecks, builds, and boots the server in Node — it never
   # launches Electron, so skip the (occasionally flaky) Electron binary download.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+# The checks run as five jobs at once, and the `Build and Test` job at the end
+# reports them under the required check's name, so the ruleset, Release's gate
+# and Dependabot auto-merge still read one check. One job running every step in
+# turn took 4.5-5.9 min, the slowest required check on a PR.
+#
+# Each job starts from a fresh checkout and builds only what its own steps
+# read. Blacksmith, and TEST_RUNNER to fall back: see test.yml. Each timeout
+# is about 3x the job's green run with a warm node_modules cache, so a cold
+# install still fits and a hung step fails in minutes instead of six hours.
 jobs:
   # Same scope as test.yml's: a docs-only PR skips the typecheck and build.
   # A failed scope runs everything.
   scope:
     name: Build scope
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     outputs:
       build: ${{ steps.scope.outputs.build }}
@@ -40,25 +55,22 @@ jobs:
       - id: scope
         run: node .github/scripts/ci-scope.mjs
 
-  build:
+  checks:
     needs: scope
-    # A required check. A skipped job reports success, which is what a
-    # docs-only PR should get here.
     if: >-
       !cancelled() &&
       (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
-    # Blacksmith, and TEST_RUNNER to fall back: see test.yml.
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
-    # About 3x the slowest green run with a warm node_modules cache, so a cold
-    # install still fits and a hung step fails in minutes instead of six hours.
-    timeout-minutes: 20
-    name: Build and Test
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Lint and repo checks
 
     steps:
-      - name: Checkout code
+      - &checkout
+        name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
+      - &setup-node
+        name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -66,6 +78,9 @@ jobs:
 
       - name: Check canonical error rules
         run: npm run errors:check && node --test scripts/__tests__/error-rules.test.mjs
+
+      - name: Test the runtime guards in test:checks
+        run: node --test scripts/__tests__/check-runtime-guards.test.mjs
 
       - name: Verify Docker workspace dependency manifests
         run: node --test .github/scripts/docker-workspaces.test.mjs
@@ -77,7 +92,7 @@ jobs:
         run: node --test .github/scripts/warm-node-modules.test.mjs
 
       # The scripts behind prepare-release.yml, main-push-guard.yml,
-      # release-trigger.yml and
+      # release-trigger.yml, main-tests.yml's report and
       # release.yml's plan. Release itself runs rarely, so this is where a
       # break shows up first.
       - name: Release script tests
@@ -92,12 +107,15 @@ jobs:
             .github/scripts/daily-release.test.mjs \
             .github/scripts/local-harness-bot-pr.test.mjs \
             .github/scripts/check-workos-loopback.test.mjs \
-            .github/scripts/retry-worker-crash.test.mjs
+            .github/scripts/retry-worker-crash.test.mjs \
+            .github/scripts/main-red.test.mjs
 
       # Same node_modules cache as test.yml's jobs — the rationale lives on the
       # `test` job there. Different key prefix: this job runs on a bare
       # ubuntu-latest rather than the Playwright container, and the tree carries
       # prebuilt native artifacts that should not be shared across the two.
+      # This is the one job here that saves it: after a lockfile change the
+      # save adds a minute or more, and this job has the most time to spare.
       - name: Cache workspace node_modules
         id: node-modules
         uses: actions/cache@v6
@@ -108,7 +126,8 @@ jobs:
             mcpjam-inspector/*/node_modules
           key: nm-bare-node${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json', 'mcpjam-inspector/scripts/patch-harness-approvals.mjs') }}
 
-      - name: Install workspace dependencies
+      - &install
+        name: Install workspace dependencies
         if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
 
@@ -140,24 +159,105 @@ jobs:
       # opens (local-harness-pack-prebuild.yml) and before a release publishes
       # (release.yml).
 
+      # A ratchet, like the server typecheck: eslint-suppressions.json holds
+      # each file's existing violations, so only new ones fail.
+      - name: Lint inspector
+        run: npm run lint -w @mcpjam/inspector
+
+  typecheck:
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Typecheck packages
+
+    steps:
+      - *checkout
+      - *setup-node
+
+      # Restore only: `Lint and repo checks` saves the same entry.
+      - &restore-node-modules
+        name: Restore workspace node_modules
+        id: node-modules
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            */node_modules
+            mcpjam-inspector/*/node_modules
+          key: nm-bare-node${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json', 'mcpjam-inspector/scripts/patch-harness-approvals.mjs') }}
+
+      - *install
+
+      # Builds the SDK partway through, since the packages after it typecheck
+      # against its declarations.
       - name: Typecheck releasable packages
         run: npm run typecheck
+
+  typecheck-client:
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Typecheck Inspector client
+
+    steps:
+      - *checkout
+      - *setup-node
+      - *restore-node-modules
+      - *install
+
+      # The client resolves the SDK to source, and the SDK source imports the
+      # evaluators' declarations and its generated runtime bundles.
+      - name: Build what the client typecheck reads
+        run: npm run build -w @mcpjam/evaluators && npm run bundle:runtimes -w @mcpjam/sdk
 
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
 
-      # A ratchet, like the server typecheck below: eslint-suppressions.json
-      # holds each file's existing violations, so only new ones fail.
-      - name: Lint inspector
-        run: npm run lint -w @mcpjam/inspector
+  # Its own job: the server typecheck builds the whole SDK first (some server
+  # imports resolve through its declarations), which is most of its time.
+  typecheck-server:
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Typecheck Inspector server
+
+    steps:
+      - *checkout
+      - *setup-node
+      - *restore-node-modules
+      - *install
 
       # A ratchet, not a clean gate: server/tsc-baseline.json holds each
-      # server file's current error count, and a file may only go down. Runs
-      # before the build so the count matches a fresh checkout.
+      # server file's current error count, and a file may only go down. This
+      # job never builds the Inspector, so the count matches a fresh checkout.
       - name: Typecheck inspector server
         run: |
           node --test mcpjam-inspector/scripts/__tests__/typecheck-server.test.mjs
           npm run typecheck:server -w @mcpjam/inspector
+
+  build:
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Build Inspector
+
+    steps:
+      - *checkout
+      - *setup-node
+      - *restore-node-modules
+      - *install
 
       - name: Build inspector package
         run: npm run build:inspector
@@ -184,3 +284,37 @@ jobs:
       # same check on the packed tarball (smoke-packed-npm-packages.mjs).
       - name: Ask MCPJam turn without a service token
         run: node .github/scripts/ask-mcpjam-smoke.mjs
+
+  # The required check. `!cancelled()` so it reports after any job fails,
+  # which means it must check each result itself: a failed need does not fail
+  # it. Skipped jobs pass, which is what a docs-only PR should get.
+  build-and-test:
+    needs: [checks, typecheck, typecheck-client, typecheck-server, build]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 5
+    name: Build and Test
+
+    steps:
+      - name: Check every job passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          TYPECHECK_CLIENT: ${{ needs.typecheck-client.result }}
+          TYPECHECK_SERVER: ${{ needs.typecheck-server.result }}
+          BUILD: ${{ needs.build.result }}
+        shell: bash
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != success ] && [ "$2" != skipped ]; then
+              echo "::error::$1 finished as '$2'."
+              failed=1
+            fi
+          }
+          check "Lint and repo checks" "$CHECKS"
+          check "Typecheck packages" "$TYPECHECK"
+          check "Typecheck Inspector client" "$TYPECHECK_CLIENT"
+          check "Typecheck Inspector server" "$TYPECHECK_SERVER"
+          check "Build Inspector" "$BUILD"
+          exit "$failed"

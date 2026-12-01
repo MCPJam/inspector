@@ -311,8 +311,16 @@ export function trialFacts(
       ) {
         continue;
       }
+      // A call counts once it returned: a result with `isError: true` is
+      // `ok: false` but carries its `result`; a call that threw has none.
       const calledTools = row.widgetToolCalls
-        .filter((call) => (call as { ok?: unknown })?.ok !== false)
+        .filter((call) => {
+          const { ok, result } = (call ?? {}) as {
+            ok?: unknown;
+            result?: unknown;
+          };
+          return ok !== false || result !== undefined;
+        })
         .map((call) => (call as { name?: unknown })?.name)
         .filter((name): name is string => typeof name === "string");
       if (calledTools.length === 0) continue;

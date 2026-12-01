@@ -83,6 +83,14 @@ describe("conformanceCheckSourceUrl", () => {
     );
   });
 
+  it("links Functional SSE Streams to the multiple-connections rule", () => {
+    expect(
+      conformanceCheckSourceUrl("server-sse-streams-functional", "2025-11-25")
+    ).toBe(
+      "https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#multiple-connections"
+    );
+  });
+
   it("prefers the current revision when the version is unknown", () => {
     const modern =
       "https://modelcontextprotocol.io/specification/2026-07-28/server/tools#listing-tools";
@@ -103,7 +111,7 @@ describe("conformanceCheckSourceUrl", () => {
   });
 
   it("resolves the extension suites from their own specs", () => {
-    expect(conformanceCheckSourceUrl("ui-tools-present", "2025-11-25")).toMatch(
+    expect(conformanceCheckSourceUrl("ui-tool-metadata-valid", "2025-11-25")).toMatch(
       /^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//
     );
     expect(
