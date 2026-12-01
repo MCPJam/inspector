@@ -735,6 +735,12 @@ export type EvalIterationOutcome = {
    * `total`/`passed`/`failed`, as the backend's legacy header does.
    */
   infraError?: EvalInfraError;
+  /**
+   * The iteration ended `left_recording`: it failed after the run left its
+   * recording, so the run summary leaves it out of every count, as the
+   * backend's verdict does.
+   */
+  leftRecording?: true;
 };
 
 /**
@@ -2404,10 +2410,11 @@ type RunIterationBaseParams = {
    * doc id, and NOT to be confused with either neighbour: `environment` above
    * is the servers snapshot, and `computerEnvironmentId` is a sandbox IMAGE.
    *
-   * Carried for the HARNESS path only, where it is the grant boundary for the
-   * run's project secrets: an external-account credential delivered by a
-   * BROKERED secret is only composed onto this iteration's box when THIS
-   * environment selects it, so the check has to be scoped to it.
+   * The grant boundary for the run's project secrets: the ones an agent step
+   * or a case's `{{secret:NAME}}` reads, on every path, and on the HARNESS
+   * path an external-account credential delivered by a BROKERED secret, which
+   * is only composed onto this iteration's box when THIS environment selects
+   * it, so the check has to be scoped to it.
    *
    * Absent on a legacy (non-environment) suite run, which grants no secrets.
    */
@@ -3506,6 +3513,9 @@ const executeTestCase = async (params: {
         runId,
         abortSignal,
         convexAuthToken,
+        // An agent step and the case's typed secrets read the project's
+        // secrets through it.
+        ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
         ...(compareRunId ? { compareRunId } : {}),
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         injectOpenAiCompat,
@@ -4023,6 +4033,7 @@ const executeTestCase = async (params: {
       // `environment` resolves a pinned turn's server (local hybrids); harmless
       // for prompt-only cases.
       environment,
+      ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
       convexAuthToken,
       pinnedSkillSource,
       ...(toolPolicy
@@ -4406,6 +4417,8 @@ export const runEvalSuiteWithAiSdk = async ({
     );
     const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
     for (const test of tests) {
+      // A refused case runs nothing, so its servers must not fail the run.
+      if (test.frozenRun?.refusal) continue;
       const base = baseManager(test);
       if (!needsReplyConnection(test, base) && !managerSetups.has(base)) {
         managerSetups.set(base, await setupFor(base));
@@ -4562,6 +4575,12 @@ export const runEvalSuiteWithAiSdk = async ({
       });
     };
     const runOne = async (test: EvalTestCase) => {
+      // No attempt takes a refused case's committed quick-run rows, so they
+      // are settled here; a suite run's rows are settled from the refusal.
+      const refusal = test.frozenRun?.refusal;
+      if (refusal && committedQuickRunIterationIds) {
+        await failCommittedQuickRun(convexClient, committedQuickRunIterationIds, refusal);
+      }
       assertFrozenRunnable(test);
       const base = baseManager(test);
       const setup = managerSetups.get(base);
@@ -4806,10 +4825,11 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError } of outcomes) {
-          // An infra trial measured nothing about the server: in no count,
-          // matching the backend's legacy header.
-          if (infraError) continue;
+        for (const { evaluation, infraError, leftRecording } of outcomes) {
+          // An infra trial measured nothing about the server, and one that
+          // left its recording measured a different journey: in no count,
+          // matching the backend's header.
+          if (infraError || leftRecording) continue;
           summary.total += 1;
           if (evaluation.passed) {
             summary.passed += 1;
@@ -5934,10 +5954,14 @@ const runLocalIteration = async ({
       throw abortSignal?.reason;
     }
     if (acc.timeout) iterationMetadataBase.timeout = acc.timeout;
-    // A case that couldn't start (a secret it can't fill) ran no step to say so.
-    if (stepOutcome.setupFailure && !acc.iterationError) {
+    // An error a turn hit is on `acc` already. One no turn reports, such as
+    // a case that couldn't start (a secret it can't fill) or an agent step's
+    // failed model call, is the executor's alone.
+    if (stepOutcome.iterationError && !acc.iterationError) {
       acc.iterationError = stepOutcome.iterationError;
-      acc.pinnedSetupFailure = true;
+      if (stepOutcome.iterationErrorDetails) acc.iterationErrorDetails = stepOutcome.iterationErrorDetails;
+      if (stepOutcome.errorSource === "model") acc.stepErrorSource = "model";
+      if (stepOutcome.setupFailure) acc.pinnedSetupFailure = true;
     }
     if (stepOutcome.cancelled || localIsAborted()) {
       return await returnLocalCancelled();
@@ -6244,6 +6268,7 @@ const runLocalIteration = async ({
         ? { policyBlockCount: toolPolicyGate.blocks.length }
         : {}),
       ...(localInfraError ? { infraError: localInfraError } : {}),
+      ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
     };
   } catch (error) {
     // Rethrown, not swallowed: this iteration ran out of its own budget, and
@@ -8220,6 +8245,7 @@ const runHostedIterationWithBrowser = async (
       ? { policyBlockCount: toolPolicyGate.blocks.length }
       : {}),
     ...(infraError ? { infraError } : {}),
+    ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
   };
 };
 

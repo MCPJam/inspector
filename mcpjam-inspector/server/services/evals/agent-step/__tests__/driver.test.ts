@@ -21,6 +21,7 @@ function browserWith(overrides: Partial<AgentStepBrowser> = {}) {
     clickPersonaAppControl: vi.fn<AgentStepBrowser["clickPersonaAppControl"]>().mockResolvedValue({ ok: true }),
     typeInAppControl: vi.fn<AgentStepBrowser["typeInAppControl"]>().mockResolvedValue({ ok: true }),
     protectSecrets: vi.fn<AgentStepBrowser["protectSecrets"]>(),
+    scrubSecrets: vi.fn<AgentStepBrowser["scrubSecrets"]>((text) => text),
     runAppToolCallsIn: vi.fn<AgentStepBrowser["runAppToolCallsIn"]>(),
     ...overrides,
   };
@@ -222,6 +223,28 @@ describe("agent step driver", () => {
       expect(seen).toContain("Welcome back, {{secret:APP_PASSWORD}}");
       expect(seen).toContain("failed (it names a secret your instruction does not)");
       expect(JSON.stringify(spans)).not.toContain(VALUE);
+    });
+
+    it("keeps a value an earlier step typed out of what the model reads, and still clicks the control showing it", async () => {
+      const EARLIER = "pin-7d2f9c41";
+      const shown = control("button", `Confirm ${EARLIER}`);
+      const { model, requests } = scriptedModel([
+        '{"action":"click","target":1}',
+        '{"action":"give_up","reason":"Confirm pin-7d2f9c41 did nothing"}',
+      ]);
+      const { args, browser, spans } = run({ model });
+      // The session protects the value the case typed before this step ran.
+      browser.scrubSecrets.mockImplementation((text) => text.replaceAll(EARLIER, "{{secret:PIN}}"));
+      browser.listAppControls.mockResolvedValue([shown]);
+
+      const result = await runAgentStep(args);
+
+      expect(browser.clickPersonaAppControl).toHaveBeenCalledWith(shown, expect.any(AbortSignal));
+      const seen = JSON.stringify(requests.map(({ system, prompt }) => ({ system, prompt })));
+      expect(requests[0]!.prompt).toContain('1. button "Confirm {{secret:PIN}}"');
+      expect(seen).not.toContain(EARLIER);
+      expect(JSON.stringify(spans)).not.toContain(EARLIER);
+      expect(result.failure).toBe("The agent gave up: Confirm {{secret:PIN}} did nothing");
     });
 
     it("fails naming the secret when the run can't read project secrets", async () => {

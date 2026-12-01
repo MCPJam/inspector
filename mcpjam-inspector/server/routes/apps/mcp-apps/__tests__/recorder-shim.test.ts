@@ -193,6 +193,87 @@ describe("secrets never leave the app through a step", () => {
       vi.useRealTimers();
     }
   });
+
+  /** Types `value` into a password field, clicks `target`, and returns what the shim posted. */
+  function recordEcho(value: string, targetHtml: string, target = "#target"): unknown[] {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<label for="pin">PIN</label><input id="pin" type="password" />${targetHtml}`);
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      document
+        .querySelector(target)!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return posted;
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+  const clickTarget = (posted: unknown[]) =>
+    (posted as Array<{ step?: { kind: string; target: unknown } }>)
+      .find((data) => data.step?.kind === "click")?.step?.target;
+
+  it("keeps a withheld value back when it is typed again into an ordinary field", () => {
+    const keptBack: string[] = [];
+    const steps = [
+      eventToStep(typeInto(`<input id="pin" type="password" />`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<textarea id="notes"></textarea>`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<input id="city" />`, "Lima"), SECRET_SHAPE_RULES, keptBack),
+    ];
+    expect(steps.map((step) => step && "text" in step ? step.text : null)).toEqual([
+      "{{secret:?}}",
+      "{{secret:?}}",
+      "Lima",
+    ]);
+    expect(JSON.stringify(steps)).not.toContain("plain-value-123");
+  });
+
+  it("keeps a short withheld value out of a locator when it stands as a whole word", () => {
+    const posted = recordEcho("739", `<button id="target">Confirm 739</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toContain("739");
+  });
+
+  it("still locates by text that only contains a short withheld value inside a longer word", () => {
+    const posted = recordEcho("739", `<button id="target">Gate 7390</button>`);
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Gate 7390" } });
+  });
+
+  it("compares a withheld value's spacing collapsed, as locator text is read", () => {
+    const posted = recordEcho("blue  meadow", `<button id="target">Use blue meadow</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toMatch(/blue\s+meadow/);
+  });
+
+  it("does not locate by a test id that holds a withheld value", () => {
+    const posted = recordEcho(
+      "hunter2-correct-horse",
+      `<button id="target" data-testid="confirm-hunter2-correct-horse">Confirm</button>`
+    );
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Confirm" } });
+    expect(JSON.stringify(posted)).not.toContain("hunter2-correct-horse");
+  });
+
+  it("does not locate by an id that holds a withheld value, and the structural path finds the element", () => {
+    const posted = recordEcho(
+      "73914",
+      `<div><button>Hold</button><button id="hold-73914">Hold</button></div>`,
+      "#hold-73914"
+    );
+    const target = clickTarget(posted) as Parameters<typeof resolveLocator>[0];
+    expect(JSON.stringify(posted)).not.toContain("73914");
+    expect(target).toHaveProperty("css");
+    expect(resolveLocator(target)).toBe(document.getElementById("hold-73914"));
+  });
 });
 
 describe("eventToStep", () => {
@@ -269,6 +350,33 @@ describe("clickedText", () => {
     mount(`<p>${"word ".repeat(10)}</p><input />`);
     expect(clickedText(document.querySelector("p")!, 9)).toBe("word word");
     expect(clickedText(document.querySelector("input")!, 100)).toBe("");
+  });
+
+  it("keeps the text of a field named as a secret in the app, clicked or inside what was clicked", () => {
+    mount(
+      `<textarea id="key" name="api_key">abcd</textarea>` +
+        `<div id="form"><label>Access token <textarea>wxyz</textarea></label></div>` +
+        `<textarea id="notes" name="notes">Window seat</textarea>`
+    );
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES);
+    expect(text("key")).toBe("");
+    expect(text("form")).toBe("");
+    expect(text("notes")).toBe("Window seat");
+  });
+
+  it("keeps out a value kept back as a secret, whatever its spacing", () => {
+    mount(
+      `<div id="card">Card <b>4111  1111</b>\n 1111</div>` +
+        `<div id="pin">Confirm 739</div>` +
+        `<div id="seats">7 seats</div>`
+    );
+    const keptBack = ["4111 1111\n1111", "739"];
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES, keptBack);
+    expect(text("card")).toBe("");
+    expect(text("pin")).toBe("");
+    expect(text("seats")).toBe("7 seats");
   });
 });
 
@@ -550,6 +658,31 @@ describe("RECORDER_SHIM_JS", () => {
         step: { kind: "click", target: { testId: "key" } },
       });
       expect(JSON.stringify(posted)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts no text for a click on a field named as a secret, only its locator", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<textarea name="api_key" data-testid="key">abcd</textarea>`);
+      new Function(RECORDER_SHIM_JS)();
+      document
+        .querySelector("textarea")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "key" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("abcd");
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();

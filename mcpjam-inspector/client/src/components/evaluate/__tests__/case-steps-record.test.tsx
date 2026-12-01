@@ -10,6 +10,7 @@ import {
 } from "@/test";
 import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import type { EvalLiveChatPanelProps } from "@/components/evals/eval-live-chat-panel";
+import { renderUserContextText } from "@/shared/user-context-message";
 import { CaseStepsPage } from "../case-steps/case-steps-page";
 import {
   setSessionCaseDraft,
@@ -53,7 +54,7 @@ vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) => key === "eval-recorded-cases",
 }));
 vi.mock("@/lib/recording-writes", () => ({
-  recordingWritten: (id: string) => state.written(id),
+  recordingWriteState: (id: string) => state.written(id),
 }));
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryState: (args: unknown) => state.getState(args),
@@ -135,10 +136,10 @@ function renderCase(testCaseId = "case-1") {
 }
 
 /** In pick mode, the author clicks an element in the app. */
-function clickInApp(target: object, elementText?: string) {
+function clickInApp(target: object, elementText?: string, promptIndex = 0) {
   act(() =>
     state.panel!.recorder!.onRecorderStep!({
-      promptIndex: 0,
+      promptIndex,
       toolName: "search_flights",
       toolCallId: "call-1",
       step: { kind: "click", target },
@@ -161,9 +162,11 @@ async function recordATurn() {
 }
 
 beforeEach(() => {
+  delete storedCase.inputAnswers;
+  delete storedCase.toolApprovals;
   state.update = vi.fn().mockResolvedValue(null);
   state.create = vi.fn().mockResolvedValue("case-new");
-  state.written = vi.fn().mockResolvedValue(true);
+  state.written = vi.fn().mockResolvedValue("written");
   state.getState = vi.fn().mockResolvedValue({ ok: true, session: { _id: "cs_doc" } });
   state.propose = vi.fn().mockResolvedValue(proposal);
   state.panel = null;
@@ -228,8 +231,44 @@ describe("Record in the steps editor", () => {
     });
   });
 
+  it("places a check after the typed prompt it followed, past a tool run by hand", async () => {
+    const prompt = (id: string, text: string) => ({ id, kind: "prompt", prompt: text });
+    state.propose = vi.fn().mockResolvedValue({
+      ...proposal,
+      case: { title: "Book it", steps: [prompt("prompt-1", "Find flights"), prompt("prompt-2", "Book it"), prompt("prompt-3", "Pay")] },
+      proposals: [],
+    });
+    renderCase();
+    const user = await recordATurn();
+    const said = (id: string, text: string): UIMessage => ({ id, role: "user", parts: [{ type: "text", text }] });
+    act(() =>
+      state.panel!.onChatChange!(
+        [
+          said("u1", "Find flights"),
+          said("u2", renderUserContextText({ kind: "tool-run", subject: "search_flights", body: "{}" })),
+          said("u3", "Book it"),
+          said("u4", "Pay"),
+        ],
+        "chat-1",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Add check" }));
+    // Clicked in the app while "Book it", the third user message, ran.
+    clickInApp({ testId: "fare-row" }, "LA2045", 2);
+    await user.click(await screen.findByTestId("assert-pick-textVisible"));
+    await user.click(screen.getByRole("button", { name: "Add assertion" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(storedDraft()).not.toBeNull());
+    expect(storedDraft()!.draft.steps.map((step) => step.id)).toEqual([
+      "prompt-1",
+      "prompt-2",
+      expect.stringMatching(/^wassert/),
+      "prompt-3",
+    ]);
+  });
+
   it("keeps recording when the last turn isn't written yet", async () => {
-    state.written = vi.fn().mockResolvedValue(false);
+    state.written = vi.fn().mockResolvedValue("waiting");
     const props = renderCase();
     const user = await recordATurn();
     await user.click(screen.getByRole("button", { name: "Stop" }));
@@ -239,6 +278,23 @@ describe("Record in the steps editor", () => {
     expect(screen.getByText("Recording")).toBeInTheDocument();
     expect(state.propose).not.toHaveBeenCalled();
     expect(props.navigation.toTestEdit).not.toHaveBeenCalled();
+  });
+
+  it("builds no case from a recording that lost some of its clicks or answers", async () => {
+    state.written = vi.fn().mockResolvedValue("lost");
+    const props = renderCase();
+    const user = await recordATurn();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(
+      await screen.findByText("Some clicks or answers from this run weren't saved. Record it again to build the case."),
+    ).toBeInTheDocument();
+    expect(state.propose).not.toHaveBeenCalled();
+    expect(props.navigation.toTestEdit).not.toHaveBeenCalled();
+    // Stopping again can't fix it, so the recording ends and Record starts a new one.
+    expect(screen.queryByTestId("live-chat")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Record" }));
+    expect(screen.getByTestId("live-chat")).toBeInTheDocument();
+    expect(screen.queryByText(/weren't saved/)).toBeNull();
   });
 
   it("waits for a running turn to end before it stops", async () => {
@@ -288,5 +344,41 @@ describe("Record in the steps editor", () => {
     });
     expect(state.create).not.toHaveBeenCalled();
     expect(props.navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1", { replace: true });
+  });
+
+  it("clears the saved case's replies and approvals when the recording has none", async () => {
+    Object.assign(storedCase, {
+      inputAnswers: proposal.case.inputAnswers,
+      toolApprovals: proposal.case.toolApprovals,
+    });
+    act(() =>
+      setSessionCaseDraft({
+        sessionId: "cs_doc",
+        projectId: "project-1",
+        suiteId: "suite-1",
+        serverNames: ["flights"],
+        origin: "recording",
+        testCaseId: "case-1",
+        proposed: [],
+        notes: [],
+        draft: {
+          title: "Book the cheapest flight",
+          runs: 2,
+          scenario: "",
+          expectedOutput: "",
+          toolsChoice: "tools",
+          stashedTools: [],
+          steps: proposal.case.steps as never,
+        },
+      }),
+    );
+    renderCase("draft:session");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledOnce());
+    expect(state.update.mock.lastCall![0]).toMatchObject({
+      testCaseId: "case-1",
+      inputAnswers: null,
+      toolApprovals: null,
+    });
   });
 });

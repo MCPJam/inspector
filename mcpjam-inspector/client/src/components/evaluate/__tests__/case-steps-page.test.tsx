@@ -149,6 +149,23 @@ describe("CaseStepsPage", () => {
     );
   });
 
+  it("keeps the case's replies and approval rules when it saves another edit", async () => {
+    const inputAnswers = [{ action: "cancel" as const }];
+    const toolApprovals = [{ tool: "book_flight", action: "deny" as const }];
+    state.cases = [{ ...storedCase, inputAnswers, toolApprovals }];
+    renderPage();
+    const prompt = await screen.findByRole("textbox", {
+      name: "What does the user ask?",
+    });
+    const user = userEvent.setup();
+    await user.type(prompt, " now");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(state.update.mock.lastCall![0]).toMatchObject({
+      inputAnswers,
+      toolApprovals,
+    });
+  });
+
   it("saves pending edits before opening Test Case Evaluators", async () => {
     const props = renderPage();
     const prompt = await screen.findByRole("textbox", {

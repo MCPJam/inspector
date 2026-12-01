@@ -214,6 +214,7 @@ export function EvalLiveChatPanel({
           activeProjectId={projectId}
           serverName={primaryServerName}
           enableMultiModelChat={false}
+          singleChat
           isExecuting={state.isExecuting}
           executingToolName={state.selectedTool}
           invokingMessage={state.invokingMessage}

@@ -508,7 +508,7 @@ export class McpAppBrowserHarness {
       enabled: opts.enableViewTools === true, page: () => this.page,
       mount: () => { const viewId = this.getMountedWidgetId(); const mount = viewId ? this.mounted.get(viewId) : null; return viewId && mount ? { viewId, serverId: mount.serverId, resourceUri: mount.resourceUri } : null; },
       dismiss: id => this.unmount(id),
-      beginAction: () => { this.appCalls.begin(); this.followUpBuffer = []; },
+      beginAction: (viewId) => { this.appCalls.begin(viewId); this.followUpBuffer = []; },
       drain: async () => ({ widgetToolCalls: (await this.drainAfterAction()).records, followUps: this.followUpBuffer.splice(0) }),
     });
   }
@@ -840,7 +840,7 @@ export class McpAppBrowserHarness {
         }
         // Metadata admission is in flight too; action draining must await it.
         this.pendingRpcCount += 1;
-        const ended = this.appCalls.start(payload.name);
+        const ended = this.appCalls.start(payload.name, payload.widgetId);
         let record: WidgetToolCall | undefined;
         try {
           const serverId = widget.serverId;
@@ -1187,7 +1187,7 @@ export class McpAppBrowserHarness {
 
     // Tool calls a widget makes from its render until the next action are not
     // part of an action result, so they are not recorded.
-    this.appCalls.beginRender();
+    this.appCalls.beginRender(input.toolCallId);
     let pageResult: HarnessPageRenderResult;
     try {
       pageResult = await page.evaluate(
@@ -1441,7 +1441,7 @@ export class McpAppBrowserHarness {
       };
     }
     widget.actionCount += 1;
-    this.appCalls.begin();
+    this.appCalls.begin(input.toolCallId);
     this.followUpBuffer = [];
 
     await this.applyAction(input.action);
@@ -1591,7 +1591,7 @@ export class McpAppBrowserHarness {
       };
     }
     widget.actionCount += 1;
-    this.appCalls.begin();
+    this.appCalls.begin(input.toolCallId);
     this.followUpBuffer = [];
 
     let ok = true;
@@ -2014,6 +2014,7 @@ export class McpAppBrowserHarness {
     }
     this.workspaceRecorder.close(toolCallId);
     this.mounted.delete(toolCallId);
+    this.appCalls.forget(toolCallId);
     this.modelContexts.delete(toolCallId);
     this.viewDocument.closeWidget(toolCallId);
     if (this.activeWidgetId === toolCallId) {

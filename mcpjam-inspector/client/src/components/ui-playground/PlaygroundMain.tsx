@@ -682,6 +682,11 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /**
+   * One chat even when the project saved a comparison lineup. Record in the
+   * steps editor reads one transcript, and only this chat carries its recorder.
+   */
+  singleChat?: boolean;
 }
 
 type PlaygroundTraceViewMode = "chat" | "timeline" | "raw";
@@ -764,6 +769,7 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  singleChat = false,
 }: PlaygroundMainProps) {
   const { signUp, user: compareAuthUser } = useInspectorAuth();
   const clearLogs = useTrafficLogStore((s) => s.clear);
@@ -1175,9 +1181,10 @@ export function PlaygroundMain({
   const playgroundEnvironment = usePlaygroundEnvironment(multiHostProjectId, environmentsEnabled);
   // Each Compare pane says what it runs, so while Compare shows, the page's
   // environment rests; single chat and a reopened conversation still run it.
+  // A `singleChat` page never shows Compare, whatever panes are saved.
   const isEnvironmentMode =
     playgroundEnvironment.isEnvironmentMode &&
-    (isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
+    (singleChat || isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
   // Whether this turn may use the tools of the page open in the WebMCP tab.
   // Derived from session liveness: a closed status leaves the last tool
   // snapshot in place, and advertising a dead browser's tools to a model is
@@ -2563,7 +2570,7 @@ export function PlaygroundMain({
   // A study is one chat. Saved Playground panes would otherwise render a
   // comparison whose panes do not carry the study's session.
   const isComparingHosts =
-    !tester && !isSharedSession && comparePanes.length > 1;
+    !tester && !singleChat && !isSharedSession && comparePanes.length > 1;
   // Whether this page load came back from a comparison's sign-in. Read once:
   // a Connect click on this page adds the request before it redirects.
   const [comparisonRecoveryRequested, setComparisonRecoveryRequested] =
@@ -6712,9 +6719,12 @@ export function PlaygroundMain({
           selectedHostIds,
           onHostChange: (hostId: string) => setPreviewedHostId(hostId),
           ...compareHandoff,
+          // The saved lineup stays as it is for the Playground; this chip
+          // shows only the one client this chat runs.
+          ...(singleChat ? { environmentPanes: [], environmentLeads: false } : {}),
           onMultiHostEnabledChange: handleMultiHostEnabledChange,
           onPromoteLead: handlePromoteLead,
-          enableMultiHost: canEnableMultiHost,
+          enableMultiHost: canEnableMultiHost && !singleChat,
           maxSelectedHosts: chipClientLimit(comparePanes),
         },
     systemPrompt,

@@ -40,7 +40,7 @@ vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: () => recorded.on,
 }));
 vi.mock("@/lib/recording-writes", () => ({
-  recordingWritten: recorded.receiptsWritten,
+  recordingWriteState: recorded.receiptsWritten,
 }));
 vi.mock("@/lib/apis/web/chat-history-api", () => ({
   getChatHistoryState: recorded.getState,
@@ -382,7 +382,7 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
   beforeEach(() => {
     recorded.on = true;
     recorded.suites = [flightsSuite];
-    recorded.receiptsWritten.mockReset().mockResolvedValue(true);
+    recorded.receiptsWritten.mockReset().mockResolvedValue("written");
     recorded.getState
       .mockReset()
       .mockResolvedValue({ ok: true, session: { _id: "cs_doc" } });
@@ -443,11 +443,23 @@ describe("SaveAsTestCaseAction with recorded cases on", () => {
   });
 
   it("proposes nothing until the chat's decisions are written", async () => {
-    recorded.receiptsWritten.mockResolvedValue(false);
+    recorded.receiptsWritten.mockResolvedValue("waiting");
     await renderAction();
     await waitFor(() =>
       expect(mockToast.error).toHaveBeenCalledWith(
         "The last turn hasn't been saved yet. Wait a moment, then save it again.",
+      ),
+    );
+    expect(recorded.propose).not.toHaveBeenCalled();
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+  });
+
+  it("proposes nothing from a chat that lost some of its decisions", async () => {
+    recorded.receiptsWritten.mockResolvedValue("lost");
+    await renderAction();
+    await waitFor(() =>
+      expect(mockToast.error).toHaveBeenCalledWith(
+        "Some clicks or answers from this chat weren't saved. Run it again in a new chat to save it as a test case.",
       ),
     );
     expect(recorded.propose).not.toHaveBeenCalled();

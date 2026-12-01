@@ -11,17 +11,28 @@ import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { AssertPick } from "@/components/evals/assert-pick-chooser";
 import { proposeSessionCase } from "@/lib/apis/session-case-api";
 import { getChatHistoryState } from "@/lib/apis/web/chat-history-api";
-import { recordingWritten } from "@/lib/recording-writes";
+import { recordingWriteState } from "@/lib/recording-writes";
 import type { ScriptedStep, StepAssertion } from "@/shared/scripted-steps";
 import { newStepId, stepAssertionToWidgetAssertion, type AssertStep } from "@/shared/steps";
-import { startsUserTurn } from "@/shared/user-context-message";
+import { getUserContextBlocks } from "@/shared/user-context-message";
 
 export const NOT_SAVED_YET = "The last turn hasn't been saved yet. Wait a moment, then stop again.";
+export const RECORDING_LOST = "Some clicks or answers from this run weren't saved. Record it again to build the case.";
 
 /** A check added by clicking in the app, and the typed turn it follows. */
 export type PickedCheck = { turn: number; step: AssertStep };
 
 export type Recording = { sessionId: string; proposal: ProposedEvalCase; picks: PickedCheck[] };
+
+/**
+ * Whether the case compiler opens a prompt step for a user message: text the
+ * person typed. A tool they ran by hand, or other context the chat added,
+ * belongs to the prompt before it.
+ */
+function opensPrompt(message: UIMessage): boolean {
+  const text = message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
+  return text.trim().length > 0 && getUserContextBlocks(message) === null;
+}
 
 /** The typed prompt a user message belongs to, counting as the steps do. */
 function turnOf(messages: readonly UIMessage[], promptIndex: number): number {
@@ -30,7 +41,7 @@ function turnOf(messages: readonly UIMessage[], promptIndex: number): number {
   for (const message of messages) {
     if (message.role !== "user") continue;
     ordinal += 1;
-    if (startsUserTurn(message)) turn += 1;
+    if (opensPrompt(message)) turn += 1;
     if (ordinal === promptIndex) break;
   }
   return Math.max(turn, 0);
@@ -62,7 +73,13 @@ export function useCaseRecording({
     setPhase("stopping");
     setNotice(null);
     try {
-      if (!(await recordingWritten(chatSessionId))) {
+      const written = await recordingWriteState(chatSessionId);
+      // Stopping again can't bring dropped records back; a new recording can.
+      if (written === "lost") {
+        setNotice(RECORDING_LOST);
+        return setPhase("idle");
+      }
+      if (written === "waiting") {
         setNotice(NOT_SAVED_YET);
         return setPhase("recording");
       }
