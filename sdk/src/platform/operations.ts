@@ -183,6 +183,16 @@ import {
   resumeReviewerAttemptOperation,
 } from "./directory-reviewer-attempt-operations.js";
 import {
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
+} from "./publishing-pack-operations.js";
+import {
   exportDirectorySubmissionOperation,
   getDirectorySubmissionFindingOperation,
   getDirectorySubmissionHandoffOperation,
@@ -19602,6 +19612,14 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
