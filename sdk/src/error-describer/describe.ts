@@ -28,8 +28,10 @@ import {
   type ErrorOrigin,
 } from "./catalog.js";
 import {
-  creditRecoveryOfRefusal,
   formatCreditRecovery,
+  parseCreditRecovery,
+  refusalEnvelopes,
+  type CreditRecovery,
 } from "../contract/credit-recovery.js";
 import { extractNodeErrno } from "./node-errno.js";
 import { isTlsTrustFailure } from "../oauth-proxy-error.js";
@@ -1047,17 +1049,56 @@ const CREDIT_SLUGS = new Set([
 ]);
 
 /**
- * A credit refusal that carries `recovery` gives the step it names, link
- * included, as its only next step: the catalog's other suggestions (BYOK,
- * waiting) gave agents a second choice, and they took it.
+ * The `code` MCPJam's backend puts on a credit refusal, or the `reason` the
+ * Inspector's platform-fee refusal carries in `details`.
+ */
+const MCPJAM_CREDIT_REFUSAL_CODES: ReadonlySet<unknown> = new Set([
+  "user_rate_limit",
+  "spend_budget_reached",
+  "wallet_locked",
+  "platform_free_budget_exhausted",
+  "PLATFORM_FEE_REQUIRED",
+  "ORGANIZATION_SPEND_BUDGET_REACHED",
+]);
+
+/**
+ * The recovery on a refusal MCPJam itself sent. The credit slugs can also be
+ * picked from message wording alone, so a body that quotes MCPJam's copy is
+ * not enough: the envelope holding the recovery has to carry one of MCPJam's
+ * refusal codes, and an error the caller says came back from an LLM provider
+ * or the MCP server under test keeps the catalog's steps.
+ */
+function mcpjamCreditRecovery(
+  error: unknown,
+  context: DescribeContext | undefined,
+): CreditRecovery | undefined {
+  if (context?.surface !== undefined) return undefined;
+  for (const envelope of refusalEnvelopes(error)) {
+    if (
+      !MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.code) &&
+      !MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.reason)
+    ) {
+      continue;
+    }
+    const recovery = parseCreditRecovery(envelope.recovery);
+    if (recovery) return recovery;
+  }
+  return undefined;
+}
+
+/**
+ * A credit refusal from MCPJam that carries `recovery` gives the step it
+ * names, link included, as its only next step: the catalog's other
+ * suggestions (BYOK, waiting) gave agents a second choice, and they took it.
  */
 function applyCreditRecovery(
   entry: ErrorCatalogEntry,
   slug: string,
   error: unknown,
+  context: DescribeContext | undefined,
 ): ErrorCatalogEntry {
   if (!CREDIT_SLUGS.has(slug)) return entry;
-  const recovery = creditRecoveryOfRefusal(error);
+  const recovery = mcpjamCreditRecovery(error, context);
   if (!recovery) return entry;
   return {
     ...entry,
@@ -1093,7 +1134,7 @@ export function describeError(
         : { ...context, challenge: challengeSummaryFromError(error) }
     );
     const entry = applyOriginContext(
-      applyCreditRecovery(annotated, slug, error),
+      applyCreditRecovery(annotated, slug, error, context),
       slug,
       context,
     );

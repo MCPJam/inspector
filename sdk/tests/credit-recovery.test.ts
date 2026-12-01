@@ -73,6 +73,39 @@ describe("formatCreditRecovery", () => {
     );
   });
 
+  it("keeps a credit hold apart from an allowance reset, to the second", () => {
+    const hold = {
+      version: 1,
+      reason: "holds_committed",
+      action: "wait",
+      actor: "caller",
+    } as const;
+    // 16:00:39.2 is printed as 16:00:40, never as a time already past.
+    expect(
+      formatCreditRecovery({
+        ...hold,
+        resetAt: Date.UTC(2026, 10, 30, 16, 0, 39, 200),
+      })
+    ).toBe(
+      "In-flight MCPJam requests are holding the remaining credits. Retry after 2026-11-30 16:00:40 UTC."
+    );
+    expect(formatCreditRecovery(hold)).toBe(
+      "In-flight MCPJam requests are holding the remaining credits. Retry in a few seconds."
+    );
+    const described = describeError(
+      Object.assign(new Error("Daily MCPJam model limit reached."), {
+        details: {
+          code: "user_rate_limit",
+          refusalReason: "holds_committed",
+          recovery: { ...hold, resetAt: Date.UTC(2026, 10, 30, 16, 0, 40) },
+        },
+      })
+    );
+    expect(described.nextSteps).toEqual([
+      "In-flight MCPJam requests are holding the remaining credits. Retry after 2026-11-30 16:00:40 UTC.",
+    ]);
+  });
+
   it("has a member send the link on, with no period after it", () => {
     expect(
       formatCreditRecovery({
@@ -125,6 +158,13 @@ describe("parseCreditRecovery", () => {
     ]) {
       expect(parseCreditRecovery(value)).toBeUndefined();
     }
+  });
+
+  it("drops a resetAt no Date can hold and keeps the step", () => {
+    expect(parseCreditRecovery({ ...valid, resetAt: 9e15 })).toEqual(valid);
+    expect(
+      formatCreditRecovery({ ...valid, action: "wait", resetAt: 9e15 })
+    ).toBe("Retry once the MCPJam allowance resets.");
   });
 
   it("keeps a field a newer backend adds from discarding the step", () => {
@@ -252,6 +292,85 @@ describe("the decision summary's next action on an account_limit trial", () => {
     }
   );
 
+  const stagelessNextActionFor = (infraError: {
+    class: string;
+    recovery?: unknown;
+  }) =>
+    assembleEvalRunDecisionSummary({
+      projectId: "project-1",
+      run: { id: "run-1", status: "failed", result: "failed" },
+      iterations: [
+        {
+          id: "iteration-1",
+          iterationNumber: 1,
+          status: "failed",
+          result: "failed",
+          error: "refused",
+          infraError,
+        },
+      ],
+      page: { complete: true },
+    }).diagnostics.items[0]!.nextAction;
+
+  it.each(recoveryCases.map((fixture) => [fixture.__name, fixture] as const))(
+    "%s, on a trial with no recorded stages",
+    (_name, fixture) => {
+      expect(
+        stagelessNextActionFor({
+          class: "account_limit",
+          recovery: fixture.body.recovery,
+        })
+      ).toBe(fixture.expectedRecovery);
+    }
+  );
+
+  it("keeps a failed stage's action ahead of the recovery", () => {
+    const failedConnection = deriveStageResults({
+      authored: {
+        mode: "model_driven",
+        expectsToolCall: true,
+        assertionCount: 1,
+      },
+      evidence: {
+        setupSignals: {
+          connection: {
+            outcome: "failed",
+            attribution: "theirs",
+            egressVerified: true,
+            spanIds: ["run-connect-s1"],
+          },
+        },
+      },
+      iteration: { status: "failed" },
+    });
+    expect(failedConnection.firstFailedStage).toBe("connection");
+    const summary = assembleEvalRunDecisionSummary({
+      projectId: "project-1",
+      run: { id: "run-1", status: "failed", result: "failed" },
+      iterations: [
+        {
+          id: "iteration-1",
+          iterationNumber: 1,
+          status: "failed",
+          result: "failed",
+          error: "refused",
+          stageResults: failedConnection.stageResults,
+          firstFailedStage: failedConnection.firstFailedStage,
+          failureCategory: failedConnection.failureCategory,
+          stageAnalyzerVersion: failedConnection.stageAnalyzerVersion,
+          infraError: {
+            class: "account_limit",
+            recovery: recoveryCases[0]!.body.recovery,
+          },
+        },
+      ],
+      page: { complete: true },
+    });
+    expect(summary.diagnostics.items[0]!.nextAction).toBe(
+      NEXT_ACTION_BY_FAILURE_CATEGORY[failedConnection.failureCategory!]
+    );
+  });
+
   it("ignores a recovery on a class that is not a credit refusal", () => {
     expect(
       nextActionFor({
@@ -278,6 +397,34 @@ describe("the error describer", () => {
     }
     // The step is the only advice: no BYOK or waiting beside it.
     expect(described.nextSteps).toEqual([fixture.expectedRecovery]);
+  });
+
+  const [recoveryFixture] = recoveryCases.filter(
+    (fixture) => fixture.body.code === "user_rate_limit"
+  );
+
+  it.each(["provider", "mcpServer"] as const)(
+    "keeps the catalog's steps for a refusal from the %s surface",
+    (surface) => {
+      const described = describeError(
+        Object.assign(new Error(recoveryFixture!.body.error), {
+          details: recoveryFixture!.body,
+        }),
+        { surface }
+      );
+      expect(described.slug).toMatch(/^provider\/mcpjam_limit/);
+      expect(described.nextSteps[0]).toMatch(/^On Free, upgrade/);
+    }
+  );
+
+  it("keeps the catalog's steps for MCPJam's wording without its refusal code", () => {
+    const described = describeError(
+      Object.assign(new Error(recoveryFixture!.body.error), {
+        details: { ...recoveryFixture!.body, code: "rate_limit_exceeded" },
+      })
+    );
+    expect(described.slug).toMatch(/^provider\/mcpjam_limit/);
+    expect(described.nextSteps[0]).toMatch(/^On Free, upgrade/);
   });
 });
 
