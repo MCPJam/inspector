@@ -434,6 +434,13 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
+        (acc.pendingNativeToolResults ??= []).push({
+          server: step.serverName,
+          tool: toolName,
+          callId: result.toolCallId,
+          output: resultText,
+          isError: result.toolResultIsError === true,
+        });
         const toolResultMessage: ModelMessage = {
           role: "tool",
           content: [

@@ -4075,17 +4075,12 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
-  const evalHostConfigId =
-    environment?.committed.execution.hostConfigId ??
-    (typeof prepared.suiteHostConfig?.id === "string"
-      ? prepared.suiteHostConfig.id
-      : undefined);
+  const evalHostConfigId = environment?.committed.execution.hostConfigId;
   if (!environment) {
     return {
       ...(prepared.accountCommit
         ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
         : {}),
-      ...(evalHostConfigId ? { evalHostConfigId } : {}),
     };
   }
   return {

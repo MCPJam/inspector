@@ -791,7 +791,13 @@ describe("createSuiteRunRecorder", () => {
         startedAt: Date.now(),
         requireRuntimeStartAck: true,
       }),
-    ).rejects.toBe(startError);
+    ).resolves.toBe("iter1");
+    expect(mutation).not.toHaveBeenCalledWith("testSuites:startTestIteration", expect.anything());
+    expect(mutation).toHaveBeenCalledWith("testSuites:recordEvalIterationRuntimeStart",
+      expect.objectContaining({ admitNativeHarness: true, iterationId: "iter1" }));
+    expect(mutation).toHaveBeenCalledWith(expect.anything(),
+      { iterationId: "iter1", attemptId: expect.any(String), error: startError.message });
+    expect(recorder.nativeStartRefusalFor?.("iter1")?.message).toBe(startError.message);
     expect(recorder.executionAttemptIdFor?.("iter1")).toBeUndefined();
   });
 

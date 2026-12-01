@@ -196,6 +196,7 @@ async function engineOptions(
     async (options: { messages: unknown[] }) => ({
       messages: [...options.messages, { role: "assistant", content: "ok" }],
       usage: {},
+      turnResult: { state: "finished", dispatch: "not-started" },
       turnTrace: { spans: [] },
       ...(overrides.harness && overrides.evalIterationId
         ? {
@@ -491,6 +492,7 @@ describe("hosted eval turn engine options", () => {
       ],
       newMessages: [{ role: "assistant", content: "ok" }],
       usage: {},
+      turnResult: { state: "finished", dispatch: "not-started" },
       turnTrace: { promptIndex: 0, spans: [] },
       harnessSessionCommit: checkpoint,
     });
@@ -508,9 +510,22 @@ describe("hosted eval turn engine options", () => {
       },
     });
 
-    await expect(driveHostedEvalTurn(input)).rejects.toMatchObject({
-      code: "eval_harness_checkpoint_commit_failed",
+    const state = createStepExecutionState();
+    const execution = await executeSteps({
+      steps: [
+        { id: "first", kind: "prompt", prompt: "hello" },
+        { id: "second", kind: "prompt", prompt: "continue" },
+      ],
+      state,
+      browser: input.browser,
+      handlers: buildHostedStepHandlers({
+        ...input, resolvePinnedServerKey: () => undefined, pinnedToolErrors: [],
+      }),
     });
+    expect(execution).toMatchObject({
+      errorCode: "eval_harness_checkpoint_commit_failed", errorSource: "setup",
+    });
+    expect(state.skippedSteps).toMatchObject([{ stepId: "second" }]);
 
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
@@ -546,7 +561,20 @@ describe("hosted eval turn engine options", () => {
       .mockResolvedValue({
         content: [{ type: "text", text: "opaque receipt" }],
       });
-    const input = params({ harness: "claude-code", mcpClientManager });
+    const input = params({
+      harness: "claude-code", mcpClientManager, projectId: "project-1",
+      evalIterationId: "iteration-1", evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: { sandboxRowId: "box-row", sandboxId: "box" },
+    });
+    const checkpoint = {
+      ownerType: "eval-case", projectId: "project-1", harnessId: "claude-code",
+      evalIterationId: "iteration-1", evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1", modelId: "anthropic/m",
+      evalSandboxRowId: "box-row", evalSandboxId: "box", computerId: "box-row",
+      leaseId: "lease-1", expectedStateVersion: 0, harnessSessionId: "session-1",
+      resumeState: { type: "resume-session", data: {} }, runtimeFingerprint: "fp",
+    } satisfies EvalHarnessSessionCommitPayload;
     const firstMessages = [
       { role: "user" as const, content: "first prompt" },
       { role: "assistant" as const, content: "first evidence" },
@@ -557,6 +585,7 @@ describe("hosted eval turn engine options", () => {
     ];
     runAssistantTurnMock
       .mockResolvedValueOnce({
+        harnessSessionCommit: checkpoint,
         messages: firstMessages,
         newMessages: firstMessages,
         usage: {},
@@ -565,6 +594,7 @@ describe("hosted eval turn engine options", () => {
         turnTrace: { promptIndex: 0, spans: [] },
       })
       .mockResolvedValueOnce({
+        harnessSessionCommit: { ...checkpoint, leaseId: "lease-2", expectedStateVersion: 1 },
         messages: secondMessages,
         newMessages: secondMessages,
         usage: {},
@@ -638,9 +668,16 @@ describe("hosted eval turn engine options", () => {
     expect(runAssistantTurnMock.mock.calls[0]![0].messages).toEqual([
       { role: "user", content: "first prompt" },
     ]);
-    expect(runAssistantTurnMock.mock.calls[1]![0].messages).toEqual([
-      { role: "user", content: "second prompt" },
-    ]);
+    expect(runAssistantTurnMock.mock.calls[1]![0].messages).toEqual([{
+      role: "user", content: [
+        { type: "text", text: expect.stringContaining("opaque receipt") },
+        { type: "text", text: "second prompt" },
+      ],
+    }]);
+    expect(runAssistantTurnMock.mock.calls[0]![0].evalRequireResume).toBe(false);
+    expect(runAssistantTurnMock.mock.calls[1]![0].evalRequireResume).toBe(true);
+    expect(commitHarnessSessionMock).toHaveBeenCalledTimes(2);
+    expect(input.acc.pendingNativeToolResults).toEqual([]);
   });
 
   it("stops later prompt steps after a native setup failure", async () => {

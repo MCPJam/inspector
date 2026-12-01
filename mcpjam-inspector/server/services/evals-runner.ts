@@ -171,7 +171,7 @@ import {
 } from "./browserd/hosted-recording.js";
 import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-seed.js";
 import { logger } from "../utils/logger";
-import { evalHostConfigIdFrom } from "../utils/harness/eval-harness-continuity.js";
+import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
   platformExecutionBudgetCeilings,
@@ -5318,7 +5318,7 @@ const runLocalIteration = async ({
       : resolvedExecution.harness
         ? ("harness" as const)
         : ("model" as const),
-    ...(resolvedExecution.harness &&
+    ...(caseNeedsModel && resolvedExecution.harness &&
     isHarnessId(resolvedExecution.harness) &&
     getHarnessAdapter(resolvedExecution.harness).mcpNativeDelivery !==
       "web-connector"
@@ -7131,11 +7131,26 @@ const runHostedIterationWithBrowser = async (
     // Stops the turn heartbeat, then runs `releaseEvalBox` above.
     await box?.release();
   };
+  const startRefusal = iterationId ? recorder?.nativeStartRefusalFor?.(iterationId) : undefined;
+  const nativeAttemptId = iterationId && (recorder
+    ? recorder.executionAttemptIdFor?.(iterationId)
+    : runId === null ? iterationId : undefined);
+  let nativeHostConfigId: string | undefined;
   let prepared: PrepareChatV2Result;
   let evalAuthContext: RunAssistantTurnAuthContext;
   try {
     // First, so the failed read records as this iteration's setup failure
     // before anything is provisioned and before any turn reaches the vendor.
+    if (startRefusal) throw startRefusal;
+    if (iterationParams.requireRuntimeStartAck) {
+      nativeHostConfigId = await admitNativeEvalIteration({
+        convexClient,
+        iterationId,
+        executionAttemptId: nativeAttemptId,
+        hostConfigId: iterationId && recorder ? recorder.hostConfigIdFor?.(iterationId) : evalHostConfigId,
+        localTarget: harnessExecutionTarget,
+      });
+    }
     if (webClientRunUnread) throw new Error(webClientRunUnread);
     throwIfDescriptionOverrideOnHarness(
       toolDescriptionOverride,
@@ -7490,7 +7505,8 @@ const runHostedIterationWithBrowser = async (
         false,
       );
     }
-    await persistSetupFailedIteration({
+    // The epoch-checked backend settlement already owns a refused native start.
+    if (!startRefusal) await persistSetupFailedIteration({
       iterationId,
       runStartedAt,
       errorMessage,
@@ -7736,15 +7752,9 @@ const runHostedIterationWithBrowser = async (
     ...(resolvedExecution.harness && iterationId
       ? {
           evalIterationId: String(iterationId),
-          evalExecutionAttemptId: recorder
-            ? recorder.executionAttemptIdFor?.(String(iterationId))
-            : runId === null
-              ? String(iterationId)
-              : undefined,
+          evalExecutionAttemptId: nativeAttemptId,
           ...(runId ? { evalRunId: String(runId) } : {}),
-          evalHostConfigId: recorder
-            ? recorder.hostConfigIdFor?.(String(iterationId))
-            : (evalHostConfigId ?? evalHostConfigIdFrom(suiteHostConfig)),
+          evalHostConfigId: nativeHostConfigId,
           onHarnessEvidenceDecision: (decision) => {
             harnessEvidenceDecision = decision;
           },

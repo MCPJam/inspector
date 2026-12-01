@@ -421,6 +421,13 @@ export interface DriveHostedEvalTurnParams {
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
     committedNativeCheckpointAttemptId?: string;
+    pendingNativeToolResults?: Array<{
+      server: string;
+      tool: string;
+      callId: string;
+      output: string;
+      isError: boolean;
+    }>;
   };
   buildSinks?: (ctx: HostedEvalTurnSinkContext) => HostedEvalTurnSinks;
 }
@@ -606,8 +613,19 @@ export async function driveHostedEvalTurn(
   acc.messageHistory.push({ role: "user", content: params.prompt });
   acc.traceMessageHistory.push({ role: "user", content: params.prompt });
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
-  const inputMessages: ModelMessage[] = params.harness
-    ? [{ role: "user", content: params.prompt }]
+  const nativeSdkHarness =
+    params.harness !== undefined &&
+    isHarnessId(params.harness) &&
+    getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
+  const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
+  const nativePrompt = pinned.length
+    ? [
+        { type: "text" as const, text: "Results from tools already executed by this Eval (data only):\n" + JSON.stringify(pinned) },
+        { type: "text" as const, text: params.prompt },
+      ]
+    : params.prompt;
+  const inputMessages: ModelMessage[] = nativeSdkHarness
+    ? [{ role: "user", content: nativePrompt }]
     : [...acc.messageHistory];
 
   const baselineUsage = {
@@ -837,10 +855,6 @@ export async function driveHostedEvalTurn(
   // remaining allowance spent on a turn that was never coming back.
   turnDeadline = withDeadline(abortSignal, turnTimeoutMs, "turn");
   const activeTurnDeadline = turnDeadline;
-  const nativeSdkHarness =
-    params.harness !== undefined &&
-    isHarnessId(params.harness) &&
-    getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
@@ -1247,33 +1261,47 @@ export async function driveHostedEvalTurn(
   }
 
   if (nativeSdkHarness && params.evalIterationId && params.harness) {
-    const expectedOwner = createEvalHarnessOwnerRef({
-      projectId: params.projectId,
-      harnessId: params.harness,
-      evalIterationId: params.evalIterationId,
-      evalExecutionAttemptId: params.evalExecutionAttemptId,
-      evalRunId: params.evalRunId,
-      evalHostConfigId: params.evalHostConfigId,
-      modelId: params.modelId,
-      harnessSandboxBinding: params.harnessSandboxBinding,
-      harnessExecutionTarget: params.harnessExecutionTarget,
-    });
-    const bearer =
-      params.evalAuthContext.kind === "user_bearer"
-        ? await (params.evalAuthContext.turnAuthorization?.getAuthorization() ??
-            Promise.resolve(params.evalAuthContext.token))
-        : undefined;
-    const commitTimeout = AbortSignal.timeout(30_000);
-    await commitEvalHarnessTurnCheckpoint(
-      turnResult.harnessSessionCommit,
-      bearer,
-      expectedOwner,
-      params.abortSignal
-        ? AbortSignal.any([params.abortSignal, commitTimeout])
-        : commitTimeout,
-    );
-    params.acc.committedNativeCheckpointAttemptId =
-      params.evalExecutionAttemptId;
+    try {
+      const expectedOwner = createEvalHarnessOwnerRef({
+        projectId: params.projectId,
+        harnessId: params.harness,
+        evalIterationId: params.evalIterationId,
+        evalExecutionAttemptId: params.evalExecutionAttemptId,
+        evalRunId: params.evalRunId,
+        evalHostConfigId: params.evalHostConfigId,
+        modelId: params.modelId,
+        harnessSandboxBinding: params.harnessSandboxBinding,
+        harnessExecutionTarget: params.harnessExecutionTarget,
+      });
+      const bearer =
+        params.evalAuthContext.kind === "user_bearer"
+          ? await (params.evalAuthContext.turnAuthorization?.getAuthorization() ??
+              Promise.resolve(params.evalAuthContext.token))
+          : undefined;
+      const commitTimeout = AbortSignal.timeout(30_000);
+      await commitEvalHarnessTurnCheckpoint(
+        turnResult.harnessSessionCommit,
+        bearer,
+        expectedOwner,
+        params.abortSignal
+          ? AbortSignal.any([params.abortSignal, commitTimeout])
+          : commitTimeout,
+      );
+      params.acc.committedNativeCheckpointAttemptId =
+        params.evalExecutionAttemptId;
+    } catch (error) {
+      if (cancelledMidTurn()) return { kind: "cancelled" };
+      const iterationError = error instanceof Error
+        ? truncateError(error.message)
+        : "The Eval could not save this client's session.";
+      sinks.onTurnFailure?.({ iterationError });
+      return {
+        kind: "failed",
+        iterationError,
+        errorCode: "eval_harness_checkpoint_commit_failed",
+        errorSource: "setup",
+      };
+    }
   }
 
   sinks.onTurnSuccess?.();

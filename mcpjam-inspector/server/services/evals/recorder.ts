@@ -40,6 +40,7 @@ import type {
 import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { ConvexError } from "convex/values";
+import { makeFunctionReference } from "convex/server";
 import { asAiRefusalRouteError } from "../../utils/ai-refusal-route-error.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -63,6 +64,9 @@ type IterationStatus = ContractIterationStatus;
 // suite-run finalize so the dashboard can show why a run stopped.
 type RunStopReason = "user_cancelled" | "run_timeout" | "iteration_timeout";
 type ExecutionType = "model" | "model_free" | "harness";
+const failNativeStart = makeFunctionReference<
+  "mutation", { iterationId: string; attemptId: string; error: string }, boolean
+>("testSuites:failNativeIterationStart");
 const RUNTIME_TELEMETRY_TIMEOUT_MS = 2_000;
 
 /**
@@ -122,6 +126,7 @@ export type SuiteRunRecorder = {
   }): Promise<void>;
   executionAttemptIdFor?(iterationId: string): string | undefined;
   hostConfigIdFor?(iterationId: string): string | undefined;
+  nativeStartRefusalFor?(iterationId: string): Error | undefined;
   startIteration(args: {
     testCaseId?: string;
     testCaseSnapshot?: {
@@ -263,6 +268,8 @@ export const createSuiteRunRecorder = ({
   >();
   const iterationHostConfigIds = new Map<string, string>();
   let runtimeAttemptFailure: unknown;
+  let requestedAttemptId: string | undefined;
+  const nativeStartRefusals = new Map<string, Error>();
   const pendingRuntimeWrites = new Set<Promise<void>>();
 
   const warnRuntimeFailure = (message: string, error: unknown) => {
@@ -320,12 +327,15 @@ export const createSuiteRunRecorder = ({
     hostConfigIdFor(iterationId) {
       return iterationHostConfigIds.get(iterationId);
     },
+    nativeStartRefusalFor: (iterationId) => nativeStartRefusals.get(iterationId),
     async beginExecutionAttempt(metadata) {
       runtimeAttempt = undefined;
       runtimeAttemptFailure = undefined;
       iterationRuntime.clear();
       iterationHostConfigIds.clear();
+      nativeStartRefusals.clear();
       const attemptId = randomUUID();
+      requestedAttemptId = attemptId;
       try {
         const currentRunResult = await runRuntimeTelemetry(
           () =>
@@ -371,6 +381,7 @@ export const createSuiteRunRecorder = ({
         return undefined;
       }
 
+      let nativeIterationId: string | undefined;
       try {
         // In the new data model, iterations are pre-created by precreateIterationsForRun
         // We need to find the correct iteration and mark it as running
@@ -404,6 +415,7 @@ export const createSuiteRunRecorder = ({
           return undefined;
         }
 
+        if (requireRuntimeStartAck) nativeIterationId = matchingIteration._id;
         if (requireRuntimeStartAck && !runtimeAttempt) {
           throw (
           runtimeAttemptFailure ??
@@ -411,10 +423,12 @@ export const createSuiteRunRecorder = ({
           );
         }
 
-        // Mark it as running
-        await convexClient.mutation("testSuites:startTestIteration" as any, {
-          iterationId: matchingIteration._id,
-        });
+        // Native admission records the epoch and running status atomically below.
+        if (!requireRuntimeStartAck) {
+          await convexClient.mutation("testSuites:startTestIteration" as any, {
+            iterationId: matchingIteration._id,
+          });
+        }
 
         if (runtimeAttempt) {
           const attempt = runtimeAttempt;
@@ -430,6 +444,7 @@ export const createSuiteRunRecorder = ({
                 {
                   iterationId,
                   attemptId: attempt.attemptId,
+                  ...(requireRuntimeStartAck ? { admitNativeHarness: true } : {}),
                   executionType,
                   startOffsetMs,
                 },
@@ -460,6 +475,16 @@ export const createSuiteRunRecorder = ({
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
+
+        if (nativeIterationId && requestedAttemptId) {
+          await convexClient.mutation(failNativeStart, {
+            iterationId: nativeIterationId,
+            attemptId: requestedAttemptId,
+            error: errorMessage,
+          });
+          nativeStartRefusals.set(nativeIterationId, new Error(errorMessage));
+          return nativeIterationId;
+        }
 
         // Check if run was deleted/not found
         if (
