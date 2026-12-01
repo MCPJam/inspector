@@ -224,7 +224,7 @@ describe("describeSwarmAttemptFailure credit recovery", () => {
       "wallet_locked",
       "Anthropic",
     );
-    expect(result.title).toBe("MCPJam wallet locked");
+    expect(result.title).toBe("MCPJam credits locked");
     expect(result.nextSteps).toEqual([
       "Contact MCPJam support to arrange more credits.",
     ]);
@@ -325,7 +325,7 @@ describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery
           actor: "support",
         },
       },
-      "MCPJam wallet locked",
+      "MCPJam credits locked",
       "Contact MCPJam support to arrange more credits.",
     ],
   ])("cards a stored %s row by its code", (_label, code, body, title, step) => {
