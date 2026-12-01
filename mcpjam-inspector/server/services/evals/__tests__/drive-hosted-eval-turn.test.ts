@@ -204,6 +204,25 @@ it("fails a harness turn when the hosted engine omits its disposition", async ()
   });
 });
 
+it.each(["claude-web", "chatgpt-web"] as const)(
+  "accepts the website adapter's return shape for %s eval turns",
+  async (harness) => {
+    const params = baseParams({ harness });
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [
+        { role: "user", content: "hello" },
+        { role: "assistant", content: "The website replied." },
+      ],
+      usage: {},
+      turnTrace: { spans: [] },
+    });
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome).toEqual({ kind: "completed" });
+  },
+);
+
 it.each([
   {
     state: "awaiting",

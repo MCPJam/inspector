@@ -1,7 +1,14 @@
 import type { PersistedTurnTrace } from "./chat-ingestion.js";
 import { describeTurnResult, type TurnResult } from "./turn-result.js";
+import { isWebClientRuntimeId } from "../../shared/web-clients.js";
 
 /** Shared by evals and synthetic sessions. A trace alone does not prove success. */
+export function requiresNativeHarnessTurnResult(
+  harness: string | undefined,
+): boolean {
+  return harness !== undefined && !isWebClientRuntimeId(harness);
+}
+
 export function getHostedTurnFailure(args: {
   turnTrace: Pick<PersistedTurnTrace, "spans"> | undefined;
   newMessageCount: number;

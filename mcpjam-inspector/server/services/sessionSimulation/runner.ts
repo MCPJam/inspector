@@ -28,7 +28,6 @@ import {
   toMintedPageToolRecords,
   type MintedDeclaredTool,
 } from "@/shared/declared-tools";
-import { isWebClientRuntimeId } from "@/shared/web-clients";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
 import {
@@ -70,7 +69,10 @@ import {
   SWARM_SPONSORSHIP_REJECTED_CODE,
   sponsoredPlatformFailure,
 } from "../../../shared/swarm-sponsorship.js";
-import { getHostedTurnFailure } from "../../utils/hosted-turn-failure.js";
+import {
+  getHostedTurnFailure,
+  requiresNativeHarnessTurnResult,
+} from "../../utils/hosted-turn-failure.js";
 import {
   isXaaConnectFailureReason,
   xaaAuthorizationServerStatusOf,
@@ -2602,8 +2604,7 @@ export async function drainAssistantTurn(
     turnResult: result.turnResult,
     requireTurnResult:
       rt.runtime.kind === "hosted" &&
-      rt.runtime.harness !== undefined &&
-      !isWebClientRuntimeId(rt.runtime.harness),
+      requiresNativeHarnessTurnResult(rt.runtime.harness),
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
