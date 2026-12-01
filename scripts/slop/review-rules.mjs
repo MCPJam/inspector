@@ -238,6 +238,7 @@ export const REVIEW_RULES = [
   {
     id: "fetch-without-signal",
     label: "`fetch()` calls with no `signal`",
+    appliesTo: (path) => !path.endsWith(".py"),
     fix: "Pass a `signal` so the request can be cancelled: the caller's signal, or `AbortSignal.timeout(ms)` where nothing above sets a deadline. `AbortSignal.any` combines the two.",
     count: (text, path) => fetchCallsWithoutSignal(text, path).length,
   },

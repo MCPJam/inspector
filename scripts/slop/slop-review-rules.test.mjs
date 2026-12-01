@@ -20,6 +20,11 @@ describe("review rules", () => {
     assert.equal(counts["spawn-without-error-listener"], 0);
   });
 
+  it("does not count a Python fetch call", () => {
+    const counts = countFile("sdk/python/x.py", "response = fetch(url)\n");
+    assert.equal(counts["fetch-without-signal"], 0);
+  });
+
   it("reads a slash after postfix ++ or an identifier named of as division", () => {
     assert.equal(fetches("const x = n++ / 2; fetch(u); const y = 1 / 3;\n"), 1);
     assert.equal(fetches("const z = of / 2; fetch(u); const w = 6 / 3;\n"), 1);
