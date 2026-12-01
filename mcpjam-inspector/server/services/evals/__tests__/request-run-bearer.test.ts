@@ -140,6 +140,38 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
   });
 
+  it("does not let an in-flight authorization bypass a concurrently latched refusal", async () => {
+    const initial = token(Date.now() + 60_000);
+    const renewed = token(Date.now() + 120_000);
+    let completeEarlierMint: ((authorization: string) => void) | undefined;
+    const earlierMint = new Promise<string>((resolve) => {
+      completeEarlierMint = resolve;
+    });
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockImplementationOnce(() => earlierMint)
+      .mockRejectedValueOnce({ code: "SESSION_REVOKED" });
+    const bearer = await startRequestRunBearer(getAuthorization);
+    const onRenew = vi.fn();
+    bearer.onRenew(onRenew);
+    const turnAuthorization = bearerTurnAuthorization(bearer)!;
+
+    const earlierDispatch = turnAuthorization.getAuthorization();
+    await expect(turnAuthorization.getAuthorization()).rejects.toThrow(
+      `${BEARER_REFUSED_PREFIX}code_SESSION_REVOKED`,
+    );
+    expect(completeEarlierMint).toBeDefined();
+    completeEarlierMint!(`Bearer ${renewed}`);
+    await expect(earlierDispatch).rejects.toThrow(
+      `${BEARER_REFUSED_PREFIX}code_SESSION_REVOKED`,
+    );
+
+    expect(bearer.last()).toBe(initial);
+    expect(onRenew).not.toHaveBeenCalled();
+    expect(getAuthorization).toHaveBeenCalledTimes(3);
+    bearer.stop();
+  });
+
   it("caps transient retry delay and stops retrying before token expiry", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(6_000_000);

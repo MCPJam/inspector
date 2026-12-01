@@ -212,13 +212,13 @@ export async function startRequestRunBearer(
       try {
         authorization = await getAuthorization();
       } catch (error) {
-        if (stopped) throw errorForRefusal();
+        if (stopped || refusal) throw errorForRefusal();
         refuse(refusalOf(error) ?? "dispatch_authorization_failed", error);
         if (timer) clearTimeout(timer);
         timer = undefined;
         throw errorForRefusal();
       }
-      if (stopped) throw errorForRefusal();
+      if (stopped || refusal) throw errorForRefusal();
 
       let nextToken: string;
       let nextExpiration: number;

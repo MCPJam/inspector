@@ -12,6 +12,15 @@ function sse(events: object[]) {
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); setRevokedSessionCacheForTests(null); });
 
+function turnAuthorization(getAuthorization: () => Promise<string>): TurnAuthorization {
+  return {
+    start: () => undefined,
+    getAuthorization,
+    getCleanupAuthorization: async () => "Bearer cleanup",
+    dispose: () => undefined,
+  };
+}
+
 it.each([false, true])("emulated UI stream renews before post-form model continuation; revoked=%s", async (revoked) => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://emulated.invalid");
   let now = Date.now();
@@ -81,4 +90,87 @@ it.each([false, true])("emulated UI stream renews before post-form model continu
   expect(stream).toContain(revoked ? '"type":"error"' : "accepted once");
   expect(dispose).toHaveBeenCalledOnce();
   await expect(authorization.getAuthorization()).rejects.toThrow();
+});
+
+it.each([
+  { reason: "caller revocation", error: Object.assign(new Error("revoked"), { code: "SESSION_REVOKED" }) },
+  { reason: "authority service failure", error: Object.assign(new Error("authority unavailable"), { status: 503 }) },
+])("does not execute a model-returned tool when fresh auth fails: $reason", async ({ error }) => {
+  let denied = false;
+  const getAuthorization = vi.fn(async () => {
+    if (denied) throw error;
+    return "Bearer current";
+  });
+  const execute = vi.fn(async () => ({ accepted: true }));
+  const fetchModel = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer current");
+    denied = true;
+    return sse([
+      { type: "tool-input-available", toolCallId: "write-call", toolName: "write", input: {} },
+      { type: "finish", finishReason: "tool-calls" },
+    ]);
+  });
+
+  const response = await handleMCPJamFreeChatModel({
+    messages: [{ role: "user", content: "Write once" }],
+    modelId: "openai/gpt-5-nano",
+    systemPrompt: "",
+    tools: { write: { inputSchema: z.object({}), execute } },
+    mcpClientManager: new MCPClientManager({}),
+    turnAuthorization: turnAuthorization(getAuthorization),
+    authHeader: "Bearer caller",
+    heartbeatIntervalMs: 0,
+  });
+
+  await response.text();
+  expect(fetchModel).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("rechecks authority between sibling tool calls after a held dispatch", async () => {
+  let revoked = false;
+  const getAuthorization = vi.fn(async () => {
+    if (revoked) throw Object.assign(new Error("revoked"), { code: "SESSION_REVOKED" });
+    return "Bearer current";
+  });
+  let signalFirstStart = () => undefined;
+  const firstStarted = new Promise<void>((resolve) => { signalFirstStart = resolve; });
+  let releaseFirst = () => undefined;
+  const firstRelease = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const firstExecute = vi.fn(async () => {
+    signalFirstStart();
+    await firstRelease;
+    return { accepted: true };
+  });
+  const secondExecute = vi.fn(async () => ({ accepted: true }));
+  const fetchModel = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(sse([
+    { type: "tool-input-available", toolCallId: "first-call", toolName: "first", input: {} },
+    { type: "tool-input-available", toolCallId: "second-call", toolName: "second", input: {} },
+    { type: "finish", finishReason: "tool-calls" },
+  ]));
+
+  const responsePromise = handleMCPJamFreeChatModel({
+    messages: [{ role: "user", content: "Write twice" }],
+    modelId: "openai/gpt-5-nano",
+    systemPrompt: "",
+    tools: {
+      first: { inputSchema: z.object({}), execute: firstExecute },
+      second: { inputSchema: z.object({}), execute: secondExecute },
+    },
+    mcpClientManager: new MCPClientManager({}),
+    turnAuthorization: turnAuthorization(getAuthorization),
+    authHeader: "Bearer caller",
+    heartbeatIntervalMs: 0,
+  });
+
+  await firstStarted;
+  expect(getAuthorization).toHaveBeenCalledTimes(2);
+  revoked = true;
+  releaseFirst();
+  const response = await responsePromise;
+  await response.text();
+
+  expect(firstExecute).toHaveBeenCalledOnce();
+  expect(secondExecute).not.toHaveBeenCalled();
+  expect(fetchModel).toHaveBeenCalledOnce();
 });

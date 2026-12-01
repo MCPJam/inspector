@@ -21,6 +21,11 @@ import { unwrapToolOutputEnvelope } from "@/shared/tool-output-envelope";
  */
 import { withPageToolAttributionMetadata } from "./page-tool-call-attribution";
 import {
+  createToolDispatchGate,
+  withToolDispatchGate,
+  type ToolDispatchGate,
+} from "./tool-dispatch-authorization.js";
+import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   parseJsonEventStream,
@@ -1563,6 +1568,7 @@ interface StepContext {
   toolDefs: ToolDefinition[];
   /** Map from model-facing tool name → serialized def, for progressive mode. */
   tools: ToolSet;
+  toolDispatchGate?: ToolDispatchGate;
   progressivePlan?: ProgressiveToolPlan;
   discoveryState?: ToolDiscoveryState;
   authHeader?: string;
@@ -3932,6 +3938,7 @@ async function processOneStep(ctx: StepContext): Promise<{
     messageHistory,
     toolDefs,
     tools,
+    toolDispatchGate,
     authHeader,
     scenarioId,
     accessVersion,
@@ -4530,7 +4537,10 @@ async function processOneStep(ctx: StepContext): Promise<{
       stepIndex,
       spans: traceTurn.turnSpans,
     });
-    return gateToolsToAdvertisedSubset(tracedTools, () => callable);
+    return gateToolsToAdvertisedSubset(
+      withToolDispatchGate(tracedTools, toolDispatchGate),
+      () => callable,
+    );
   };
 
   // Check for unresolved tool calls and execute them
@@ -5388,6 +5398,10 @@ export async function runChatEngineLoop(
     progressivePlan,
     discoveryState,
   } = options;
+  const turnAuthorization = options.turnAuthorization;
+  const toolDispatchGate = turnAuthorization
+    ? createToolDispatchGate(() => turnAuthorization.getAuthorization())
+    : undefined;
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
@@ -5689,7 +5703,7 @@ export async function runChatEngineLoop(
       const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
-        tools,
+        withToolDispatchGate(tools, toolDispatchGate),
         mcpClientManager,
         approvalBinding,
         traceTurn,
@@ -5851,7 +5865,8 @@ export async function runChatEngineLoop(
             writer: safeWriter,
             messageHistory,
             toolDefs,
-                    tools,
+            tools,
+            toolDispatchGate,
             progressivePlan,
             discoveryState,
             authHeader: options.turnAuthorization ? await options.turnAuthorization.getAuthorization() : authHeader,
