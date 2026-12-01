@@ -145,6 +145,11 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
 
 ## Unchanged
 
+<Note>
+  If you run the Claude readiness check, `claude.tools.title-present` now reads `annotations.title`. A top-level `title` on a tool no longer passes.
+</Note>
+
+
 - `HostRunner`, `HostRuntime`, `Host`, `MCPClientManager`, `EvalTest`, `EvalSuite` and the conformance suites.
 - The model string format (`provider/model-id`).
 - Reporting, result upload and CI.

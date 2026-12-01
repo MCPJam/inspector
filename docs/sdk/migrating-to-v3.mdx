@@ -6,7 +6,7 @@ icon: "arrow-up-right"
 
 SDK 3 checks what a test declares. Expected tool calls are matched during the run, so a test that declared them and never had them checked can start failing locally. That same run already failed in MCPJam, which matched the calls on the server. Three metrics also stop returning the pass rate under other names.
 
-Most projects upgrade without code changes. This guide upgrades from SDK 2.
+Most eval projects upgrade without code changes. If you build or parse plugin bundles, see [Plugin bundles](#plugin-bundles). This guide upgrades from SDK 2.
 
 ## Before you start
 
@@ -133,6 +133,10 @@ An iteration passes only if every predicate passes. The full list of types is in
   `widgetRendered`, `widgetRenderLatencyUnder` and `widgetNoConsoleErrors` need render data that only a hosted run captures. `EvalTest` rejects them when you create the test. Move those cases to a hosted suite.
 </Warning>
 
+## Plugin bundles
+
+SDK 3 parses plugin bundles in the Agent Plugins 1.0 format only. `@mcpjam/sdk/plugin-bundle` no longer reads the Codex layout: a `.codex-plugin/` manifest folder, `.mcp.json`, the `CODEX_PLUGIN_ROOT` alias and `agents/openai.yaml` skill metadata. To keep a bundle parsing, move its manifest to a root `plugin.json` and its servers to a root `mcp.json`, each with `$schema`, and set `type` on every MCP server entry. From SDK 10, `parsePluginBundle({ profile: "openai-compatible" })` reads the Codex layout again.
+
 ## Unchanged
 
 Connecting servers, `HostRunner` and `HostRuntime`, running prompts and multi-turn context, reporting settings, and the run URL printed after an upload work as in SDK 2.
@@ -141,12 +145,13 @@ Connecting servers, `HostRunner` and `HostRuntime`, running prompts and multi-tu
 
 SDK 4 to 8 have no migration guides, but these releases can break existing code or connections:
 
-- **SDK 4** stops an OAuth connection when the server's metadata is incomplete, where it used to warn and continue. A server that connected before can fail after the upgrade. Check two things on your server:
+- **SDK 4** stops an OAuth connection when the server's metadata is incomplete, where it used to warn and continue. Servers on MCP 2025-03-26 keep the old behavior. A server that connected before can fail after the upgrade. Check two things on your server:
   - From MCP 2025-06-18 onward, its protected-resource metadata lists at least one authorization server in `authorization_servers`.
   - From MCP 2025-11-25 onward, its authorization server lists `S256` in `code_challenge_methods_supported`.
-- **SDK 5** requires a stable `id` on every [`EvalTest`](/sdk/reference/eval-test), and `EvalSuite` rejects two tests with the same `id`. Add a unique one to each test.
-- **SDK 6** rejects unknown fields on eval steps (prompt, tool call, interact and assert steps, element locators and widget assertions). If your code generates steps, remove any field the step type doesn't declare. A test that sets both `id` and `externalCaseId` must use the same value for both.
-- **SDK 7** replaces `validity.minEligibleTrials` in the result of `resolveEvalSuiteFile` with `validity.coverage`, so code that reads the old field stops compiling. Read `coverage.kind` instead: it is `"minEligibleTrials"`, with the number in `coverage.minEligibleTrials`, or `"allConfiguredTrialsAttempted"` when the suite file sets no minimum.
-- **SDK 8** changes the `decisionSummary` field in the reporter output. If you read `decisionSummary.passRate.percent` or `decisionSummary.cases`, read `decisionSummary.counts` (with its `measurementUnit`) and `decisionSummary.diagnostics.items` instead.
+- **SDK 5** requires a stable `id` on every [`EvalTest`](/sdk/reference/eval-test), and `EvalSuite` rejects two tests with the same `id`. Add a unique one to each test, using letters, digits, `_` or `-`, up to 128 characters. `mintCaseId()` from `@mcpjam/sdk/contract` generates one.
+- **SDK 6** rejects unknown fields on eval steps (prompt, tool call, interact and assert steps, element locators and widget assertions). If your code generates steps, remove any field the step type doesn't declare. A test that sets both `id` and `externalCaseId` must use the same value for both. Uploads now send each test's `id`, so if you report to your own MCPJam deployment through a custom `baseUrl`, upgrade it first, or every upload fails with `EvalReportingError`.
+- **SDK 7** replaces `validity.minEligibleTrials` in the result of `resolveEvalSuiteFile` with `validity.coverage`, so code that reads the old field stops compiling. Read `coverage.kind` instead: it is `"minEligibleTrials"`, with the number in `coverage.minEligibleTrials`, or `"allConfiguredTrialsAttempted"` when the suite file sets no minimum. A suite file that omits `minEligibleTrials` now needs every configured trial attempted.
+  A run can also end `inconclusive` instead of passed or failed, and an iteration the grader failed now has `status: "completed"` with a failed verdict. Handle `inconclusive`, and read the verdict, not `status`, to find failures.
+- **SDK 8** changes the `decisionSummary` field in the reporter output. If you read `decisionSummary.passRate.percent` or `decisionSummary.cases`, read `decisionSummary.counts` (with its `measurementUnit`) and `decisionSummary.diagnostics.items` instead. Gate statuses and run verdicts also gain a `waived` value, so update any exhaustive `switch` over them.
 
 Then follow [Migrating to SDK 9](/sdk/migrating-to-v9) and [Migrating to SDK 10](/sdk/migrating-to-v10). To jump several versions at once, install the version you want and make each guide's code changes in order.
