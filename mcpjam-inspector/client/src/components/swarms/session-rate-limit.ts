@@ -174,9 +174,9 @@ const SPEND_LIMIT_CARDS: Readonly<
       "This organization reached its spend budget. An owner or admin can raise it.",
   },
   wallet_locked: {
-    title: "MCPJam wallet locked",
+    title: "MCPJam credits locked",
     cause:
-      "This organization's MCPJam wallet is locked. Contact MCPJam support to arrange more credits.",
+      "This organization's MCPJam credits are locked. Contact MCPJam support to arrange more credits.",
   },
 };
 
