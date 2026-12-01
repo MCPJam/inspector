@@ -216,9 +216,8 @@ export function useTraceCostSpans(
     () => (calls ? joinModelCalls(spans ?? [], calls) : undefined),
     [spans, calls],
   );
-  // Until every deployment serves the query, a failed fetch leaves the
-  // spans as they are and lists no unmatched calls. A fetch that fails after
-  // one succeeded drops those calls too, rather than showing stale ones.
+  // A failed fetch leaves the spans as they are and lists no unmatched calls.
+  // A later failure drops previously loaded calls rather than showing stale ones.
   const forgetCalls = useCallback(() => setLoaded(undefined), []);
   const loader = iterationId ? (
     <ErrorBoundary
