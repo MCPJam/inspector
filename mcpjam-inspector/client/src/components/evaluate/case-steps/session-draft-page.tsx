@@ -121,7 +121,7 @@ function SessionDraftEditor({
   const missing = session.serverNames.filter((name) => !suite.environment.servers.includes(name));
   const locked = readOnly || data.readOnly;
   const count = proposed.size;
-  const builtFrom = session.fromChat ? "Built from your chat." : "Built from the recorded session.";
+  const builtFrom = session.fromChat ? "Built from your chat." : "Built from a saved chat.";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="session-draft-page">
@@ -204,7 +204,7 @@ function SessionDraftEditor({
           <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5">
             <span className="text-xs font-medium">Recorded run</span>
             <span className="truncate text-[11px] text-muted-foreground">
-              {session.fromChat ? "From your chat" : "From a recorded session"}
+              {session.fromChat ? "From your chat" : "From a saved chat"}
             </span>
           </header>
         }
