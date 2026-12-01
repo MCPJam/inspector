@@ -49,6 +49,10 @@ export interface CapacityRetryPolicy<R> {
   shouldRetry: (result: R, attempt: number) => boolean;
   /** Absent ⇒ unbounded attempts, bounded only by `totalBudgetMs`. */
   maxAttempts?: number;
+  /** Optional independent attempt caps for retry classes. */
+  maxAttemptsByKey?: Readonly<Record<string, number>>;
+  /** Groups retries so one class cannot consume another class's cap. */
+  retryKeyOf?: (result: R) => string;
   baseDelayMs: number;
   maxDelayMs: number;
   /** Absent ⇒ no wall-clock bound; `maxAttempts` must then be set. */
@@ -163,10 +167,15 @@ export const EVAL_SANDBOX_CAPACITY_POLICY = {
   jitter: defaultJitter,
 } as const satisfies CapacityRetryBudget;
 
-/** Swarm capacity waits share the run's time budget; transport retries stay capped. */
+/** Swarm capacity waits share the run's time budget; other transients stay capped. */
 export const SWARM_SANDBOX_CAPACITY_POLICY = {
-  shouldRetry: (result: { status: number }, attempt: number) =>
-    result.status === 503 || (result.status === 0 && attempt < 5),
+  shouldRetry: (result: { status: number }) =>
+    result.status === 503 || result.status === 0,
+  maxAttemptsByKey: { transient: 5 },
+  retryKeyOf: (result: { status: number; code?: string }) =>
+    result.status === 503 && result.code === "at_capacity"
+      ? "capacity"
+      : "transient",
   baseDelayMs: 4_000,
   maxDelayMs: 45_000,
   totalBudgetMs: 10 * 60_000,
@@ -200,6 +209,7 @@ export async function withCapacityRetry<R>(
 
   let attempts = 0;
   let waitedMs = 0;
+  const attemptsByKey = new Map<string, number>();
   let lastResult: R | undefined;
 
   for (;;) {
@@ -235,6 +245,15 @@ export async function withCapacityRetry<R>(
     }
     if (attempts >= maxAttempts) {
       return exhausted("attempts_exhausted");
+    }
+    const retryKey = policy.retryKeyOf?.(result);
+    if (retryKey !== undefined) {
+      const retryAttempts = (attemptsByKey.get(retryKey) ?? 0) + 1;
+      attemptsByKey.set(retryKey, retryAttempts);
+      const maxAttemptsForKey = policy.maxAttemptsByKey?.[retryKey];
+      if (maxAttemptsForKey !== undefined && retryAttempts >= maxAttemptsForKey) {
+        return exhausted("attempts_exhausted");
+      }
     }
 
     const delayMs = nextDelayMs(result);

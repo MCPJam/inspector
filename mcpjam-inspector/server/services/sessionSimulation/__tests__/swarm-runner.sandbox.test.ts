@@ -1892,6 +1892,31 @@ describe("swarm attempt box — the attempt's signal", () => {
     });
     expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves a generic 503 reason instead of labeling it capacity", async () => {
+    provisionJourneySandboxMock.mockResolvedValue({
+      ok: false,
+      status: 503,
+      code: "maintenance",
+      error: "The gateway is under maintenance.",
+    });
+
+    const result = await provisionAttemptSandbox({
+      bearer: "bearer",
+      runId: "run-1",
+      targetId: "environment:env-1",
+      sessionIdx: 0,
+      timeoutMs: 1_000,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      retryable: true,
+      code: "maintenance",
+      message: "The gateway is under maintenance.",
+    });
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 

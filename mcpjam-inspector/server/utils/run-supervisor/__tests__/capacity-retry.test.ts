@@ -383,8 +383,9 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     expect(swarmOp).toHaveBeenCalledTimes(5);
     expect(swarm.waits).toEqual([4_000, 8_000, 16_000, 32_000]);
     expect(swarmOutcome).toMatchObject({
-      kind: "settled",
-      result: dropped,
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: dropped,
       attempts: 5,
     });
 
@@ -396,6 +397,50 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     const outcome = await withCapacityRetry(playgroundOp, playground.policy);
     expect(playgroundOp).toHaveBeenCalledTimes(1);
     expect(outcome).toMatchObject({ kind: "settled", result: dropped });
+  });
+
+  it("does not spend the transient retry cap on capacity waits", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const dropped: Probe = { ok: false, status: 0 };
+    const op = vi.fn(async (attempt: number) => {
+      if (attempt <= 6) return full;
+      return attempt === 7 ? dropped : ready;
+    });
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(8);
+    expect(outcome).toMatchObject({
+      kind: "settled",
+      result: ready,
+      attempts: 8,
+    });
+  });
+
+  it("bounds generic 503 retries separately from genuine capacity", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const maintenance: Probe = {
+      ok: false,
+      status: 503,
+      code: "maintenance",
+    };
+    const op = vi.fn(async () => maintenance);
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(5);
+    expect(outcome).toMatchObject({
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: maintenance,
+      attempts: 5,
+    });
   });
 });
 

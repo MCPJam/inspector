@@ -413,11 +413,12 @@ async function provisionAttemptBox(
       const accountLimit = result.ok
         ? undefined
         : accountLimitCode(undefined, result.code);
+      const refusalCode = result.ok ? undefined : result.code;
       last = {
         code:
-          status === 503
-            ? "sandbox_at_capacity"
-            : (accountLimit ?? "sandbox_error"),
+          accountLimit ??
+          refusalCode ??
+          (status === 503 ? "sandbox_unavailable" : "sandbox_error"),
         message: result.ok
           ? "The control plane returned an incomplete provisioning response."
           : describeAttemptSandboxRefusal(result),
