@@ -56,12 +56,13 @@ describe("dispatchMockInProcess", () => {
     serverConfig: { mock: { mockId: "mock1", version: 4, contentHash: "h".repeat(64), grantExpiresAt } },
   });
 
-  function setup(reauthorize: MockDial["reauthorize"], grantLifeMs = 3_600_000) {
+  function setup(reauthorize: MockDial["reauthorize"], grantLifeMs = 3_600_000, getBearerToken?: MockDial["getBearerToken"]) {
     const handler = vi.fn(async () => new Response("{}", { status: 200 }));
     registerMockInProcessHandler(handler);
     const dial: MockDial = {
       caller: { authMethod: "workos_api_key", workosUserId: "ann", mcpjamOrganizationId: "org1" },
       bearerToken: "ann-bearer",
+      ...(getBearerToken ? { getBearerToken } : {}),
       projectId: "proj1",
       xaaIssuer: "https://issuer.test",
       reauthorize: vi.fn(reauthorize),
@@ -95,6 +96,20 @@ describe("dispatchMockInProcess", () => {
     });
     expect(config).toMatchObject({ credentialSource: "mcpjam-backend", preferSSE: false, disableSseFallback: true });
     expect(new Headers(config.requestInit?.headers).get("x-kept")).toBe("yes");
+  });
+
+  it("resolves the caller bearer at each saved-mock dispatch and refuses after revocation", async () => {
+    const getBearerToken = vi.fn()
+      .mockResolvedValueOnce("renewed-bearer")
+      .mockRejectedValueOnce({ status: 403 });
+    const { handler, call } = setup(async () => entry("unused", NOW), 3_600_000, getBearerToken);
+
+    await call();
+    const [, , door] = handler.mock.calls[0] as unknown as [string, Request, { bearerToken: string }];
+    expect(door.bearerToken).toBe("renewed-bearer");
+    expect((await call()).status).toBe(503);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(getBearerToken).toHaveBeenCalledTimes(2);
   });
 
   it("hands the running tool call each mark as the route reports it", async () => {

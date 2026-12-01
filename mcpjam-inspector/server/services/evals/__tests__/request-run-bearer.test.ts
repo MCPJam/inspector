@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BEARER_REFUSED_PREFIX, createSwitchableRunBearer } from "../../../utils/run-bearer.js";
+import { BEARER_REFUSED_PREFIX, bearerForDispatch, bearerTurnAuthorization, createSwitchableRunBearer } from "../../../utils/run-bearer.js";
 import { startRequestRunBearer } from "../request-run-bearer.js";
 
 function token(expiresAt: number): string {
@@ -94,7 +94,7 @@ describe("request-scoped eval run bearer", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(bearer.current()).toBe(initial);
+    expect(() => bearer.current()).toThrow(`${BEARER_REFUSED_PREFIX}stopped`);
     expect(bearer.last()).toBe(initial);
     expect(onRenew).not.toHaveBeenCalled();
   });
@@ -120,6 +120,26 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
   });
 
+  it("rechecks original authority before each turn and prevents the next dispatch after revocation", async () => {
+    const initial = token(Date.now() + 60_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockRejectedValueOnce({ code: "SESSION_REVOKED" });
+    const bearer = await startRequestRunBearer(getAuthorization);
+    const turnAuthorization = bearerTurnAuthorization(bearer)!;
+    const dispatch = vi.fn();
+
+    await turnAuthorization.getAuthorization();
+    dispatch();
+    await expect(turnAuthorization.getAuthorization()).rejects.toThrow(
+      `${BEARER_REFUSED_PREFIX}code_SESSION_REVOKED`,
+    );
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(bearer.last()).toBe(initial);
+    bearer.stop();
+  });
+
   it("caps transient retry delay and stops retrying before token expiry", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(6_000_000);
@@ -139,7 +159,7 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
   });
 
-  it("switches manager consumers from launch auth to the scoped run bearer", () => {
+  it("switches manager consumers from launch auth to the scoped run bearer", async () => {
     const renewed = vi.fn();
     const stop = vi.fn();
     let publishRenewal: ((token: string) => void) | undefined;
@@ -159,9 +179,33 @@ describe("request-scoped eval run bearer", () => {
     publishRenewal?.("run-token-2");
     expect(renewed).toHaveBeenLastCalledWith("run-token-2");
     managerBearer.stop();
+    expect(() => managerBearer.current()).toThrow(`${BEARER_REFUSED_PREFIX}stopped`);
+    await expect(managerBearer.authorizeForDispatch()).rejects.toThrow(`${BEARER_REFUSED_PREFIX}stopped`);
     expect(stop).toHaveBeenCalledOnce();
     publishRenewal?.("late-token");
     expect(renewed).not.toHaveBeenCalledWith("late-token");
+  });
+
+  it("keeps raw manager/Convex auth separate from renewed HTTP turn headers", async () => {
+    let publishRenewal: ((token: string) => void) | undefined;
+    let rawConvexAuth = "";
+    const managerBearer = createSwitchableRunBearer("caller-token");
+    managerBearer.onRenew((token) => { rawConvexAuth = token; });
+    managerBearer.switchTo({
+      current: () => "run-token-1",
+      authorizeForDispatch: async () => "run-token-2",
+      last: () => "run-token-1",
+      onRenew: (listener) => { publishRenewal = listener; },
+      stop: vi.fn(),
+    });
+    publishRenewal?.("run-token-2");
+
+    expect(rawConvexAuth).toBe("run-token-2");
+    expect(await bearerForDispatch(managerBearer)).toBe("run-token-2");
+    expect(await bearerTurnAuthorization(managerBearer)!.getAuthorization()).toBe(
+      "Bearer run-token-2",
+    );
+    managerBearer.stop();
   });
 
   it("requires header-form authorization from the revalidation boundary", async () => {

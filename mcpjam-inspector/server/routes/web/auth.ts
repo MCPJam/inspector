@@ -171,7 +171,7 @@ import {
   requireServiceCredential,
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
-import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { bearerForDispatch, bearerNow, type RunBearer } from "../../utils/run-bearer.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -1879,6 +1879,7 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     bearerToken: bearerNow(bearerToken),
+    getBearerToken: () => bearerForDispatch(bearerToken),
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>

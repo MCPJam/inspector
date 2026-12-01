@@ -193,12 +193,73 @@ export async function startRequestRunBearer(
 
   return {
     current() {
+      if (stopped) throw new Error(`${BEARER_REFUSED_PREFIX}stopped`);
       if (refusal) {
         throw refusalCause === undefined
           ? new Error(`${BEARER_REFUSED_PREFIX}${refusal}`)
           : new Error(`${BEARER_REFUSED_PREFIX}${refusal}`, { cause: refusalCause });
       }
       if (expiresAt <= now()) throw new Error(`${BEARER_REFUSED_PREFIX}expired`);
+      return token;
+    },
+    async authorizeForDispatch() {
+      const errorForRefusal = () => refusalCause === undefined
+        ? new Error(`${BEARER_REFUSED_PREFIX}${refusal ?? "stopped"}`)
+        : new Error(`${BEARER_REFUSED_PREFIX}${refusal}`, { cause: refusalCause });
+      if (stopped || refusal) throw errorForRefusal();
+
+      let authorization: string;
+      try {
+        authorization = await getAuthorization();
+      } catch (error) {
+        if (stopped) throw errorForRefusal();
+        refuse(refusalOf(error) ?? "dispatch_authorization_failed", error);
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+        throw errorForRefusal();
+      }
+      if (stopped) throw errorForRefusal();
+
+      let nextToken: string;
+      let nextExpiration: number;
+      try {
+        nextToken = tokenFromAuthorization(authorization);
+        nextExpiration = expirationOf(nextToken);
+      } catch (error) {
+        refuse("invalid_authorization", error);
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+        throw errorForRefusal();
+      }
+      if (nextExpiration <= now()) {
+        refuse("expired_authorization");
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+        throw errorForRefusal();
+      }
+
+      const changed = nextToken !== token;
+      token = nextToken;
+      expiresAt = nextExpiration;
+      if (changed) {
+        let firstError: unknown;
+        let failed = false;
+        for (const listener of listeners) {
+          try {
+            listener(token);
+          } catch (error) {
+            if (!failed) firstError = error;
+            failed = true;
+          }
+        }
+        if (failed) {
+          refuse("listener_failed", firstError);
+          if (timer) clearTimeout(timer);
+          timer = undefined;
+          throw errorForRefusal();
+        }
+      }
+      scheduleRenewal();
       return token;
     },
     last() {

@@ -1555,9 +1555,10 @@ describe("v1 write routes", () => {
       // The manager bearer feeds the hosted OAuth force-refresh closure and
       // secret reveal — both JWT-only Convex surfaces where the raw API key
       // would 401. Both seams must see the minted JWT.
-      expect(createAuthorizedManagerMock.mock.calls[0][1]).toBe(
-        "delegated-jwt"
-      );
+      const managerBearer = createAuthorizedManagerMock.mock.calls[0][1] as {
+        last: () => string;
+      };
+      expect(managerBearer.last()).toBe("delegated-jwt");
       expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
         convexAuthToken: "delegated-jwt",
         source: "api",

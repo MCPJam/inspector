@@ -14,6 +14,8 @@ const {
   disconnectAllServersMock,
   requestRunBearerMock,
   setAuthMock,
+  getConvexBearerMock,
+  convexClientTokens,
 } = vi.hoisted(() => ({
   convexQueryMock: vi.fn(),
   captureToolSnapshotForEvalAuthoringMock: vi.fn(),
@@ -24,6 +26,8 @@ const {
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
   requestRunBearerMock: vi.fn(),
   setAuthMock: vi.fn(),
+  getConvexBearerMock: vi.fn(),
+  convexClientTokens: [] as string[],
 }));
 
 vi.mock("../../../services/evals/route-helpers.js", () => ({
@@ -34,10 +38,10 @@ vi.mock("../../../services/evals/route-helpers.js", () => ({
     getToolsForAiSdk: vi.fn().mockResolvedValue({}),
   })),
   connectReplayManagerServers: vi.fn().mockResolvedValue(undefined),
-  createConvexClient: vi.fn(() => ({
-    query: convexQueryMock,
-    setAuth: setAuthMock,
-  })),
+  createConvexClient: vi.fn((token: string) => {
+    convexClientTokens.push(token);
+    return { query: convexQueryMock, setAuth: setAuthMock };
+  }),
   captureToolSnapshotForEvalAuthoring: (...args: unknown[]) =>
     captureToolSnapshotForEvalAuthoringMock(...args),
   fetchReplayConfig: (...args: unknown[]) => fetchReplayConfigMock(...args),
@@ -58,6 +62,14 @@ vi.mock("../../../services/evals-runner", () => ({
 vi.mock("../../../services/evals/request-run-bearer.js", () => ({
   prepareEvalRunBearer: (...args: unknown[]) => requestRunBearerMock(...args),
 }));
+
+vi.mock("../../../utils/v1-convex-token.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../utils/v1-convex-token.js")>();
+  return {
+    ...actual,
+    getConvexBearerForRequest: (...args: unknown[]) => getConvexBearerMock(...args),
+  };
+});
 
 import evalsRoutes from "../evals.js";
 
@@ -96,6 +108,8 @@ async function flushPromises() {
 describe("web replay route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    convexClientTokens.length = 0;
+    getConvexBearerMock.mockResolvedValue("token-123");
     requestRunBearerMock.mockImplementation(async (_context: unknown, _projectId: string, originalBearer: string) => originalBearer);
     convexQueryMock.mockResolvedValue({
       suiteId: "suite-1",
@@ -156,6 +170,20 @@ describe("web replay route", () => {
     });
     runEvalSuiteWithAiSdkMock.mockResolvedValue(undefined);
     storeReplayConfigMock.mockResolvedValue(undefined);
+  });
+
+  it("converts the original caller before looking up a saved source run", async () => {
+    getConvexBearerMock.mockResolvedValueOnce("delegated-org-jwt");
+    const response = await createApp().request("/api/web/evals/replay-run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
+      body: JSON.stringify({ runId: "source-run" }),
+    });
+
+    expect(response.status).toBe(202);
+    expect(getConvexBearerMock).toHaveBeenCalledOnce();
+    expect(convexClientTokens[0]).toBe("delegated-org-jwt");
+    expect(convexQueryMock).toHaveBeenCalled();
   });
 
   afterEach(() => {

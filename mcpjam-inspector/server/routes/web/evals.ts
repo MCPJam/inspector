@@ -32,6 +32,7 @@ import { refuseWhileDraining } from "../../services/lifecycle/admission.js";
 import { serverDrain } from "../../services/lifecycle/drain.js";
 import { prepareSuiteReplayFromRun } from "../../services/evals/replay-suite-run.js";
 import { projectReplayServers } from "../../services/evals/local-run-manager.js";
+import { hostedRunLaunchIdentitySchema } from "./eval-run-launch-identity.js";
 import {
   createAuthorizedManager,
   callerContextFromHono,
@@ -169,8 +170,8 @@ evals.post("/run", async (c) =>
     c,
     async () => {
       const rawBody = await readJsonBody<Record<string, unknown>>(c);
-      const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
-      const { convexClient: requestClient, managerBearer } = await createWebEvalLaunchAuth(c, rawBody, parsed);
+      const launchIdentity = parseWithSchema(hostedRunLaunchIdentitySchema, rawBody);
+      const { convexClient: requestClient, managerBearer } = await createWebEvalLaunchAuth(c, rawBody, launchIdentity);
       // Environment launches carry no browser serverIds (the browser never
       // knows an environment's closed execution set). Prime the hosted
       // connection batch from the authoritative resolution so the manager
@@ -211,6 +212,7 @@ evals.post("/run", async (c) =>
           rawBody.serverNames = serverNames;
         }
       }
+      const parsed = parseWithSchema(hostedRunEvalsSchema, rawBody);
       const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
         c,
         rawBody,
@@ -742,7 +744,7 @@ evals.post("/replay-run", async (c) =>
         hostedReplayRunSchema,
         await readJsonBody(c),
       );
-      const convexAuthToken = assertBearerToken(c);
+      const convexAuthToken = await getConvexBearerForRequest(c);
       const { convexClient, managerBearer } = switchableWebRunAuth(convexAuthToken);
       try {
         const prepared = await prepareSuiteReplayFromRun({

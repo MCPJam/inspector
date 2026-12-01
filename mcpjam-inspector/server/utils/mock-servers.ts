@@ -47,6 +47,7 @@ export interface MockAuthorized {
 export interface MockDial {
   caller: ManagerCallerContext;
   bearerToken: string;
+  getBearerToken?: () => Promise<string>;
   projectId: string;
   xaaIssuer?: string;
   /** Authorizes this mock again for a fresh grant. */
@@ -171,7 +172,11 @@ export function dispatchMockInProcess(
     // Never falls through to the network: the placeholder address resolves nowhere.
     if (!handler) return mockRefusalResponse("unavailable");
     let token: string;
+    let bearerToken: string;
     try {
+      bearerToken = dial.getBearerToken
+        ? await dial.getBearerToken()
+        : dial.bearerToken;
       token = await renew(false);
     } catch (error) {
       logger.warn("[mock-dial] renewing a mock's grant failed", {
@@ -183,7 +188,7 @@ export function dispatchMockInProcess(
     const sink = currentMockAnswerSink();
     return handler(first.mock.mockId, new Request(input, init), {
       grant: token,
-      bearerToken: dial.bearerToken,
+      bearerToken,
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),

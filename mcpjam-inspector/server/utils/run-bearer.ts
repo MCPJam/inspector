@@ -8,6 +8,7 @@ import type { TurnAuthorization } from "../services/turn-authorization.js";
  */
 export interface RenewingBearer {
   current(): string;
+  authorizeForDispatch?(): Promise<string>;
   /**
    * The last token the backend issued, even after it refused to renew. Only
    * for the writes that end a run: an iteration's terminal state, its
@@ -33,6 +34,11 @@ export function isBearerRefusal(error: unknown): error is Error {
 /** The token to send now. */
 export function bearerNow(bearer: RunBearer): string {
   return typeof bearer === "string" ? bearer : bearer.current();
+}
+
+export function bearerForDispatch(bearer: RunBearer): Promise<string> {
+  if (typeof bearer === "string") return Promise.resolve(bearer);
+  return bearer.authorizeForDispatch?.() ?? Promise.resolve(bearer.current());
 }
 
 /**
@@ -61,7 +67,14 @@ export function createSwitchableRunBearer(initial: string): SwitchableRunBearer 
   const listeners = new Set<(token: string) => void>();
 
   return {
-    current: () => bearerNow(active),
+    current() {
+      if (stopped) throw new Error(`${BEARER_REFUSED_PREFIX}stopped`);
+      return bearerNow(active);
+    },
+    authorizeForDispatch() {
+      if (stopped) return Promise.reject(new Error(`${BEARER_REFUSED_PREFIX}stopped`));
+      return bearerForDispatch(active);
+    },
     last: () => bearerForCleanup(active),
     onRenew(listener) {
       if (!stopped) listeners.add(listener);
@@ -139,7 +152,7 @@ export function bearerTurnAuthorization(
   if (typeof bearer === "string") return undefined;
   return {
     start: () => {},
-    getAuthorization: async () => `Bearer ${bearer.current()}`,
+    getAuthorization: async () => `Bearer ${await bearerForDispatch(bearer)}`,
     getCleanupAuthorization: async () => `Bearer ${bearer.last()}`,
     dispose: () => {},
   };

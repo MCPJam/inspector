@@ -16,6 +16,8 @@ import {
   issueGuestToken,
 } from "../../../services/guest-token.js";
 import { upstreamRefusalFromResponse } from "../../../services/upstream-refusal.js";
+import { registerMockInProcessHandler } from "../../../services/mock/registry.js";
+import { bearerTurnAuthorization } from "../../../utils/run-bearer.js";
 
 const {
   environmentQueryMock,
@@ -29,10 +31,18 @@ const {
   disconnectAllServersMock,
   delegatedBearer,
   requestRunBearerMock,
+  loadEvalRunAccountPlanMock,
+  loadSuiteConnectionIdSetsMock,
+  openEvalAccountGroupsMock,
+  assertEvalAccountConnectionsMock,
 } = vi.hoisted(() => ({
   // Set by a test to stand in for the delegated JWT an `sk_` key exchanges to.
   delegatedBearer: { value: undefined as string | undefined },
   requestRunBearerMock: vi.fn(),
+  loadEvalRunAccountPlanMock: vi.fn(),
+  loadSuiteConnectionIdSetsMock: vi.fn(),
+  openEvalAccountGroupsMock: vi.fn(),
+  assertEvalAccountConnectionsMock: vi.fn(),
   environmentQueryMock: vi.fn(),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -43,6 +53,17 @@ const {
   managerConfigsMock: vi.fn(),
   disconnectAllServersMock: vi.fn().mockResolvedValue(undefined),
 }));
+
+vi.mock("../../../services/evals/suite-account-choices.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../services/evals/suite-account-choices.js")>();
+  return {
+    ...actual,
+    loadEvalRunAccountPlan: (...args: unknown[]) => loadEvalRunAccountPlanMock(...args),
+    loadSuiteConnectionIdSets: (...args: unknown[]) => loadSuiteConnectionIdSetsMock(...args),
+    openEvalAccountGroups: (...args: unknown[]) => openEvalAccountGroupsMock(...args),
+    assertEvalAccountConnections: (...args: unknown[]) => assertEvalAccountConnectionsMock(...args),
+  };
+});
 
 vi.mock("@mcpjam/sdk", async () => {
   const actual =
@@ -289,12 +310,20 @@ async function expectJson<T = unknown>(
   };
 }
 
-function stubAuthorizeResponse(options?: { useOAuth?: boolean }) {
+function stubAuthorizeResponse(options?: { useOAuth?: boolean; mock?: boolean }) {
   const serverConfig = {
     transportType: "http" as const,
-    url: "https://server.example.com/mcp",
+    url: options?.mock ? "https://mock.mcpjam.invalid/mock1" : "https://server.example.com/mcp",
     headers: {},
     useOAuth: options?.useOAuth ?? false,
+    ...(options?.mock ? {
+      mock: {
+        mockId: "mock1",
+        version: 4,
+        contentHash: "h".repeat(64),
+        grantExpiresAt: Date.now() + 3_600_000,
+      },
+    } : {}),
   };
 
   vi.stubGlobal(
@@ -325,6 +354,7 @@ function stubAuthorizeResponse(options?: { useOAuth?: boolean }) {
                   role: "member",
                   accessLevel: "project_member",
                   permissions: { chatOnly: false },
+                  ...(options?.mock ? { oauthAccessToken: "grant-token-1" } : {}),
                   serverConfig,
                 },
               ]),
@@ -361,6 +391,11 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    loadSuiteConnectionIdSetsMock.mockResolvedValue({});
+    openEvalAccountGroupsMock.mockImplementation(async (_plan, open) => {
+      const manager = await open({});
+      return { first: manager, forCase: () => manager, close: vi.fn().mockResolvedValue(undefined) };
+    });
     requestRunBearerMock.mockImplementation(async (_context: unknown, _projectId: string, originalBearer: string) => originalBearer);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
@@ -602,6 +637,106 @@ describe("web routes — evals", () => {
     });
     await flushPromises();
   });
+
+  it("derives an omitted saved-suite project and plans case accounts from healed environment server IDs", async () => {
+    const resolved = {
+      environmentRef: { environmentId: "env-1", revision: 2 },
+      hostId: "host-1",
+      selectedServerIds: ["stale-server"],
+      effectiveServerIds: ["healed-server"],
+      servers: [{ serverId: "healed-server", name: "Server One" }],
+    };
+    environmentQueryMock
+      .mockResolvedValueOnce({ projectId: "project-1" })
+      .mockResolvedValueOnce(resolved);
+    const plan = [{
+      testCaseId: "case-1",
+      serverId: "healed-server",
+      connectionId: "account-1",
+      source: "case" as const,
+    }];
+    loadEvalRunAccountPlanMock.mockResolvedValueOnce(plan);
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const { app, token } = createEvalsTestApp();
+    const response = await postJson(app, "/api/web/evals/run", {
+      suiteId: "suite-1",
+      environmentId: "env-1",
+      suiteName: "Saved Suite",
+      tests: runSuiteBody.tests,
+      caseIds: ["case-1"],
+      runAccounts: [{ serverId: "healed-server", connectionId: "account-1" }],
+    }, token);
+
+    expect(response.status).toBe(202);
+    expect(environmentQueryMock).toHaveBeenCalledWith(expect.anything(), { suiteId: "suite-1" });
+    expect(environmentQueryMock).toHaveBeenCalledWith("projectEnvironments:resolveEnvironmentForLaunch", expect.objectContaining({
+      projectId: "project-1",
+      environmentId: "env-1",
+    }));
+    expect(loadEvalRunAccountPlanMock).toHaveBeenCalledWith(expect.anything(), {
+      suiteId: "suite-1",
+      serverIds: ["healed-server"],
+      caseIds: ["case-1"],
+      runAccounts: [{ serverId: "healed-server", connectionId: "account-1" }],
+    });
+    expect(prepareEvalRunMock.mock.calls[0]?.[1]).toMatchObject({
+      projectId: "project-1",
+      serverIds: ["healed-server"],
+      resolvedEnvironment: resolved,
+    });
+  });
+
+  it("uses live-healed environment IDs instead of browser IDs for case account planning", async () => {
+    const resolved = {
+      environmentRef: { environmentId: "env-1", revision: 3 },
+      hostId: "host-1",
+      selectedServerIds: ["stale-server"],
+      effectiveServerIds: ["healed-server"],
+      servers: [{ serverId: "healed-server", name: "Server One" }],
+    };
+    environmentQueryMock
+      .mockResolvedValueOnce({ projectId: "project-1" })
+      .mockResolvedValueOnce(resolved);
+    const plan = [{
+      testCaseId: "case-1",
+      serverId: "healed-server",
+      connectionId: "account-1",
+      source: "case" as const,
+    }];
+    loadEvalRunAccountPlanMock.mockResolvedValueOnce(plan);
+    prepareEvalRunMock.mockResolvedValueOnce({
+      suiteId: "suite-1",
+      runId: "run-1",
+      caseUpsert: { committed: [], failed: [] },
+      recorder: { finalize: vi.fn() },
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const { app, token } = createEvalsTestApp();
+    const response = await postJson(app, "/api/web/evals/run", {
+      ...runSuiteBody,
+      suiteId: "suite-1",
+      environmentId: "env-1",
+      serverIds: ["stale-server"],
+      caseIds: ["case-1"],
+      runAccounts: [{ serverId: "healed-server", connectionId: "account-1" }],
+    }, token);
+
+    expect(response.status).toBe(202);
+    expect(loadEvalRunAccountPlanMock).toHaveBeenCalledWith(expect.anything(), {
+      suiteId: "suite-1",
+      serverIds: ["healed-server"],
+      caseIds: ["case-1"],
+      runAccounts: [{ serverId: "healed-server", connectionId: "account-1" }],
+    });
+  });
   it.each([
     {
       error: {
@@ -770,6 +905,54 @@ describe("web routes — evals", () => {
     expect(finalize).not.toHaveBeenCalled();
     expect(disconnectAllServersMock).toHaveBeenCalledTimes(1);
     expect(runBearer.stop).toHaveBeenCalledOnce();
+  });
+
+  it("uses raw renewed auth at a saved-mock manager dispatch and Bearer form for HTTP turns", async () => {
+    stubAuthorizeResponse({ mock: true });
+    const execution = deferred();
+    const scopedBearer = {
+      current: () => "run-token-1",
+      authorizeForDispatch: vi.fn().mockResolvedValue("run-token-2"),
+      last: () => "run-token-1",
+      onRenew: vi.fn(),
+      stop: vi.fn(),
+    };
+    requestRunBearerMock.mockResolvedValueOnce(scopedBearer);
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, request) => {
+      await request.createRunBearer("project-1");
+      return {
+        suiteId: "suite-1",
+        runId: "run-1",
+        caseUpsert: { committed: [], failed: [] },
+        recorder: { finalize: vi.fn() },
+        execute: vi.fn(() => execution.promise),
+      };
+    });
+    let mockBearer: string | undefined;
+    const mockHandler = vi.fn(async (_mockId: string, _request: Request, door: { bearerToken: string }) => {
+      mockBearer = door.bearerToken;
+      return new Response("{}", { status: 200 });
+    });
+    registerMockInProcessHandler(mockHandler);
+
+    try {
+      const { app, token } = createEvalsTestApp();
+      const response = await postJson(app, "/api/web/evals/run", runSuiteBody, token);
+      expect(response.status).toBe(202);
+      const configs = managerConfigsMock.mock.calls.at(-1)?.[0] as Record<string, { baseFetch?: typeof fetch }>;
+      const mockConfig = configs["server-1"];
+      expect(mockConfig?.baseFetch).toBeTypeOf("function");
+      await mockConfig.baseFetch!("https://mock.mcpjam.invalid/mock1", { method: "POST", body: "{}" });
+
+      expect(scopedBearer.authorizeForDispatch).toHaveBeenCalledOnce();
+      expect(mockBearer).toBe("run-token-2");
+      expect(await bearerTurnAuthorization(scopedBearer)!.getAuthorization()).toBe("Bearer run-token-2");
+      expect(scopedBearer.authorizeForDispatch).toHaveBeenCalledTimes(2);
+    } finally {
+      execution.resolve();
+      registerMockInProcessHandler(undefined);
+      await flushPromises();
+    }
   });
 
   it("marks hosted suite runs failed when detached execution rejects", async () => {
