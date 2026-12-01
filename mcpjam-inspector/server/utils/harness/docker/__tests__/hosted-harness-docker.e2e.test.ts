@@ -580,7 +580,13 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             selectedServers: control.warm ? [] : [spec.mcpServerId],
             requireToolApproval: false,
             sourceType: control.chat ? "direct" : "eval",
-            ...(control.chat ? { chatSessionId: control.chat.id } : {}),
+            ...(control.chat
+              ? { chatSessionId: control.chat.id }
+              : {
+                  evalIterationId: `iteration-${randomUUID()}`,
+                  evalExecutionAttemptId: `attempt-${randomUUID()}`,
+                  evalHostConfigId: "host-config-e2e",
+                }),
             harness,
             ...(control.bridged ? { agentLoop: harness } : {}),
             harnessSandboxBinding: {

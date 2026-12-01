@@ -981,6 +981,8 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
       recorder: {
         startIteration: vi.fn(async () => row._id),
         beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        hostConfigIdFor: () => "host-1",
         finishIteration: vi.fn(async (args) => Object.assign(row, args)),
         finalize: vi.fn(async () => {}),
       },

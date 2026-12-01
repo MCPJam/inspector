@@ -7,6 +7,7 @@
  * none. The browser, the chat orchestration, the box and the turn are
  * mocked; the runner's routing and finalize are real.
  */
+import { runningEvalRow } from "../../../test/support/native-eval-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../browser-session-context", () => ({
@@ -103,7 +104,7 @@ function manager() {
 function convexClient() {
   let iterations = 0;
   return {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(async (name: string, _args?: unknown) =>
       name === "testSuites:startQuickRunIteration"
@@ -215,6 +216,8 @@ async function runHarnessSuite(cases: number, runs: number) {
       },
     ),
     beginExecutionAttempt: vi.fn(async () => {}),
+    executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+    hostConfigIdFor: () => "host-1",
     finishIteration: vi.fn(async (args: unknown) => setStatus(args)),
     finalize: vi.fn(async () => {}),
   };

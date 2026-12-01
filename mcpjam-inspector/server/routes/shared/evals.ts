@@ -4,6 +4,7 @@ import type {
   QuickRunAccounts,
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
+import { quickRunResponse } from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
@@ -4128,14 +4129,7 @@ export async function runEvalTestCaseWithManager(
   const committed = prepared.environment?.committed ?? prepared.accountCommit;
   if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
-    return {
-      success: true,
-      replayed: true,
-      message: isTerminalIteration(replay.iteration)
-        ? "This quick run already completed."
-        : "This quick run is already running in another request.",
-      iteration: replay.iteration,
-    };
+    return quickRunResponse(replay.iteration, true);
   }
 
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
@@ -4194,7 +4188,7 @@ export async function runEvalTestCaseWithManager(
       { iterationId: expectedIterationId },
     );
   }
-  if (!latestIteration && !committed) {
+  if (!expectedIterationId && !committed) {
     const recentIterations = await convexClient.query(
       "testSuites:listTestIterations" as any,
       { testCaseId },
@@ -4213,11 +4207,7 @@ export async function runEvalTestCaseWithManager(
     });
   }
 
-  return {
-    success: true,
-    message: "Test case completed successfully",
-    iteration: latestIteration,
-  };
+  return quickRunResponse(latestIteration);
 }
 
 // Map each manager key back to the runtime display name the inspector client

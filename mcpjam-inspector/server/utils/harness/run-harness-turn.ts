@@ -2854,7 +2854,7 @@ export async function runHarnessTurn(
       // A conversation's first turn (no commit on its lane yet) runs on the
       // box just provisioned for it, so a bake miss there says the template
       // new boxes boot is stale. Later turns' boxes may predate that template.
-      if (harnessSandboxBinding && continuity?.stateVersion === 0) {
+      if (harnessSandboxBinding && continuity?.stateVersion === 0 && continuity.owner.ownerType !== "eval-case") {
         watchNewBoxForStaleBake(sandbox, harnessAdapter.id);
       }
 
