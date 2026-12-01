@@ -82,6 +82,7 @@ export class HarnessTurnEvidenceCollector {
   }
 
   recordSuccessfulToolCall(toolCallId: string) {
+    this.notDispatchedToolCallIds.delete(toolCallId);
     this.completedToolCallIds.add(toolCallId);
   }
 
@@ -92,6 +93,7 @@ export class HarnessTurnEvidenceCollector {
   recordToolExecution(toolCallId: string, policyBlock: boolean, isError: boolean): boolean {
     this.settledToolCallIds.add(toolCallId);
     if (policyBlock) this.recordNotDispatchedToolCall(toolCallId);
+    else this.notDispatchedToolCallIds.delete(toolCallId);
     if (policyBlock || isError) return false;
     this.recordSuccessfulToolCall(toolCallId);
     return true;

@@ -1368,7 +1368,7 @@ export interface MCPJamHandlerOptions {
     harnessSessionCommit?: HarnessSessionCommitPayload,
     turnResult?: TurnResult,
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
-  onStreamComplete?: (turnResult: TurnResult) => Promise<void> | void;
+  onStreamComplete?: (turnResult?: TurnResult) => Promise<void> | void;
   /** Starts log delivery only after the harness's MCP route and owner scopes are fixed. */
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;

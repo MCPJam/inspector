@@ -542,6 +542,8 @@ describe("mcpjam-stream-handler", () => {
         spans: expect.any(Array),
         modelId: expect.any(String),
       }),
+      undefined,
+      { state: "finished", dispatch: "not-started" },
     );
   });
 

@@ -486,7 +486,7 @@ it("waits for a transient persona refusal and completes the same session", async
     .mockResolvedValue({ message: "", endSession: true });
   const run = startJourneyRun(baseOpts());
   await vi.advanceTimersByTimeAsync(0);
-  expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1));
   await vi.advanceTimersByTimeAsync(15000);
   await run;
   expect(

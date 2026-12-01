@@ -2134,13 +2134,13 @@ export async function streamChatTurn(
     abortSignal: runtime.abortSignal,
     onConversationComplete,
     onStreamComplete: async (turnResult) => {
-      if (turnResult.state === "awaiting") {
+      if (turnResult?.state === "awaiting") {
         logger.info("[chat] harness turn parked", {
           reason: turnResult.reason,
           resumable: turnResult.resumable,
           dispatch: turnResult.dispatch,
         });
-      } else if (turnResult.state !== "finished") {
+      } else if (turnResult && turnResult.state !== "finished") {
         logger.warn("[chat] harness turn did not finish", {
           state: turnResult.state,
           dispatch: turnResult.dispatch,

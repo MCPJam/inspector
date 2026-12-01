@@ -385,6 +385,32 @@ describe("assertHarnessPromptAllowed", () => {
 });
 
 describe("HarnessTurnEvidenceCollector", () => {
+  it("lets later execution evidence supersede an approval's pre-dispatch marker", () => {
+    const collector = new HarnessTurnEvidenceCollector();
+    const input = {
+      observedToolCallIds: ["call-1"],
+      pendingScopeChallenge: false,
+      sdkHasUnfinishedTurn: true,
+      localStateCommitted: false,
+    };
+    collector.recordApprovalBinding({ approvalId: "approval-1", toolCallId: "call-1" });
+    collector.recordNotDispatchedToolCall("call-1");
+
+    const beforeExecution = collector.capture(
+      { pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }] },
+      input,
+    );
+    expect(harnessTurnHasUncommittedAction(beforeExecution)).toBe(false);
+
+    expect(collector.recordToolExecution("call-1", false, false)).toBe(true);
+    const afterExecution = collector.capture(
+      { pendingToolApprovals: [], pendingToolResults: [] },
+      input,
+    );
+    expect(afterExecution.notDispatchedToolCallIds).not.toContain("call-1");
+    expect(harnessTurnHasUncommittedAction(afterExecution)).toBe(true);
+  });
+
   it("keeps current-turn successes separate from denials, errors, and pending calls", () => {
     const collector = new HarnessTurnEvidenceCollector();
     collector.recordToolExecution("denied", true, false);

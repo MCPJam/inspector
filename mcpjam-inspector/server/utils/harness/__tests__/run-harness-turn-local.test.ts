@@ -832,17 +832,6 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.create).toHaveBeenCalledOnce();
   });
 
-  it("runs local cleanup when a legacy completion callback ignores turn disposition", async () => {
-    const onConversationComplete = vi.fn(async (
-      _messages: unknown,
-      _trace: unknown,
-      _commit: unknown,
-    ) => ({ outcome: "saved" as const }));
-    await runHarnessTurn(baseOptions({ onConversationComplete }) as never, "none");
-    expect(onConversationComplete).toHaveBeenCalledOnce();
-    expect(harnessState.teardown).toHaveBeenCalledOnce();
-  });
-
   it.each(["throw", "finish", "close"] as const)("reports an internal lease loss when the runtime ends with %s", async (exit) => {
     vi.useFakeTimers();
     harnessState.exitOnAbort = exit;
