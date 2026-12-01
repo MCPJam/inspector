@@ -248,6 +248,7 @@ function fakeBrowserContext() {
     handleEngineToolResult: vi.fn(),
     handleDirectToolResultChunk: vi.fn(),
     drainNewArtifacts: vi.fn(() => ({ observations: [], steps: [] })),
+    drainFollowUps: vi.fn(async () => []),
     collectVideo: vi.fn(async () => null),
     dismissCarriedWidget: vi.fn(async () => {}),
     dispose: vi.fn(async () => {}),

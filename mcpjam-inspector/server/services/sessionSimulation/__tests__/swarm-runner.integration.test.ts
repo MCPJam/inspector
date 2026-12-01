@@ -169,6 +169,7 @@ function fakeBrowserContext() {
     handleEngineToolResult: vi.fn(),
     handleDirectToolResultChunk: vi.fn(),
     drainNewArtifacts: vi.fn(() => ({ observations: [], steps: [] })),
+    drainFollowUps: vi.fn(async () => []),
     // Terminal-artifact hook the shared core calls before teardown.
     collectVideo: vi.fn(async () => null),
     dismissCarriedWidget: vi.fn(async () => {}),
@@ -483,8 +484,7 @@ it("waits for a transient persona refusal and completes the same session", async
     .mockResolvedValueOnce({ message: "hello", endSession: false })
     .mockResolvedValue({ message: "", endSession: true });
   const run = startJourneyRun(baseOpts());
-  await vi.advanceTimersByTimeAsync(0);
-  expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1));
   await vi.advanceTimersByTimeAsync(15000);
   await run;
   expect(
@@ -660,7 +660,10 @@ describe("swarm harness persistence failures without a usable receipt", () => {
 
     await startJourneyRun(persistenceHarnessOptions());
 
-    expect(posted("/ingest-chat")).toHaveLength(3);
+    const turnPersistAttempts = posted("/ingest-chat").filter(([, init]) =>
+      JSON.parse(String(init?.body)).harnessSessionCommit,
+    );
+    expect(turnPersistAttempts).toHaveLength(3);
     expect(posted("/session-state/release")).toHaveLength(1);
     expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(1);
     expect(reportAttemptMock).toHaveBeenLastCalledWith(
