@@ -1,6 +1,6 @@
 ---
 title: "Run tests in CI/CD"
-description: "Copy a GitHub Actions workflow for your MCP server, MCP app, or eval suite."
+description: "Copy a GitHub Actions workflow for MCP server checks, conformance suites, or evals."
 icon: "circle-check"
 ---
 
@@ -8,11 +8,8 @@ icon: "circle-check"
   <Card title="Check server health" icon="heart-pulse" href="/run-tests-in-ci-cd#check-server-health">
     Connect to your deployed server and list what it exposes.
   </Card>
-  <Card title="Check protocol conformance" icon="list-checks" href="/run-tests-in-ci-cd#check-protocol-conformance">
-    Check your deployed server against the MCP spec.
-  </Card>
-  <Card title="Check MCP Apps wiring" icon="app-window" href="/run-tests-in-ci-cd#check-mcp-apps-wiring">
-    Validate tool metadata and `ui://` resources.
+  <Card title="Run conformance checks" icon="list-checks" href="/run-tests-in-ci-cd#conformance-workflow">
+    Run your selected Protocol, Apps, and Tasks suites against an MCP server.
   </Card>
   <Card title="Test MCP tool responses" icon="wrench" href="/run-tests-in-ci-cd#test-mcp-tool-responses">
     Call a tool with fixed inputs and check what it returns.
@@ -26,11 +23,11 @@ icon: "circle-check"
 
 - Enable GitHub Actions for your repository.
 
-For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
+For server health and conformance checks, point the CLI at an HTTP or HTTPS MCP endpoint. If the server requires a bearer token, pass it with `--access-token`; use HTTPS to protect the token in transit.
 
 ## Check server health
 
-Save this as `.github/workflows/mcpjam-health.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
+Save this as `.github/workflows/mcpjam-health.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTP or HTTPS endpoint.
 
 ```yaml .github/workflows/mcpjam-health.yml
 name: MCPJam health check
@@ -50,48 +47,63 @@ jobs:
         run: npx -y @mcpjam/cli@latest server doctor --url "$MCP_SERVER_URL" --format json
 ```
 
-## Check protocol conformance
+<span id="check-protocol-conformance" />
+<span id="check-mcp-apps-wiring" />
 
-Save this as `.github/workflows/mcpjam-protocol.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
+## Conformance workflow
 
-```yaml .github/workflows/mcpjam-protocol.yml
-name: MCPJam protocol conformance
+Save this as `.github/workflows/mcpjam-conformance.yml`. The CLI runs in your GitHub Actions runner and does not require an MCPJam API key. This example runs Protocol, Apps, and Tasks. Pass one repeatable `--suite` flag for every suite selected in your run; add `--suite oauth` only when OAuth is selected. Replace the example URL with your server’s HTTP or HTTPS endpoint.
+
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam conformance
 on: pull_request
 permissions: {}
 
 jobs:
-  mcp-protocol:
+  mcp-conformance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Check protocol conformance
+      - name: Run conformance checks
         env:
           MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest protocol conformance --url "$MCP_SERVER_URL" --format human
+        run: >-
+          npx -y @mcpjam/cli@latest conformance run
+          --url "$MCP_SERVER_URL"
+          --suite protocol
+          --suite apps
+          --suite tasks
+          --format human
 ```
 
-## Check MCP Apps wiring
+For a server that requires bearer authentication, add an Actions secret named `MCP_SERVER_TOKEN` and use this workflow variant. GitHub does not expose repository secrets to workflows from fork pull requests.
 
-Save this as `.github/workflows/mcpjam-apps.yml`. Replace `https://mcp.example.com/mcp` with your MCP app server’s HTTPS endpoint.
-
-```yaml .github/workflows/mcpjam-apps.yml
-name: MCPJam Apps conformance
+```yaml .github/workflows/mcpjam-conformance.yml
+name: MCPJam conformance
 on: pull_request
 permissions: {}
 
 jobs:
-  mcp-apps:
+  mcp-conformance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Check MCP Apps wiring
+      - name: Run conformance checks
         env:
           MCP_SERVER_URL: https://mcp.example.com/mcp
-        run: npx -y @mcpjam/cli@latest apps conformance --url "$MCP_SERVER_URL" --format human
+          MCP_SERVER_TOKEN: ${{ secrets.MCP_SERVER_TOKEN }}
+        run: >-
+          npx -y @mcpjam/cli@latest conformance run
+          --url "$MCP_SERVER_URL"
+          --suite protocol
+          --suite apps
+          --suite tasks
+          --access-token "$MCP_SERVER_TOKEN"
+          --format human
 ```
 
 ## Test MCP tool responses
@@ -165,6 +177,7 @@ name: MCPJam hosted evals
 on: pull_request
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   mcp-evals:
@@ -180,13 +193,16 @@ jobs:
           api-key: ${{ secrets.MCPJAM_API_KEY }}
           project: "My project"
           suite: "My eval suite"
+          comment: true
 ```
+
+On a same-repository pull request, the action posts or updates a results comment when detailed eval results load. Skipped or preflight-failed runs may not produce a comment; a comment-post failure warns without changing the eval verdict. The `mcp-evals` check and workflow Summary are also available.
 
 ## Run the workflow
 
 1. Commit the workflow and open a pull request from a branch in the repository.
-2. On the pull request, open **Checks** and select the job for the workflow you added.
-3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, open the workflow run’s **Summary** to review failed cases.
+2. On the pull request, open **Checks** and select the job for the workflow you added. The conformance job runs the listed suites; hosted evals use the `mcp-evals` check.
+3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, review the workflow run’s **Summary** and, when detailed results load, the results comment.
 
 ## Good to know
 
