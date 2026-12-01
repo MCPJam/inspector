@@ -171,7 +171,7 @@ describe("the Code method in the evaluator library", () => {
     ).toBeDisabled();
     expect(
       screen.getByText(
-        "Choose Report only for this suite. Must pass needs verdict policy v2 with grading enforced.",
+        "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
       ),
     ).toBeInTheDocument();
   });

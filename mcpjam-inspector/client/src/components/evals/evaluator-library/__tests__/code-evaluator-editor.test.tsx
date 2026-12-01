@@ -114,7 +114,7 @@ describe("CodeEvaluatorEditor, new", () => {
   it("disables Required with the reason when grading can't enforce it", () => {
     renderEditor({
       requiredRefusal:
-        "Choose Report only for this suite. Must pass needs verdict policy v2 with grading enforced.",
+        "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
     });
     const role = within(screen.getByRole("group", { name: "Effect on verdict" }));
     expect(role.getByRole("button", { name: "Must pass" })).toBeDisabled();
@@ -123,7 +123,7 @@ describe("CodeEvaluatorEditor, new", () => {
       "true",
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Choose Report only for this suite. Must pass needs verdict policy v2 with grading enforced.",
+      "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
     );
   });
 
