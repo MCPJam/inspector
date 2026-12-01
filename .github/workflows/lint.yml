@@ -6,9 +6,15 @@ on:
   # below it until that one merges — never matched `main` and was never built
   # or linted.
   pull_request:
-  # Release (release.yml) calls this on the commit it is about to ship. No
-  # `push: main`, for the reason in test.yml.
+  # Release (release.yml) calls this on the commit it is about to ship, and
+  # Main Tests (main-tests.yml) after every merge to main; see test.yml.
   workflow_call:
+    inputs:
+      # Main Tests passes `ubuntu-latest`, as it does for test.yml.
+      runner:
+        description: Runner for every job, instead of the pull request one
+        type: string
+        default: ""
 
 # A newer push to the same branch makes in-flight runs obsolete — cancel them
 # so superseded runs don't keep burning a runner. Matters more now that this
@@ -18,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
   # This workflow typechecks, builds, and boots the server in Node — it never
   # launches Electron, so skip the (occasionally flaky) Electron binary download.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
@@ -28,7 +34,7 @@ jobs:
   # A failed scope runs everything.
   scope:
     name: Build scope
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     outputs:
       build: ${{ steps.scope.outputs.build }}
@@ -48,7 +54,7 @@ jobs:
       !cancelled() &&
       (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
     # Blacksmith, and TEST_RUNNER to fall back: see test.yml.
-    runs-on: ${{ vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     # About 3x the slowest green run with a warm node_modules cache, so a cold
     # install still fits and a hung step fails in minutes instead of six hours.
     timeout-minutes: 20
@@ -64,6 +70,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
+      - name: Check canonical error rules
+        run: npm run errors:check && node --test scripts/__tests__/error-rules.test.mjs
+
+      - name: Test the runtime guards in test:checks
+        run: node --test scripts/__tests__/check-runtime-guards.test.mjs
+
       - name: Verify Docker workspace dependency manifests
         run: node --test .github/scripts/docker-workspaces.test.mjs
 
@@ -74,7 +86,7 @@ jobs:
         run: node --test .github/scripts/warm-node-modules.test.mjs
 
       # The scripts behind prepare-release.yml, main-push-guard.yml,
-      # release-trigger.yml and
+      # release-trigger.yml, main-tests.yml's report and
       # release.yml's plan. Release itself runs rarely, so this is where a
       # break shows up first.
       - name: Release script tests
@@ -89,7 +101,8 @@ jobs:
             .github/scripts/daily-release.test.mjs \
             .github/scripts/local-harness-bot-pr.test.mjs \
             .github/scripts/check-workos-loopback.test.mjs \
-            .github/scripts/retry-worker-crash.test.mjs
+            .github/scripts/retry-worker-crash.test.mjs \
+            .github/scripts/main-red.test.mjs
 
       # Same node_modules cache as test.yml's jobs — the rationale lives on the
       # `test` job there. Different key prefix: this job runs on a bare
@@ -142,6 +155,11 @@ jobs:
 
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
+
+      # A ratchet, like the server typecheck below: eslint-suppressions.json
+      # holds each file's existing violations, so only new ones fail.
+      - name: Lint inspector
+        run: npm run lint -w @mcpjam/inspector
 
       # A ratchet, not a clean gate: server/tsc-baseline.json holds each
       # server file's current error count, and a file may only go down. Runs

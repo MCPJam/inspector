@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { PlaygroundMain } from "../PlaygroundMain";
 import { useSignOutStore } from "@/stores/sign-out-store";
 import { GUEST_LOCKED_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
@@ -27,6 +28,7 @@ vi.mock("framer-motion", async (importOriginal) => {
 
 const mockMultiModelPlaygroundCard = vi.fn();
 const mockLaneDispose = vi.fn();
+const cardReadiness = vi.hoisted(() => ({ ready: true }));
 const extensionFormFixture = vi.hoisted(() => ({ enabled: false, ownerAvailable: true, actor: "actor" }));
 
 vi.mock("lucide-react", async (importOriginal) => ({
@@ -157,11 +159,6 @@ vi.mock("@/lib/PosthogUtils", () => ({
 // from `hosts:getLocalBrowserSettings` (see the convex mock below). A guest
 // never reaches that query, so guest rows drive the host config's
 // `localBrowserEnabled` instead.
-const mobileFixture = vi.hoisted(() => ({ isMobile: false }));
-vi.mock("@/hooks/use-mobile", () => ({
-  useIsMobile: () => mobileFixture.isMobile,
-}));
-
 const browserFixture = vi.hoisted(() => ({
   guest: false,
   granted: false,
@@ -404,9 +401,14 @@ vi.mock("@/components/ui-playground/multi-model-playground-card", () => ({
     useEffect(() => {
       props.onSendReadinessChange?.(
         `${props.compareKind}:${props.compareId}`,
-        true,
+        cardReadiness.ready,
       );
-    }, [props.onSendReadinessChange, props.compareKind, props.compareId]);
+    }, [
+      props.onSendReadinessChange,
+      props.compareKind,
+      props.compareId,
+      cardReadiness.ready,
+    ]);
     mockMultiModelPlaygroundCard(props);
     return (
       <div
@@ -706,6 +708,18 @@ function makeHost(
   };
 }
 
+const claimLatestBroadcast = () => {
+  const props = mockMultiModelPlaygroundCard.mock.calls
+    .map(([cardProps]) => cardProps)
+    .filter((cardProps) => cardProps.broadcastRequest)
+    .slice(-2);
+  act(() => {
+    for (const cardProps of props) {
+      cardProps.claimBroadcastDelivery(cardProps.broadcastRequest);
+    }
+  });
+};
+
 describe("PlaygroundMain — multi-host render path", () => {
   const defaultProps = {
     activeProjectId: "default",
@@ -738,7 +752,6 @@ describe("PlaygroundMain — multi-host render path", () => {
 
   beforeEach(() => {
     usePluginOnboardingIntentStore.getState().clear();
-    mobileFixture.isMobile = false;
     previewedHostFixture.resolve = false;
     extensionFormFixture.enabled = false;
     extensionFormFixture.ownerAvailable = true;
@@ -1398,8 +1411,7 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(cards[0].getAttribute("data-compare-kind")).toBe("host");
   });
 
-  it("shows one client at a time on a phone, with a switcher between them", () => {
-    mobileFixture.isMobile = true;
+  it("supports keyboard selection on a phone without unmounting either client", async () => {
     multiHostFixture.hostList = [
       { hostId: "h-A", name: "Host A" },
       { hostId: "h-B", name: "Host B" },
@@ -1411,26 +1423,36 @@ describe("PlaygroundMain — multi-host render path", () => {
     multiHostFixture.selectedHostIds = ["h-A", "h-B"];
     multiHostFixture.multiHostEnabled = true;
 
-    render(<PlaygroundMain {...defaultProps} />);
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(354);
+    try {
+      render(<PlaygroundMain {...defaultProps} />);
+    } finally {
+      width.mockRestore();
+    }
 
-    const switcher = screen.getByTestId("playground-compare-lane-switcher");
-    const tabs = within(switcher).getAllByRole("button", { hidden: true });
-    expect(tabs.map((tab) => tab.getAttribute("aria-pressed"))).toEqual([
-      "true",
-      "false",
-    ]);
-    // Both cards stay mounted: each owns its own stream and transcript.
-    const card = (id: string) =>
-      screen
-        .getAllByTestId("multi-host-card")
-        .find((node) => node.getAttribute("data-compare-id") === id)!;
-    expect(card("h-A")).not.toHaveClass("hidden");
-    expect(card("h-B")).toHaveClass("hidden");
+    const [hostA, hostB] = within(
+      screen.getByRole("tablist", { name: "Clients" }),
+    ).getAllByRole("tab");
+    expect(hostA).toHaveAttribute("aria-selected", "true");
+    expect(hostB).toHaveAttribute("aria-selected", "false");
+    const draft = screen.getByRole("textbox", { name: "draft-h-A" });
+    fireEvent.change(draft, { target: { value: "keep this draft" } });
+    expect(screen.getAllByTestId("multi-host-card")).toHaveLength(2);
 
-    fireEvent.click(tabs[1]);
+    hostA.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(hostB).toHaveFocus());
+    expect(hostB).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName(/Host B/);
+    expect(draft).not.toBeVisible();
 
-    expect(card("h-A")).toHaveClass("hidden");
-    expect(card("h-B")).not.toHaveClass("hidden");
+    await userEvent.keyboard("{Home}");
+    await waitFor(() => expect(hostA).toHaveFocus());
+    expect(draft).toBeVisible();
+    expect(draft).toHaveValue("keep this draft");
+    expect(mockLaneDispose).not.toHaveBeenCalled();
   });
 
   it("keeps every client side by side on a wider screen", () => {
@@ -1447,9 +1469,121 @@ describe("PlaygroundMain — multi-host render path", () => {
 
     render(<PlaygroundMain {...defaultProps} />);
 
-    expect(screen.queryByTestId("playground-compare-lane-switcher")).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Clients" })).toBeNull();
     for (const node of screen.getAllByTestId("multi-host-card")) {
       expect(node.className ?? "").not.toContain("hidden");
+    }
+  });
+
+  it("shows one tabbed lane when the Compare area is too narrow for columns", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "ChatGPT" },
+      { hostId: "h-B", name: "Grokbot" },
+      { hostId: "h-C", name: "Claude" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "ChatGPT", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Grokbot", { hostStyle: "grokbot" }),
+      "h-C": makeHost("h-C", "Claude", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B", "h-C"];
+    multiHostFixture.multiHostEnabled = true;
+    let areaWidth = 880;
+    let reportResize = () => {};
+    const BaseObserver = ResizeObserver;
+    class GridObserver extends BaseObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {
+        super(callback);
+      }
+      observe(target: Element) {
+        if (target.getAttribute("data-testid") === "playground-multi-host-grid") {
+          reportResize = () => this.callback([], this);
+        }
+      }
+    }
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(() => areaWidth);
+    vi.stubGlobal("ResizeObserver", GridObserver);
+    try {
+      const { rerender } = render(<PlaygroundMain {...defaultProps} />);
+
+      const tabs = within(screen.getByRole("tablist", { name: "Clients" }));
+      expect(tabs.getAllByRole("tab")).toHaveLength(3);
+      const grokbot = tabs.getByRole("tab", { name: /Grokbot/ });
+      expect(grokbot.querySelector("img")).toHaveAttribute(
+        "src",
+        expect.stringContaining("grokbot_logo.png"),
+      );
+      expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+      await userEvent.click(grokbot);
+      expect(grokbot).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tabpanel")).toHaveTextContent("Grokbot");
+      const draft = screen.getByRole("textbox", { name: "draft-h-B" });
+      fireEvent.change(draft, { target: { value: "same conversation" } });
+
+      areaWidth = 1350;
+      act(reportResize);
+      expect(screen.queryByRole("tablist", { name: "Clients" })).toBeNull();
+      expect(screen.getByTestId("playground-multi-host-grid")).toHaveClass(
+        "grid-cols-3",
+      );
+      for (const card of screen.getAllByTestId("multi-host-card")) {
+        expect(card).toBeVisible();
+      }
+
+      areaWidth = 1000;
+      act(reportResize);
+      expect(screen.getByRole("tab", { name: /Grokbot/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(screen.getByRole("textbox", { name: "draft-h-B" })).toBe(draft);
+      expect(draft).toHaveValue("same conversation");
+      expect(mockLaneDispose).not.toHaveBeenCalled();
+
+      areaWidth = 0;
+      act(reportResize);
+      expect(screen.getByRole("tab", { name: "Grokbot" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+
+      const grokbotCard = mockMultiModelPlaygroundCard.mock.calls
+        .map(([props]) => props)
+        .findLast((props) => props.compareId === "h-B");
+      for (const [status, label] of [
+        ["running", "Running"],
+        ["error", "Failed"],
+        ["ready", "Complete"],
+      ]) {
+        act(() =>
+          grokbotCard.onSummaryChange({
+            modelId: "h-B",
+            status,
+            durationMs: null,
+            tokens: 0,
+            toolCount: 0,
+            hasMessages: true,
+          }),
+        );
+        expect(screen.getByRole("tab", { name: "Grokbot" }))
+          .toHaveAccessibleDescription(label);
+      }
+
+      areaWidth = 354;
+      act(reportResize);
+      multiHostFixture.selectedHostIds = ["h-A", "h-C"];
+      rerender(<PlaygroundMain {...defaultProps} />);
+      expect(screen.queryByRole("tab", { name: /Grokbot/ })).toBeNull();
+      expect(screen.getByRole("tab", { name: /ChatGPT/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(mockLaneDispose.mock.calls).toEqual([["h-B"]]);
+    } finally {
+      vi.unstubAllGlobals();
+      width.mockRestore();
     }
   });
 
@@ -2140,6 +2274,117 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(broadcastsAfter.length).toBeGreaterThan(0);
     const latestBroadcast = broadcastsAfter.at(-1)!;
     expect(latestBroadcast.text).toBe("hello hosts");
+  });
+
+  it("auto-runs its prompt as one broadcast to the compare cards", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const onAutoRunSent = vi.fn();
+
+    render(
+      <PlaygroundMain
+        {...defaultProps}
+        autoRunInput="What can this server do?"
+        onAutoRunSent={onAutoRunSent}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        mockMultiModelPlaygroundCard.mock.calls.some(
+          ([props]) => props.broadcastRequest,
+        ),
+      ).toBe(true),
+    );
+    expect(onAutoRunSent).not.toHaveBeenCalled();
+    claimLatestBroadcast();
+    expect(onAutoRunSent).toHaveBeenCalledTimes(1);
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    const broadcasts = new Set(
+      mockMultiModelPlaygroundCard.mock.calls
+        .map(([props]) => props.broadcastRequest)
+        .filter(Boolean),
+    );
+    expect([...broadcasts].map((request) => request.text)).toEqual([
+      "What can this server do?",
+    ]);
+  });
+
+  it("holds the auto-run until every compare card finishes setup", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const onAutoRunSent = vi.fn();
+    const props = {
+      ...defaultProps,
+      autoRunInput: "What can this server do?",
+      onAutoRunSent,
+    };
+    cardReadiness.ready = false;
+    try {
+      const view = render(<PlaygroundMain {...props} />);
+      await act(async () => {});
+      expect(onAutoRunSent).not.toHaveBeenCalled();
+
+      cardReadiness.ready = true;
+      view.rerender(<PlaygroundMain {...props} />);
+      await waitFor(() =>
+        expect(
+          mockMultiModelPlaygroundCard.mock.calls.some(
+            ([cardProps]) => cardProps.broadcastRequest,
+          ),
+        ).toBe(true),
+      );
+      claimLatestBroadcast();
+      expect(onAutoRunSent).toHaveBeenCalledTimes(1);
+    } finally {
+      cardReadiness.ready = true;
+    }
+  });
+
+  it("holds the auto-run while sending is blocked, e.g. model settings loading", async () => {
+    multiHostFixture.hostList = [
+      { hostId: "h-A", name: "Host A" },
+      { hostId: "h-B", name: "Host B" },
+    ];
+    multiHostFixture.hosts = {
+      "h-A": makeHost("h-A", "Host A", { hostStyle: "chatgpt" }),
+      "h-B": makeHost("h-B", "Host B", { hostStyle: "claude" }),
+    };
+    multiHostFixture.selectedHostIds = ["h-A", "h-B"];
+    multiHostFixture.multiHostEnabled = true;
+    const props = { ...defaultProps, autoRunInput: "What can this server do?" };
+    mockUseChatSession.submitBlocked = true;
+    try {
+      const view = render(<PlaygroundMain {...props} />);
+      await act(async () => {});
+      const queued = () =>
+        mockMultiModelPlaygroundCard.mock.calls.some(
+          ([cardProps]) => cardProps.broadcastRequest,
+        );
+      expect(queued()).toBe(false);
+
+      mockUseChatSession.submitBlocked = false;
+      view.rerender(<PlaygroundMain {...props} />);
+      await waitFor(() => expect(queued()).toBe(true));
+    } finally {
+      mockUseChatSession.submitBlocked = false;
+    }
   });
 
   it("gives each pane its own servers and its picked model", () => {

@@ -28,7 +28,7 @@ import {
   EXECUTION_BUDGET_DEFAULTS,
   DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT,
 } from "@mcpjam/sdk/contract";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useHostList } from "@/hooks/useClients";
 import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import {
@@ -40,6 +40,8 @@ import { useScheduledEvalsEnabled } from "@/hooks/useScheduledEvalsEnabled";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
 import { useSandboxImages } from "@/hooks/useSandboxImages";
 import { useEphemeralCloudAvailable } from "@/hooks/useProjectComputer";
+import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
+import { HOSTED_MODE } from "@/lib/config";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
@@ -61,9 +63,14 @@ import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities
 import { SuiteEnvironmentComposerBar } from "./suite-environment-composer-bar";
 import { toast } from "sonner";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { useCodeGradingGates } from "./code-grading/code-grading-flags";
+import { SetupCleanupRow } from "./code-grading/setup-cleanup-row";
+import { GradingRow } from "./code-grading/grading-row";
+import { suiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import {
   buildHostNamesById,
   compareRunsBySequence,
+  evalSandboxPhaseRefusal,
   evalSuitePinsSandboxImage,
   generationEnvironmentChoices,
   generationEnvironmentId,
@@ -176,7 +183,10 @@ import {
   type ExecutionBudgetBounds,
   type SuiteSettingsKey,
 } from "./suite-settings-draft";
-import { SuiteSettingsRow } from "./suite-settings-row";
+import {
+  SuiteSettingsRow,
+  SuiteSettingsUnsavedBadge,
+} from "./suite-settings-row";
 import {
   VISIBLE_SUITE_SETTINGS_GROUPS,
   NESTED_SETTING_KEYS,
@@ -188,6 +198,7 @@ import {
 } from "./suite-settings-subsections";
 import { useSuiteSettingsCommit } from "./use-suite-settings-draft";
 import { SuiteSettingsCommitBar } from "./suite-settings-commit-bar";
+import { SuiteSettingsDeleteButton } from "./suite-settings-delete-button";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import {
   useSuiteSettingsTabs,
@@ -267,6 +278,7 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
       "defaultPredicates",
       "judgeConfig",
       "judgeRubric",
+      "codeEvaluators",
     ],
     computerEnvironment: ["computerEnvironmentId"],
     // One clock per row, so each badge names exactly the clock it belongs to.
@@ -275,6 +287,8 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
     iterationTimeoutMs: ["iterationTimeoutMs"],
     runTimeoutMs: ["runTimeoutMs"],
     turnRetries: ["turnRetries"],
+    scripts: ["scripts"],
+    grading: ["grading"],
   };
 
 /**
@@ -374,11 +388,7 @@ function LedgerRowChips({
   if (!dirty && !conflict) return null;
   return (
     <>
-      {dirty ? (
-        <span className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
-          Unsaved
-        </span>
-      ) : null}
+      {dirty ? <SuiteSettingsUnsavedBadge /> : null}
       {conflict ? (
         <span className="rounded-md border border-warning/40 px-1.5 py-px text-[11px] text-warning-foreground">
           Changed elsewhere
@@ -529,6 +539,7 @@ export function SuiteIterationsView({
   suiteDetailOverview = false,
   evaluateDecisionSummary = false,
   evaluateCaseEditor = false,
+  evaluateSettingsDelete = false,
   onGeneratingChange,
   onResultCrumbsChange,
   alwaysShowEditIterationRows = false,
@@ -568,13 +579,9 @@ export function SuiteIterationsView({
   aggregate: SuiteAggregate | null;
   onRerun: (
     suite: EvalSuite,
-    opts?: {
+    opts?: CaseRunLaunchOptions & {
       matchOptionsOverride?: EvalMatchOptions;
-      iterationOverride?: number;
       caseIds?: string[];
-      skipJudge?: boolean;
-      ephemeralEnvironment?: boolean;
-      throwOnFailure?: boolean;
     },
   ) => void | Promise<unknown>;
   onReplayRun?: (suite: EvalSuite, run: EvalSuiteRunListItem) => void;
@@ -583,7 +590,10 @@ export function SuiteIterationsView({
    * page cancel a whole client-model fan-out in one click.
    */
   onCancelRun: (runId: string | readonly string[]) => void;
-  onDelete: (suite: EvalSuite) => void;
+  onDelete: (
+    suite: EvalSuite,
+    options?: { hasUnsavedEdits?: boolean },
+  ) => void;
   onDeleteRun: (runId: string) => void;
   onDirectDeleteRun: (runId: string) => Promise<void>;
   connectedServerNames: Set<string>;
@@ -628,9 +638,9 @@ export function SuiteIterationsView({
   /** When true, hide the iteration list in run detail (shown in a parent sidebar instead). */
   omitRunIterationList?: boolean;
   /**
-   * Whether this caller's ROLE may delete the suite. Ownership is a separate
-   * question and is answered inside — `suite.delete` is a CI-locked action, so
-   * the affordance is withheld on a CI-owned suite whatever the role says.
+   * Whether this caller's ROLE may delete the suite. `suite.delete` is not a
+   * CI-locked action, so this is the whole answer for most surfaces; see the
+   * note above `canDeleteSuite` inside for why.
    */
   canDeleteSuite: boolean;
   /** Whether the run selection + batch delete surface is shown at all. */
@@ -707,6 +717,12 @@ export function SuiteIterationsView({
    * today. Only `EvaluateTab` passes it.
    */
   evaluateCaseEditor?: boolean;
+  /**
+   * Evaluate (New) only: a trash button in the Suite settings header that
+   * opens the shared delete dialog. OFF by default so `/evals` keeps its
+   * header as it is. Only `EvaluateTab` passes it.
+   */
+  evaluateSettingsDelete?: boolean;
   /** Passed through to {@link SuiteDetailOverview}; see its prop doc. */
   onGeneratingChange?: (
     state: { exit: () => void; label?: string } | null,
@@ -782,6 +798,9 @@ export function SuiteIterationsView({
   // page more honest; they must never make it less usable than the page that
   // had none.
   const capabilitiesReady = capabilitiesState === "ready" && capabilities;
+  const codeGradingGates = useCodeGradingGates(
+    capabilitiesReady ? capabilities : null,
+  );
 
   // IS THIS SUITE CI'S? — asked of two sources, and answered once.
   //
@@ -892,9 +911,11 @@ export function SuiteIterationsView({
             ? "test-detail"
             : "overview";
   // Evaluate's saved case: steps editor with the flag on; waits while it loads.
+  // Direct guests keep today's editor, which has their inline runner.
   const stepsEditorFlag = useTestCaseStepsEditorEnabled();
   const stepsEditorRoute =
     evaluateCaseEditor &&
+    !isDirectGuest &&
     viewMode === "test-edit" &&
     opensInStepsEditor(route) &&
     stepsEditorFlag !== false;
@@ -1019,6 +1040,9 @@ export function SuiteIterationsView({
     [draft],
   );
   const hasUnsavedSettings = draftChanges.length > 0;
+  // A save that lands while this suite is being deleted writes to a suite that
+  // is about to be gone, so saving waits for the delete to settle.
+  const deletingThisSuite = deletingSuiteId === suite._id;
   const dirtySettingKeys = useMemo(() => new Set(dirtyKeys(draft)), [draft]);
   const rowIsDirty = useCallback(
     (key: EvalSuiteSettingKey) =>
@@ -1075,7 +1099,9 @@ export function SuiteIterationsView({
     onDiscard: () => dispatchDraft({ type: "discard" }),
   });
   useUnsavedChangesGuard(
-    hasUnsavedSettings,
+    // Evaluate's settings delete: the navigation to the list after it must
+    // not ask about edits to a suite that is gone. Other mounts keep the guard.
+    hasUnsavedSettings && !(evaluateSettingsDelete && deletingThisSuite),
     () => dispatchDraft({ type: "discard" }),
     undefined,
     isCommitting,
@@ -1103,7 +1129,8 @@ export function SuiteIterationsView({
   }, [liveSettingsKey]);
 
   const handleCommitSettings = useCallback(async () => {
-    if (!draftCanCommit || isCommitting || editingDisabled) return;
+    if (!draftCanCommit || isCommitting || editingDisabled || deletingThisSuite)
+      return;
     const runsEnvironments = Boolean(suite.environmentIds?.length);
     const imageBlock = environmentImageSaveBlock({
       runsEnvironments,
@@ -1168,6 +1195,7 @@ export function SuiteIterationsView({
     dirtySettingKeys,
     draftChanges,
     environmentCapabilities,
+    deletingThisSuite,
   ]);
 
   // Save the same validated draft from the button or keyboard shortcut.
@@ -1357,11 +1385,14 @@ export function SuiteIterationsView({
     projectId: projectId ?? null,
     includePrivateBacking: true,
   });
+  const sandboxPhaseRefusal = evalSandboxPhaseRefusal("suite", suite, {
+    ephemeralCloudAvailable,
+  });
   const evalRunsDisabledReason =
     evalRunsDisabledReasonProp ??
     (suitePinsSandboxImage && ephemeralCloudAvailable === false
       ? EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE
-      : null);
+      : (sandboxPhaseRefusal?.message ?? null));
   // Out of credits, a run whose every model is a locked MCPJam one could only
   // be refused, so its buttons say so before the click. Each control asks
   // about the cases it launches: the suite for Run all, one case for its Run.
@@ -1718,6 +1749,10 @@ export function SuiteIterationsView({
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
+  // A failed script's card leads back to its settings.
+  const editScripts = editingDisabled
+    ? undefined
+    : () => navigation.toSuiteEdit(suite._id);
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -1755,14 +1790,8 @@ export function SuiteIterationsView({
       isVerdictPolicyV2,
       showComputerEnvironment: computerEnvironmentRowVisible,
       showSchedule: scheduledEvalsEnabled,
-      showDelete: canDeleteSuite,
     }),
-    [
-      isVerdictPolicyV2,
-      computerEnvironmentRowVisible,
-      scheduledEvalsEnabled,
-      canDeleteSuite,
-    ],
+    [isVerdictPolicyV2, computerEnvironmentRowVisible, scheduledEvalsEnabled],
   );
   // Scope changes are API-only until an explicit operation ships in a follow-up.
   const openSetting = useCallback(
@@ -2150,22 +2179,19 @@ export function SuiteIterationsView({
         <div className="shrink-0">
           <SuiteHeader
             settingsTabStrip={settingsTabs.strip}
+            onBackToSuite={
+              settingsTabs.enabled
+                ? undefined
+                : () => navigation.toSuiteOverview(suite._id)
+            }
             settingsActions={
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                <Button
-                  hidden={settingsTabs.enabled}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigation.toSuiteOverview(suite._id)}
-                >
-                  Back to suite
-                </Button>
                 {editingDisabled ? null : draftChanges.length > 0 ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
                     changeCount={draftChanges.length}
                     conflictCount={draft.conflicts.length}
-                    canCommit={draftCanCommit}
+                    canCommit={draftCanCommit && !deletingThisSuite}
                     isCommitting={isCommitting}
                     onDiscard={() => dispatchDraft({ type: "discard" })}
                     onSave={() => void handleCommitSettings()}
@@ -2197,6 +2223,23 @@ export function SuiteIterationsView({
                     Save settings
                   </Button>
                 )}
+                {/* Not gated on `configLocked`: deleting a CI-owned suite edits
+                    nothing, and the dialog says the next sync brings it back. */}
+                {evaluateSettingsDelete &&
+                canDeleteSuite &&
+                !readOnlyConfig &&
+                !(
+                  capabilitiesReady &&
+                  capabilities.permissions?.["suite.delete"] === false
+                ) ? (
+                  <SuiteSettingsDeleteButton
+                    // Any delete in flight: `handleDelete` ignores a second one.
+                    disabled={deletingSuiteId !== null || isCommitting}
+                    onDelete={() =>
+                      onDelete(suite, { hasUnsavedEdits: hasUnsavedSettings })
+                    }
+                  />
+                ) : null}
               </div>
             }
             suite={suite}
@@ -2282,7 +2325,7 @@ export function SuiteIterationsView({
                       evalRunsDisabledReason ??
                       (rerunningSuiteId ? "A run is already starting." : null),
                   }}
-                  onRunCase={isDirectGuest ? undefined : onRunCase}
+                  onRunCase={onRunCase}
                   runOutOfCreditsReason={caseRunOutOfCreditsReason}
                   onDeleteTestCasesBatch={onDeleteTestCasesBatch}
                   navigation={navigation}
@@ -2482,6 +2525,7 @@ export function SuiteIterationsView({
                           ? onEditTestCase(testCaseId)
                           : navigation.toTestEdit(suite._id, testCaseId)
                 }
+                onEditScripts={editScripts}
                 onCrumbsChange={onResultCrumbsChange}
               />
             ) : selectedRunId && selectedRunState.isLoading ? (
@@ -2605,6 +2649,7 @@ export function SuiteIterationsView({
                               }),
                           }
                         : {})}
+                      onEditScripts={editScripts}
                       fallbackBody={runDetailView}
                     />
                   ) : (
@@ -3228,24 +3273,48 @@ export function SuiteIterationsView({
                       <CloudUnreachableNotice
                         data-testid="suite-eval-cloud-unreachable"
                         message={EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE}
-                        detail="Runs started here would fail their computer setup — Run all is disabled until cloud sandboxes are reachable."
+                        detail={HOSTED_MODE
+                          ? "Run all stays off until cloud sandboxes are reachable."
+                          : "Open the suite on MCPJam to run it. Run all is off here because local runs would fail their setup."}
+                        {...(HOSTED_MODE ? {} : {
+                          action: { label: "Open on MCPJam", href: suiteOnMcpjamUrl(suite._id) },
+                        })}
                       />
                     </div>
                   ) : null}
                 </SuiteSettingsRow>
               ) : null}
             </fieldset>
-            {/* Each person's own choice, not suite configuration, so the CI
-                lock stops here: a CI-owned suite keeps its Run controls, and a
-                run started from it uses the starter's accounts. */}
             <div hidden={settingsTabs.hiddenUnless("settings")}>
-              <SuiteAccountsRow suite={suite} projectId={projectId} />
+              <SuiteAccountsRow
+                suite={suite}
+                projectId={projectId}
+                sharedDefaults={{
+                  value: draft.current.accounts,
+                  onChange: (accounts) => dispatchDraft({ type: "edit", key: "accounts", value: accounts }),
+                  disabled: editingDisabled,
+                }}
+              />
             </div>
             <fieldset
               hidden={settingsTabs.hiddenUnless("settings")}
               disabled={editingDisabled}
               className="m-0 min-w-0 space-y-8 border-0 p-0"
             >
+              <SetupCleanupRow
+                key={suite._id}
+                suite={suite}
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.scripts}
+                runRefusal={sandboxPhaseRefusal?.message}
+                accessory={
+                  <LedgerRowChips
+                    dirty={false}
+                    conflict={rowIsConflict("scripts")}
+                  />
+                }
+              />
               <BudgetSettingRow
                 settingKey="turnTimeoutMs"
                 label="Per-turn timeout"
@@ -3436,6 +3505,12 @@ export function SuiteIterationsView({
                     />
                   }
                   judgeRubric={draft.current.judgeRubric}
+                  codeEvaluators={suiteCodeEvaluators({
+                    suite,
+                    draft,
+                    dispatch: dispatchDraft,
+                    gate: codeGradingGates.grading,
+                  })}
                   groundednessEvidence={{
                     result: groundedness.result ?? null,
                     pending: groundedness.pending,
@@ -3451,6 +3526,17 @@ export function SuiteIterationsView({
                   }
                 />
               </div>
+              <GradingRow
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.grading}
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("grading")}
+                    conflict={rowIsConflict("grading")}
+                  />
+                }
+              />
             </fieldset>
           </div>
         </div>

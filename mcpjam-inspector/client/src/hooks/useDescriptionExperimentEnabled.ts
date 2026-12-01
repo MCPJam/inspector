@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const DESCRIPTION_EXPERIMENT_FEATURE_FLAG =
   "description-experiments-enabled";

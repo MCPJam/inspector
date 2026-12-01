@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tsImport } from "tsx/esm/api";
 import {
   artifactSlug,
   classifyIssues,
@@ -87,7 +88,10 @@ test("an unknown surface names the near misses", () => {
 });
 
 test("every surface in the feature map resolves to its own canonical path", async () => {
-  const { listAppSurfaces } = await import("../../shared/app-surfaces.ts");
+  const { listAppSurfaces } = await tsImport("../../shared/app-surfaces.ts", {
+    parentURL: import.meta.url,
+    tsconfig: false,
+  });
   const surfaces = listAppSurfaces();
   for (const surface of surfaces) {
     const { url, surfaceId } = resolveTarget(surface.id, surfaces, BASE);
