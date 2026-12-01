@@ -1,10 +1,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Tool } from "@modelcontextprotocol/client";
+import { copyToClipboard } from "@/lib/clipboard";
 import type { ListToolsResultWithMetadata } from "@/lib/apis/mcp-tools-api";
 import { SchemaSummary } from "../ServerToolsTableInspectorDetails";
 import { ServerToolsTableInspectorContent } from "../ServerToolsTableInspectorContent";
+
+vi.mock("@/lib/clipboard", () => ({
+  copyToClipboard: vi.fn(async () => true),
+}));
+
+const copyMock = vi.mocked(copyToClipboard);
 
 function makeTool(name: string, fields: Partial<Tool> = {}): Tool {
   return {
@@ -83,9 +90,22 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"allOf"');
   });
 
-  it("renders the original description as safe text with whitespace intact", async () => {
+  it("renders descriptions as safe Markdown and copies the exact raw text", async () => {
     const user = userEvent.setup();
-    const description = "First line\n  <img src=x onerror=alert(1)>\tlast line";
+    const description = [
+      "## Search",
+      "",
+      "Use `filter` to match names.",
+      "",
+      "- First item",
+      "",
+      "```ts",
+      "const value = 1;",
+      "```",
+      "",
+      "<img src=x onerror=alert(1)>",
+      "  final\tline",
+    ].join("\n");
     const { container } = render(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([makeTool("describe", { description })])}
@@ -93,10 +113,22 @@ describe("ServerToolsTableInspectorContent", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Description" }));
+    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByText("First item")).toBeInTheDocument();
+    expect(screen.getByText("filter").tagName).toBe("CODE");
+    expect(container.querySelector("pre code")?.textContent).toContain(
+      "const value = 1;",
+    );
+    expect(container.querySelector("img")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Raw description"));
     expect(screen.getByTestId("tool-description").textContent).toBe(
       description,
     );
-    expect(container.querySelector("img")).not.toBeInTheDocument();
+
+    copyMock.mockClear();
+    await user.click(screen.getByRole("button", { name: "Copy description" }));
+    expect(copyMock).toHaveBeenCalledWith(description);
   });
 
   it("formats every annotation and metadata value, including nested fields and write", async () => {

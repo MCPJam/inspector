@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { Markdown } from "@mcpjam/chat-ui";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -16,6 +17,7 @@ import {
   metadataForTool,
   SchemaSummary,
 } from "./ServerToolsTableInspectorDetails";
+import { CopyValueButton } from "./shared/CopyValueButton";
 
 const EMPTY_TOOLS: ListToolsResultWithMetadata["tools"] = [];
 
@@ -263,12 +265,29 @@ export function ServerToolsTableInspectorContent({
                 className="min-h-0 flex-1 overflow-y-auto pr-1"
               >
                 {typeof selectedTool.description === "string" ? (
-                  <pre
-                    data-testid="tool-description"
-                    className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed"
-                  >
-                    {selectedTool.description}
-                  </pre>
+                  <div className="space-y-3">
+                    <div className="flex justify-end">
+                      <CopyValueButton
+                        value={selectedTool.description}
+                        subject="description"
+                      />
+                    </div>
+                    <Markdown
+                      content={selectedTool.description}
+                      className="text-sm"
+                    />
+                    <details className="border-t border-border/60 pt-3">
+                      <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                        Raw description
+                      </summary>
+                      <pre
+                        data-testid="tool-description"
+                        className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
+                      >
+                        {selectedTool.description}
+                      </pre>
+                    </details>
+                  </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     No description is provided.

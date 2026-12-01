@@ -1,4 +1,5 @@
 import type { Tool } from "@modelcontextprotocol/client";
+import { ScrollableJsonView } from "@/components/ui/json-editor";
 import {
   Table,
   TableBody,
@@ -138,13 +139,36 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
           Raw input schema
         </summary>
-        <pre
-          data-testid="raw-input-schema"
-          className="mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-[11px]"
-        >
-          {formatJsonValue(schema)}
-        </pre>
+        <div data-testid="raw-input-schema" className="mt-2 max-w-full">
+          <ScrollableJsonView
+            value={schema}
+            collapsible
+            defaultExpandDepth={3}
+            showLineNumbers={false}
+            containerClassName="max-h-96 rounded-md bg-muted/40"
+          />
+        </div>
       </details>
+    </div>
+  );
+}
+
+function StructuredJsonValue({
+  value,
+  testId,
+}: {
+  value: unknown;
+  testId: string;
+}) {
+  return (
+    <div data-testid={testId} className="min-w-0">
+      <ScrollableJsonView
+        value={value}
+        collapsible
+        defaultExpandDepth={2}
+        showLineNumbers={false}
+        containerClassName="rounded-md bg-muted/40"
+      />
     </div>
   );
 }
@@ -162,12 +186,7 @@ export function JsonEntries({
     return value === undefined ? (
       <p className="text-sm text-muted-foreground">{emptyMessage}</p>
     ) : (
-      <pre
-        data-testid={`${testIdPrefix}-value`}
-        className="max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
-      >
-        {formatJsonValue(value)}
-      </pre>
+      <StructuredJsonValue value={value} testId={`${testIdPrefix}-value`} />
     );
   }
 
@@ -187,12 +206,10 @@ export function JsonEntries({
             {key}
           </dt>
           <dd className="min-w-0">
-            <pre
-              data-testid={`${testIdPrefix}-value-${key}`}
-              className="max-w-full whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 font-mono text-xs"
-            >
-              {formatJsonValue(entryValue)}
-            </pre>
+            <StructuredJsonValue
+              value={entryValue}
+              testId={`${testIdPrefix}-value-${key}`}
+            />
           </dd>
         </div>
       ))}
