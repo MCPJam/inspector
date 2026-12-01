@@ -28,6 +28,10 @@ interface CacheFixtureOptions {
   template?: string;
   /** Answer every `resources/templates/list` page with the same cursor. */
   templatesCursorLoop?: boolean;
+  /** Serve these `resources/templates/list` pages in request order. */
+  templatePages?: Array<{ templates: string[]; nextCursor?: string }>;
+  /** Answer `resources/templates/list` with this JSON-RPC error code. */
+  templatesErrorCode?: number;
   /** Answer a read of an unknown resource with one text content. */
   contentsForMissing?: boolean;
   missingResourceStatus?: number;
@@ -58,6 +62,7 @@ const LISTED_RESOURCE = "test://greeting";
  * framework will emit on request.
  */
 async function serveCacheFixture(options: CacheFixtureOptions) {
+  let templatePagesServed = 0;
   const hintFor = (method: string) => {
     const override = options.hints?.[method];
     const out: Record<string, unknown> = {};
@@ -157,6 +162,25 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
           }
           if (options.templatesCursorLoop) {
             return ok({ resourceTemplates: [], nextCursor: "again" });
+          }
+          if (options.templatesErrorCode !== undefined) {
+            return send({
+              jsonrpc: "2.0",
+              id,
+              error: { code: options.templatesErrorCode, message: "templates" },
+            });
+          }
+          if (options.templatePages) {
+            const page = options.templatePages[templatePagesServed++];
+            return ok({
+              resourceTemplates: (page?.templates ?? []).map((uriTemplate) => ({
+                uriTemplate,
+                name: uriTemplate,
+              })),
+              ...(page?.nextCursor !== undefined
+                ? { nextCursor: page.nextCursor }
+                : {}),
+            });
           }
           return ok({
             resourceTemplates: options.template
@@ -581,6 +605,65 @@ describe("a made-up resource URI a listed template can match", () => {
     );
     expect(byId(result.checks, CHECKS[0]!).error?.message).toContain(
       "could not be read to the end",
+    );
+  });
+
+  it("reads past a repeated cursor to the last page", async () => {
+    // Cursors are opaque and may repeat: the listing ends on the third page
+    // with no template that can match, so the empty result is graded.
+    const result = await run(
+      {
+        templatePages: [
+          { templates: [], nextCursor: "same" },
+          { templates: [], nextCursor: "same" },
+          { templates: ["test://items/{id}"] },
+        ],
+        emptyContentsForMissing: true,
+      },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it("finds a catch-all on a later page, also beside a client listing", async () => {
+    // `tools-list` makes the run connect a client, whose own template
+    // listing reads only the first page.
+    const result = await run(
+      {
+        templatePages: [
+          { templates: ["test://items/{id}"], nextCursor: "p2" },
+          { templates: ["{+uri}"] },
+          { templates: ["test://items/{id}"], nextCursor: "p2" },
+          { templates: ["{+uri}"] },
+        ],
+        emptyContentsForMissing: true,
+      },
+      [...CHECKS, "tools-list"],
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+  });
+
+  it("could not run when the first template page is an internal error", async () => {
+    const result = await run(
+      { templatesErrorCode: -32603, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+  });
+
+  it("grades the read when the server has no templates (-32601)", async () => {
+    const result = await run(
+      { templatesErrorCode: -32601, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
     );
   });
 
