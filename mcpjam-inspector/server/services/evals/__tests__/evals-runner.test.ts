@@ -798,46 +798,49 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     mcpClientManager.getAllToolAnnotations.mockReturnValue({
       [toolName]: annotations,
     });
-    streamTextMock.mockImplementationOnce((options: any) => ({
-      consumeStream: async () => {
-        await options.tools[toolName].execute(
-          {},
-          { toolCallId: "policy-call" },
-        );
-      },
-      response: Promise.resolve({
-        modelId: "gpt-4-turbo",
-        messages: [
-          {
-            role: "assistant",
-            content: expectedToolCall
-              ? [
+    let resolveToolResult: ((output: unknown) => void) | undefined;
+    const responseMessages = expectedToolCall
+      ? new Promise<any[]>((resolve) => {
+          resolveToolResult = (output) =>
+            resolve([
+              {
+                role: "assistant",
+                content: [
                   {
                     type: "tool-call",
                     toolName,
                     toolCallId: "policy-call",
                     input: {},
                   },
-                ]
-              : "Done",
-          },
-        ],
-      }),
-      responseMessages: Promise.resolve([
-        {
-          role: "assistant",
-          content: expectedToolCall
-            ? [
-                {
-                  type: "tool-call",
-                  toolName,
-                  toolCallId: "policy-call",
-                  input: {},
-                },
-              ]
-            : "Done",
-        },
-      ]),
+                ],
+              },
+              {
+                role: "tool",
+                content: [
+                  {
+                    type: "tool-result",
+                    toolCallId: "policy-call",
+                    toolName,
+                    output,
+                  },
+                ],
+              },
+            ]);
+        })
+      : Promise.resolve([{ role: "assistant", content: "Done" }]);
+    streamTextMock.mockImplementationOnce((options: any) => ({
+      consumeStream: async () => {
+        const output = await options.tools[toolName].execute(
+          {},
+          { toolCallId: "policy-call" },
+        );
+        resolveToolResult?.(output);
+      },
+      response: responseMessages.then((messages) => ({
+        modelId: "gpt-4-turbo",
+        messages,
+      })),
+      responseMessages,
       steps: Promise.resolve([]),
       totalUsage: Promise.resolve({
         inputTokens: 1,
@@ -950,6 +953,17 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
             toolName: "delete_task",
             toolCallId: "account-call",
             input: { id: "task-1", link_id: PERSONAL.connectionId },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "account-call",
+            toolName: "delete_task",
+            output: { content: [] },
           },
         ],
       },
