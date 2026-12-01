@@ -1616,8 +1616,8 @@ export async function runSyntheticHostSession(
       });
       const followUpConsumption = await consumeWidgetFollowUps({
         drainFollowUps: (signal) => browser!.drainFollowUps(signal),
-        signal: turnDeadline!.signal,
-        isAborted: () => turnDeadline!.signal.aborted,
+        getSignal: () => turnDeadline?.signal,
+        isAborted: () => turnDeadline?.signal.aborted ?? true,
         onFollowUp: async (text) => {
           if (failedTurn) return { failed: true, aborted: false };
 

@@ -2304,6 +2304,78 @@ describe("runSyntheticHostSession — execution budgets", () => {
     }
   });
 
+  it("uses the retried recursive deadline to cancel a held follow-up drain", async () => {
+    vi.useFakeTimers();
+    let releaseHeldDrain: (() => void) | undefined;
+    let run: ReturnType<typeof runSyntheticHostSession> | undefined;
+    try {
+      let resolveRetryStarted!: () => void;
+      let resolveRetryCompleted!: () => void;
+      let resolveHeldDrainStarted!: () => void;
+      const retryStarted = new Promise<void>((resolve) => { resolveRetryStarted = resolve; });
+      const retryCompleted = new Promise<void>((resolve) => { resolveRetryCompleted = resolve; });
+      const heldDrainStarted = new Promise<void>((resolve) => { resolveHeldDrainStarted = resolve; });
+      let initialSignal: AbortSignal | undefined;
+      let retriedSignal: AbortSignal | undefined;
+      let heldDrainSignal: AbortSignal | undefined;
+      const fake = buildFakeBrowserContext({ computerUse: true });
+      fake.drainFollowUps
+        .mockResolvedValueOnce(["recursive request"])
+        .mockImplementationOnce((signal?: AbortSignal) => {
+          heldDrainSignal = signal;
+          resolveHeldDrainStarted();
+          return new Promise<string[]>((resolve) => {
+            const deliverLateReceipt = () => resolve(["late receipt"]);
+            releaseHeldDrain = deliverLateReceipt;
+            if (signal?.aborted) deliverLateReceipt();
+            else signal?.addEventListener("abort", deliverLateReceipt, { once: true });
+          });
+        });
+      createBrowserSessionContextMock.mockReturnValue(fake);
+      const adapter = baseAdapter();
+      adapter.budgets = budgetsWith({ turnTimeoutMs: 5000 });
+      runAssistantTurnMock
+        .mockImplementationOnce(async (options) => {
+          initialSignal = options.abortSignal;
+          await vi.advanceTimersByTimeAsync(4500);
+          return {
+            messages: [...options.messages, { role: "assistant", content: "first" }],
+            assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+          };
+        })
+        .mockImplementationOnce(async () => {
+          resolveRetryStarted();
+          throw { refusal: { code: "user_rate_limit", refusalReason: "holds_committed", retryAfterMs: 5000 } };
+        })
+        .mockImplementationOnce(async (options) => {
+          retriedSignal = options.abortSignal;
+          resolveRetryCompleted();
+          return {
+            messages: [...options.messages, { role: "assistant", content: "retried" }],
+            assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+          };
+        });
+
+      const resultPromise = runSyntheticHostSession(adapter);
+      run = resultPromise;
+      await retryStarted;
+      await vi.advanceTimersByTimeAsync(20_000);
+      await retryCompleted;
+      await heldDrainStarted;
+      expect(heldDrainSignal).toBe(retriedSignal);
+      expect(heldDrainSignal).not.toBe(initialSignal);
+      expect(heldDrainSignal?.aborted).toBe(true);
+      expect(await resultPromise).toMatchObject({ outcome: "failed", errorReason: "turn_timeout" });
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(3);
+      expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(persistChatSessionToConvexMock.mock.calls)).not.toContain("late receipt");
+    } finally {
+      releaseHeldDrain?.();
+      await run?.catch(() => undefined);
+      vi.useRealTimers();
+    }
+  });
+
   const partialOnAbort = (withTrace: boolean) => async (opts: {
     messages: ModelMessage[];
     abortSignal: AbortSignal;

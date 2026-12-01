@@ -8,6 +8,7 @@ export type WidgetFollowUpConsumption<T> =
 export async function consumeWidgetFollowUps<T>(options: {
   drainFollowUps: (signal?: AbortSignal) => Promise<string[]>;
   signal?: AbortSignal;
+  getSignal?: () => AbortSignal | undefined;
   isAborted?: () => boolean;
   onFollowUp: (text: string) => Promise<T>;
   shouldStop: (outcome: T) => boolean;
@@ -16,18 +17,24 @@ export async function consumeWidgetFollowUps<T>(options: {
 }): Promise<WidgetFollowUpConsumption<T>> {
   let remaining = MAX_WIDGET_FOLLOWUP_TURNS;
   let delivered = 0;
+  const activeSignal = () => options.getSignal?.() ?? options.signal;
 
   while (remaining > 0) {
-    if (options.isAborted?.()) return { status: "cancelled", delivered };
-    const followUps = await options.drainFollowUps(options.signal);
-    if (options.isAborted?.() || options.signal?.aborted) {
+    const signal = activeSignal();
+    if (options.isAborted?.() || signal?.aborted) {
+      return { status: "cancelled", delivered };
+    }
+    const followUps = await options.drainFollowUps(signal);
+    if (options.isAborted?.() || activeSignal()?.aborted) {
       return { status: "cancelled", delivered };
     }
     options.onDrained?.(followUps.length);
     if (followUps.length === 0) return { status: "complete", delivered };
 
     for (const text of followUps) {
-      if (options.isAborted?.()) return { status: "cancelled", delivered };
+      if (options.isAborted?.() || activeSignal()?.aborted) {
+        return { status: "cancelled", delivered };
+      }
       if (remaining === 0) {
         options.onBudgetExhausted?.();
         return { status: "complete", delivered };
