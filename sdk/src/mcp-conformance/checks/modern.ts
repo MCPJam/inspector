@@ -2798,10 +2798,18 @@ async function runXMcpHeaderDeclarationsCheck(
   for (const entry of walk.tools) {
     if (entry.inputSchema === undefined) continue;
     const scan = scanXMcpHeaderDeclarations(entry.inputSchema);
-    if (!scan.valid) {
+    // The shared scanner still admits `number` so the client mirrors what the
+    // bundled upstream client lists. The spec does not: "Parameters with type
+    // `number` are not permitted", and upstream rejects it from 2.4.0.
+    const numberTyped = scan.valid
+      ? scan.declarations.find((declaration) => declaration.type === "number")
+      : undefined;
+    if (!scan.valid || numberTyped !== undefined) {
       violations.push({
         tool: typeof entry.name === "string" ? entry.name : "<unnamed>",
-        reason: scan.reason,
+        reason: !scan.valid
+          ? scan.reason
+          : `${numberTyped!.path.join(".")}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got number`,
       });
     } else if (scan.declarations.length > 0) {
       declaringTools += 1;

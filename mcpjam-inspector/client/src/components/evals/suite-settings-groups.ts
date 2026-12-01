@@ -1,4 +1,7 @@
-import type { EvalSuiteSettingKey } from "@/shared/eval-suite-settings-manifest";
+import {
+  EVAL_SETUP_CLEANUP_SCRIPTS_LABEL,
+  type EvalSuiteSettingKey,
+} from "@/shared/eval-suite-settings-manifest";
 
 /** Edited in the suite settings header, outside the page sections. */
 export const SUITE_SETTINGS_HEADER_KEYS = [
@@ -20,7 +23,7 @@ export const SUITE_SETTINGS_GROUPS = [
     rows: ["policy", "iterations", "qualityGate", "passOrFail", "grading"],
   },
   { id: "runs", label: "Clients and models", rows: ["environments", "accounts"] },
-  { id: "setup", label: "Setup and cleanup", rows: ["scripts"] },
+  { id: "setup", label: EVAL_SETUP_CLEANUP_SCRIPTS_LABEL, rows: ["scripts"] },
   {
     id: "limits",
     label: "Time & retry limits",
