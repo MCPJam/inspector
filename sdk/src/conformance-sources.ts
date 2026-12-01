@@ -217,7 +217,11 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-update-ack-shape": {
     modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
   },
-  "tasks-ttl-integer-shape": { modern: `${TASKS_EXTENSION_SPEC}#tasks` },
+  "tasks-ttl-integer-shape": {
+    // The integer types are stated by the schema's `Task`.
+    legacy: `${LEGACY_SPEC}/schema#task`,
+    modern: `${TASKS_EXTENSION_SPEC}#tasks`,
+  },
   "tasks-undeclared-capability-names-requirements": {
     modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
   },
