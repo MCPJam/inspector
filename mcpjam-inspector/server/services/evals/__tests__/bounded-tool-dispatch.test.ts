@@ -193,6 +193,55 @@ describe("bounded configured Eval tool dispatch", () => {
     },
   );
 
+  it("refuses an ordinary saved reply without a frozen form and sends no answer", async () => {
+    const answer = {
+      tool: call.params.name,
+      action: "accept" as const,
+      content: { seat: "window" },
+    };
+    const next = vi.fn();
+    const pending = {
+      method: "elicitation/create" as const,
+      params: {
+        message: "Which seat?",
+        requestedSchema: {
+          type: "object" as const,
+          properties: { seat: { type: "string" as const } },
+        },
+      },
+    };
+    const operation = boundedToolDispatch({
+      token,
+      serverId,
+      manager,
+      call,
+      send: async () => {
+        await boundedFormCollector([answer])({
+          state: {
+            opId: "original",
+            method: "tools/call",
+            originalParams: call.params,
+            round: 0,
+            maxRounds: 4,
+            pendingInputRequests: { q: pending },
+          },
+          inputRequests: { q: pending },
+        });
+        return next();
+      },
+    });
+    await expect(operation).rejects.toMatchObject({
+      reason: "form_fixture_unmatched",
+    });
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        action: "refuse",
+        reason: "form_fixture_unmatched",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("checks each input round against the original dispatch before sending it", async () => {
     const checkRound = async (_url: URL, init: RequestInit) => {
       const payload = JSON.parse(String(init.body));

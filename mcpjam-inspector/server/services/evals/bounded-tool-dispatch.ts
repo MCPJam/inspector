@@ -39,12 +39,36 @@ export function boundedFormCollector(
   answers: readonly InputAnswer[],
 ): MrtrInputCollector {
   return async (question) => {
-    const form = parent.getStore()?.form;
-    if (!form)
+    const active = parent.getStore();
+    if (!active)
       throw new Error(
-        "This form does not belong to an approved suite tool call.",
+        "This form does not belong to an active suite tool call.",
       );
-    return collectBoundedEvalForm(form, answers, question);
+    question.signal?.throwIfAborted();
+    if (!active.form) {
+      await active.request({
+        action: "refuse",
+        reason: "form_fixture_unmatched",
+      });
+      throw new BoundedToolRefusal(
+        "form_fixture_unmatched",
+        "This tool rule does not authorize a form reply.",
+      );
+    }
+    try {
+      return await collectBoundedEvalForm(active.form, answers, question);
+    } catch (error) {
+      question.signal?.throwIfAborted();
+      await active.request({
+        action: "refuse",
+        reason: "form_fixture_invalid",
+      });
+      throw new BoundedToolRefusal(
+        "form_fixture_invalid",
+        "The saved reply could not answer this form.",
+        { cause: error },
+      );
+    }
   };
 }
 export const boundedToolLeg: MrtrLegMiddleware = async ({
@@ -62,7 +86,7 @@ export const boundedToolLeg: MrtrLegMiddleware = async ({
   const formFixtureDigest =
     form &&
     form.operationId === operationId &&
-    round === 1 &&
+    round > 0 &&
     record(replies) &&
     Object.keys(replies).length === 1 &&
     Object.hasOwn(replies, form.key)
@@ -77,10 +101,16 @@ export const boundedToolLeg: MrtrLegMiddleware = async ({
     dispatchId: active.dispatchId,
     operationId,
     round,
+    carriesResponse:
+      replies !== undefined &&
+      (!record(replies) || Object.keys(replies).length > 0),
     ...(formFixtureDigest ? { formFixtureDigest } : {}),
   });
   if (check.allowed !== true)
-    throw new Error("The suite refused the next tool input round.");
+    throw new BoundedToolRefusal(
+      typeof check.reason === "string" ? check.reason : "rule_unavailable",
+      "The suite refused the next tool input round.",
+    );
   signal?.throwIfAborted();
   return send();
 };

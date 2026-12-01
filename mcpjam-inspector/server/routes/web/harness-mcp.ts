@@ -414,9 +414,9 @@ async function handle(c: any) {
             serverId,
           })
         : [];
-    const boundedForm = claims.boundedEvalTools?.form === true;
+    const bounded = !!claims.boundedEvalTools;
     const inputAnswers =
-      !boundedForm && pinnedReplies.length
+      !bounded && pinnedReplies.length
         ? createInputAnswerResolver({ answers: pinnedReplies })
         : undefined;
     const createAuthorized = () =>
@@ -431,12 +431,10 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
-          ...(boundedForm || (inputAnswers && claims.boundedEvalTools)
+          ...(bounded
             ? {
-                mrtrInputCollectorForServer: (id: string) =>
-                  boundedForm
-                    ? boundedFormCollector(pinnedReplies)
-                    : inputAnswers?.collectorFor(id),
+                mrtrInputCollectorForServer: () =>
+                  boundedFormCollector(pinnedReplies),
                 mrtrInputOptionsForServer: () => ({
                   aroundLeg: boundedToolLeg,
                 }),
