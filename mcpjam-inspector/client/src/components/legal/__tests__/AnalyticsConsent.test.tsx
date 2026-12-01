@@ -13,6 +13,7 @@ vi.mock("@/lib/PosthogUtils", () => ({ isPostHogDisabled: false }));
 
 import {
   AnalyticsConsentBanner,
+  AnalyticsConsentFooter,
   AnalyticsConsentSetting,
 } from "../AnalyticsConsent";
 
@@ -65,4 +66,24 @@ it("lets a visitor who declined elsewhere turn analytics back on", () => {
     captureEventName: false,
   });
   expect(toggle).toBeChecked();
+});
+
+it("lets a visitor on a page without Settings withdraw consent", () => {
+  window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+  window.localStorage.setItem("mcpjam-analytics-consent", "granted");
+  render(<AnalyticsConsentFooter />);
+  fireEvent.click(screen.getByRole("button", { name: "Privacy choices" }));
+  fireEvent.click(
+    screen.getByRole("switch", { name: /Analytics and session replay/ }),
+  );
+  expect(posthog.opt_out_capturing).toHaveBeenCalled();
+  expect(window.localStorage.getItem("mcpjam-analytics-consent")).toBe(
+    "denied",
+  );
+});
+
+it("leaves the footer out while the banner is still asking", () => {
+  window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+  const { container } = render(<AnalyticsConsentFooter />);
+  expect(container).toBeEmptyDOMElement();
 });

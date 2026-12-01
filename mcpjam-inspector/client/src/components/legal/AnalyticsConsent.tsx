@@ -1,6 +1,11 @@
 import { useId } from "react";
 import { usePostHog } from "posthog-js/react";
 import { Button } from "@mcpjam/design-system/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
 import { Switch } from "@mcpjam/design-system/switch";
 import { isPostHogDisabled } from "@/lib/PosthogUtils";
 import {
@@ -88,5 +93,31 @@ export function AnalyticsConsentSetting() {
         }
       />
     </div>
+  );
+}
+
+/**
+ * The chrome-less public pages (caniuse.dev, score.mcpjam.com) have no
+ * Settings, and their app links lead to another origin with its own stored
+ * answer, so they offer the choice on the page itself.
+ */
+export function AnalyticsConsentFooter() {
+  const posthog = usePostHog();
+  const consent = useAnalyticsConsent();
+  if (!posthog || isPostHogDisabled || consent === null) return null;
+
+  return (
+    <footer className="flex shrink-0 justify-end border-t border-border px-4 py-1">
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="sm" className="text-xs">
+            Privacy choices
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 py-0">
+          <AnalyticsConsentSetting />
+        </PopoverContent>
+      </Popover>
+    </footer>
   );
 }
