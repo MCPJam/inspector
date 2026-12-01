@@ -615,7 +615,7 @@ export async function driveLocalEvalTurn(
         : {}),
       iterationError: acc.iterationError,
     });
-    return { kind: "failed" };
+    return { kind: "failed", timeout: acc.timeout };
   }
 
   if (turn.aborted || localIsAborted()) {
@@ -642,7 +642,7 @@ export async function driveLocalEvalTurn(
 
   addUsageTotals(acc.accumulatedUsage, turnUsage);
 
-  if (turn.turnResult?.state !== "finished") {
+  if (turn.turnResult && turn.turnResult.state !== "finished") {
     acc.iterationError = describeTurnResult(turn.turnResult);
     await settle("error", "turn_not_finished");
     acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
@@ -659,7 +659,7 @@ export async function driveLocalEvalTurn(
         : {}),
       iterationError: acc.iterationError,
     });
-    return { kind: "failed", timeout: acc.timeout };
+    return { kind: "failed" };
   }
 
   if (promptResponseMessages.length === 0) {

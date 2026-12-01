@@ -513,15 +513,15 @@ describe("runHarnessTurn hosted resume", () => {
       { type: "text-delta", delta: "The write completed." },
       { type: "finish", finishReason: "stop" },
     ];
-    const onConversationComplete = vi.fn(async () => ({
-      outcome: "failed",
-      failureKind: "transport",
-    }));
+    const completion: NonNullable<
+      Parameters<typeof runHarnessTurn>[0]["onConversationComplete"]
+    > = async () => ({ outcome: "failed", failureKind: "transport" });
+    const onConversationComplete = vi.fn(completion);
 
-    const result = await runHarnessTurn({
-      ...options(),
-      onConversationComplete,
-    } as any, "ui");
+    const result = await runHarnessTurn(
+      { ...options(), onConversationComplete },
+      "ui"
+    );
     await result.response!.text();
 
     expect(onConversationComplete).toHaveBeenCalled();

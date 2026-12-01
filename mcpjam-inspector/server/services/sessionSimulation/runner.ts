@@ -2595,19 +2595,11 @@ export async function drainAssistantTurn(
   // Share evals' failure policy: a hosted engine can return a trace after
   // a rejected request, or after a later model step failed. Neither is a
   // successful reply for the persona to react to.
-  const turnStateFailure = result.turnResult?.state === "finished"
-    ? undefined
-    : describeTurnResult(result.turnResult);
-  const hostedTurnFailure = getHostedTurnFailure({
+  const turnFailure = getHostedTurnFailure({
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,
+    turnResult: result.turnResult,
   });
-  const hasExplicitDisposition =
-    result.turnResult?.state === "awaiting" ||
-    result.turnResult?.state === "cancelled";
-  const turnFailure = hasExplicitDisposition
-    ? turnStateFailure
-    : hostedTurnFailure ?? turnStateFailure;
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
       const error = new RecordedAssistantTurnError(message, {

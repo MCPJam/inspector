@@ -1191,19 +1191,11 @@ export async function driveHostedEvalTurn(
     };
   };
 
-  const turnStateFailure = turnResult.turnResult?.state === "finished"
-    ? undefined
-    : describeTurnResult(turnResult.turnResult);
-  const hostedTurnFailure = getHostedTurnFailure({
+  const turnFailure = getHostedTurnFailure({
     turnTrace: turnResult.turnTrace,
     newMessageCount: newMessages.length,
+    turnResult: turnResult.turnResult,
   });
-  const hasExplicitDisposition =
-    turnResult.turnResult?.state === "awaiting" ||
-    turnResult.turnResult?.state === "cancelled";
-  const turnFailure = hasExplicitDisposition
-    ? turnStateFailure
-    : hostedTurnFailure ?? turnStateFailure;
   if (turnFailure) {
     return failTurn(
       turnFailure,

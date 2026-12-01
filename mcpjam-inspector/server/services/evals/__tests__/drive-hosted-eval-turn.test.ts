@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 // The engine must never be reached when pre-turn setup fails — the mock
 // throws a sentinel so an unexpected call fails the test loudly.
-const runAssistantTurnMock = vi.fn(async () => {
+const runAssistantTurnMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => {
   throw new Error("engine must not be reached in these tests");
 });
 vi.mock("../../../utils/assistant-turn.js", () => ({
@@ -201,15 +201,15 @@ it.each([
     runAssistantTurnMock.mockReset();
     const onTurnFailure = vi.fn();
     const params = baseParams({ buildSinks: () => ({ onTurnFailure }) });
-    runAssistantTurnMock.mockImplementationOnce(async () =>
-      ({
-        messages: [{ role: "user", content: "hello" }],
-        newMessages: [],
-        usage: {},
-        turnTrace: undefined,
-        turnResult,
-      }) as never,
-    );
+    runAssistantTurnMock.mockImplementationOnce(async () => ({
+      messages: params.acc.messageHistory,
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      usage: {},
+      turnTrace: undefined,
+      turnResult,
+    }));
 
     const outcome = await driveHostedEvalTurn(params);
 

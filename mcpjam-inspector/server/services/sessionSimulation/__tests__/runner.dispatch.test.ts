@@ -1010,8 +1010,8 @@ describe("drainAssistantTurn — engine error surfacing", () => {
     "preserves the $state Swarm disposition when the hosted turn has no text or trace",
     async ({ turnResult, expected }) => {
       resolveSyntheticModelSourceMock.mockResolvedValue({ source: "mcpjam" });
-      runAssistantTurnMock.mockImplementation(async (opts: any) => ({
-        messages: opts.messages,
+      runAssistantTurnMock.mockImplementation(async () => ({
+        messages: [],
         newMessages: [],
         assistantMessages: [],
         toolCalls: [],
