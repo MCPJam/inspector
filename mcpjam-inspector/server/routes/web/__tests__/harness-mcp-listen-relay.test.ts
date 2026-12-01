@@ -66,7 +66,8 @@ function fakeManager(
     }),
   };
   const listen = vi.fn(
-    async (_filter: unknown, options?: { signal?: AbortSignal }) => {
+    async (_filter: unknown, options?: { signal?: AbortSignal; onWireId?: (id: string) => void }) => {
+      options?.onWireId?.("listen:0");
       if (opening === "legacy")
         throw new Error(
           "subscriptions/listen requires a 2026-07-28-era connection (negotiated: 2025-11-25).",
@@ -295,7 +296,7 @@ describe("onChange", () => {
     });
     fake.emit("notifications/tools/list_changed", {});
     fake.emit("notifications/tools/list_changed", {
-      _meta: { [SUBSCRIPTION_ID]: "upstream-1" },
+      _meta: { [SUBSCRIPTION_ID]: "listen:0" },
     });
     expect(await read.next()).toMatchObject({
       method: "notifications/tools/list_changed",

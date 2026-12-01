@@ -8,7 +8,7 @@
  * a client that waits for the acknowledgment before listing tools stalls for
  * as long (Claude Code gives up on its configuration after 30 s).
  *
- * This opens the listen upstream on a manager of its own and writes the
+ * This opens a listen upstream through the authorized manager and writes the
  * upstream's answers to the harness as they arrive: the acknowledgment, with
  * the filter the upstream honors, then each change notification it sends,
  * stamped with the harness's own listen id. The stream ends when the
@@ -16,7 +16,7 @@
  * its id), when the upstream ends the subscription, when the turn it belongs
  * to is no longer authorized (checked live, on every keep-alive), or at the
  * proxy's stream cap. Whichever comes first closes the upstream listen and
- * disconnects the manager, once. One caller (a token, on one server) holds at
+ * releases its handlers, once. The caller owns the manager. One caller (a token, on one server) holds at
  * most `MAX_LISTENS_PER_CALLER` listens on an instance at once.
  *
  * An upstream on a 2025-era connection has no listen: its acknowledgment
@@ -90,6 +90,16 @@ export function relayableFilter(params: unknown): ListenFilter {
     if (uris.length > 0) filter.resourceSubscriptions = uris;
   }
   return filter;
+}
+
+function intersectFilters(requested: ListenFilter, honored: ListenFilter): ListenFilter {
+  const accepted: ListenFilter = {};
+  for (const key of ["toolsListChanged", "promptsListChanged", "resourcesListChanged"] as const) {
+    if (requested[key] && honored[key]) accepted[key] = true;
+  }
+  const uris = requested.resourceSubscriptions?.filter(uri => honored.resourceSubscriptions?.includes(uri));
+  if (uris?.length) accepted.resourceSubscriptions = uris;
+  return accepted;
 }
 
 /** The notification methods a filter asks for. */
@@ -177,6 +187,10 @@ export function relayListenStream(args: {
   const methods = requestedMethods(filter);
   const opening = new AbortController();
   let handle: ListenHandle | undefined;
+  let upstreamId: JsonRpcId | undefined;
+  let honored: ListenFilter | undefined;
+  type Change = Parameters<NotificationHandler>[0];
+  const awaitingAck: Change[] = [];
   let keepalive: ReturnType<typeof setInterval> | undefined;
   let cap: ReturnType<typeof setTimeout> | undefined;
   let ended = false;
@@ -245,27 +259,31 @@ export function relayListenStream(args: {
     result: { _meta: subscription, resultType: "complete" },
   };
 
-  const watchChanges = () => {
-    for (const method of methods) {
-      const handler: NotificationHandler = (notification) => {
-        const params = notification.params ?? {};
-        const meta = (params._meta ?? {}) as Record<string, unknown>;
-        // Only what arrives on a listen: a 2026-07-28 upstream stamps every
-        // change it sends there with that listen's id.
-        if (meta[SUBSCRIPTION_ID] === undefined) return;
-        args.onChange?.();
-        forwarded += 1;
-        write(
-          sse({
-            jsonrpc: "2.0",
-            method: notification.method,
-            params: { ...params, _meta: { ...meta, ...subscription } },
-          }),
-        );
-      };
-      handlers.push([method, handler]);
-      args.manager.addNotificationHandler(args.serverId, method, handler);
+  const forward: NotificationHandler = notification => {
+    const params = notification.params ?? {};
+    const meta = (params._meta ?? {}) as Record<string, unknown>;
+    if (upstreamId === undefined || meta[SUBSCRIPTION_ID] !== upstreamId) return;
+    if (!honored) {
+      // The SDK may deliver an acknowledged stream's first change before the
+      // promise continuation writes the downstream acknowledgment.
+      if (awaitingAck.length < 32) awaitingAck.push(notification);
+      else end("upstream-overflow");
+      return;
     }
+    if (!requestedMethods(honored).includes(notification.method)) return;
+    if (notification.method === CHANGE_NOTIFICATIONS.resourceSubscriptions &&
+        (typeof params.uri !== "string" || !honored.resourceSubscriptions?.includes(params.uri))) return;
+    args.onChange?.();
+    if (controller.desiredSize !== null && controller.desiredSize < -32) {
+      end("slow-consumer");
+      return;
+    }
+    forwarded += 1;
+    write(sse({
+      jsonrpc: "2.0",
+      method: notification.method,
+      params: { ...params, _meta: { ...meta, ...subscription } },
+    }));
   };
 
   const start = async () => {
@@ -281,7 +299,7 @@ export function relayListenStream(args: {
       });
       return;
     }
-    let honored: ListenFilter = {};
+    let accepted: ListenFilter = {};
     try {
       // The manager is new, so its connect may still be running. The handlers
       // go on once it is done: one added while it runs is never wired to the
@@ -293,16 +311,24 @@ export function relayListenStream(args: {
             })
           : undefined;
       if (ended) return;
-      watchChanges();
+      for (const method of methods) {
+        handlers.push([method, forward]);
+        args.manager.addNotificationHandler(args.serverId, method, forward);
+      }
       if (client?.listen) {
-        handle = await client.listen(filter, { signal: opening.signal });
+        handle = await client.listen(filter, {
+          signal: opening.signal,
+          onWireId: id => { upstreamId = id; },
+        });
         if (ended) {
           void handle
             .close()
             .catch((error: unknown) => upstreamCloseFailed(error));
           return;
         }
-        honored = relayableFilter({ notifications: handle.honoredFilter });
+        if (upstreamId === undefined) throw new Error("Missing upstream listen id");
+        const acknowledged = relayableFilter({ notifications: handle.honoredFilter });
+        accepted = intersectFilters(filter, acknowledged);
         void handle.closed.then((cause) => {
           if (cause === "graceful") end("upstream-ended", graceful);
           // A loss without a result: the harness re-listens if it wants to.
@@ -327,9 +353,11 @@ export function relayListenStream(args: {
       sse({
         jsonrpc: "2.0",
         method: "notifications/subscriptions/acknowledged",
-        params: { _meta: subscription, notifications: honored },
+        params: { _meta: subscription, notifications: accepted },
       }),
     );
+    honored = accepted;
+    for (const change of awaitingAck.splice(0)) forward(change);
     keepalive = setInterval(() => {
       write(": keepalive\n\n");
       if (!args.stillAuthorized) return;
