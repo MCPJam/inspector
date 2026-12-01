@@ -305,7 +305,7 @@ function stripPrivateMcpToolOutput(output: unknown): unknown {
     value = value.value;
   }
 
-  let visibleValue = value;
+  let visibleValue: unknown;
   if (isObjectRecord(value) && value.type === "content" && Array.isArray(value.value)) {
     const rawContent = value.value;
     const content = rawContent.map(stripPrivateMcpContentBlock);
