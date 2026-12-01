@@ -19,12 +19,13 @@ const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   afterPart: undefined as (() => void) | undefined,
   finalText: "",
+  unfinished: false,
   claimedState: null as unknown,
   approvalContinuations: [] as unknown[],
   streamCalls: [] as unknown[],
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
-    hasUnfinishedTurn: () => false,
+    hasUnfinishedTurn: () => harnessState.unfinished,
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
     detach: vi.fn(async () => ({})),
@@ -199,6 +200,8 @@ describe("runHarnessTurn hosted resume", () => {
     ];
     harnessState.afterPart = undefined;
     harnessState.finalText = "Hi.";
+    harnessState.unfinished = false;
+    vi.mocked(commitHarnessSessionState).mockClear();
     vi.mocked(releaseHarnessSessionState).mockClear();
     harnessState.createSession.mockClear();
     snapshotSave.run.mockReset();
@@ -400,6 +403,7 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.afterPart = () => publishHarnessScopeStepUp(undefined, {
       serverId: "orders", toolName: "orders", toolCallId: "orders-1", requiredScope: "orders:read",
     });
+    harnessState.unfinished = !supported;
     const create = vi.fn(() => ({
       version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "orders-1",
       operation: { method: "tools/call" as const, operation: "orders" }, serverId: "orders", expiresAt: Date.now() + 60000,
@@ -419,6 +423,8 @@ describe("runHarnessTurn hosted resume", () => {
       expect(card).toBeGreaterThan(-1);
       expect(wire.indexOf('"type":"finish"', card)).toBeGreaterThan(card);
     } else {
+      expect(commitHarnessSessionState).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
       expect(wire).not.toContain('"type":"data-scope-step-up-required"');
       expect(wire).toContain("Couldn't confirm the pending action");
     }
