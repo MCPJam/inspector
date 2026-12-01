@@ -614,7 +614,8 @@ export function toUpdateArgs(
 ): Record<string, unknown> {
   const args: Record<string, unknown> = { suiteId };
   const normalized = normalizeSuiteSettingsValues(draft.current);
-  for (const key of dirtyKeys(draft)) {
+  const dirty = dirtyKeys(draft);
+  for (const key of dirty) {
     const value = draft.current[key];
     switch (key) {
       case "name":
@@ -705,6 +706,16 @@ export function toUpdateArgs(
         args[key] = normalized[key] ?? null;
         break;
     }
+  }
+  // The backend uses a v2 policy write to initialize a missing suite rollout mode.
+  if (
+    dirty.includes("codeEvaluators") &&
+    (normalized.codeEvaluators?.length ?? 0) > 0 &&
+    normalized.verdictPolicyVersion === 2 &&
+    normalized.verdictPolicyDefaults !== undefined
+  ) {
+    args.verdictPolicyVersion = 2;
+    args.verdictPolicyDefaults = normalized.verdictPolicyDefaults;
   }
   return args;
 }

@@ -989,6 +989,60 @@ describe("code evaluators", () => {
     });
   });
 
+  test("a non-empty evaluator save carries the existing v2 policy pair", () => {
+    const defaults = { repetitions: 1, passThreshold: 1 };
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: defaults,
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
+      verdictPolicyVersion: 2,
+      verdictPolicyDefaults: defaults,
+    });
+  });
+
+  test("empty evaluator settings do not initialize v2 policy on other saves", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "name",
+      "Renamed",
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      name: "Renamed",
+    });
+  });
+
+  test("clearing all evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: null,
+    });
+  });
+
   test("reads them off a suite, with an empty list as none", () => {
     expect(
       readSuiteSettingsValues({ codeEvaluators: [totals] }).codeEvaluators,
