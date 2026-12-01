@@ -28,6 +28,7 @@ import {
   TabsTrigger,
 } from "@mcpjam/design-system/tabs";
 import { TextareaAutosize } from "@/components/ui/textarea-autosize";
+import { toast } from "@/lib/toast";
 import { PersonaAvatarLookPicker } from "./persona-avatar-look-picker";
 
 export type SwarmPersonaIdentity = {
@@ -73,7 +74,7 @@ export function SwarmPersonaWorkspace({
     avatarShape: number;
     avatarPalette: number;
   }) => Promise<void>;
-  onDelete: () => Promise<boolean>;
+  onDelete: () => Promise<void>;
   goals: ReactNode;
   conversations: ReactNode;
 }) {
@@ -196,14 +197,13 @@ export function SwarmPersonaWorkspace({
           forceMount
           className="space-y-6 pt-4 data-[state=inactive]:hidden"
         >
-          <div key={persona._id} className="space-y-6">
-            <PersonaConfiguration
-              persona={persona}
-              autoEditName={autoEditName}
-              onSave={onSave}
-            />
-            {goals}
-          </div>
+          <PersonaConfiguration
+            key={persona._id}
+            persona={persona}
+            autoEditName={autoEditName}
+            onSave={onSave}
+          />
+          {goals}
         </TabsContent>
         <TabsContent value="conversations" className="pt-4">
           {conversations}
@@ -236,7 +236,10 @@ export function SwarmPersonaWorkspace({
               onClick={async () => {
                 setDeleting(true);
                 try {
-                  if (await onDelete()) setConfirmDelete(false);
+                  await onDelete();
+                  setConfirmDelete(false);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Couldn’t delete this persona. Try again.");
                 } finally {
                   setDeleting(false);
                 }

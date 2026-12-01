@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -6,7 +6,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@mcpjam/design-system/popover";
-import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { toast } from "@/lib/toast";
@@ -70,20 +69,10 @@ function EditGoal({
   journey: JourneyListJourney;
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
-  const goalId = useId();
-  const [goal, setGoal] = useState("");
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const canSave = !saving && goal.trim() && goal.trim() !== journey.goal;
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (saving) return;
-        if (next) setGoal(journey.goal);
-        setOpen(next);
-      }}
-    >
+    <Popover open={open} onOpenChange={(next) => !saving && setOpen(next)}>
       <PopoverTrigger asChild>
         <Button
           size="icon"
@@ -99,10 +88,15 @@ function EditGoal({
           className="space-y-2"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (!canSave) return;
+            const goal = String(new FormData(event.currentTarget).get("goal") ?? "").trim();
+            if (saving || !goal) return;
+            if (goal === journey.goal) {
+              setOpen(false);
+              return;
+            }
             setSaving(true);
             try {
-              await onSave(journey._id, goal.trim());
+              await onSave(journey._id, goal);
               setOpen(false);
             } catch (error) {
               toast.error(
@@ -115,15 +109,8 @@ function EditGoal({
             }
           }}
         >
-          <Label htmlFor={goalId}>Goal</Label>
-          <Textarea
-            id={goalId}
-            value={goal}
-            disabled={saving}
-            onChange={(event) => setGoal(event.target.value)}
-            required
-          />
-          <Button type="submit" size="sm" disabled={!canSave}>
+          <Textarea aria-label="Goal" name="goal" defaultValue={journey.goal} disabled={saving} required />
+          <Button type="submit" size="sm" disabled={saving}>
             {saving ? "Saving…" : "Save changes"}
           </Button>
         </form>

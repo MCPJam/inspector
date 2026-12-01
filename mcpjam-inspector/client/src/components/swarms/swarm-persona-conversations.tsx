@@ -190,11 +190,7 @@ export function SwarmPersonaConversations({
                     {item.status}
                   </Badge>
                 </TableCell>
-                <TableCell>
-                  <time dateTime={new Date(item.row.startedAt).toISOString()}>
-                    {item.date}
-                  </time>
-                </TableCell>
+                <TableCell>{item.date}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -236,9 +232,7 @@ export function SwarmPersonaConversations({
             }}
           >
             <SheetHeader className="border-b border-border/40 pr-12">
-              <SheetTitle className="[overflow-wrap:anywhere]">
-                {selected.goal}
-              </SheetTitle>
+              <SheetTitle className="[overflow-wrap:anywhere]">{selected.goal}</SheetTitle>
               <SheetDescription>
                 {personaName} · {selected.client} · {selected.date}
               </SheetDescription>

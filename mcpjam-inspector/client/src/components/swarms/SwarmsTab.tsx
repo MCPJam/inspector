@@ -380,19 +380,6 @@ export function SwarmsTab({
     [updatePersona],
   );
 
-  const handleDeletePersona = async (persona: Persona) => {
-    const index = personas?.indexOf(persona) ?? -1;
-    const next = personas?.[index + 1] ?? personas?.[index - 1];
-    try {
-      await deletePersona({ personaRefId: persona._id });
-      setSelectedPersonaId((selected) => selected === persona._id ? (next?._id ?? null) : selected);
-      return true;
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to delete persona");
-      return false;
-    }
-  };
-
   const selectedPersona = useMemo(
     () => personas?.find((p) => p._id === selectedPersonaId) ?? null,
     [personas, selectedPersonaId],
@@ -1004,7 +991,12 @@ export function SwarmsTab({
                   });
                 }}
                 onSaveLook={(patch) => savePersonaField(selectedPersona._id, patch)}
-                onDelete={() => handleDeletePersona(selectedPersona)}
+                onDelete={async () => {
+                  const index = personas.indexOf(selectedPersona);
+                  const next = personas[index + 1] ?? personas[index - 1];
+                  await deletePersona({ personaRefId: selectedPersona._id });
+                  setSelectedPersonaId(next?._id ?? null);
+                }}
                 goals={
                   <section>
                   <div
@@ -1055,9 +1047,7 @@ export function SwarmsTab({
                       }}
                     />
                   </div>
-                    {journeys === undefined ? (
-                      <p className="text-sm text-muted-foreground">Loading goals…</p>
-                    ) : (
+                    {journeys ? (
                       <SwarmPersonaGoals
                         journeys={journeys}
                         projectId={projectId}
@@ -1067,6 +1057,8 @@ export function SwarmsTab({
                           await updateJourney({ journeyRefId, goal });
                         }}
                       />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Loading goals…</p>
                     )}
                   </section>
                 }
