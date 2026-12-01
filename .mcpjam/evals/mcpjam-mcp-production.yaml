@@ -669,7 +669,9 @@ cases:
           type: onlyToolsCalled
           toolNames: [
             search_mcp_tools, load_mcp_tools, check_host_compatibility,
-            compare_eval_run, diagnose_server, diff_server_revisions,
+            compare_eval_run, compare_publishing_pack, download_publishing_pack,
+            get_publishing_pack, list_publishing_pack_revisions,
+            diagnose_server, diff_server_revisions,
             draft_directory_submission_test_plan,
             export_directory_submission_test_cases,
             export_directory_submission, export_server, get_capabilities,
