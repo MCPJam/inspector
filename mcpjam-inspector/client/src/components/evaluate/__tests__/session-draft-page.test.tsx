@@ -207,6 +207,13 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     expect(storedDraft()?.draft.steps.map((step) => step.id)).toEqual(["p1", "check-2"]);
   });
 
+  it("names a draft from chat history as built from a saved chat", async () => {
+    act(() => setSessionCaseDraft({ ...session, origin: "session" }));
+    renderDraft();
+    expect(await screen.findByText(/^Built from a saved chat\./)).toBeInTheDocument();
+    expect(screen.getByText("From a saved chat")).toBeInTheDocument();
+  });
+
   it("says when the draft is gone", async () => {
     act(() => setSessionCaseDraft(null));
     renderDraft();

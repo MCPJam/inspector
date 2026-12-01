@@ -40,7 +40,7 @@ import { useCaseTools } from "./use-case-tools";
 const ORIGIN = {
   chat: { built: "Built from your chat.", from: "From your chat" },
   recording: { built: "Built from your recording.", from: "Your recording" },
-  session: { built: "Built from the recorded session.", from: "From a recorded session" },
+  session: { built: "Built from a saved chat.", from: "From a saved chat" },
 } as const;
 
 type Props = Pick<
