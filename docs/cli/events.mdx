@@ -166,9 +166,9 @@ mcpjam events conformance \
   `--event-args` takes a different form here. `poll`, `watch`, `subscribe` and `unsubscribe` take a plain JSON object, because they name one event type: `--event-args '{"document_id":"doc_1"}'`. `conformance` can cover several event types, so each value names its type first: `--event-args 'comment.created={"document_id":"doc_1"}'`.
 </Warning>
 
-The example listens on port `8787` on every interface and serves https. `--public-url` is the address the server calls back: use a host name the certificate covers, and make sure the server can reach it. Without `--public-url`, the CLI advertises the `--listen` host, and `0.0.0.0` is not an address the server can call. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
+The example listens on port `8787` on every interface and serves HTTPS. `--public-url` is the address the server calls back: use a host name the certificate covers, and make sure the server can reach it. Without `--public-url`, the CLI advertises the `--listen` host, and `0.0.0.0` is not an address the server can call. Without `--listen`, the receiver binds `127.0.0.1` on a random port, which only processes on this machine can reach.
 
-If the server can't reach this machine, use a tunnel: replace `--listen 0.0.0.0:8787 --public-url https://receiver.example.com:8787 --tls-cert … --tls-key …` with `--listen 127.0.0.1:8787 --public-url https://your-tunnel.example.com`, and point the tunnel at `http://127.0.0.1:8787`. The tunnel terminates TLS, and the receiver serves plain http behind it.
+If the server can't reach this machine, use a tunnel: replace `--listen 0.0.0.0:8787 --public-url https://receiver.example.com:8787 --tls-cert … --tls-key …` with `--listen 127.0.0.1:8787 --public-url https://your-tunnel.example.com`, and point the tunnel at `http://127.0.0.1:8787`. The tunnel terminates TLS, and the receiver serves plain HTTP behind it.
 
 The result JSON goes to stdout, and a table goes to stderr:
 
