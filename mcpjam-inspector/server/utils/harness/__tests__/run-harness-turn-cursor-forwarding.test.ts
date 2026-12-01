@@ -159,6 +159,13 @@ const BUILT_IN = {
   supportedProtocolVersions: ["2025-06-18"],
 };
 
+const evalIteration = {
+  sourceType: "eval",
+  evalIterationId: "iteration-1",
+  evalExecutionAttemptId: "attempt-1",
+  evalHostConfigId: "host-config-1",
+};
+
 function turn(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
     { role: "user", content: [{ type: "text", text: "write it" }] },
@@ -341,7 +348,7 @@ describe("the Cursor CLI on pass-through forwarding", () => {
   });
 
   it.each([
-    ["eval iteration", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["eval iteration", evalIteration],
     ["journey run", { sourceType: "swarm", journeyRunId: "journey-run-1" }],
   ])("records the signed proxy for an %s", async (reason, overrides) => {
     const { receipt } = await record(turn(overrides));
@@ -473,7 +480,7 @@ describe("a Cursor tool call that timed out", () => {
 
   it.each([
     ["the Playground, forwarded", {}],
-    ["an eval, on the signed proxy", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["an eval, on the signed proxy", evalIteration],
   ])("is a tool error in %s, with Cursor's reason", async (_surface, overrides) => {
     const onToolResult = vi.fn();
     const { messages } = await record(turn({ ...overrides, onToolResult }));

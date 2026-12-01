@@ -888,7 +888,7 @@ describe("runHarnessTurn local continuity", () => {
 
   it("discards state after a one-shot run without a continuity lane", async () => {
     vi.mocked(prepareLocalHarnessTurn).mockResolvedValueOnce({ ok: true, prepared: { plan: { runtime: { runtimeId: "runtime-1" } }, permissionMode: "allow-edits", sandbox: {}, auth: {}, teardown: harnessState.teardown, discardState: harnessState.discardState } } as any);
-    await runHarnessTurn(baseOptions({ sourceType: "eval", chatSessionId: undefined }) as any, "none");
+    await runHarnessTurn(baseOptions({ chatSessionId: undefined }) as any, "none");
     expect(harnessState.session.destroy).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(harnessState.discardState).toHaveBeenCalledOnce();
@@ -1100,7 +1100,11 @@ describe("runHarnessTurn local continuity", () => {
         harness: "codex",
         modelId: "openai/gpt-5.5",
         sourceType: "eval",
-        evalIterationId: "iteration-1",
+        ...(overrides.sourceType === "direct" ? {} : {
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalHostConfigId: "host-config-1",
+        }),
         chatSessionId: undefined,
         harnessExecutionTarget: {
           kind: "local-native", machineId: "machine-1", runtimeId: "runtime-1",
