@@ -406,12 +406,12 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", status }).violations,
+        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", status: "completed" })
+      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
         .violations[0],
     ).toContain("`result`");
   });
