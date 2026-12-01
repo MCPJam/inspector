@@ -504,7 +504,7 @@ interface ModernRunState {
    * The listed resource templates, read raw when the run had no client
    * listing of them (a pinned run that selected only raw checks).
    */
-  resourceTemplates?: Promise<string[]>;
+  resourceTemplates?: Promise<TemplateListing>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -2054,28 +2054,53 @@ function templateThatMayMatch(
   templates: readonly string[],
   uri: string
 ): string | undefined {
-  return templates.find((template) => {
-    const pattern = template
-      .split(/\{[^}]*\}/)
-      .map((literal) => literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join("[\\s\\S]*");
-    return new RegExp(`^${pattern}$`).test(uri);
-  });
+  return templates.find((template) => templateMayMatch(template, uri));
+}
+
+/**
+ * Whether `uri` fits the template's literal text, in order, with anything in
+ * place of each expression. Linear: no pattern is compiled from server text,
+ * so a template with many expressions cannot stall the run.
+ */
+function templateMayMatch(template: string, uri: string): boolean {
+  const literals = template.split(/\{[^}]*\}/);
+  if (literals.length === 1) return template === uri;
+  const first = literals[0]!;
+  const last = literals[literals.length - 1]!;
+  const end = uri.length - last.length;
+  if (end < first.length || !uri.startsWith(first) || !uri.endsWith(last)) {
+    return false;
+  }
+  let at = first.length;
+  for (const literal of literals.slice(1, -1)) {
+    const found = uri.indexOf(literal, at);
+    if (found < 0 || found + literal.length > end) return false;
+    at = found + literal.length;
+  }
+  return true;
+}
+
+interface TemplateListing {
+  templates: string[];
+  /** False when the listing ended before its last page. */
+  complete: boolean;
 }
 
 /**
  * The server's resource templates: the client's listing when it read them,
  * else one bounded raw walk of `resources/templates/list`, shared by both
- * missing-resource checks.
+ * missing-resource checks. An error answer to the first page means no
+ * templates; a walk that stops early (a page cap, a repeated cursor, a
+ * failed later page) is incomplete.
  */
 async function listedResourceTemplates(
   ctx: RawHttpCheckContext,
   state: ModernRunState
-): Promise<string[]> {
+): Promise<TemplateListing> {
   if (ctx.surface && !ctx.surface.unlisted?.includes("resourceTemplates")) {
-    return ctx.surface.resourceTemplateUris;
+    return { templates: ctx.surface.resourceTemplateUris, complete: true };
   }
-  state.resourceTemplates ??= (async () => {
+  state.resourceTemplates ??= (async (): Promise<TemplateListing> => {
     const templates: string[] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
@@ -2087,19 +2112,20 @@ async function listedResourceTemplates(
       });
       const payload = jsonRpcResult(result);
       const listed = payload?.resourceTemplates;
-      if (!Array.isArray(listed)) break;
+      if (!Array.isArray(listed)) return { templates, complete: page === 0 };
       for (const entry of listed) {
         const uriTemplate = (entry as { uriTemplate?: unknown } | null)
           ?.uriTemplate;
         if (typeof uriTemplate === "string") templates.push(uriTemplate);
       }
       const next = payload?.nextCursor;
-      if (typeof next !== "string" || seen.has(next)) break;
+      if (typeof next !== "string") return { templates, complete: true };
+      if (seen.has(next)) return { templates, complete: false };
       seen.add(next);
       cursor = next;
     }
-    return templates;
-  })().catch(() => []);
+    return { templates, complete: false };
+  })().catch(() => ({ templates: [], complete: false }));
   return await state.resourceTemplates;
 }
 
@@ -2117,11 +2143,19 @@ async function readThroughTemplate(
   details: Record<string, unknown>
 ): Promise<MCPCheckResult | undefined> {
   if (jsonRpcResult(probe.result) === undefined) return undefined;
-  const template = templateThatMayMatch(
-    await listedResourceTemplates(ctx, state),
-    probe.uri
-  );
-  if (template === undefined) return undefined;
+  const listing = await listedResourceTemplates(ctx, state);
+  const template = templateThatMayMatch(listing.templates, probe.uri);
+  if (template === undefined) {
+    if (listing.complete) return undefined;
+    // An unread page may hold a template that serves the URI.
+    return couldNotRunResult(
+      meta,
+      "The server answered the made-up URI " +
+        probe.uri +
+        " with a result, and resources/templates/list could not be read to the end, so a template on an unread page may serve that URI; the read cannot show how the server treats a missing resource",
+      { ...details, templateListingComplete: false }
+    );
+  }
   return couldNotRunResult(
     meta,
     `The made-up URI ${probe.uri} matches the listed resource template ${template}, and the server answered it with a result, so the URI may name a resource that exists; the read cannot show how the server treats a missing one`,

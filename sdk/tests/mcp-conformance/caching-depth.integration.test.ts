@@ -26,6 +26,8 @@ interface CacheFixtureOptions {
   emptyContentsForMissing?: boolean;
   /** List this one resource template. */
   template?: string;
+  /** Answer every `resources/templates/list` page with the same cursor. */
+  templatesCursorLoop?: boolean;
   /** Answer a read of an unknown resource with one text content. */
   contentsForMissing?: boolean;
   missingResourceStatus?: number;
@@ -152,6 +154,9 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
                 ...(page === 0 ? { nextCursor: "t2" } : {}),
               },
             });
+          }
+          if (options.templatesCursorLoop) {
+            return ok({ resourceTemplates: [], nextCursor: "again" });
           }
           return ok({
             resourceTemplates: options.template
@@ -548,6 +553,35 @@ describe("a made-up resource URI a listed template can match", () => {
       ["modern-resource-not-found-invalid-params", "failed", undefined],
       ["modern-resource-read-no-empty-contents", "passed", undefined],
     ]);
+  });
+
+  it("matches a template with many adjacent expressions without stalling", async () => {
+    // Twenty-five expressions then a slash: the made-up URI has no trailing
+    // slash, so it cannot match, and the check grades the read as usual.
+    const template = `${Array.from({ length: 25 }, (_, i) => `{v${i}}`).join("")}/`;
+    const startedAt = Date.now();
+    const result = await run(
+      { template, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it("could not run when the template listing never reached its last page", async () => {
+    // A template on an unread page may serve the made-up URI.
+    const result = await run(
+      { templatesCursorLoop: true, emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+    expect(byId(result.checks, CHECKS[0]!).error?.message).toContain(
+      "could not be read to the end",
+    );
   });
 
   it("still fails an empty result when the template cannot match the URI", async () => {
