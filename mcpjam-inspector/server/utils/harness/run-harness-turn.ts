@@ -304,6 +304,7 @@ import {
   claimHarnessSessionState,
   sessionClaimConflictMessage,
   getHarnessResumeEligibility,
+  markHarnessTurnResultUnknown,
   releaseHarnessSessionState,
   type HarnessOwnerRef,
   type HarnessCallerSessionCommitPayload,
@@ -1142,6 +1143,7 @@ export async function runHarnessTurn(
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
   let releaseHarnessLease: (() => Promise<void>) | undefined;
+  let markClaimedTurnUnknown: (() => Promise<void>) | undefined;
   // Broker-delivery run identity, set after the lease is installed into E2B's
   // egress transform; used to revoke + clear the rule on teardown.
   let brokerRunId: string | undefined;
@@ -2364,6 +2366,13 @@ export async function runHarnessTurn(
             // session to lose, not just a lane a failed first turn created.
             runtimeChanged: claim.fingerprintChanged && claim.stateVersion > 0,
           };
+          const requestId = options.harnessStartupRequestId;
+          if (requestId) {
+            markClaimedTurnUnknown = async () => markHarnessTurnResultUnknown({
+              owner, leaseId, requestId, bearer: await cleanupAuthorization(),
+              signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
+            });
+          }
           // Bounded: every caller of this is on the terminal path, and a
           // stalled release would hold the turn open exactly like the broker
           // revoke did. A missed release is recovered by the lane's lease TTL.
@@ -5249,6 +5258,11 @@ export async function runHarnessTurn(
       },
     );
 
+    if ((aborted || turnErrored) && mustRetainHarnessLease()) {
+      await markClaimedTurnUnknown?.().catch((error) => {
+        logger.warn("[harness] could not record uncertain turn before lease expiry", { error });
+      });
+    }
     if (interruptedRequestId && aborted && !turnErrored && onConversationComplete) {
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {

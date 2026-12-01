@@ -333,6 +333,24 @@ export async function heartbeatHarnessSessionState(args: {
   return "lost"; // definitive 4xx (e.g. membership/lease rejection)
 }
 
+/** Pin the observed uncertain outcome to this claim even when the browser
+ * disconnected before its cancellation mutation reached Convex. */
+export async function markHarnessTurnResultUnknown(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  requestId: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<void> {
+  const result = await postSessionState(
+    "unknown-result",
+    args.bearer,
+    { ...args.owner, leaseId: args.leaseId, requestId: args.requestId },
+    args.signal,
+  );
+  if (!result.ok) throw new Error(result.error);
+}
+
 export async function releaseHarnessSessionState(args: {
   owner: HarnessOwnerRef;
   leaseId: string;

@@ -129,6 +129,7 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
     })),
     commitHarnessSessionState: vi.fn(async () => true),
     heartbeatHarnessSessionState: vi.fn(async () => "ok"),
+    markHarnessTurnResultUnknown: vi.fn(async () => {}),
     releaseHarnessSessionState: vi.fn(async () => {}),
   };
 });
@@ -169,7 +170,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
-import { claimHarnessSessionState, heartbeatHarnessSessionState } from "../harness-session-state.js";
+import { claimHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown } from "../harness-session-state.js";
 import {
   releaseHarnessBoxReservation,
   reserveHarnessBox,
@@ -258,6 +259,7 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     harnessState.errorAfterParts = null;
     harnessState.afterFirstPart = null;
     harnessState.endOnAbort = false;
+    vi.mocked(markHarnessTurnResultUnknown).mockClear();
     vi.mocked(heartbeatHarnessSessionState).mockResolvedValue("ok");
     harnessState.claim = {
       stateVersion: 1,
@@ -536,6 +538,10 @@ describe("runHarnessTurn: harness_turn_completed", () => {
       undefined,
       expect.objectContaining({ state: "cancelled" }),
     );
+    const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: "request-1" }),
+    );
   });
 
   it("saves only the incoming prompt when a fresh chat stops before harness setup", async () => {
@@ -562,6 +568,7 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     });
     await runToClose(options);
     expect(harnessState.createSession).not.toHaveBeenCalled();
+    expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
     expect(onConversationComplete).toHaveBeenCalledTimes(1);
     expect(onConversationComplete).toHaveBeenCalledWith(
       options.messages,
