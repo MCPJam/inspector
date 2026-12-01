@@ -161,7 +161,7 @@ import {
   playgroundHarnessBoxUnavailableReason,
   type PlaygroundBoxReason,
 } from "../../utils/harness/playground-box.js";
-import { harnessUsesExternalAccount } from "../../utils/harness/registry.js";
+import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
 import {
   assertHarnessDispatchable,
@@ -1407,7 +1407,7 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     const engine: ChatSessionEngine = engineDecision.engine;
     // `toolMode`, not the host's switch, narrows what an API turn runs.
     const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
-    if (interactive && (engine.kind !== "harness" || engine.harness !== "claude-code" || !frozenHostConfigId ||
+    if (interactive && (engine.kind !== "harness" || !supportsDurableApiApprovals(getHarnessAdapter(engine.harness)) || !frozenHostConfigId ||
         (resumeApproval && resumeApproval.hostConfigId !== frozenHostConfigId)))
       return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
     const requireToolApproval = interactive || appliedToolApproval(
