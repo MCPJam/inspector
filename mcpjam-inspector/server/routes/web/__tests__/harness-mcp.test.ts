@@ -293,6 +293,68 @@ describe("/api/web/harness-mcp", () => {
     }
   });
 
+  it("authorizes a modern Claude tool call using only its operation metadata", async () => {
+    const token = signTestProxyToken({
+      serverId: "srv-a",
+      evalToolGrant: {
+        runId: "run-a", iterationId: "case-a", revisionId: "rule-a", attemptId: "attempt-a",
+        turnId: "turn-a", leaseId: "lease-a", sandboxRowId: "row-a", sandboxId: "box-a",
+      },
+    });
+    const operationMetadata = { "claudecode/toolUseId": "vendor-a", progressToken: 5 };
+    const connectionMetadata = {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": { name: "claude-code", version: "2.1.290" },
+      "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } },
+    };
+    const control = vi.fn(async (_url: URL, init: RequestInit) => {
+      const request = JSON.parse(String(init.body));
+      expect(request.proxyToken).toBe(token);
+      return Response.json(request.action === "claim"
+        ? { allowed: true, dispatchId: "dispatch-a" }
+        : { settled: true });
+    });
+    async function send(metadata: Record<string, unknown>) {
+      const res = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: {
+          name: "echo", arguments: { text: "test" }, _meta: metadata,
+        } }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    }
+    vi.stubEnv("CONVEX_HTTP_URL", "https://backend.invalid");
+    vi.stubGlobal("fetch", control);
+    mockManager.executeTool.mockClear().mockResolvedValueOnce({ content: [{ type: "text", text: "receipt" }] });
+    try {
+      expect(await send({ ...connectionMetadata, ...operationMetadata })).toMatchObject({
+        result: { content: [{ type: "text", text: "receipt" }] },
+      });
+      expect(mockManager.executeTool).toHaveBeenCalledExactlyOnceWith(
+        "srv-a", "echo", { text: "test" },
+        expect.objectContaining({ metadata: operationMetadata }),
+      );
+      expect(JSON.parse(String(control.mock.calls[0]![1].body))).toMatchObject({
+        action: "claim", targetServerId: "srv-a", vendorCallId: "vendor-a", toolArguments: { text: "test" },
+      });
+      for (const metadata of [
+        connectionMetadata,
+        { ...connectionMetadata, ...operationMetadata, "example/extra": true },
+      ]) {
+        expect(await send(metadata)).toMatchObject({
+          error: { data: { code: "eval_tool_policy_refused", reason: "operation_unsupported" } },
+        });
+      }
+      expect(mockManager.executeTool).toHaveBeenCalledOnce();
+    } finally {
+      mockManager.executeTool.mockReset();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("401s without a token (token IS the auth here)", async () => {
     expect((await post("srv-a")).status).toBe(401);
   });
