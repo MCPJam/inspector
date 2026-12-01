@@ -122,7 +122,7 @@ describe("StepReplayView inline inspector", () => {
         stepEvidenceById={new Map([["prompt-1", runEvidence], ["assert-1", runEvidence]])}
         stepResults={[
           { stepId: "prompt-1", stepIndex: 0, kind: "prompt" as const, status: "ok" as const },
-          { stepId: "assert-1", stepIndex: 1, kind: "assert" as const, status: "fail" as const, reason: "The message argument differed from the run's expectation." },
+          { stepId: "assert-1", stepIndex: 1, kind: "assert" as const, status: "fail" as const, reason: "Recorded assertion diagnostic." },
         ]}
         stepResultsAuthoritative
       />,
@@ -137,7 +137,7 @@ describe("StepReplayView inline inspector", () => {
     expect(within(panel).getByText("Observed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-delayed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-ready")).toBeInTheDocument();
-    expect(within(panel).getByTitle("The message argument differed from the run's expectation.")).toHaveTextContent("The tool-call assertion failed.");
+    expect(within(panel).getByText("Recorded assertion diagnostic.")).toBeInTheDocument();
   });
 
   it("shows unavailable outcome and missing evidence without treating it as a pass", () => {
@@ -148,6 +148,31 @@ describe("StepReplayView inline inspector", () => {
     expect(within(row).getByTestId("step-inline-missing")).toHaveTextContent(
       "No recorded evidence for this step.",
     );
+  });
+
+  it("uses semantic response labels and only displays the persisted explanation", () => {
+    const responseStep: TestStep = {
+      id: "response-assert",
+      kind: "assert",
+      assertion: { type: "responseContains", needle: "recorded expectation" },
+    };
+    const { rerender } = render(
+      <StepReplayView
+        steps={[responseStep]}
+        inlineInspector
+        stepResults={[{ stepId: responseStep.id, stepIndex: 0, kind: "assert", status: "fail", reason: "Persisted response diagnostic." }]}
+        stepResultsAuthoritative
+      />,
+    );
+
+    const row = screen.getByTestId("step-replay-row");
+    expect(within(row).getByText("Response contains expected text")).toBeInTheDocument();
+    expect(within(row).getByText("Persisted response diagnostic.")).toBeInTheDocument();
+    expect(within(row).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(row).queryByText("The response did not contain the expected text.")).toBeNull();
+
+    rerender(<StepReplayView steps={[responseStep]} presentation="scorecard" />);
+    expect(screen.getByText('Response contains "recorded expectation"')).toBeInTheDocument();
   });
 
   it("keeps a persisted pending assertion unavailable instead of falling back to an artifact pass", () => {

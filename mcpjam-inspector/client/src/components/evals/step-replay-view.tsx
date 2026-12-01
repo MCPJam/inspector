@@ -220,7 +220,7 @@ function describeAssert(
   return p.toolName ? `${p.type}: ${p.toolName}` : p.type;
 }
 
-function inlineStepTitle(step: TestStep, presentation: StepPresentation): string {
+function inlineStepTitle(step: TestStep, presentation: StepPresentation, inlineInspector: boolean): string {
   if (isPromptStep(step)) return "Prompt";
   if (isToolCallStep(step)) return step.toolName;
   if (
@@ -229,6 +229,9 @@ function inlineStepTitle(step: TestStep, presentation: StepPresentation): string
     step.assertion.type === "toolCalledWith"
   ) {
     return "Exact argument match";
+  }
+  if (inlineInspector && isAssertStep(step) && step.assertion.type === "responseContains") {
+    return "Response contains expected text";
   }
   return stepSummary(step, presentation);
 }
@@ -431,7 +434,7 @@ export function StepReplayView({
                 <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                 <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
                 <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                  {inlineStepTitle(step, presentation)}
+                  {inlineStepTitle(step, presentation, inlineInspector)}
                 </span>
                 <span
                   className={cn(

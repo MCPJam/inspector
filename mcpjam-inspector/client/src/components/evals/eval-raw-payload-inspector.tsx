@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Braces, ListTree, ChevronRight, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -13,7 +13,7 @@ import { CopyValueButton } from "@/components/connection/shared/CopyValueButton"
 import { resolveTraceRawPayloadValue, type TraceRawView } from "./trace-raw-view";
 
 type Props = Parameters<typeof TraceRawView>[0];
-type Match = { lineNumber: number; start: number; end: number };
+type Match = { start: number; end: number; index: number; active: boolean };
 const compactRailTriggerClass =
   "h-8 w-fit flex-none justify-start rounded-md border-transparent px-2 text-xs font-medium text-muted-foreground shadow-none data-[state=active]:border-transparent data-[state=active]:bg-muted/60 data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted/50 dark:data-[state=active]:text-foreground sm:w-full";
 const viewTriggerClass = "h-[33px] flex-none rounded-none border-0 border-b-2 border-transparent px-2.5 text-xs shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent";
@@ -22,15 +22,17 @@ function findMatches(source: string, query: string): Match[] {
   if (!query) return [];
   const matches: Match[] = [];
   const needle = query.toLocaleLowerCase();
-  source.split("\n").forEach((line, lineIndex) => {
+  let offset = 0;
+  source.split("\n").forEach((line) => {
     const lowered = line.toLocaleLowerCase();
     let from = 0;
     let found = lowered.indexOf(needle, from);
     while (found >= 0) {
-      matches.push({ lineNumber: lineIndex + 1, start: found, end: found + needle.length });
+      matches.push({ start: offset + found, end: offset + found + needle.length, index: matches.length, active: false });
       from = found + needle.length;
       found = lowered.indexOf(needle, from);
     }
+    offset += line.length + 1;
   });
   return matches;
 }
@@ -127,13 +129,13 @@ export function EvalRawPayloadInspector({ trace, requestPayloadHistory }: Props)
         )}
       </TabsContent>
       <TabsContent value="full" className="flex min-h-0 min-w-0 flex-none flex-col gap-2 data-[state=inactive]:hidden">
-        <FullPayloadPane source={source} hasPayload={hasPayload} />
+        <FullPayloadPane source={source} value={rawPayload} hasPayload={hasPayload} />
       </TabsContent>
     </Tabs>
   );
 }
 
-function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: boolean }) {
+function FullPayloadPane({ source, value, hasPayload }: { source: string; value: unknown; hasPayload: boolean }) {
   const [search, setSearch] = useState({ source, query: "", index: 0 });
   const payloadChanged = search.source !== source;
   if (payloadChanged) setSearch({ source, query: "", index: 0 });
@@ -143,16 +145,7 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
   const activeIndex = matches.length
     ? Math.min(payloadChanged ? 0 : search.index, matches.length - 1)
     : 0;
-  const lines = useMemo(() => source.split("\n"), [source]);
-  const matchesByLine = useMemo(() => {
-    const byLine = new Map<number, Array<{ match: Match; index: number }>>();
-    matches.forEach((match, index) => {
-      const lineMatches = byLine.get(match.lineNumber) ?? [];
-      lineMatches.push({ match, index });
-      byLine.set(match.lineNumber, lineMatches);
-    });
-    return byLine;
-  }, [matches]);
+  const searchMatches = matches.map((match, index) => ({ ...match, active: index === activeIndex }));
 
   const move = (delta: number) => {
     if (!matches.length) return;
@@ -167,31 +160,6 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
     event.preventDefault();
     move(event.shiftKey ? -1 : 1);
   };
-  const renderLine = (line: string, lineNumber: number): ReactNode => {
-    const lineMatches = matchesByLine.get(lineNumber) ?? [];
-    if (!lineMatches.length) return line || " ";
-    const parts: ReactNode[] = [];
-    let cursor = 0;
-    for (const { match, index } of lineMatches) {
-      if (match.start > cursor) parts.push(line.slice(cursor, match.start));
-      const active = index === activeIndex;
-      parts.push(
-        <mark
-          key={`${lineNumber}-${match.start}`}
-          data-testid="raw-payload-match"
-          data-match-index={index}
-          data-active={active ? "true" : "false"}
-          className={active ? "rounded bg-primary/35 text-foreground ring-2 ring-primary" : "rounded bg-primary/15 text-foreground"}
-        >
-          {line.slice(match.start, match.end)}
-        </mark>,
-      );
-      cursor = match.end;
-    }
-    if (cursor < line.length) parts.push(line.slice(cursor));
-    return parts;
-  };
-
   return (
     <>
       <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
@@ -241,16 +209,10 @@ function FullPayloadPane({ source, hasPayload }: { source: string; hasPayload: b
           ref={documentRef}
           role="region"
           aria-label="Full JSON payload"
-          tabIndex={0}
-          className="h-[270px] min-h-0 min-w-0 flex-none overflow-auto rounded-md bg-background/80 p-2 font-mono text-xs leading-[18px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-[270px] min-h-0 min-w-0 flex-none overflow-hidden rounded-md bg-background/80 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="raw-payload-document"
         >
-          {lines.map((line, index) => (
-            <div key={index} className="grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)]" data-line-number={index + 1}>
-              <span aria-hidden="true" className="select-none pr-3 text-right text-muted-foreground/70">{index + 1}</span>
-              <code className="min-w-0 whitespace-pre-wrap break-words">{renderLine(line, index + 1)}</code>
-            </div>
-          ))}
+          <JsonEditor value={value} viewOnly showLineNumbers collapsible={false} wrapLongLinesInView height="100%" searchMatches={searchMatches} />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-border/40 bg-background/50 p-4 text-sm text-muted-foreground" role="status">No stored payload is available.</div>

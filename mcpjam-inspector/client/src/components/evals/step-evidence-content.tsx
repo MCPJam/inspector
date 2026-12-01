@@ -124,11 +124,11 @@ export function StepAssertionEvidence({ step, evidence, result }: {
     : toolCalledWith ? assertion.args.args ?? {} : formatCriterion({ predicate: assertion });
   const observed = toolCalledWith
     ? observedToolCallValue(evidence, assertion.toolName)
-    : result?.reason;
+    : undefined;
 
   return (
     <div className="space-y-1 text-xs">
-      {toolCalledWith && result ? <p className="text-muted-foreground" title={result.reason}>The tool-call assertion {result.status === "ok" ? "passed" : result.status === "fail" ? "failed" : "has no recorded outcome"}.</p> : null}
+      {result?.reason ? <p className="text-muted-foreground">{result.reason}</p> : null}
       <dl className="divide-y divide-border/30">
         <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 py-1">
           <dt className="text-muted-foreground">Expected</dt>

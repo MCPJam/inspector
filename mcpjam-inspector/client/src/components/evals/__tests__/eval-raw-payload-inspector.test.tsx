@@ -14,14 +14,16 @@ vi.mock("@/components/ui/json-editor", () => ({
     collapsible,
     defaultExpandDepth,
     wrapLongLinesInView,
+    searchMatches,
   }: {
     value: unknown;
     showLineNumbers?: boolean;
     collapsible?: boolean;
     defaultExpandDepth?: number;
     wrapLongLinesInView?: boolean;
+    searchMatches?: Array<{ index: number; active: boolean }>;
   }) => (
-    <pre
+    <div
       data-testid="key-value-editor"
       data-line-numbers={String(showLineNumbers)}
       data-collapsible={String(collapsible)}
@@ -29,7 +31,10 @@ vi.mock("@/components/ui/json-editor", () => ({
       data-wrap-long-lines={String(wrapLongLinesInView)}
     >
       {JSON.stringify(value)}
-    </pre>
+      {searchMatches?.map(({ index, active }) => (
+        <mark key={index} data-match-index={index} data-active={String(active)} />
+      ))}
+    </div>
   ),
 }));
 
@@ -93,9 +98,10 @@ describe("EvalRawPayloadInspector", () => {
     scrollIntoView.mockClear();
     fireEvent.change(search, { target: { value: "needle" } });
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
-    expect(screen.getAllByTestId("raw-payload-match")).toHaveLength(3);
+    const matches = () => screen.getByTestId("key-value-editor").querySelectorAll("[data-match-index]");
+    expect(matches()).toHaveLength(3);
     expect(screen.getByText("1 of 3")).toBeInTheDocument();
-    expect(screen.getAllByTestId("raw-payload-match").filter((match) =>
+    expect(Array.from(matches()).filter((match) =>
       match.getAttribute("data-active") === "true",
     )).toHaveLength(1);
 
@@ -109,7 +115,7 @@ describe("EvalRawPayloadInspector", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
-    expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
+    expect(matches()).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Copy full payload" }));
     expect(clipboard.copyToClipboard).toHaveBeenCalledWith(
       JSON.stringify(payload, null, 2),
@@ -120,7 +126,7 @@ describe("EvalRawPayloadInspector", () => {
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     rerender(<EvalRawPayloadInspector trace={{ value: "needle" }} />);
     expect(screen.getByRole("textbox", { name: "Search full payload" })).toHaveValue("");
-    expect(screen.queryAllByTestId("raw-payload-match")).toHaveLength(0);
+    expect(screen.getByTestId("key-value-editor").querySelectorAll("[data-match-index]")).toHaveLength(0);
   });
 
   it("wraps long full-payload lines while preserving line numbers", () => {
@@ -128,14 +134,10 @@ describe("EvalRawPayloadInspector", () => {
     render(<EvalRawPayloadInspector trace={{ message: longValue }} />);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Full payload" }));
 
-    const line = screen
-      .getByTestId("raw-payload-document")
-      .querySelector<HTMLElement>('[data-line-number="2"]');
-    const code = line?.querySelector("code");
-    expect(line).toHaveClass("min-w-0");
-    expect(line?.firstElementChild).toHaveTextContent("2");
-    expect(code).toHaveClass("min-w-0", "whitespace-pre-wrap", "break-words");
-    expect(code).toHaveTextContent(longValue);
+    const editor = screen.getByTestId("key-value-editor");
+    expect(editor).toHaveAttribute("data-line-numbers", "true");
+    expect(editor).toHaveAttribute("data-wrap-long-lines", "true");
+    expect(editor).toHaveTextContent(longValue);
   });
 
   it("resets key selection when the stored payload changes", () => {
