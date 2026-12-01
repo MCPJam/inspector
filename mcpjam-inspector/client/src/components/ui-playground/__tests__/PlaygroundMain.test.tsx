@@ -4819,6 +4819,42 @@ describe("PlaygroundMain", () => {
       });
     });
 
+    it("drops a column branch that is still preparing when the send is cancelled", async () => {
+      await openColumnAlone();
+      let branched: { isCurrent?: () => boolean } | undefined;
+      let finish!: (result: { previousChatSessionId: string }) => void;
+      vi.mocked(mockUseChatSession.branchFromThread).mockImplementationOnce(
+        (options: { onBeforeBranch?: () => void }) => {
+          options.onBeforeBranch?.();
+          branched = options;
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      );
+      mockGetChatHistoryState.mockResolvedValueOnce({
+        ok: true,
+        session: { ...column, chatSessionId: "chat-session-1" },
+      });
+      fireEvent.change(screen.getByTestId("chat-input-field"), {
+        target: { value: "next message" },
+      });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId("chat-input"));
+      });
+      await waitFor(() => {
+        expect(mockUseChatSession.branchFromThread).toHaveBeenCalledTimes(1);
+      });
+      expect(branched?.isCurrent?.()).toBe(true);
+
+      act(() => mockChatInputProps.mock.calls.at(-1)?.[0].onCancelSubmit());
+
+      expect(branched?.isCurrent?.()).toBe(false);
+      await act(async () =>
+        finish({ previousChatSessionId: "column-session" }),
+      );
+    });
+
     it("keeps the column open alone when the edit is refused", async () => {
       // Refused before any branch is minted: `onBeforeBranch` never runs.
       mockUseChatSession.rewindToMessage = vi.fn().mockResolvedValue(null);

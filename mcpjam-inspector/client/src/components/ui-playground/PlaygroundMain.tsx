@@ -4211,14 +4211,16 @@ export function PlaygroundMain({
   const sendOrBranch = useCallback(
     // A branch copies `prependMessages` in after the transcript; an ordinary
     // send writes them itself after its admission check.
-    (message: Parameters<typeof sendMessage>[0]) => {
+    (input: Parameters<typeof sendMessage>[0] & { left: () => boolean }) => {
+      const { left, ...message } = input;
       if (!sendInColumn) return sendMessage(message);
       const context = message.widgetModelContext ?? [];
-      // Callers just checked the thread, which the branch leaves on purpose.
+      // The branch leaves the thread on purpose, so it reads only whether the
+      // caller left or cancelled.
       const thread = beginThreadSend(() => restoreModelContext(context));
       return sendInColumn({
         ...message,
-        isCurrent: () => !thread.left() && !conversationSendBlockedRef.current,
+        isCurrent: () => !left() && !conversationSendBlockedRef.current,
         onDispatchRefused: thread.refuse,
       });
     },
@@ -5245,6 +5247,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: sentContext,
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          left: () => left() || !isCallerCurrent(),
           // The gates above can finish and this call can still await server
           // preparation. The thread and study block are read again at dispatch.
           isCurrent: () => isCurrent() && !conversationSendBlockedRef.current,
@@ -5851,7 +5854,7 @@ export function PlaygroundMain({
   // through `performComposerSubmit`, one submit at a time.
 
   const submitComposer = useCallback(async (signal?: AbortSignal) => {
-    const { isCurrent } = beginThreadSend(undefined, signal);
+    const { isCurrent, left } = beginThreadSend(undefined, signal);
     if (isCompareMode && !ensureCompareReady()) return false;
     if (!composerHasContent || sendBlocked) {
       return false;
@@ -5983,6 +5986,7 @@ export function PlaygroundMain({
         prependMessages:
           prependMessages.length > 0 ? prependMessages : undefined,
         isCurrent: () => isCurrent() && !conversationSendBlockedRef.current,
+        left,
       });
       if (!sent) return false;
       composerMentions.clear();
@@ -6328,7 +6332,7 @@ export function PlaygroundMain({
       // clicked while a submit is being prepared would wipe that submit's
       // attachments and the submit would still send its draft.
       void composerSend.run(async (signal) => {
-        const { isCurrent, refuse } = beginThreadSend(
+        const { isCurrent, refuse, left } = beginThreadSend(
           () => composer.setInput(prompt),
           signal,
         );
@@ -6367,6 +6371,7 @@ export function PlaygroundMain({
             metadata: outgoingSenderMetadata,
             widgetModelContext: modelContextQueue,
             isCurrent,
+            left,
           });
           if (!sent) {
             refuse();
@@ -6423,7 +6428,7 @@ export function PlaygroundMain({
         composer.setInput(text);
         return;
       }
-      const { isCurrent, refuse } = beginThreadSend(() =>
+      const { isCurrent, refuse, left } = beginThreadSend(() =>
         composer.setInput(text),
       );
       if (!(await ensureSelectedServerReadyForChat()) || !isCurrent()) {
@@ -6455,6 +6460,7 @@ export function PlaygroundMain({
           metadata: outgoingSenderMetadata,
           widgetModelContext: modelContextQueue,
           isCurrent,
+          left,
         });
         if (!sent) {
           refuse();
