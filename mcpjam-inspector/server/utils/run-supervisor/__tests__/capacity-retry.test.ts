@@ -420,6 +420,44 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     });
   });
 
+  it("retains the final network error after capacity waits exhaust transport retries", async () => {
+    const b = bench({
+      ...SWARM_SANDBOX_CAPACITY_POLICY,
+      jitter: (delay) => delay,
+    });
+    const networkFailure: Probe = {
+      ok: false,
+      status: 0,
+      code: "network_error",
+    };
+    const op = vi.fn(async (attempt: number) =>
+      attempt <= 6 ? full : networkFailure,
+    );
+
+    const outcome = await withCapacityRetry(op, b.policy);
+
+    expect(op).toHaveBeenCalledTimes(11);
+    expect(b.waits).toEqual([
+      4_000,
+      8_000,
+      16_000,
+      32_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+      45_000,
+    ]);
+    expect(outcome).toMatchObject({
+      kind: "exhausted",
+      reason: "attempts_exhausted",
+      lastResult: networkFailure,
+      attempts: 11,
+    });
+    expect(outcome).not.toMatchObject({ lastResult: full });
+  });
+
   it("bounds generic 503 retries separately from genuine capacity", async () => {
     const b = bench({
       ...SWARM_SANDBOX_CAPACITY_POLICY,
