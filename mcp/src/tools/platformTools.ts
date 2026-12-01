@@ -124,6 +124,7 @@ import {
   deleteExportDestinationOperation,
   testExportDestinationOperation,
   compileRecordedAppCaseOperation,
+  proposeEvalCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
@@ -533,6 +534,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   testExportDestinationOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //

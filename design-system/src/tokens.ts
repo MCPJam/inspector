@@ -21,6 +21,9 @@ export const tokensCss: string = `@theme {
   --popover-foreground: oklch(0.2671 0.0196 98.939);
   --primary: oklch(0.6832 0.1382 38.744);
   --primary-foreground: oklch(1 0 0);
+  /* Filled brand actions with reading-size white labels. */
+  --primary-strong: oklch(0.55 0.1382 38.744);
+  --primary-strong-foreground: oklch(1 0 0);
   --secondary: oklch(0.9245 0.0138 92.9892);
   --secondary-foreground: oklch(0.4334 0.0177 98.6048);
   --muted: oklch(0.9341 0.0153 90.239);
@@ -221,6 +224,8 @@ export const tokensCss: string = `@theme {
   --popover-foreground: oklch(0.9211 0.004 106.4781);
   --primary: oklch(0.6724 0.1308 38.7559);
   --primary-foreground: oklch(1 0 0);
+  --primary-strong: oklch(0.55 0.1308 38.7559);
+  --primary-strong-foreground: oklch(1 0 0);
   --secondary: oklch(0.9818 0.0054 95.0986);
   --secondary-foreground: oklch(0.3085 0.0035 106.6039);
   --muted: oklch(0.2213 0.0038 106.707);

@@ -58,10 +58,17 @@ export async function runReadChecks(context: TaskCheckContext) {
     const stepStartedAt = Date.now();
     const tasks = [...context.inputSnapshots];
     if (finalTask) tasks.push(finalTask);
-    if (wire === "legacy" && createdTaskId) {
-      if (context.legacyCreatedTask) tasks.push(context.legacyCreatedTask);
+    // The raw tasks/get answers on both wires: the client refuses a task
+    // whose ttlMs is not a number, so the decoded view never shows the frames
+    // this check grades (T6.F1). A creation missing fields is T3's (T3.F4).
+    if (createdTaskId) {
       const getIds = sentRequestIds(sent, "tasks/get");
       tasks.push(...findRawTaskStates(received, createdTaskId, getIds));
+    }
+    const sawTaskRead = tasks.length > 0;
+    // A bad legacy creation TTL can fail the check, but passing needs a task read.
+    if (wire === "legacy" && createdTaskId && context.legacyCreatedTask) {
+      tasks.push(context.legacyCreatedTask);
     }
     const observed = tasks.map((task) => validateTaskTtlShape(wire, task));
     const violations = [
@@ -76,7 +83,7 @@ export async function runReadChecks(context: TaskCheckContext) {
           { violations }
         )
       );
-    } else if (!finalTask) {
+    } else if (!sawTaskRead) {
       checks.push(noTask("tasks-ttl-shape"));
     } else {
       const warnings = [
@@ -492,14 +499,10 @@ export async function runReadChecks(context: TaskCheckContext) {
       }
     }
     if (wire !== "extension") {
-      // "integer milliseconds" is the EXTENSION's `Task` interface
-      // talking. The legacy wire's `ttl`/`pollInterval` carry no such
-      // statement, so grading them here would fail a legacy server
-      // against a requirement its revision never made.
       checks.push(
         notApplicable(
           "tasks-ttl-integer-shape",
-          "the integer-milliseconds statement belongs to the tasks extension; the legacy wire states no such bound"
+          "this check currently grades only the tasks extension"
         )
       );
     } else if (!integerTaskId) {

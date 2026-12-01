@@ -1,4 +1,5 @@
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
+import { recordingOutcome } from "./evals/recording-outcome";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -479,6 +480,11 @@ export type EvalTestCase = {
    */
   steps?: TestStep[];
   inputAnswers?: InputAnswer[];
+  /**
+   * The case's `toolApprovals`, as the run payload carries them. The approval
+   * driver validates them per iteration.
+   */
+  toolApprovals?: unknown;
   advancedConfig?: {
     system?: string;
     temperature?: number;
@@ -722,6 +728,12 @@ export type EvalIterationOutcome = {
    * `total`/`passed`/`failed`, as the backend's legacy header does.
    */
   infraError?: EvalInfraError;
+  /**
+   * The iteration ended `left_recording`: it failed after the run left its
+   * recording, so the run summary leaves it out of every count, as the
+   * backend's verdict does.
+   */
+  leftRecording?: true;
 };
 
 /**
@@ -4774,10 +4786,11 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError } of outcomes) {
-          // An infra trial measured nothing about the server: in no count,
-          // matching the backend's legacy header.
-          if (infraError) continue;
+        for (const { evaluation, infraError, leftRecording } of outcomes) {
+          // An infra trial measured nothing about the server, and one that
+          // left its recording measured a different journey: in no count,
+          // matching the backend's header.
+          if (infraError || leftRecording) continue;
           summary.total += 1;
           if (evaluation.passed) {
             summary.passed += 1;
@@ -5865,7 +5878,7 @@ const runLocalIteration = async ({
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
-      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
       host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
@@ -5935,6 +5948,7 @@ const runLocalIteration = async ({
       ...toolDeclarations,
       accountRouting,
       pinnedCalls: stepState.pinnedCalls,
+      clientDecisions: stepState.clientDecisionLog?.decisions,
       promptTurns,
       toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
       isNegativeTest: test.isNegativeTest,
@@ -6091,6 +6105,11 @@ const runLocalIteration = async ({
         : localInfraError
           ? "failed"
           : "completed",
+      recording: recordingOutcome({
+        log: stepState.clientDecisionLog,
+        interactionFailures: stepState.interactionFailures,
+        browserInteractionSteps: browser.browserInteractionSteps,
+      }),
       ...(localInfraError ? { infraError: localInfraError } : {}),
       startedAt: runStartedAt,
       // PR 5a (mirror PR 4b): if the per-turn loop set `iterationError`
@@ -6185,6 +6204,7 @@ const runLocalIteration = async ({
         ? { policyBlockCount: toolPolicyGate.blocks.length }
         : {}),
       ...(localInfraError ? { infraError: localInfraError } : {}),
+      ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
     };
   } catch (error) {
     // Rethrown, not swallowed: this iteration ran out of its own budget, and
@@ -7784,7 +7804,7 @@ const runHostedIterationWithBrowser = async (
       bearer: bearerNow(convexAuthToken),
       eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
       hasSavedAnswers: Boolean(test.inputAnswers?.length),
-      modelToolApprovals: test.advancedConfig?.modelToolApprovals,
+      toolApprovals: test.toolApprovals,
       requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
       host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
@@ -7894,6 +7914,7 @@ const runHostedIterationWithBrowser = async (
     ...toolDeclarations,
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
+    clientDecisions: stepState.clientDecisionLog?.decisions,
     promptTurns,
     toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
     isNegativeTest: test.isNegativeTest,
@@ -8061,6 +8082,11 @@ const runHostedIterationWithBrowser = async (
       : infraError
         ? "failed"
         : "completed",
+    recording: recordingOutcome({
+      log: stepState.clientDecisionLog,
+      interactionFailures: stepState.interactionFailures,
+      browserInteractionSteps: browser.browserInteractionSteps,
+    }),
     ...(infraError ? { infraError } : {}),
     startedAt: runStartedAt,
     ...(iterationError ? { error: iterationError } : {}),
@@ -8148,6 +8174,7 @@ const runHostedIterationWithBrowser = async (
       ? { policyBlockCount: toolPolicyGate.blocks.length }
       : {}),
     ...(infraError ? { infraError } : {}),
+    ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
   };
 };
 

@@ -950,9 +950,9 @@ describe("setup and cleanup scripts and grading settings", () => {
       }),
     ).toEqual({
       key: "scripts",
-      label: "Setup and cleanup",
+      label: "Setup and cleanup scripts",
       before: "None",
-      after: "After each iteration",
+      after: "Clean up each iteration",
     });
     expect(
       describeChange("grading", BASE, { ...BASE, grading: { network: "web" } }),
