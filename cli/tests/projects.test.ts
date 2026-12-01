@@ -996,16 +996,17 @@ test("server connect-cancel stops a pending request", async () => {
   }
 });
 
-test("server connect stops watching once the request settles", async () => {
+test("server connect finishes a public connection without a browser handoff", async () => {
   const fixture = await startConnectionFixture({
     created: {
       connectionRequestId: "scr_1",
-      status: "validating",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     },
     statuses: [
       { connectionRequestId: "scr_1", status: "validating" },
-      { connectionRequestId: "scr_1", status: "ready" },
+      { connectionRequestId: "scr_1", status: "ready", server: { enabled: true } },
     ],
   });
   try {
@@ -1029,7 +1030,43 @@ test("server connect stops watching once the request settles", async () => {
 
     assert.equal(run.result.exitCode, 0);
     assert.equal(JSON.parse(run.stdout).status, "ready");
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
     assert.equal(fixture.polls, 2);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("server connect waits for a human step before showing the link", async () => {
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    },
+    statuses: [
+      { connectionRequestId: "scr_1", status: "awaiting_project" },
+      { connectionRequestId: "scr_1", status: "awaiting_authorization" },
+      { connectionRequestId: "scr_1", status: "ready", server: { enabled: false } },
+    ],
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...projectsArgv(
+            fixture.baseUrl, "servers", "connect", "--url", "https://example.com/mcp",
+          ),
+          "--no-browser", "--format", "json",
+        ],
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 1);
+    assert.equal(run.stderr.match(/Open this link/g)?.length, 1);
+    assert.match(run.stderr, /saved server is disabled/);
+    assert.equal(fixture.polls, 3);
   } finally {
     await fixture.close();
   }

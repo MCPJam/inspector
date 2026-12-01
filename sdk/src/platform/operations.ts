@@ -599,7 +599,7 @@ export const listOrganizationsOperation: PlatformOperation<
   name: "list_organizations",
   title: "List MCPJam organizations",
   description:
-    "List the organizations the caller belongs to. Each row includes the organization id for project filtering and creation. An organization-scoped API key only ever sees its own organization.",
+    "List the organizations the caller belongs to, including any past-due payment and the action the caller can take. For billing questions, match the project’s organizationId to its row and use paymentState and paymentAction. Treat a missing paymentState as no reported issue. An organization-scoped API key only sees its own organization.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((organization) => ({
@@ -18725,7 +18725,7 @@ export const connectProjectServerOperation: PlatformOperation<
   name: "connect_project_server",
   title: "Connect an MCP server to a project",
   description:
-    "Connect an MCP server URL to an MCPJam project. Discovers whether the server needs OAuth, saves it to the project, and returns a connection request. When the next step belongs to a person — choosing a project, or granting consent — the result carries an authorization link meant only for the requester, since opening it acts on that person's connection request. The connection request progresses to ready or failed. Uses MCPJam's server-connections API (POST /server-connections, documented at https://docs.mcpjam.com/api-reference/server-connections/connect-an-mcp-server); authorization follows the MCP authorization specification (https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).",
+    "Connect an MCP server URL to an MCPJam project. Poll get_project_server_connection_status until the connection settles. A public server with a specified project can reach ready on its own. Present the private handoffUrl from the start response only to the requester and only if the status is awaiting_project or awaiting_authorization. Check that the saved server is enabled before reporting success. Uses MCPJam's server-connections API (POST /server-connections, documented at https://docs.mcpjam.com/api-reference/server-connections/connect-an-mcp-server); authorization follows the MCP authorization specification (https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).",
   readOnly: false,
   permalink: derivePermalinks((result) =>
     // The saved server, once one exists. The connection's own `handoffUrl` is

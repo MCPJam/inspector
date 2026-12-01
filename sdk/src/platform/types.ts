@@ -389,16 +389,20 @@ export interface PlatformFeedbackReceipt {
  * An organization the caller belongs to — the ids `list_projects` and
  * `create_project` take as `organizationId`.
  *
- * Deliberately thin. The backing query is the browser app shell's, so it
- * carries billing and Stripe fields this transport DTO drops: an organization
- * on the machine surfaces is a SCOPE (an id, a name, and enough context to
- * pick between two of them), not an account-management object.
+ * Includes the caller's next action when Billing reports a past-due payment.
  */
 export interface PlatformOrganization {
   id: string;
   name: string;
   /** Billing plan slug (`free` / `team` / `enterprise`) when resolved. */
   plan: string | null;
+  /** Set when the organization has a past-due payment. */
+  paymentState?: "past_due";
+  /** What the caller can do about a past-due payment. */
+  paymentAction?:
+    | "update_payment_method"
+    | "contact_organization_owner"
+    | "contact_support";
   /** Caller's role in the organization (`owner` / `admin` / `member`). */
   myRole: string | null;
   /** Whether the caller created the organization. */

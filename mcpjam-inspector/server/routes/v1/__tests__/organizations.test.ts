@@ -74,7 +74,7 @@ function request(token: string): Promise<Response> {
 
 /**
  * The query's real shape: the browser app shell's payload, billing columns and
- * all. The DTO must drop every one of them — the assertions below check that by
+ * all. The DTO must drop private fields — the assertions below check that by
  * exact object equality rather than by naming the fields to omit, so a column
  * added upstream fails the test instead of silently joining the response.
  */
@@ -146,7 +146,7 @@ describe("GET /v1/organizations", () => {
     // The user belongs to A and B. The key is bound to A. B must not appear.
     convexQueryMock.mockResolvedValue([
       orgRow("org_a", "Alpha"),
-      orgRow("org_b", "Beta"),
+      orgRow("org_b", "Beta", { stripeSubscriptionStatus: "past_due" }),
     ]);
     stubDelegatedMint();
     lookupWorkosKeyBindingMock.mockResolvedValue({
@@ -157,6 +157,7 @@ describe("GET /v1/organizations", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { items: Array<{ id: string }> };
     expect(body.items.map((organization) => organization.id)).toEqual(["org_a"]);
+    expect(convexQueryMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns every organization for a session JWT caller", async () => {
@@ -176,7 +177,7 @@ describe("GET /v1/organizations", () => {
     ]);
   });
 
-  it("projects only the public DTO fields, dropping billing columns", async () => {
+  it("projects only the public DTO fields when there is no failed payment", async () => {
     convexQueryMock.mockResolvedValue([
       orgRow("org_a", "Alpha", { logoUrl: "https://cdn.example.com/a.png" }),
     ]);
@@ -192,6 +193,53 @@ describe("GET /v1/organizations", () => {
       logoUrl: "https://cdn.example.com/a.png",
       createdAt: 1700000000000,
     });
+  });
+
+  it.each([
+    ["owner", true, "update_payment_method"],
+    ["owner", false, "contact_support"],
+    ["admin", false, "contact_organization_owner"],
+    ["member", false, "contact_organization_owner"],
+  ])("reports a past-due payment and the action for %s (%s)", async (myRole, canManageBilling, paymentAction) => {
+    convexQueryMock
+      .mockResolvedValueOnce([
+        orgRow("org_a", "Alpha", { myRole, stripeSubscriptionStatus: "past_due" }),
+      ])
+      .mockResolvedValueOnce({
+        paymentState: "past_due",
+        canManageBilling,
+        stripeCustomerId: "cus_secret",
+      });
+
+    const res = await request("jwt-session-token");
+    expect(res.status).toBe(200);
+    expect((await res.json()).items[0]).toEqual({
+      id: "org_a",
+      name: "Alpha",
+      plan: "team",
+      myRole,
+      isCreator: false,
+      logoUrl: null,
+      createdAt: 1700000000000,
+      paymentState: "past_due",
+      paymentAction,
+    });
+    expect(convexQueryMock).toHaveBeenNthCalledWith(2, expect.anything(), {
+      organizationId: "org_a",
+    });
+  });
+
+  it("follows Billing when it suppresses a stored past-due status", async () => {
+    convexQueryMock
+      .mockResolvedValueOnce([
+        orgRow("org_a", "Alpha", { stripeSubscriptionStatus: "past_due" }),
+      ])
+      .mockResolvedValueOnce({ paymentState: "ok", canManageBilling: false });
+
+    const res = await request("jwt-session-token");
+    const { items } = await res.json();
+    expect(items[0]).not.toHaveProperty("paymentState");
+    expect(items[0]).not.toHaveProperty("paymentAction");
   });
 
   it("tolerates the signup-window null the query can return", async () => {

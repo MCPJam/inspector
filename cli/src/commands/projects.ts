@@ -14,6 +14,7 @@ import {
   deleteProjectServerOperation,
   showServersOperation,
   updateProjectOperation,
+  type PlatformServerConnection,
 } from "@mcpjam/sdk/platform";
 import {
   formatProjectServersHuman,
@@ -451,24 +452,35 @@ export function registerProjectsCommands(program: Command): void {
         })
       );
 
-      if (created.handoffUrl) {
+      const handoffUrl = created.handoffUrl;
+      let handoffShown = false;
+      const showHandoff = async (status: PlatformServerConnection["status"]) => {
+        if (
+          !handoffUrl ||
+          handoffShown ||
+          (status !== "awaiting_authorization" && status !== "awaiting_project")
+        ) {
+          return;
+        }
+        handoffShown = true;
         // Printed even when we open it: a browser that fails to launch, or
         // launches on the wrong machine over SSH, otherwise leaves the user
         // with a request they cannot finish and no link to finish it with.
         process.stderr.write(
-          `Open this link to finish connecting:\n  ${created.handoffUrl}\n`
+          `Open this link to finish connecting:\n  ${handoffUrl}\n`
         );
         process.stderr.write(
           describeHandoffAudience(await resolveHandoffAudience(context))
         );
         if (options.browser !== false) {
-          await openUrlInBrowser(created.handoffUrl).catch(() => {
+          await openUrlInBrowser(handoffUrl).catch(() => {
             process.stderr.write(
               "Could not open a browser automatically — open the link above.\n"
             );
           });
         }
-      }
+      };
+      await showHandoff(created.status);
 
       if (options.wait === false || isTerminalConnectionStatus(created.status)) {
         if (options.wait === false && !isTerminalConnectionStatus(created.status)) {
@@ -478,6 +490,9 @@ export function registerProjectsCommands(program: Command): void {
           );
         }
         writeResult(created, globalOptions.format);
+        if (isTerminalConnectionStatus(created.status)) {
+          reportUnusableConnection(created);
+        }
         return;
       }
 
@@ -485,7 +500,8 @@ export function registerProjectsCommands(program: Command): void {
         platformOptions,
         globalOptions.timeout,
         created.connectionRequestId,
-        created.expiresAt
+        created.expiresAt,
+        showHandoff
       );
       // An interrupt during the first request leaves no fresher status than the
       // one the create call returned, so report that rather than nothing.
@@ -500,6 +516,8 @@ export function registerProjectsCommands(program: Command): void {
             `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`
         );
         setProcessExitCode(1);
+      } else {
+        reportUnusableConnection(latest);
       }
     }
   );
@@ -592,6 +610,23 @@ function isTerminalConnectionStatus(status: string): boolean {
   return TERMINAL_CONNECTION_STATUSES.has(status);
 }
 
+function reportUnusableConnection(connection: PlatformServerConnection): void {
+  if (connection.status === "ready" && connection.server?.enabled) return;
+  setProcessExitCode(1);
+  if (connection.status === "ready") {
+    process.stderr.write(
+      connection.server
+        ? "The saved server is disabled. Enable it in the project's Servers settings.\n"
+        : "The connection is ready but has no saved server. Check the project's Servers settings.\n"
+    );
+    return;
+  }
+  const detail = connection.error?.message;
+  process.stderr.write(
+    `Connection ${connection.status}.${detail ? ` ${detail}` : ""}\n`
+  );
+}
+
 /** How long to keep watching when the server did not say when it expires. */
 const FALLBACK_POLL_WINDOW_MS = 60 * 60 * 1000;
 
@@ -621,7 +656,8 @@ async function pollConnection(
   options: PlatformOptions,
   timeoutMs: number,
   connectionRequestId: string,
-  expiresAt?: string | null
+  expiresAt: string | null | undefined,
+  onStatus: (status: PlatformServerConnection["status"]) => Promise<void>
 ): Promise<{
   /**
    * Undefined only when Ctrl-C landed during the very first status request, so
@@ -665,7 +701,7 @@ async function pollConnection(
     interrupted = true;
     recordCommandOutcome("interrupted");
     process.stderr.write(
-      "\nStopped watching. The request continues in the cloud — open the link above to finish it.\n"
+      "\nStopped watching. The connection request continues in the cloud.\n"
     );
     wakeSleep?.();
     interruptController.abort(new Error("Interrupted by the user."));
@@ -705,6 +741,7 @@ async function pollConnection(
         return { result: current, gaveUp: false };
       }
       if (interrupted) return { result: current, gaveUp: true };
+      await onStatus(current.status);
       // Checked BEFORE the sleep. Checking after it meant spending a round trip
       // to discover the deadline had passed while we were asleep.
       if (Date.now() + delayMs > deadline) {
