@@ -10,15 +10,11 @@ export function createHarnessTurnFinalizer(input: {
   computerId: string;
   runtimeFingerprint: string;
   currentAuthorization: () => Promise<string>;
-  signal: AbortSignal;
-  teardownTimeoutMs: number;
+  teardownSignal: () => AbortSignal;
 }) {
   type Snapshot = NonNullable<Parameters<HarnessTurnEvidenceCollector["capture"]>[0]>;
-  let snapshot: Snapshot | undefined;
-  const capture = (nextSnapshot?: Snapshot) => {
-    if (nextSnapshot) snapshot = nextSnapshot;
+  const capture = (snapshot?: Snapshot) =>
     input.onEvidence(input.evidence.capture(snapshot, input.captureContext()));
-  };
   const commitSuspended = async (
     continuation: { owner: HarnessOwnerRef; leaseId: string; stateVersion: number },
     suspendedSnapshot: Snapshot | undefined,
@@ -37,10 +33,7 @@ export function createHarnessTurnFinalizer(input: {
       awaitingApproval,
       ...(guardedApprovalIds ? { guardedApprovalIds } : {}),
       bearer: await input.currentAuthorization(),
-      signal: AbortSignal.any([
-        input.signal,
-        AbortSignal.timeout(input.teardownTimeoutMs),
-      ]),
+      signal: input.teardownSignal(),
     });
     input.onCommit(committed);
     capture(suspendedSnapshot);

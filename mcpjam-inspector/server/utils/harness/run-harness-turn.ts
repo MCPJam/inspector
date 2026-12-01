@@ -3543,7 +3543,7 @@ export async function runHarnessTurn(
       let abandonedBeforeDispatch = false;
       let nativeStreamClosed = false;
       let lastPartWasStop = false;
-      const turnFinalizer = createHarnessTurnFinalizer({
+      const { capture: captureFinalizationEvidence, commitSuspended: commitSuspendedState } = createHarnessTurnFinalizer({
         evidence: harnessTurnEvidence,
         captureContext: () => ({
           observedToolCallIds: observedActionIds(),
@@ -3559,10 +3559,8 @@ export async function runHarnessTurn(
         computerId,
         runtimeFingerprint,
         currentAuthorization,
-        signal: effectiveAbortSignal,
-        teardownTimeoutMs: HARNESS_TEARDOWN_TIMEOUT_MS,
+        teardownSignal: () => AbortSignal.any([effectiveAbortSignal, AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS)]),
       });
-      const { capture: captureFinalizationEvidence, commitSuspended: commitSuspendedState } = turnFinalizer;
       const destroySuspension = async () => {
         if (suspendedState && bridgeEndpoint) {
           try { await destroySuspendedBridge(suspendedState, bridgeEndpoint); return; }
