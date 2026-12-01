@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   boundedToolDispatch,
   boundedToolError,
+  boundedToolLeg,
   boundedTurnVerification,
 } from "../bounded-tool-dispatch.js";
 import { approvalArgsDigest } from "../../../utils/harness/forwarding/approval-bindings.js";
@@ -27,7 +28,7 @@ const receipt = {
 describe("bounded configured Eval tool dispatch", () => {
   const wire = vi.fn(async () => receipt);
   const actions: Record<string, unknown>[] = [];
-  const control = vi.fn(async (_url: URL, init: RequestInit) => {
+  const answerControl = async (_url: URL, init: RequestInit) => {
     const payload = JSON.parse(String(init.body));
     actions.push(payload);
     expect(init.headers).toMatchObject({
@@ -39,7 +40,8 @@ describe("bounded configured Eval tool dispatch", () => {
         ? { allowed: true, dispatchId: "dispatch-A" }
         : { settled: true },
     );
-  });
+  };
+  const control = vi.fn(answerControl);
 
   beforeEach(() => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.example");
@@ -89,6 +91,35 @@ describe("bounded configured Eval tool dispatch", () => {
       },
     });
     expect(wire).not.toHaveBeenCalled();
+  });
+
+  it("checks each input round against the original dispatch before sending it", async () => {
+    const checkRound = async (_url: URL, init: RequestInit) => {
+      const payload = JSON.parse(String(init.body));
+      actions.push(payload);
+      return Response.json({ allowed: payload.round === 0 });
+    };
+    control
+      .mockImplementationOnce(answerControl)
+      .mockImplementationOnce(checkRound)
+      .mockImplementationOnce(checkRound);
+    const nextRound = vi.fn(async () => receipt);
+    const operationId = "input-A";
+    const request = { method: "tools/call" as const, params: call.params };
+    const send = async () => {
+      await boundedToolLeg({ operationId, round: 0, request, send: wire });
+      return boundedToolLeg({ operationId, round: 1, request, send: nextRound });
+    };
+    await expect(
+      boundedToolDispatch({ token, serverId, manager, call, send }),
+    ).rejects.toThrow("refused the next tool input round");
+    expect(actions).toMatchObject([
+      { action: "claim" },
+      { action: "leg", dispatchId: "dispatch-A", operationId, round: 0 },
+      { action: "leg", dispatchId: "dispatch-A", operationId, round: 1 },
+    ]);
+    expect(wire).toHaveBeenCalledOnce();
+    expect(nextRound).not.toHaveBeenCalled();
   });
 
   it("records an unsupported request before any wire call and permits catalog discovery", async () => {
