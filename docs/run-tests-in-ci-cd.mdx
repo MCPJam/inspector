@@ -29,7 +29,7 @@ icon: "circle-check"
 For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
 
 <Note>
-  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci). To run a check after each push to your default branch, on a timer, or both, replace `on: pull_request` with the triggers you want:
+  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci). To run a check on each push to your default branch, on a timer, or both, replace `on: pull_request` with the triggers you want. A `push` run starts right away and doesn't wait for a deploy to finish, so it can check the previous deployment:
 
   ```yaml
   on:
@@ -187,10 +187,13 @@ permissions:
 
 jobs:
   mcp-evals:
+    # On pull requests, skip forks and Dependabot, which don't receive your secrets.
     if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]' &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
