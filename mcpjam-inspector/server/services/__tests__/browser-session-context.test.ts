@@ -33,7 +33,11 @@ vi.mock("../../utils/model-capabilities", () => ({
 
 const harnessInstances: Array<{
   getMountedWidgetId: ReturnType<typeof vi.fn>;
-  viewTools: { list: ReturnType<typeof vi.fn>; available: boolean };
+  viewTools: {
+    list: ReturnType<typeof vi.fn>;
+    call: ReturnType<typeof vi.fn>;
+    available: boolean;
+  };
   dismissWidget: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   executeAction: ReturnType<typeof vi.fn>;
@@ -60,7 +64,11 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
     McpAppBrowserHarness: vi.fn().mockImplementation(function () {
       const instance = {
         getMountedWidgetId: vi.fn().mockReturnValue(null),
-        viewTools: { list: vi.fn().mockResolvedValue(null), available: false },
+        viewTools: {
+          list: vi.fn().mockResolvedValue(null),
+          call: vi.fn(),
+          available: false,
+        },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
         dispose: vi.fn().mockResolvedValue(undefined),
         showWorkspace: vi.fn().mockResolvedValue(undefined),
@@ -1543,15 +1551,28 @@ describe("view tool carry", () => {
       context: undefined,
     });
     const harness = harnessInstances[0]!;
-    harness.getMountedWidgetId.mockReturnValue("view-a");
+    harness.getMountedWidgetId
+      .mockReturnValueOnce("view-a")
+      .mockReturnValue("view-b");
+    harness.dismissWidget.mockImplementation(async () => {
+      harness.getMountedWidgetId.mockReturnValue(null);
+    });
     harness.viewTools.list.mockReset()
-      .mockRejectedValueOnce(new Error("View replaced; list view tools again"))
+      .mockImplementationOnce(async () => {
+        harness.getMountedWidgetId.mockReturnValue("view-b");
+        throw new Error("View replaced; list view tools again");
+      })
       .mockRejectedValueOnce(new Error("View replaced; list view tools again"))
       .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "continue" }] });
 
     await expect(ctx.dismissCarriedWidget()).resolves.toBeUndefined();
+    expect(harness.getMountedWidgetId()).toBe("view-b");
+    expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
+
     await expect(ctx.dismissCarriedWidget()).resolves.toBeUndefined();
     expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
 
     const view = await ctx.viewTools.widget_tools.execute!({}, {
       toolCallId: "next-turn-list",
@@ -1562,7 +1583,9 @@ describe("view tool carry", () => {
       viewId: "view-b",
       tools: [{ name: "continue" }],
     });
+    expect(harness.getMountedWidgetId()).toBe("view-b");
     expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
     await ctx.dispose();
   });
   it("propagates unrelated view-list errors during cleanup", async () => {
