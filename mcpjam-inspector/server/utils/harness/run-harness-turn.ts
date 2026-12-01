@@ -3552,11 +3552,13 @@ export async function runHarnessTurn(
         resumedSession = true;
       } else if (resumable) {
         try {
+          const retainEvalBridge =
+            sourceType === "eval" && options.evalRequireResume === true;
           session = await agent.createSession({
             sessionId: resumable.harnessSessionId,
             // Hosted too, not only local: see `diskResumeState`. An approval
             // continuation (above) still reattaches to its paused bridge.
-            resumeFrom: warmAgentPilot && resumable.resumeState &&
+            resumeFrom: (warmAgentPilot || retainEvalBridge) && resumable.resumeState &&
               typeof resumable.resumeState === "object" && "type" in resumable.resumeState &&
               resumable.resumeState.type === "resume-session"
               ? resumable.resumeState

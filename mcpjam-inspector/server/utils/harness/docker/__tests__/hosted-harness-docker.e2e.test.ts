@@ -847,14 +847,25 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
               listening: boolean;
               owners: Array<{ pid: string; comm: string }>;
             };
-          const vendorPids = () =>
-            docker([
-              "exec",
-              container,
-              "sh",
-              "-c",
-              `ps -eo pid,args | grep -F '${spec.vendorProcess}' | grep -v grep | awk '{print $1}'`,
-            ]).trim();
+          const nativeSessionId = (
+            commit: HarnessCallerSessionCommitPayload,
+          ): string => {
+            const snapshot = commit.resumeState;
+            if (!snapshot || typeof snapshot !== "object") {
+              throw new Error("Eval checkpoint had no native session state");
+            }
+            const stateHarness = Reflect.get(snapshot, "harnessId");
+            const data = Reflect.get(snapshot, "data");
+            if (stateHarness !== harness || !data || typeof data !== "object") {
+              throw new Error("Eval checkpoint had no native session state");
+            }
+            const key = harness === "claude-code" ? "claudeSessionId" : "threadId";
+            const sessionId = Reflect.get(data, key);
+            if (typeof sessionId !== "string" || !sessionId.trim()) {
+              throw new Error("Eval checkpoint had no native session identity");
+            }
+            return sessionId;
+          };
           let finalCommit: HarnessCallerSessionCommitPayload | undefined;
           try {
             const first = await turn("COUNT", { evalAttempt });
@@ -878,8 +889,10 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             const firstBridgeOwner = bridgeOwner();
             expect(firstBridgeOwner.listening).toBe(true);
             expect(firstBridgeOwner.owners).toHaveLength(1);
-            const firstVendorPids = vendorPids();
-            expect(firstVendorPids).not.toBe("");
+            const firstNativeSessionId = nativeSessionId(firstCommit);
+            process.stdout.write(
+              `[hosted-harness-docker] eval-attempt-checkpoint harness=${harness} listener=${JSON.stringify(firstBridgeOwner)} nativeSessionPresent=true\n`,
+            );
 
             mocks.claimState = firstCommit;
             const second = await turn("COUNT", {
@@ -909,8 +922,12 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             expect(secondCommit.runtimeFingerprint).toBe(
               firstCommit.runtimeFingerprint,
             );
-            expect(bridgeOwner()).toEqual(firstBridgeOwner);
-            expect(vendorPids()).toBe(firstVendorPids);
+            const secondBridgeOwner = bridgeOwner();
+            expect(secondBridgeOwner).toEqual(firstBridgeOwner);
+            expect(nativeSessionId(secondCommit)).toBe(firstNativeSessionId);
+            process.stdout.write(
+              `[hosted-harness-docker] eval-attempt-reuse harness=${harness} listener=${JSON.stringify(secondBridgeOwner)} nativeSessionReused=true\n`,
+            );
             expect(mocks.revoke).toHaveBeenCalledTimes(1);
             finalCommit = secondCommit;
           } finally {

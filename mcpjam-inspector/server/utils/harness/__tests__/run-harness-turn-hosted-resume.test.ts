@@ -281,7 +281,16 @@ function nativeSandboxProvider() {
 }
 
 function nativeHarnessAdapter() {
-  const lifecycleStateSchema = z.object({ claudeSessionId: z.string(), opaqueToolResult: z.string() });
+  const lifecycleStateSchema = z.object({
+    claudeSessionId: z.string(),
+    opaqueToolResult: z.string(),
+    bridge: z.object({
+      port: z.number(),
+      token: z.string(),
+      lastSeenEventId: z.number(),
+      sandboxId: z.string(),
+    }).optional(),
+  });
   return {
     specificationVersion: "harness-v1",
     harnessId: "claude-code",
@@ -328,7 +337,11 @@ function nativeHarnessAdapter() {
             type: "resume-session",
             harnessId: "claude-code",
             specificationVersion: "harness-v1",
-            data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
+            data: {
+              claudeSessionId: "claude-1",
+              opaqueToolResult: "prior tool receipt",
+              bridge: BRIDGE,
+            },
           }),
           doStop: async () => ({
             type: "resume-session",
@@ -482,7 +495,11 @@ describe("runHarnessTurn hosted resume", () => {
     }
     expect(checkpoint.resumeState).toMatchObject({
       type: "resume-session",
-      data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
+      data: {
+        claudeSessionId: "claude-1",
+        opaqueToolResult: "prior tool receipt",
+        bridge: BRIDGE,
+      },
     });
     expect(releaseHarnessSessionState).not.toHaveBeenCalled();
 
@@ -505,7 +522,13 @@ describe("runHarnessTurn hosted resume", () => {
       checkpoint.harnessSessionId,
     );
     expect(harnessState.nativeStarts[1]?.resumeFrom).toMatchObject({
-      data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
+      type: "resume-session",
+      harnessId: "claude-code",
+      data: {
+        claudeSessionId: "claude-1",
+        opaqueToolResult: "prior tool receipt",
+        bridge: BRIDGE,
+      },
     });
     expect(JSON.stringify(harnessState.nativePrompts[1])).toContain(
       "second prompt",
