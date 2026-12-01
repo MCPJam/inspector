@@ -21,9 +21,10 @@ export type UploadEvalArtifactInput = Omit<
 > & {
   artifact: string | Uint8Array | Record<string, unknown>;
   format: EvalArtifactFormat;
+  /** May return a promise; `uploadEvalArtifact` awaits it. */
   customParser?: (
     artifact: string | Uint8Array | Record<string, unknown>
-  ) => EvalResultInput[];
+  ) => EvalResultInput[] | Promise<EvalResultInput[]>;
 };
 
 function artifactToString(artifact: string | Uint8Array): string {
@@ -51,9 +52,9 @@ function artifactToObject(
   return parsed as Record<string, unknown>;
 }
 
-function parseArtifactResults(
+async function parseArtifactResults(
   input: UploadEvalArtifactInput
-): EvalResultInput[] {
+): Promise<EvalResultInput[]> {
   switch (input.format) {
     case "junit-xml":
       return parseJUnitXmlArtifact(
@@ -75,7 +76,7 @@ function parseArtifactResults(
       if (!input.customParser) {
         throw new Error("customParser is required when format is 'custom'");
       }
-      return input.customParser(input.artifact);
+      return await input.customParser(input.artifact);
     default:
       throw new Error(`Unsupported artifact format: ${String(input.format)}`);
   }
@@ -101,7 +102,7 @@ export async function uploadEvalArtifact(
       throw new Error(
         "Eval artifact exceeds the configured byte limit; split the artifact before parsing"
       );
-    const results = parseArtifactResults(input);
+    const results = await parseArtifactResults(input);
     return await reportEvalResultsInternal({
       suiteName: input.suiteName,
       suiteDescription: input.suiteDescription,

@@ -131,7 +131,7 @@ test("conformance run --suite oauth hands auto the client_credentials client", (
   });
 });
 
-test("conformance run --suite oauth keeps the client_credentials client out of the server config", () => {
+test("conformance run reserves client credentials for login with and without the OAuth suite", () => {
   const options = {
     url: "https://example.com/mcp",
     oauthStrategy: "client_credentials",
@@ -139,15 +139,20 @@ test("conformance run --suite oauth keeps the client_credentials client out of t
     clientSecret: "secret",
   };
 
-  assert.doesNotThrow(() =>
-    parseServerConfig(serverTargetOptions(options, ["oauth"])),
-  );
-  // Without the OAuth suite they are still a refresh-token login, and
-  // `--refresh-token` is still required.
-  assert.throws(
-    () => parseServerConfig(serverTargetOptions(options, ["protocol"])),
-    (error) =>
-      error instanceof CliError && error.message.includes("--refresh-token"),
+  for (const suites of [["oauth"], ["protocol"]] as const) {
+    const target = serverTargetOptions(options, [...suites]);
+    const server = parseServerConfig(target);
+    assert.equal("clientSecret" in server, false);
+    assert.equal("clientId" in server, false);
+    assert.deepEqual(buildOAuthConfig(server, options).client?.preregistered, {
+      clientId: "client",
+      clientSecret: "secret",
+    });
+  }
+  const refreshOptions = { ...options, refreshToken: "refresh" };
+  assert.equal(
+    serverTargetOptions(refreshOptions, ["protocol"]).clientId,
+    "client",
   );
 });
 
@@ -350,6 +355,19 @@ test("conformance run runs every check of a suite no --check-id names", () => {
   assert.equal(input.tasks?.readinessIds, undefined);
 });
 
+test("conformance run routes a removed tasks id to the tasks suite, which drops it or refuses it alone", () => {
+  const input = runInput([
+    ...["--check-id", "tasks-declaration-hygiene"],
+    ...["--check-id", "tasks-ttl-shape"],
+  ]);
+  assert.deepEqual(input.tasks?.checkIds, ["tasks-ttl-shape"]);
+
+  assert.throws(
+    () => runInput(["--check-id", "tasks-wire-resolvable"]),
+    isUsageError("Tasks check tasks-wire-resolvable was removed"),
+  );
+});
+
 test("conformance run sends retired and renamed ids to their suite", () => {
   const [retired] = Object.keys(RETIRED_MCP_CHECK_IDS);
   const [renamed] = Object.entries(RENAMED_MCP_TASKS_CHECK_IDS);
@@ -359,6 +377,38 @@ test("conformance run sends retired and renamed ids to their suite", () => {
 
   assert.deepEqual(input.protocol?.checkIds, [retired]);
   assert.deepEqual(input.tasks?.checkIds, [renamed[1]]);
+});
+
+test("conformance run drops a removed id next to other protocol checks", () => {
+  const input = runInput([
+    ...["--suite", "protocol", "--suite", "apps"],
+    ...["--check-id", "ping"],
+    ...["--check-id", "server-accepts-multiple-post-streams"],
+    ...["--check-id", "ui-tools-present"],
+  ]);
+
+  // The SDK drops the removed id and runs ping; apps runs as asked.
+  assert.deepEqual(input.protocol?.checkIds, [
+    "ping",
+    "server-accepts-multiple-post-streams",
+  ]);
+  assert.deepEqual(input.apps?.checkIds, ["ui-tools-present"]);
+});
+
+test("conformance run refuses a protocol selection of removed ids only, before any suite runs", () => {
+  // Without this the apps check would run while the protocol suite reported a
+  // failure for a check that no longer exists.
+  assert.throws(
+    () =>
+      runInput([
+        ...["--suite", "protocol", "--suite", "apps"],
+        ...["--check-id", "server-accepts-multiple-post-streams"],
+        ...["--check-id", "ui-tools-present"],
+      ]),
+    isUsageError(
+      "Check server-accepts-multiple-post-streams was removed and nothing runs in its place.",
+    ),
+  );
 });
 
 test("conformance run rejects an unknown or blank id", () => {
@@ -398,14 +448,6 @@ test("conformance run rejects an id or flag for a suite it leaves out", () => {
       ["--suite", "protocol", "--tool-name", "slow_job", "--poll-timeout", "1000"],
       "--tool-name, --poll-timeout are for the tasks suite",
     ],
-    [
-      ["--oauth-strategy", "interactive"],
-      "--oauth-strategy is for the oauth suite",
-    ],
-    [
-      ["--suite", "protocol", "--registration", "dcr", "--print-url"],
-      "--registration, --print-url are for the oauth suite",
-    ],
   ];
   for (const [argv, message] of cases) {
     assert.throws(() => runInput(argv), isUsageError(message), argv.join(" "));
@@ -414,6 +456,22 @@ test("conformance run rejects an id or flag for a suite it leaves out", () => {
   // A default is not a typed flag: --poll-timeout, --fixture-tool and
   // --step-timeout have one.
   assert.doesNotThrow(() => runInput(["--suite", "apps"]));
+});
+
+test("login settings also work when only MCP suites are selected", () => {
+  assert.doesNotThrow(() =>
+    runInput(["--suite", "protocol", "--registration", "dcr", "--print-url"]),
+  );
+  assert.doesNotThrow(() =>
+    runInput([
+      "--oauth-strategy",
+      "client_credentials",
+      "--client-id",
+      "client",
+      "--client-secret",
+      "secret",
+    ]),
+  );
 });
 
 /** What `conformance run --suite oauth` hands the OAuth suite for these flags. */
@@ -523,8 +581,14 @@ test("conformance run gives the tasks suite the same tools as tasks conformance"
 
   assert.deepEqual(
     runInput(flags).tasks,
-    buildTasksConformanceConfig(options as TasksConformanceOptions),
+    buildTasksConformanceConfig(options as TasksConformanceOptions, { url: TARGET }),
   );
+});
+
+test("the Tasks suite takes credentials from the run after login", () => {
+  const input = runInput(["--access-token", "original"]);
+  assert.ok(input.tasks);
+  assert.equal("accessToken" in input.tasks, false);
 });
 
 test("conformance run pins --protocol-version for the whole run", () => {
@@ -551,14 +615,8 @@ test("conformance run without the new flags sends what it sent before", () => {
   assert.deepEqual(input.protocol, {});
   assert.equal(input.apps, undefined);
   assert.equal(input.oauthReadinessIds, undefined);
-  // The target again, plus a poll timeout equal to the SDK's own default.
-  const { options } = parseCommand(
-    registerTasksCommands,
-    ["tasks", "conformance"],
-    ["--url", TARGET],
-  );
   assert.deepEqual(input.tasks, {
-    ...parseServerConfig(options as TasksConformanceOptions),
+    url: TARGET,
     pollTimeoutMs: 30_000,
   });
 });

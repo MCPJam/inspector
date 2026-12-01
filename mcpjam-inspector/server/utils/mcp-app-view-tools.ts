@@ -65,10 +65,12 @@ export class McpAppViewTools {
     viewId: string,
     operation: () => Promise<T>,
     signal?: AbortSignal,
+    select?: () => Promise<void>,
   ): Promise<T> {
-    if (!this.io.enabled) return operation();
+    if (!this.io.enabled && !select) return operation();
     return this.queue.run(
       async () => {
+        await select?.();
         this.requireMount(viewId);
         return operation();
       },
