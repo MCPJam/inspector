@@ -22,6 +22,11 @@
 /** A command path (`"eval runs"`), or a documented reason for having none. */
 export type CliBinding = { command: string } | { excluded: string };
 
+const gatedEnvironmentManagement = {
+  excluded:
+    "Project environment management is gated by organization and has no standalone public CLI commands.",
+};
+
 export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   // ── Organizations ───────────────────────────────────────────────────────
   // Read-only, and the only organization command there is. Member, role,
@@ -51,6 +56,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_server_revisions: { command: "cloud projects servers revisions" },
   get_server_revision: { command: "cloud projects servers revision" },
   diff_server_revisions: { command: "cloud projects servers revision-diff" },
+  create_mock_server: { command: "cloud mocks create" },
+  update_mock_server: { command: "cloud mocks update" },
+  get_mock_server: { command: "cloud mocks get" },
+  patch_mock_server: { command: "cloud mocks patch" },
+  refresh_mock_server: { command: "cloud mocks refresh" },
+  open_mock_run: { command: "cloud mocks run open" },
+  reset_mock_run: { command: "cloud mocks run reset" },
+  close_mock_run: { command: "cloud mocks run close" },
+  get_mock_forwarding_policy: { command: "cloud mocks policy get" },
+  set_mock_forwarding_policy: { command: "cloud mocks policy set" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },
@@ -66,7 +81,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   // Flag-gated beta. Bound normally rather than excluded: the server returns a
   // clean "not currently available for your organization" when the flag is off,
   // which is a better answer than a command that does not exist. Same shape as
-  // `environments` and `images` for an org that lacks those.
+  // `images` for an org that lacks access.
   list_goals: { command: "cloud goals list" },
   list_goal_runs: { command: "cloud goals runs" },
   get_goal_run: { command: "cloud goals status" },
@@ -132,6 +147,12 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   create_swarm: { command: "cloud swarms create" },
   update_swarm: { command: "cloud swarms update" },
   archive_swarm: { command: "cloud swarms archive" },
+  get_swarm_run: { command: "cloud swarms status" },
+  list_swarm_run_sessions: { command: "cloud swarms sessions" },
+  plan_swarm_run: { command: "cloud swarms plan" },
+  launch_swarm_run: { command: "cloud swarms run" },
+  stop_swarm_run: { command: "cloud swarms stop" },
+  resume_swarm_run: { command: "cloud swarms resume" },
 
   // ── Capabilities ────────────────────────────────────────────────────────
   // Nested under projects: the answer is project-scoped (role, org betas,
@@ -280,19 +301,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   delete_client: { command: "cloud clients delete" },
   set_client_servers: { command: "cloud clients servers" },
   duplicate_client: { command: "cloud clients duplicate" },
-  list_project_environments: { command: "cloud environments list" },
-  get_project_environment_capabilities: {
-    excluded:
-      "Not a user-facing command: it answers 'does this deployment accept a model override?', which `environments create --model` / `environments update --model|--clear-model` already ask on the caller's behalf before writing. A standalone command would only invite people to check by hand what the write already checks.",
-  },
-  get_project_environment: { command: "cloud environments get" },
-  resolve_project_environment: { command: "cloud environments resolve" },
-  create_project_environment: { command: "cloud environments create" },
-  ensure_adhoc_environment: { command: "cloud environments ensure-adhoc" },
-  name_environment: { command: "cloud environments name" },
-  update_project_environment: { command: "cloud environments update" },
-  archive_project_environment: { command: "cloud environments archive" },
-  restore_project_environment: { command: "cloud environments restore" },
+  list_project_environments: gatedEnvironmentManagement,
+  get_project_environment_capabilities: gatedEnvironmentManagement,
+  get_project_environment: gatedEnvironmentManagement,
+  resolve_project_environment: gatedEnvironmentManagement,
+  create_project_environment: gatedEnvironmentManagement,
+  ensure_adhoc_environment: gatedEnvironmentManagement,
+  name_environment: gatedEnvironmentManagement,
+  update_project_environment: gatedEnvironmentManagement,
+  archive_project_environment: gatedEnvironmentManagement,
+  restore_project_environment: gatedEnvironmentManagement,
   list_project_plugins: {
     excluded:
       "No `plugins` command group yet — the read surface shipped for the MCP catalog and API first. Bind both plugin reads together when the CLI grows one.",
@@ -324,6 +342,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   observe_chat_session_browser: { command: "cloud sessions browser observe" },
   get_chat_session: { command: "cloud sessions show" },
   get_chat_session_trace: { command: "cloud sessions trace" },
+  request_session_export: { command: "cloud sessions export" },
+  get_session_export: { command: "cloud sessions export-status" },
+  list_export_destinations: { command: "cloud export-destinations list" },
+  get_export_destination: { command: "cloud export-destinations get" },
+  create_export_destination: { command: "cloud export-destinations create" },
+  update_export_destination: { command: "cloud export-destinations update" },
+  delete_export_destination: { command: "cloud export-destinations delete" },
+  test_export_destination: { command: "cloud export-destinations test" },
+  summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
+  propose_eval_case: { command: "cloud sessions propose-case" },
 
   // ── Tunnels ─────────────────────────────────────────────────────────────
   create_tunnel: { command: "cloud tunnel" },
@@ -448,6 +476,14 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   get_directory_submission_finding: { command: "readiness submission finding" },
   export_directory_submission: { command: "readiness submission export" },
+  get_publishing_pack: { command: "readiness submission pack show" },
+  generate_publishing_pack: { command: "readiness submission pack generate" },
+  update_publishing_pack: { command: "readiness submission pack edit" },
+  verify_publishing_pack_video: { command: "readiness submission pack verify-video" },
+  save_publishing_pack_revision: { command: "readiness submission pack save" },
+  list_publishing_pack_revisions: { command: "readiness submission pack list" },
+  compare_publishing_pack: { command: "readiness submission pack compare" },
+  download_publishing_pack: { command: "readiness submission pack download" },
   list_directory_submission_events: { command: "readiness submission events" },
   record_directory_submission_status: { command: "readiness submission status" },
   record_directory_submission_snapshot: {

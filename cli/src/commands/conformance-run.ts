@@ -6,18 +6,21 @@ import {
 import {
   isConformanceReportingConfigured,
   isKnownProtocolVersion,
-  MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_CHECK_IDS,
   MCP_OAUTH_READINESS_IDS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
+  REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
+  REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
   runConformance,
+  runOAuthLogin,
   type ConformanceSuiteKind,
-  type MCPAppsCheckId,
+  type MCPAppsConformanceConfig,
   type MCPOAuthReadinessId,
   type MCPServerConfig,
   type RunConformanceConfig,
@@ -99,11 +102,22 @@ export interface CompositeConformanceOptions
 const CHECK_ID_SUITES: ReadonlyArray<
   readonly [ConformanceSuiteKind, readonly string[]]
 > = [
-  ["protocol", [...MCP_CHECK_IDS, ...Object.keys(RETIRED_MCP_CHECK_IDS)]],
-  ["apps", MCP_APPS_CHECK_IDS],
+  [
+    "protocol",
+    [
+      ...MCP_CHECK_IDS,
+      ...Object.keys(RETIRED_MCP_CHECK_IDS),
+      ...Object.keys(REMOVED_MCP_CHECK_IDS),
+    ],
+  ],
+  ["apps", MCP_APPS_SELECTABLE_CHECK_IDS],
   [
     "tasks",
-    [...MCP_TASKS_CHECK_IDS, ...Object.keys(RENAMED_MCP_TASKS_CHECK_IDS)],
+    [
+      ...MCP_TASKS_CHECK_IDS,
+      ...Object.keys(RENAMED_MCP_TASKS_CHECK_IDS),
+      ...Object.keys(REMOVED_MCP_TASKS_CHECK_IDS),
+    ],
   ],
 ];
 const ADVICE_ID_SUITES: ReadonlyArray<
@@ -174,11 +188,11 @@ export function registerConformanceRunCommand(program: Command): void {
       )
       .option(
         "--oauth-strategy <strategy>",
-        "How the OAuth suite signs in: interactive (default), headless, or client_credentials",
+        "How to sign in to a protected server: interactive (default), headless, or client_credentials",
       )
       .option(
         "--registration <strategy>",
-        "How the OAuth suite registers its client: auto (default), dcr, cimd, or preregistered. Auto uses --client-id when given, else what the server supports",
+        "How to register the OAuth client: auto (default), dcr, cimd, or preregistered. Auto uses --client-id when given, else what the server supports",
       )
       .option("--reporter <reporter>", "json-summary or junit-xml"),
   ).action(async (options: CompositeConformanceOptions, command) => {
@@ -230,6 +244,15 @@ export function registerConformanceRunCommand(program: Command): void {
       server,
       suites,
       oauth,
+      login: async () => {
+        const { registrationStrategy, ...flow } = buildOAuthConfig(server, options);
+        const result = await runOAuthLogin({
+          ...flow,
+          protocolMode: suiteConfigs.protocolVersion ?? "auto",
+          registrationMode: registrationStrategy,
+        });
+        return result.credentials.accessToken;
+      },
       ...suiteConfigs,
       engineVersion: packageJson.version,
       // A suite that throws is left out of the report, so say why here or the
@@ -378,7 +401,7 @@ export function buildConformanceRunInput(
         }
       : {}),
     ...(checkIds.apps
-      ? { apps: { checkIds: checkIds.apps as MCPAppsCheckId[] } }
+      ? { apps: { checkIds: checkIds.apps as MCPAppsConformanceConfig["checkIds"] } }
       : {}),
     ...(suites.includes("tasks")
       ? {
@@ -388,7 +411,8 @@ export function buildConformanceRunInput(
               checkId: checkIds.tasks,
               adviceId: adviceIds.tasks,
             },
-            server,
+            // The SDK applies the shared credentials after login.
+            typeof server.url === "string" ? { url: server.url } : server,
           ),
         }
       : {}),
@@ -460,14 +484,6 @@ function assertSuiteFlagsRun(
       ],
     ],
     ["tasks", flagsAddedBy(addTasksToolOptions)],
-    [
-      "oauth",
-      [
-        { key: "oauthStrategy", flag: "--oauth-strategy" },
-        { key: "registration", flag: "--registration" },
-        ...flagsAddedBy(addOAuthFlowOptions),
-      ],
-    ],
   ];
   for (const [suite, flags] of suiteOnlyFlags) {
     if (suites.includes(suite)) continue;
@@ -481,16 +497,16 @@ function assertSuiteFlagsRun(
 }
 
 /**
- * The options `parseServerConfig` should see. With `--suite oauth` and no
- * `--refresh-token`, `--client-id` and `--client-secret` are the OAuth suite's
+ * The options `parseServerConfig` should see. Without a
+ * `--refresh-token`, `--client-id` and `--client-secret` are the login flow's
  * pre-registered client, not a refresh-token login, so they stay out of the
  * server config, which would otherwise reject them.
  */
 export function serverTargetOptions(
   options: CompositeConformanceOptions,
-  suites: ConformanceSuiteKind[],
+  _suites: ConformanceSuiteKind[],
 ): CompositeConformanceOptions {
-  if (!suites.includes("oauth") || options.refreshToken) return options;
+  if (options.refreshToken) return options;
   return { ...options, clientId: undefined, clientSecret: undefined };
 }
 

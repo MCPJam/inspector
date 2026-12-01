@@ -18,6 +18,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
 import { useHostSnapshotForSession } from "@/hooks/use-host-snapshot";
+import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { hydrateMessageTimestamps } from "@mcpjam/chat-ui";
 import { artifactStableKey, fetchArtifact } from "@/lib/artifact-urls";
@@ -28,6 +29,7 @@ import {
   type TraceWidgetSnapshot,
 } from "@/components/evals/trace-viewer-adapter";
 import { TraceViewer } from "@/components/evals/trace-viewer";
+import { turnEventsFromTurnTraces } from "@/components/evals/trace-turn-event";
 import { BrowserArtifactsView } from "@/components/evals/browser-artifacts-view";
 import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import {
@@ -58,6 +60,7 @@ import { useAction } from "convex/react";
 import { Gavel, RotateCcw } from "lucide-react";
 import { JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
 import {
+  SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
@@ -277,7 +280,7 @@ interface ShareUsageThreadDetailProps {
    */
   sessionLink?: string;
   /**
-   * Enables the "Promote to test case" affordance.
+   * Enables the "Save as test case" affordance.
    *
    * Supplied by surfaces that know the two things a `SharedChatThread` cannot
    * tell us: which project the session belongs to, and whether the viewer is
@@ -313,6 +316,11 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  /**
+   * The host style to show the chat in when the session saved no host
+   * configuration, as a Playground chat doesn't.
+   */
+  fallbackHostStyle?: string;
 }
 
 /**
@@ -345,8 +353,11 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
-  const host = useHostSnapshotForSession(threadId);
+  const savedHost = useHostSnapshotForSession(threadId);
+  const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
+  const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
   const { thread } = useSharedChatThread({
     threadId,
     includeRecordedContext: true,
@@ -523,6 +534,7 @@ export function ShareUsageThreadDetail({
   // artifacts ride the envelope so the Raw view includes them.
   const traceEnvelope: TraceEnvelope | null = useMemo(() => {
     if (!messages) return null;
+    const turnEvents = turnEventsFromTurnTraces(turnTraces);
     return {
       ...(thread?.recordedContext
         ? { recordedContext: thread.recordedContext }
@@ -538,9 +550,11 @@ export function ShareUsageThreadDetail({
         ? { browserInteractionSteps: interactionSteps }
         : {}),
       ...(replayUrl ? { videoUrl: replayUrl } : {}),
+      ...(turnEvents.length > 0 ? { turnEvents } : {}),
     };
   }, [
     messages,
+    turnTraces,
     thread?.recordedContext,
     widgetSnapshots,
     hydratedSpans,
@@ -618,7 +632,7 @@ export function ShareUsageThreadDetail({
         return null;
       case "pending":
       case "running":
-        return "This session is still running. It can be promoted once the run finishes.";
+        return "This session is still running. It can be saved as a test case once the run finishes.";
       case "rate_limited":
         return "This session's run stopped on a rate limit, so the conversation is incomplete. Only sessions from runs that finished can become test cases.";
       case "failed":
@@ -630,12 +644,12 @@ export function ShareUsageThreadDetail({
         // session at once. Without this line the only symptom is a trickle of
         // one-off "unknown outcome" tickets that each look like bad data.
         warnMissingRunAttemptStatusOnce();
-        return "This session's run outcome is unknown, so it cannot be promoted to a test case.";
+        return "This session's run outcome is unknown, so it can't be saved as a test case. Open a session from a run that finished.";
       default:
         // `null` (an attempt the backend could not identify) and any status
         // this client has not learned yet. A property of the session, so no
         // warning.
-        return "This session's run outcome is unknown, so it cannot be promoted to a test case.";
+        return "This session's run outcome is unknown, so it can't be saved as a test case. Open a session from a run that finished.";
     }
   }, [canPromoteThread, thread?.sourceType, thread?.runAttemptStatus]);
 
@@ -821,7 +835,7 @@ export function ShareUsageThreadDetail({
                   aria-disabled
                   aria-describedby={promoteBlockedReasonId}
                 >
-                  Promote to test case
+                  Save as test case
                 </Button>
                 <span id={promoteBlockedReasonId} className="sr-only">
                   {promoteBlockedReason}
@@ -836,7 +850,7 @@ export function ShareUsageThreadDetail({
                 data-testid="share-usage-promote-to-test-case"
                 onClick={() => setPromoteOpen(true)}
               >
-                Promote to test case
+                Save as test case
               </Button>
             )
           ) : null}
@@ -864,6 +878,15 @@ export function ShareUsageThreadDetail({
       </div>
       )}
 
+      {thread.sourceType === "swarm" &&
+      thread.runAttemptStatus === "failed" &&
+      !threadNeverRan(thread) ? (
+        <SwarmSessionAttemptFailure
+          errorCode={thread.runAttemptErrorCode}
+          errorMessage={thread.runAttemptErrorMessage}
+          modelId={thread.modelId}
+        />
+      ) : null}
       {/* Swarm-only: render before the first score exists so deployments with
           automatic judging disabled still expose the on-demand entry point. */}
       {thread.sourceType === "swarm" ? (
