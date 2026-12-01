@@ -149,6 +149,7 @@
   "list_chat_sessions",
   "search_sessions",
   "send_chat_message",
+  "get_chat_turn_approvals",
   "drive_chat_session_browser",
   "observe_chat_session_browser",
   "get_chat_session",

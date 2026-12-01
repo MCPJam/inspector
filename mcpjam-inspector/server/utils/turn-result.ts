@@ -73,10 +73,7 @@ export class HarnessTurnEvidenceCollector {
   private settledToolCallIds = new Set<string>();
   private notDispatchedToolCallIds = new Set<string>();
   private scopeStepUpAuthorityPersisted = false;
-  private snapshot?: {
-    pendingToolApprovals?: readonly { approvalId: string; toolCallId?: string }[];
-    pendingToolResults?: readonly unknown[];
-  };
+  private snapshot?: HarnessEvidenceSnapshot;
 
   recordApprovalBinding(binding: TurnApprovalBinding) {
     this.pendingApprovalBindings.push(binding);
@@ -105,8 +102,8 @@ export class HarnessTurnEvidenceCollector {
   }
 
   capture(
-    snapshot: HarnessFinalizationEvidenceCapture["snapshot"],
-    input: Omit<HarnessFinalizationEvidenceCapture, "snapshot" | "pendingApprovalBindings" | "completedToolCallIds" | "settledToolCallIds" | "notDispatchedToolCallIds" | "scopeStepUpContinuationPersisted">,
+    snapshot: HarnessEvidenceSnapshot | undefined,
+    input: HarnessEvidenceContext,
   ): HarnessFinalizationEvidence {
     if (snapshot) this.snapshot = snapshot;
     const pendingApprovals = (this.snapshot?.pendingToolApprovals ?? []).map(
@@ -144,22 +141,18 @@ export class HarnessTurnEvidenceCollector {
   }
 }
 
-type HarnessFinalizationEvidenceCapture = {
-  snapshot?: {
-    pendingToolApprovals?: readonly { approvalId: string; toolCallId?: string }[];
-    pendingToolResults?: readonly unknown[];
-  };
+type HarnessEvidenceSnapshot = {
+  pendingToolApprovals?: readonly { approvalId: string; toolCallId?: string }[];
+  pendingToolResults?: readonly unknown[];
+};
+
+type HarnessEvidenceContext = {
   observedToolCallIds: readonly string[];
   unboundApprovedAction?: boolean;
   suspendedScopeToolCallId?: string;
   pendingScopeChallenge: boolean;
   sdkHasUnfinishedTurn: boolean;
   localStateCommitted: boolean;
-  pendingApprovalBindings: readonly TurnApprovalBinding[];
-  completedToolCallIds: readonly string[];
-  settledToolCallIds: readonly string[];
-  notDispatchedToolCallIds: readonly string[];
-  scopeStepUpContinuationPersisted: boolean;
 };
 
 export function buildTurnResult(input: {
@@ -389,7 +382,6 @@ export function hasUnfinishedHarnessContinuation(state: unknown): boolean {
   if (state === null || state === undefined) return false;
   if (typeof state !== "object" || Array.isArray(state)) return true;
   const candidate = state as { type?: unknown; continueFrom?: unknown };
-  if (candidate.type === "continue-turn") return true;
   if (candidate.type === "resume-session") {
     return hasUnfinishedHarnessContinuation(candidate.continueFrom);
   }
