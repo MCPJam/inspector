@@ -36,6 +36,7 @@ COPY surface-core/package.json surface-core/
 COPY discord-app/package.json discord-app/
 COPY evaluators/package.json ./evaluators/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY python/package.json ./python/package.json
 
 RUN npm ci --legacy-peer-deps --workspace @mcpjam/discord-app --include-workspace-root --omit=dev
 COPY surface-core surface-core
