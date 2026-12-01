@@ -127,15 +127,23 @@ export const compileRecordedAppCaseOperation: PlatformOperation<
     const approvals = questionAndApproval.filter(
       ({ kind }) => kind === "approval"
     );
+    // A person's approval in a Playground chat carries the server's name, not
+    // its id; its invocation id already names the opening call.
     const openingApproval = approvals.find(
       (receipt) =>
         receipt.invocationId === input.toolCallId &&
         receipt.outcome === "approved" &&
-        receipt.serverId === app.serverId &&
+        (receipt.serverId === app.serverId ||
+          (receipt.actor === "person" && !receipt.serverId)) &&
         receipt.toolName === app.toolName
     );
     const denied = approvals.filter((receipt) => receipt !== openingApproval);
     for (const receipt of denied) {
+      if (receipt.actor === "person" && !receipt.serverId) {
+        throw operationInputError(
+          `Approval ${receipt.id} (${receipt.outcome}) was made in a Playground chat, which doesn't record a server id for it. Use propose_eval_case to turn this chat into a case.`
+        );
+      }
       if (
         receipt.outcome !== "denied" ||
         !openingApproval ||

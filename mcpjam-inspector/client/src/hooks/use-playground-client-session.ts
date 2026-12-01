@@ -1,6 +1,8 @@
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
 import { useState } from "react";
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
+import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
+import { createAppStepClock, type PersonAppStep } from "@/lib/app-step-recording";
 import { resolveClientSessionCapabilities } from "@/shared/client-session/capabilities";
 import { buildDecisionReceipt, type DecisionContext } from "@/shared/client-session/decision-receipt";
 import { createClientSession } from "@/shared/client-session/session";
@@ -26,6 +28,11 @@ type ChatSource = Pick<UseChatSessionReturn, "messages" | "status" | "pendingEli
     /** Writes kept receipts; called once a turn has ended and been saved. */
     flush(): Promise<void>;
   };
+  /** Set while recording is on: keeps the person's clicks and typing in the chat's apps. */
+  appStepRecorder?: {
+    add(chatSessionId: string, promptIndex: number, step: PersonAppStep): void;
+    flush(): Promise<void>;
+  };
 };
 
 export function createPlaygroundClientSession(now: () => number = Date.now) {
@@ -37,6 +44,21 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
   // question removes it from the pending list.
   const contexts = new Map<string, { chatSessionId: string; promptIndex: number; context: DecisionContext; startedAt: number }>();
   let lastOrder = -1;
+  const appSteps = createAppStepClock(now);
+  // Stable, so passing it to the thread doesn't re-render every message. Each
+  // step lands on the turn the chat is on when the person acts, as a decision does.
+  const appRecorder: RecorderProps = {
+    recordCapable: true,
+    onRecorderReady: ({ toolCallId }) => appSteps.started(toolCallId),
+    onRecorderStep({ toolCallId, toolName, step }) {
+      const recorder = source?.appStepRecorder;
+      if (!recorder || !source?.sessionId) return;
+      const row = appSteps.step(toolCallId, toolName, step);
+      if (!row) return;
+      recorder.add(source.sessionId, currentPromptIndex(source.messages), row);
+      if (isTurnOver(source.status)) void recorder.flush();
+    },
+  };
 
   function view(): SessionView {
     const { sessionId, selectionId } = playgroundSelection(source?.sessionId ?? null, source?.projectId, source?.profileId);
@@ -185,10 +207,15 @@ export function createPlaygroundClientSession(now: () => number = Date.now) {
       view();
       // The server saves a turn before its stream closes, so a chat that is no
       // longer streaming has a saved turn to write receipts onto.
-      if (isTurnOver(next.status)) void next.decisionRecorder?.flush();
+      if (isTurnOver(next.status)) {
+        void next.decisionRecorder?.flush();
+        void next.appStepRecorder?.flush();
+      }
       for (const listener of listeners) listener();
     },
     decide,
+    /** The thread's recorder bundle: every app in the chat records the person's steps. */
+    appRecorder,
   };
 }
 
