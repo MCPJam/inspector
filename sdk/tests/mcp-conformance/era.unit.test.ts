@@ -111,10 +111,11 @@ describe("CHECK_ERAS map", () => {
       "notification-post-accepted",
       "get-stream-or-405",
       "session-id-visible-ascii",
-      "localhost-host-rebinding-rejected",
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
+      // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
+      "localhost-host-rebinding-rejected",
       "post-response-content-type",
       "tools-list",
       "tools-input-schemas-valid",
@@ -443,20 +444,22 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("localhost security checks skip before any socket is opened", async () => {
-    const config = normalize({ protocolVersion: "2026-07-28" });
-    const selected = new Set<MCPCheckId>([
-      "localhost-host-rebinding-rejected",
-    ]);
+  it("the Origin check is not era-skipped on a modern run", async () => {
+    // A remote target, so the check stops at its localhost gate before any
+    // socket is opened. What matters is the reason: not the era.
+    const serverUrl = "https://mcp.example.com/mcp";
+    const config = normalize({ protocolVersion: "2026-07-28", serverUrl });
     const results = await runSecurityChecks(
-      { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-      selected
+      { config, serverUrl, fetchFn: config.fetchFn },
+      new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
     expect(results).toHaveLength(1);
-    for (const result of results) {
-      expect(result.status).toBe("skipped");
-      expect(result.error?.message).toMatch(/Not applicable to the modern era/);
-    }
+    expect(results[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
+    expect(results[0].error?.message).toMatch(/only apply to localhost/);
+    expect(results[0].error?.message).not.toMatch(/era/);
   });
 });
