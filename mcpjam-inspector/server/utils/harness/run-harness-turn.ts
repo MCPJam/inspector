@@ -1287,6 +1287,12 @@ export async function runHarnessTurn(
   // PersistedTurnTrace / abort). Constructed at STREAM start once `traceBaseMs`
   // is finalized; read by `onFinishEngine` (a sibling closure) for the trace.
   let driver: StreamTurnDriver | undefined;
+  // A Stop can arrive before the current assistant/tool segment has been flushed.
+  let flushInterruptedSegment: (() => void) | undefined;
+  const interruptedRequestId =
+    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId && !harnessExecutionTarget
+      ? options.harnessStartupRequestId
+      : undefined;
   // The route decided after servers connect, recorded on the turn trace.
   let turnMcpPlan: HarnessMcpPlan | undefined;
   /**
@@ -2284,6 +2290,10 @@ export async function runHarnessTurn(
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
         if (!claim.ok) {
+          if (interruptedRequestId && claim.status === 409 && claim.error === "harness_turn_cancelled") {
+            aborted = true;
+            return;
+          }
           // FAIL CLOSED for chat-backed owners (this block only runs for
           // direct-chat/scenario-chat). Never silently start a fresh,
           // non-persisted harness session when continuity can't be guaranteed —
@@ -3705,7 +3715,7 @@ export async function runHarnessTurn(
             assistantParts.push({ type: "text", text });
           }
         };
-        const flushSegment = () => {
+        const flushSegment = (interrupted = false) => {
           if (assistantParts.length > 0) {
             const assistantMsgIndex = messageHistory.length;
             messageHistory.push({
@@ -3718,7 +3728,7 @@ export async function runHarnessTurn(
             // text. The harness can't observe genuine LLM latency/tokens, so the
             // span is a wall-clock envelope; cumulative usage is attached once
             // the final flush runs after `await res.text` settles it.
-            capturedSpans.push({
+            if (!interrupted) capturedSpans.push({
               id: crypto.randomUUID(),
               name: modelId,
               category: "llm",
@@ -3792,6 +3802,7 @@ export async function runHarnessTurn(
         // (eval's stream runner turns it into a `step_finish` SSE snapshot).
         let stepIndex = 0;
         const accountByCall = new Map<string, McpConnectionAttribution>();
+        flushInterruptedSegment = () => flushSegment(true);
         const toolMeta = new Map<
           string,
           { serverId?: string; toolName: string; toolOrigin?: ToolOrigin }
@@ -5172,6 +5183,34 @@ export async function runHarnessTurn(
         pausedForScopeStepUp,
       },
     );
+
+    if (interruptedRequestId && aborted && !turnErrored && onConversationComplete) {
+      flushInterruptedSegment?.();
+      const trace: PersistedTurnTrace = {
+        ...(driver?.buildPersistedTrace() ?? {
+          promptIndex,
+          modelId,
+          startedAt: turnStartedAt,
+          endedAt: Date.now(),
+          spans: [],
+        }),
+        // A redelivery of the same cancelled request must not append another turn.
+        turnId: interruptedRequestId,
+        finishReason: "interrupted",
+      };
+      try {
+        await onConversationComplete(
+          presentNativeTranscript(messageHistory, nativePresentations),
+          trace,
+          undefined,
+          capturedTurnResult,
+        );
+      } catch (error) {
+        logger.warn("[harness] interrupted transcript save failed", {
+          errorName: error instanceof Error ? error.name : typeof error,
+        });
+      }
+    }
 
     // A turn paused on approval is saved like a completed one (the emulated
     // engine does the same), but without a sidecar commit: its continuation

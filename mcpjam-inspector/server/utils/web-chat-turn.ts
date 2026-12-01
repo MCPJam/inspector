@@ -1426,7 +1426,8 @@ export async function streamChatTurn(
       // Surfaces with synthetic server ids (mcpjam-agent) opt out via
       // `persist.captureToolSnapshot === false`.
       let toolSnapshot: unknown;
-      if (persist.captureToolSnapshot !== false) {
+      const interrupted = turnTrace.finishReason === "interrupted";
+      if (!interrupted && persist.captureToolSnapshot !== false) {
         try {
           const knownIds =
             typeof manager.hasServer === "function"
@@ -1451,7 +1452,10 @@ export async function streamChatTurn(
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
       try {
-        authHeader = persist.getAuthorization ? await persist.getAuthorization() : runtime.authHeader;
+        const getAuthorization = interrupted
+          ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+          : persist.getAuthorization;
+        authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
         const status = error instanceof WebRouteError ? error.status : undefined;
         logger.warn("Chat save authorization unavailable", {

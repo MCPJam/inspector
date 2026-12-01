@@ -169,7 +169,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
-import { heartbeatHarnessSessionState } from "../harness-session-state.js";
+import { claimHarnessSessionState, heartbeatHarnessSessionState } from "../harness-session-state.js";
 import {
   releaseHarnessBoxReservation,
   reserveHarnessBox,
@@ -507,6 +507,68 @@ describe("runHarnessTurn: harness_turn_completed", () => {
       outcome: "aborted",
       kind: "follow_up",
     });
+  });
+
+  it("saves the existing history and observed call once when Stop interrupts a hosted chat", async () => {
+    const stop = new AbortController();
+    const onConversationComplete = vi.fn();
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Earlier question" },
+      { role: "assistant", content: "Earlier answer" },
+      { role: "user", content: "Run the counter" },
+    ];
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "counter-1", toolName: "counter", input: {} },
+      { type: "tool-result", toolCallId: "counter-1", toolName: "counter", output: "late" },
+    ];
+    harnessState.afterFirstPart = () => stop.abort();
+    const { options } = turn("web", {
+      messages, abortSignal: stop.signal, onConversationComplete, harnessStartupRequestId: "request-1",
+    });
+    await runToClose(options);
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      [...messages, {
+        role: "assistant",
+        content: [expect.objectContaining({ type: "tool-call", toolCallId: "counter-1" })],
+      }],
+      expect.objectContaining({ turnId: "request-1", promptIndex: 1, finishReason: "interrupted" }),
+      undefined,
+      expect.objectContaining({ state: "cancelled" }),
+    );
+  });
+
+  it("saves only the incoming prompt when a fresh chat stops before harness setup", async () => {
+    const onConversationComplete = vi.fn();
+    const { options } = turn("web", {
+      abortSignal: AbortSignal.abort(), harnessStartupRequestId: "request-1", onConversationComplete,
+    });
+    await runToClose(options);
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      options.messages,
+      expect.objectContaining({ turnId: "request-1", promptIndex: 0, spans: [], finishReason: "interrupted" }),
+      undefined,
+      expect.objectContaining({ state: expect.not.stringMatching(/^finished$/) }),
+    );
+  });
+
+  it("keeps the cancelled request's save identity when Stop reaches the lane before its claim", async () => {
+    const onConversationComplete = vi.fn();
+    const { options } = turn("web", { harnessStartupRequestId: "request-1", onConversationComplete });
+    harnessState.createSession.mockClear();
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: false, status: 409, error: "harness_turn_cancelled",
+    });
+    await runToClose(options);
+    expect(harnessState.createSession).not.toHaveBeenCalled();
+    expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      options.messages,
+      expect.objectContaining({ turnId: "request-1", spans: [], finishReason: "interrupted" }),
+      undefined,
+      expect.anything(),
+    );
   });
 
   it("reports a lease loss as failed when the stream ends without another part", async () => {
