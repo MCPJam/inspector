@@ -12,6 +12,7 @@
  * a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const harnessState = vi.hoisted(() => ({
@@ -382,6 +383,27 @@ describe("runHarnessTurn hosted resume", () => {
       sessionId: "harness-session-0",
       continueFrom: paused,
     });
+  });
+
+  it("starts a new native session with recovery context only after a settled owner claim", async () => {
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: true, state: null, stateVersion: 2, fingerprintChanged: false,
+      scopeStepUpHandoff: { toolCallId: "orders-1" },
+    });
+    const history = vi.fn(() => "Earlier assistant reply: order receipt 42");
+    const result = await runHarnessTurn({
+      ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
+      managedScopeStepUpHistory: history,
+    }, "ui");
+    await result.response!.text();
+    expect(history).toHaveBeenCalledWith("orders-1");
+    expect(harnessState.createSession).toHaveBeenCalledWith(undefined);
+    expect(harnessState.streamCalls).toEqual([expect.objectContaining({
+      messages: [expect.objectContaining({
+        role: "user",
+        content: [{ type: "text", text: "Earlier assistant reply: order receipt 42" }, { type: "text", text: "hello?" }],
+      })],
+    })]);
   });
 
   it("rejects a fresh prompt against a saved approval pause", async () => {

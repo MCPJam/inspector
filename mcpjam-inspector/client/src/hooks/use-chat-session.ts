@@ -5017,7 +5017,7 @@ export function useChatSession(
     const sessionId = chatSessionIdRef.current;
     if (
       !sessionId ||
-      options.authRecoveryPaused ||
+      options.authRecoveryPaused || stoppedTurnSendBlock ||
       scopeStepUpResumeInFlightRef.current
     )
       return;
@@ -5151,6 +5151,7 @@ export function useChatSession(
     signInReplayTick,
     pendingRecoveryRevision,
     options.authRecoveryPaused,
+    stoppedTurnSendBlock,
   ]);
 
   // Back/reload must restore waiting cards, and expiry must not depend on a callback.
