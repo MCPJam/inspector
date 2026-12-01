@@ -124,7 +124,7 @@ export async function readServerTools(
   const currentConnection = await discover?.();
   if (currentConnection !== undefined && currentConnection !== null) return currentConnection;
   const newest = (page.body as { items?: PlatformServerRevisionSummary[] }).items?.[0];
-  if (!newest) return none;
+  if (!newest) return (await discover?.()) ?? none;
   const read = await fetchConvexV1Read(
     c,
     "/v1/project-server-revision",
