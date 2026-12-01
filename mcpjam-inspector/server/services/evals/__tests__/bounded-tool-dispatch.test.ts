@@ -1,5 +1,7 @@
+import { runInputRequiredOperation } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  boundedFormCollector,
   boundedToolDispatch,
   boundedToolError,
   boundedToolLeg,
@@ -93,6 +95,104 @@ describe("bounded configured Eval tool dispatch", () => {
     expect(wire).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "binds the real MRTR response, key and opaque state to the first tool operation (approved %s)",
+    async (allowed) => {
+      const requestedSchema = {
+        type: "object" as const,
+        properties: { quantity: { type: "integer" as const } },
+        required: ["quantity"],
+      };
+      const message = "Which quantity?";
+      const response = { action: "accept", content: { quantity: 3 } };
+      const digest = approvalArgsDigest({ message, requestedSchema, response });
+      const sent: Record<string, unknown>[] = [];
+      control.mockImplementation(async (_url, init) => {
+        const payload = JSON.parse(String(init.body));
+        actions.push(payload);
+        return Response.json(
+          payload.action === "claim"
+            ? {
+                allowed: true,
+                dispatchId: "dispatch-A",
+                formServerName: "Inventory",
+              }
+            : payload.action === "leg"
+              ? {
+                  allowed:
+                    payload.round === 0 ||
+                    (allowed && payload.formFixtureDigest === digest),
+                }
+              : { settled: true },
+        );
+      });
+      const execute = boundedToolDispatch({
+        token,
+        serverId,
+        manager,
+        call,
+        send: async () => ({
+          ...receipt,
+          result: await runInputRequiredOperation({
+            method: "tools/call",
+            params: {
+              name: call.params.name,
+              arguments: call.params.arguments,
+            },
+            opId: "original-op",
+            collectInput: boundedFormCollector([
+              {
+                server: "Inventory",
+                tool: call.params.name,
+                action: "accept",
+                content: { quantity: 3 },
+              },
+            ]),
+            sender: async (request, ctx) =>
+              boundedToolLeg({
+                operationId: "original-op",
+                round: ctx.round,
+                request,
+                send: async () => {
+                  sent.push(request.params);
+                  if (ctx.round === 0)
+                    return {
+                      resultType: "input_required" as const,
+                      requestState: "opaque-state",
+                      inputRequests: {
+                        question: {
+                          method: "elicitation/create" as const,
+                          params: { message, requestedSchema },
+                        },
+                      },
+                    };
+                  return receipt.result;
+                },
+              }),
+          }),
+        }),
+      });
+      if (allowed) {
+        await expect(execute).resolves.toEqual(receipt);
+        expect(sent[1]).toMatchObject({
+          requestState: "opaque-state",
+          inputResponses: { question: response },
+        });
+      } else {
+        await expect(execute).rejects.toThrow("refused");
+        expect(sent).toHaveLength(1);
+      }
+      expect(actions).toContainEqual(
+        expect.objectContaining({
+          action: "leg",
+          operationId: "original-op",
+          round: 1,
+          formFixtureDigest: digest,
+        }),
+      );
+    },
+  );
+
   it("checks each input round against the original dispatch before sending it", async () => {
     const checkRound = async (_url: URL, init: RequestInit) => {
       const payload = JSON.parse(String(init.body));
@@ -108,7 +208,12 @@ describe("bounded configured Eval tool dispatch", () => {
     const request = { method: "tools/call" as const, params: call.params };
     const send = async () => {
       await boundedToolLeg({ operationId, round: 0, request, send: wire });
-      return boundedToolLeg({ operationId, round: 1, request, send: nextRound });
+      return boundedToolLeg({
+        operationId,
+        round: 1,
+        request,
+        send: nextRound,
+      });
     };
     await expect(
       boundedToolDispatch({ token, serverId, manager, call, send }),

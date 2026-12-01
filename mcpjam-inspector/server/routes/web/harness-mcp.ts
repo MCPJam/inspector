@@ -18,7 +18,13 @@
  * `application/json`; the optional GET returns a minimal server-stream the
  * client probes then closes; no `Mcp-Session-Id` (stateless).
  */
-import { boundedToolControl, boundedToolDispatch, boundedToolError, boundedToolLeg } from "../../services/evals/bounded-tool-dispatch.js";
+import {
+  boundedFormCollector,
+  boundedToolControl,
+  boundedToolDispatch,
+  boundedToolError,
+  boundedToolLeg,
+} from "../../services/evals/bounded-tool-dispatch.js";
 import {
   createInputAnswerResolver,
   loadPinnedInputAnswers,
@@ -408,9 +414,11 @@ async function handle(c: any) {
             serverId,
           })
         : [];
-    const inputAnswers = pinnedReplies.length
-      ? createInputAnswerResolver({ answers: pinnedReplies })
-      : undefined;
+    const boundedForm = claims.boundedEvalTools?.form === true;
+    const inputAnswers =
+      !boundedForm && pinnedReplies.length
+        ? createInputAnswerResolver({ answers: pinnedReplies })
+        : undefined;
     const createAuthorized = () =>
       createAuthorizedManager(
         caller,
@@ -423,10 +431,17 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
-          ...(inputAnswers && claims.boundedEvalTools ? {
-            mrtrInputCollectorForServer: (id: string) => inputAnswers.collectorFor(id),
-            mrtrInputOptionsForServer: () => ({ aroundLeg: boundedToolLeg }),
-          } : {}),
+          ...(boundedForm || (inputAnswers && claims.boundedEvalTools)
+            ? {
+                mrtrInputCollectorForServer: (id: string) =>
+                  boundedForm
+                    ? boundedFormCollector(pinnedReplies)
+                    : inputAnswers?.collectorFor(id),
+                mrtrInputOptionsForServer: () => ({
+                  aroundLeg: boundedToolLeg,
+                }),
+              }
+            : {}),
           // Per-server XAA works on the harness proxy (configured servers
           // mint instead of 500ing). KNOWN LIMITATION: the host's
           // enterprise-managed POLICY is NOT enforced here — the harness

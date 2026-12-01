@@ -1,3 +1,9 @@
+import {
+  collectBoundedEvalForm,
+  type BoundedFormCall,
+} from "./bounded-form-fixture.js";
+import type { MrtrInputCollector } from "@mcpjam/sdk";
+import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { MCPClientManager, MrtrLegMiddleware } from "@mcpjam/sdk";
 import { isCallToolResultError, isInputRequiredResult } from "@mcpjam/sdk";
@@ -26,7 +32,21 @@ type Control = (operation: RecordValue) => Promise<RecordValue>;
 const parent = new AsyncLocalStorage<{
   dispatchId: string;
   request: Control;
+  form?: BoundedFormCall;
 }>();
+
+export function boundedFormCollector(
+  answers: readonly InputAnswer[],
+): MrtrInputCollector {
+  return async (question) => {
+    const form = parent.getStore()?.form;
+    if (!form)
+      throw new Error(
+        "This form does not belong to an approved suite tool call.",
+      );
+    return collectBoundedEvalForm(form, answers, question);
+  };
+}
 export const boundedToolLeg: MrtrLegMiddleware = async ({
   operationId,
   round,
@@ -37,11 +57,27 @@ export const boundedToolLeg: MrtrLegMiddleware = async ({
   const active = parent.getStore();
   if (!active || request.method !== "tools/call")
     throw new Error("The suite cannot authorize this input response.");
+  const form = active.form?.pending;
+  const replies = request.params.inputResponses;
+  const formFixtureDigest =
+    form &&
+    form.operationId === operationId &&
+    round === 1 &&
+    record(replies) &&
+    Object.keys(replies).length === 1 &&
+    Object.hasOwn(replies, form.key)
+      ? approvalArgsDigest({
+          message: form.message,
+          requestedSchema: form.schema,
+          response: replies[form.key],
+        })
+      : undefined;
   const check = await active.request({
     action: "leg",
     dispatchId: active.dispatchId,
     operationId,
     round,
+    ...(formFixtureDigest ? { formFixtureDigest } : {}),
   });
   if (check.allowed !== true)
     throw new Error("The suite refused the next tool input round.");
@@ -186,7 +222,13 @@ export async function boundedToolDispatch<T>(args: {
     );
   }
   const reply = await parent.run(
-    { dispatchId: decision.dispatchId, request },
+    {
+      dispatchId: decision.dispatchId,
+      request,
+      ...(typeof decision.formServerName === "string"
+        ? { form: { server: decision.formServerName, tool: toolName } }
+        : {}),
+    },
     args.send,
   );
   if (
