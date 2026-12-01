@@ -24,6 +24,7 @@ const {
   createPersonaMutation,
   updatePersonaMutation,
   deletePersonaMutation,
+  updateJourneyMutation,
   runningPersonaRefIds,
   personaRows,
   journeyRows,
@@ -32,6 +33,7 @@ const {
   createPersonaMutation: vi.fn(),
   updatePersonaMutation: vi.fn(),
   deletePersonaMutation: vi.fn(),
+  updateJourneyMutation: vi.fn().mockResolvedValue(undefined),
   runningPersonaRefIds: { current: [] as string[] },
   personaRows: {
     current: [] as {
@@ -66,6 +68,7 @@ vi.mock("convex/react", () => ({
     if (name === "personas:createPersona") return createPersonaMutation;
     if (name === "personas:updatePersona") return updatePersonaMutation;
     if (name === "personas:deletePersona") return deletePersonaMutation;
+    if (name === "journeys:updateJourney") return updateJourneyMutation;
     return vi.fn().mockResolvedValue(undefined);
   },
   usePaginatedQuery: () => ({
@@ -288,7 +291,7 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(await screen.findByRole("dialog", { name: "Second goal" })).toHaveTextContent("Reader for thread-2");
   });
 
-  it("renders goal editing without a per-goal Run or delete button", async () => {
+  it("saves an edited goal and renders no per-goal Run or delete action", async () => {
     // Deliberately absent for now: the design shows a trash icon per goal, but
     // goals here carry runs and grading, so removing one is not a row-level
     // gesture yet.
@@ -323,5 +326,16 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(
       screen.queryByRole("button", { name: /delete goal/i })
     ).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /edit goal: reconcile/i }));
+    const dialog = screen.getByRole("dialog", { name: "Edit goal" });
+    const goal = within(dialog).getByRole("textbox", { name: "Goal" });
+    await user.clear(goal);
+    await user.type(goal, "Reconcile last month's payouts");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    expect(updateJourneyMutation).toHaveBeenCalledWith({
+      journeyRefId: "journey-1",
+      goal: "Reconcile last month's payouts",
+    });
   });
 });
