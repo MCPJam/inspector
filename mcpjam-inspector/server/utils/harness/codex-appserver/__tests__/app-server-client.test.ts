@@ -128,6 +128,19 @@ describe("spawnAppServerClient teardown", () => {
     expect(alive(pid)).toBe(false);
   }, 30_000);
 
+  it("waits for the process even after a corrupt frame killed the client", async () => {
+    // The same latch, reached on every host including Windows: a line that is
+    // not JSON fails the client while its child keeps running.
+    const client = spawnScript(
+      `${ANNOUNCE_PID} process.stdout.write("not json\\n"); setInterval(() => {}, 1000);`,
+    );
+    const pid = await pidOf(client);
+    await expect(client.exited).resolves.toBeInstanceOf(Error);
+
+    await client.kill();
+    expect(alive(pid)).toBe(false);
+  }, 30_000);
+
   it("returns promptly once the child has already exited", async () => {
     // The fast path still exists — it just keys on the PROCESS now, so this
     // must not sit through the escalation timer.

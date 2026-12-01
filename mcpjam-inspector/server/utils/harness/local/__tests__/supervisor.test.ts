@@ -165,14 +165,16 @@ describe("launch preconditions", () => {
     ).rejects.toThrow(SupervisorError);
   });
 
-  // As helpers: argv is checked for every role, and a root on a host that
-  // cannot prove process ownership (Windows without the pack's job launcher)
-  // is refused before its argv is read.
+  // As roots wherever this host can own one. Elsewhere (Windows without the
+  // pack's job launcher) a root is refused before its argv is read, so these
+  // go in as helpers, whose argv is checked the same way.
+  const argvRole = canOwnProcesses ? "root" : "helper";
+
   it("refuses argv carrying shell syntax", async () => {
     const sup = supervisor();
     await expect(
       sup.spawnSupervised({
-        ...request("s-argv", "idle.js", "helper"),
+        ...request("s-argv", "idle.js", argvRole),
         args: [join(scripts, "idle.js"), "; rm -rf /"],
       }),
     ).rejects.toThrow(/shell metacharacter/);
@@ -182,7 +184,7 @@ describe("launch preconditions", () => {
     const sup = supervisor();
     await expect(
       sup.spawnSupervised({
-        ...request("s-bypass", "idle.js", "helper"),
+        ...request("s-bypass", "idle.js", argvRole),
         args: [join(scripts, "idle.js"), "--dangerously-skip-permissions"],
       }),
     ).rejects.toThrow(/disables the vendor permission controls/);
