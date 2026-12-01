@@ -350,7 +350,10 @@ export async function runSecurityChecks(
     const headers = new Headers(buildBaseHeaders(ctx));
     headers.delete("origin");
     headers.set("host", new URL(ctx.serverUrl).host);
-    const controlHeaders = Object.fromEntries(headers.entries());
+    const controlHeaders: Record<string, string> = Object.create(null);
+    headers.forEach((value, name) => {
+      controlHeaders[name] = value;
+    });
     const response = await sendRequest(
       ctx.serverUrl,
       {
