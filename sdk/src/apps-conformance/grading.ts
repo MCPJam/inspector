@@ -15,7 +15,6 @@ import {
   type MCPResource,
 } from "../mcp-client-manager/index.js";
 import {
-  blockedSkip,
   errorMessage,
   failedResult,
   loginSkip,
@@ -29,6 +28,11 @@ import {
   looksLikeHtmlDocument,
   validateUiMeta,
 } from "./ui-resource-content.js";
+import {
+  splitFailedReads,
+  unansweredListSkip,
+  unansweredReadsSkip,
+} from "./unanswered.js";
 import {
   MCP_APPS_CHECK_IDS,
   type MCPAppsCheckId,
@@ -139,6 +143,8 @@ export interface MCPAppsGradingInput {
   tools: MCPListedTool[];
   /** Why `tools/list` failed, when it did. */
   toolsError?: unknown;
+  /** The last recovered tool page advertised another page. */
+  partialToolList?: boolean;
   /** The `resources/list` result; empty when it failed. */
   resources: MCPResource[];
   /** Why `resources/list` failed, when it did. */
@@ -182,78 +188,23 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     listedUiResources,
     uris: resourceUrisToRead,
   } = planMCPAppsResourceReads(tools, resources);
-  // A tool check tools/list never answered: the login's fault on a 401,
-  // else blocked by the check that reports the failure.
-  const toolsListSkip = (id: MCPAppsCheckId) =>
-    isAuthorizationRefusal(toolsError)
-      ? loginSkip(id, credentials, toolsError)
-      : selectedCheckIds.has("ui-tools-present")
-        ? blockedSkip(id, "ui-tools-present")
-        : skippedResult(
-            id,
-            "could-not-run",
-            "Skipping check because tools/list did not complete",
-          );
-
-  if (selectedCheckIds.has("ui-tools-present")) {
+  if (selectedCheckIds.has("ui-tool-metadata-valid")) {
     const stepStartedAt = Date.now();
+    const metadataTools = tools.filter(({ _meta }) =>
+      isPlainObject(_meta) && ("ui/resourceUri" in _meta ||
+        (isPlainObject(_meta.ui) && ("resourceUri" in _meta.ui || "visibility" in _meta.ui))),
+    );
     if (toolsError) {
       checks.push(
         isAuthorizationRefusal(toolsError)
-          ? loginSkip("ui-tools-present", credentials, toolsError)
-          : failedResult(
-              "ui-tools-present",
-              Date.now() - stepStartedAt,
+          ? loginSkip("ui-tool-metadata-valid", credentials, toolsError)
+          : skippedResult(
+              "ui-tool-metadata-valid",
+              "could-not-run",
               `tools/list failed: ${errorMessage(toolsError)}`,
-              undefined,
-              toolsError,
             ),
       );
-    } else if (
-      uiTools.length === 0 &&
-      listedUiResources.length === 0 &&
-      !resourcesError &&
-      !tools.some((tool) => {
-        const meta = isPlainObject(tool._meta) ? tool._meta : {};
-        return "ui" in meta || "ui/resourceUri" in meta;
-      })
-    ) {
-      checks.push(
-        skippedResult(
-          "ui-tools-present",
-          "not-applicable",
-          "Not applicable"
-        )
-      );
-    } else if (uiTools.length === 0) {
-      checks.push(
-        failedResult(
-          "ui-tools-present",
-          Date.now() - stepStartedAt,
-          "No tools advertise MCP Apps UI resources",
-          {
-            toolCount: tools.length,
-            listedUiResourceCount: listedUiResources.length,
-          },
-        ),
-      );
-    } else {
-      checks.push(
-        passedResult("ui-tools-present", Date.now() - stepStartedAt, {
-          toolCount: tools.length,
-          uiToolCount: uiTools.length,
-          uiToolNames: uiTools.map((tool) => tool.name),
-          resourceUris: uiTools.map((tool) => tool.resourceUri),
-        }),
-      );
-    }
-  }
-
-  if (selectedCheckIds.has("ui-tool-metadata-valid")) {
-    const stepStartedAt = Date.now();
-    if (toolsError) {
-      checks.push(toolsListSkip("ui-tool-metadata-valid"));
-    } else if (uiTools.length === 0) {
+    } else if (metadataTools.length === 0) {
       checks.push(
         skippedResult(
           "ui-tool-metadata-valid",
@@ -265,35 +216,16 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       const violations: string[] = [];
       const legacyFieldTools: string[] = [];
 
-      for (const tool of uiTools) {
-        const sourceTool = tools.find((entry) => entry.name === tool.name);
-        const toolMeta = isPlainObject(sourceTool?._meta)
-          ? sourceTool._meta
-          : undefined;
+      for (const tool of metadataTools) {
+        const toolMeta = tool._meta;
         const nested = isPlainObject(toolMeta?.ui) ? toolMeta.ui : undefined;
-        const nestedResourceUri =
-          typeof nested?.resourceUri === "string"
-            ? nested.resourceUri
-            : undefined;
-        const legacyResourceUri =
-          typeof toolMeta?.["ui/resourceUri"] === "string"
-            ? (toolMeta["ui/resourceUri"] as string)
-            : undefined;
+        const nestedResourceUri = nested?.resourceUri;
+        const legacyResourceUri = toolMeta?.["ui/resourceUri"];
 
-        if (
-          nestedResourceUri &&
-          legacyResourceUri &&
-          nestedResourceUri !== legacyResourceUri
-        ) {
-          violations.push(
-            `Tool ${tool.name} defines conflicting ui.resourceUri and ui/resourceUri values`,
-          );
-        }
-
-        if (!tool.resourceUri.startsWith("ui://")) {
-          violations.push(
-            `Tool ${tool.name} references "${tool.resourceUri}", which must use the ui:// scheme`,
-          );
+        for (const uri of new Set([nestedResourceUri, legacyResourceUri])) {
+          if (uri !== undefined && (typeof uri !== "string" || !uri.startsWith("ui://"))) {
+            violations.push(`Tool ${tool.name} must use a ui:// URI for its UI resource`);
+          }
         }
 
         if (nested?.visibility !== undefined) {
@@ -301,23 +233,16 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
             violations.push(
               `Tool ${tool.name} _meta.ui.visibility must be an array`,
             );
-          } else if (nested.visibility.length === 0) {
+          } else if (
+            nested.visibility.some((value) => value !== "model" && value !== "app")
+          ) {
             violations.push(
-              `Tool ${tool.name} _meta.ui.visibility must not be empty`,
+              `Tool ${tool.name} _meta.ui.visibility entries must be "model" or "app"`,
             );
-          } else {
-            const invalidValues = nested.visibility.filter(
-              (value) => value !== "model" && value !== "app",
-            );
-            if (invalidValues.length > 0) {
-              violations.push(
-                `Tool ${tool.name} uses unsupported visibility values: ${invalidValues.join(", ")}`,
-              );
-            }
           }
         }
 
-        if (tool.usesLegacyField) {
+        if (legacyResourceUri !== undefined) {
           legacyFieldTools.push(tool.name);
         }
       }
@@ -337,7 +262,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           details: { tools: legacyFieldTools },
           informational: true,
         });
-      } else {
+      } else if (uiTools.length > 0) {
         passedAdvice.push({
           id: "apps-readiness-deprecated-resource-uri",
           title:
@@ -356,56 +281,10 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           stepStartedAt,
           violations,
           "tool metadata",
-          { uiToolNames: uiTools.map((tool) => tool.name) },
+          { uiToolNames: metadataTools.map((tool) => tool.name) },
           {
             uiToolCount: uiTools.length,
-            uiToolNames: uiTools.map((tool) => tool.name),
-          },
-        ),
-      );
-    }
-  }
-
-  if (selectedCheckIds.has("ui-tool-input-schema-valid")) {
-    const stepStartedAt = Date.now();
-    if (toolsError) {
-      checks.push(toolsListSkip("ui-tool-input-schema-valid"));
-    } else if (uiTools.length === 0) {
-      checks.push(
-        skippedResult(
-          "ui-tool-input-schema-valid",
-          "not-applicable",
-          "Skipping check because no MCP Apps tools were discovered",
-        ),
-      );
-    } else {
-      const violations: string[] = [];
-
-      for (const tool of uiTools) {
-        const sourceTool = tools.find((entry) => entry.name === tool.name);
-        const schema = sourceTool?.inputSchema;
-
-        if (schema === undefined || schema === null) {
-          violations.push(
-            `Tool ${tool.name} is missing inputSchema (MUST be a JSON Schema object)`,
-          );
-        } else if (!isPlainObject(schema)) {
-          violations.push(
-            `Tool ${tool.name} inputSchema MUST be a JSON Schema object, got ${Array.isArray(schema) ? "array" : typeof schema}`,
-          );
-        }
-      }
-
-      checks.push(
-        violationsResult(
-          "ui-tool-input-schema-valid",
-          stepStartedAt,
-          violations,
-          "inputSchema",
-          { uiToolNames: uiTools.map((tool) => tool.name) },
-          {
-            uiToolCount: uiTools.length,
-            uiToolNames: uiTools.map((tool) => tool.name),
+            uiToolNames: metadataTools.map((tool) => tool.name),
           },
         ),
       );
@@ -416,13 +295,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     const stepStartedAt = Date.now();
     if (resourcesError) {
       checks.push(
-        failedResult(
+        unansweredListSkip(
           "ui-listed-resources-valid",
-          Date.now() - stepStartedAt,
-          `resources/list failed: ${errorMessage(resourcesError)}`,
-          undefined,
           resourcesError,
-        ),
+          credentials,
+        ) ??
+          failedResult(
+            "ui-listed-resources-valid",
+            Date.now() - stepStartedAt,
+            `resources/list failed: ${errorMessage(resourcesError)}`,
+            undefined,
+            resourcesError,
+          ),
       );
     } else if (listedUiResources.length === 0) {
       checks.push(
@@ -512,8 +396,12 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         ),
       );
     } else {
-      const failures = readOutcomes.filter((outcome) => outcome.error);
-      if (failures.length > 0) {
+      const { answered: failures, unanswered } = splitFailedReads(readOutcomes);
+      if (failures.length === 0 && unanswered.length > 0) {
+        checks.push(
+          unansweredReadsSkip("ui-resources-readable", unanswered, credentials),
+        );
+      } else if (failures.length > 0) {
         checks.push(
           failedResult(
             "ui-resources-readable",
@@ -774,7 +662,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   }
 
   return {
-    checks,
+    checks: checks.map((check) => {
+      if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
+      // A violation on a received page is conclusive even if later pages are
+      // missing, and a check that already could not run keeps its own reason.
+      return check.status === "failed" || check.skipReason === "could-not-run"
+        ? check
+        : skippedResult(
+            check.id,
+            "could-not-run",
+            "tools/list stopped before the final page",
+          );
+    }),
     readiness,
     passedAdvice,
     discovery: {
