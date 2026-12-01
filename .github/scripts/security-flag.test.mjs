@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { flagFromEvent, isSecurityFlag, recordFlag } from "./security-flag.mjs";
+import { flagFromEvent, isSecurityFlag, main, recordFlag } from "./security-flag.mjs";
 
 test("matches named security problems and the /security command", () => {
   for (const text of [
@@ -49,76 +52,142 @@ test("skips bots, issues that are not PRs, and other labels", () => {
   assert.equal(flagFromEvent("pull_request_target", { pull_request: pr, label: { name: "bug" }, sender: {} }), null);
 });
 
-// In-memory issues and comments; `list` returns everything, as the paginated client does.
-function fakeGitHub(issues = []) {
-  const comments = [];
-  let next = 100;
-  const gh = {
-    issues,
-    comments,
+// In-memory draft advisories; `list` returns everything, as the paginated client does.
+// Any call outside the advisory endpoints fails the test.
+function fakeGitHub(advisories = []) {
+  let next = 1;
+  const find = (path) => advisories.find((a) => a.ghsa_id === path.split("/")[2]);
+  return {
+    advisories,
+    get: async (path) => ({ ...find(path) }),
     list: async (path) => {
-      if (path.startsWith("/issues?")) return issues.filter((i) => i.state === "open");
-      const n = Number(path.match(/^\/issues\/(\d+)\/comments$/)[1]);
-      return comments.filter((c) => c.on === n);
+      assert.equal(path, "/security-advisories?state=draft");
+      return advisories.filter((a) => a.state === "draft").map((a) => ({ ...a }));
     },
     post: async (path, body) => {
-      if (path === "/issues") {
-        const issue = { number: next++, state: "open", ...body };
-        issues.push(issue);
-        return issue;
-      }
-      comments.push({ on: Number(path.split("/")[2]), body: body.body });
+      assert.equal(path, "/security-advisories");
+      const advisory = { ghsa_id: `GHSA-${next}`, created_at: `2026-12-01T00:00:0${next++}Z`, state: "draft", ...body };
+      advisories.push(advisory);
+      return { ...advisory };
+    },
+    patch: async (path, body) => {
+      assert.match(path, /^\/security-advisories\/GHSA-/);
+      Object.assign(find(path), body);
       return {};
     },
-    patch: async (path, body) => Object.assign(issues.find((i) => i.number === Number(path.split("/")[2])), body),
   };
-  return gh;
 }
 
 const flag = (by) => ({ pr: { number: 12 }, url: `https://x/c/${by}`, by });
-const acks = (gh) => gh.comments.filter((c) => c.on === 12);
+const drafts = (gh) => gh.advisories.filter((a) => a.state === "draft");
 
-test("opens one issue for the first flag and adds later flags to it", async () => {
+test("opens one draft advisory for the first flag and adds later flags to it", async () => {
   const gh = fakeGitHub();
-  await recordFlag(flag("dana"), gh, "sec");
-  await recordFlag(flag("ed"), gh, "sec");
-  assert.equal(gh.issues.length, 1);
-  assert.deepEqual(gh.issues[0].assignees, ["sec"]);
-  assert.deepEqual(
-    gh.comments.filter((c) => c.on === 100).map((c) => c.body),
-    ["Another flag from @ed: https://x/c/ed"],
-  );
-  assert.deepEqual(acks(gh).map((c) => c.body), ["Logged for security triage in #100, owned by sec."]);
+  await recordFlag(flag("dana"), gh, "sec", "MCPJam/inspector");
+  await recordFlag(flag("ed"), gh, "sec", "MCPJam/inspector");
+  assert.equal(gh.advisories.length, 1);
+  const [advisory] = gh.advisories;
+  assert.equal(advisory.summary, "Security flag on PR #12");
+  assert.equal(advisory.state, "draft");
+  assert.deepEqual(advisory.vulnerabilities, [{ package: { ecosystem: "other", name: "MCPJam/inspector" } }]);
+  assert.match(advisory.description, /^@dana raised a possible security problem on #12: https:\/\/x\/c\/dana/);
+  assert.match(advisory.description, /\*\*Owner:\*\* @sec/);
+  assert.ok(advisory.description.endsWith("\n\nAnother flag from @ed: https://x/c/ed"));
 });
 
-test("two flags that both create an issue leave one open issue holding both", async () => {
+test("a rerun of the same flag does not add it twice", async () => {
   const gh = fakeGitHub();
-  // Hold each run's first lookup until both have looked, so neither sees the other's issue.
+  await recordFlag(flag("dana"), gh, "", "MCPJam/inspector");
+  await recordFlag(flag("ed"), gh, "", "MCPJam/inspector");
+  const once = gh.advisories[0].description;
+  await recordFlag(flag("ed"), gh, "", "MCPJam/inspector");
+  assert.equal(gh.advisories[0].description, once);
+});
+
+test("two flags that both create a draft leave one draft holding both", async () => {
+  const gh = fakeGitHub();
+  // Hold each run's first lookup until both have looked, so neither sees the other's draft.
   const list = gh.list;
   let release;
   const bothLooked = new Promise((resolve) => (release = resolve));
   let lookups = 0;
   gh.list = async (path) => {
     const result = await list(path);
-    if (path.startsWith("/issues?") && ++lookups <= 2) {
+    if (++lookups <= 2) {
       if (lookups === 2) release();
       await bothLooked;
     }
     return result;
   };
-  await Promise.all([recordFlag(flag("dana"), gh, "sec"), recordFlag(flag("ed"), gh, "sec")]);
-  const open = gh.issues.filter((i) => i.state === "open");
-  assert.deepEqual(open.map((i) => i.number), [100]);
-  assert.ok(gh.comments.some((c) => c.on === 101 && c.body === "Duplicate of #100."));
-  assert.ok(gh.comments.some((c) => c.on === 100 && c.body.startsWith("Another flag from @")));
-  assert.ok(acks(gh).length >= 1);
-  assert.ok(acks(gh).every((c) => c.body.startsWith("Logged for security triage in #100")));
+  await Promise.all([
+    recordFlag(flag("dana"), gh, "sec", "MCPJam/inspector"),
+    recordFlag(flag("ed"), gh, "sec", "MCPJam/inspector"),
+  ]);
+  assert.deepEqual(drafts(gh).map((a) => a.ghsa_id), ["GHSA-1"]);
+  assert.equal(gh.advisories.find((a) => a.ghsa_id === "GHSA-2").state, "closed");
+  assert.ok(drafts(gh)[0].description.includes("https://x/c/dana"));
+  assert.ok(drafts(gh)[0].description.includes("Another flag from @ed: https://x/c/ed"));
 });
 
-test("a rerun restores a missing PR reply and does not repeat one that exists", async () => {
-  const gh = fakeGitHub([{ number: 7, state: "open", title: "Security flag on PR #12" }]);
-  await recordFlag(flag("dana"), gh, "");
-  assert.deepEqual(acks(gh).map((c) => c.body), ["Logged for security triage in #7."]);
-  await recordFlag(flag("dana"), gh, "");
-  assert.equal(acks(gh).length, 1);
+test("an append lost to a concurrent write is retried", async () => {
+  const gh = fakeGitHub([
+    { ghsa_id: "GHSA-9", created_at: "2026-12-01T00:00:00Z", state: "draft", summary: "Security flag on PR #12", description: "first" },
+  ]);
+  const patch = gh.patch;
+  let dropped = false;
+  gh.patch = async (path, body) => {
+    if (dropped) return patch(path, body);
+    dropped = true;
+    return {};
+  };
+  await recordFlag(flag("ed"), gh, "", "MCPJam/inspector");
+  assert.equal(gh.advisories[0].description, "first\n\nAnother flag from @ed: https://x/c/ed");
+});
+
+function eventFile(event) {
+  const path = join(mkdtempSync(join(tmpdir(), "security-flag-")), "event.json");
+  writeFileSync(path, JSON.stringify(event));
+  return path;
+}
+
+const flaggedComment = {
+  issue: { number: 12, html_url: "https://x/pull/12", pull_request: {} },
+  comment: { user: { login: "dana", type: "User" }, body: "Possible SSRF here", html_url: "https://x/c/1" },
+};
+
+const env = (extra) => ({
+  GITHUB_EVENT_NAME: "issue_comment",
+  GITHUB_EVENT_PATH: eventFile(flaggedComment),
+  GITHUB_REPOSITORY: "MCPJam/inspector",
+  SECURITY_TRIAGE_OWNER: "sec",
+  ...extra,
+});
+
+test("creates a draft advisory and never opens an issue or comments on the PR", async () => {
+  const calls = [];
+  let created = null;
+  const fetchImpl = async (url, init = {}) => {
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url}`);
+    if (method === "POST") created = { ghsa_id: "GHSA-1", created_at: "2026-12-01T00:00:00Z", ...JSON.parse(init.body) };
+    const body = method === "POST" ? created : url.includes("?state=draft") ? (created ? [created] : []) : created;
+    return new Response(JSON.stringify(body));
+  };
+  await main(env({ SECURITY_ADVISORY_TOKEN: "t" }), fetchImpl);
+  assert.equal(created.summary, "Security flag on PR #12");
+  assert.ok(calls.includes("POST https://api.github.com/repos/MCPJam/inspector/security-advisories"));
+  assert.ok(
+    calls.every((c) => c.includes("https://api.github.com/repos/MCPJam/inspector/security-advisories")),
+    calls.join("\n"),
+  );
+});
+
+test("fails with a clear message when SECURITY_ADVISORY_TOKEN is missing", async () => {
+  const fetchImpl = async () => assert.fail("no request may be sent without the token");
+  await assert.rejects(main(env({}), fetchImpl), /SECURITY_ADVISORY_TOKEN is not set/);
+});
+
+test("a comment that raises no flag needs no token", async () => {
+  const quiet = { ...flaggedComment, comment: { ...flaggedComment.comment, body: "nit: rename" } };
+  await main(env({ GITHUB_EVENT_PATH: eventFile(quiet) }), async () => assert.fail("no request expected"));
 });

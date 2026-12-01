@@ -1,13 +1,13 @@
 // A security concern raised in PR review has to reach someone who owns it,
 // not sit in a thread nobody reads. A comment or review that names a security
-// problem, or the `security` label on a PR, opens one `security-triage` issue
-// per PR, assigned to the triage owner with the remediation SLA, and replies
-// on the PR so whoever raised it knows it was logged. Later flags on the same
-// PR are added to that issue. Bot reviewers are skipped by the workflow.
+// problem, or the `security` label on a PR, opens one draft repository security
+// advisory per PR, naming the triage owner and the remediation SLA. Later flags
+// on the same PR are added to that advisory. Drafts are visible only to repo
+// admins and security managers, so nothing public points at the flag, as
+// SECURITY.md asks. Bot reviewers are skipped by the workflow.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const TRIAGE_LABEL = "security-triage";
 const FLAG_LABEL = "security";
 const FLAG =
   /(^|\s)\/security\b|\b(vulnerab\w*|exploit\w*|CVE-\d{4}-\d{4,}|RCE|remote code execution|arbitrary code|XSS|SSRF|CSRF|(sql|command|prompt|code) injection|path traversal|prototype pollution|auth\w* bypass|privilege escalation|security (issue|concern|risk|hole|bug|flaw|problem))\b/i;
@@ -29,81 +29,91 @@ export function flagFromEvent(name, event) {
   return { pr, url: note.html_url, by: note.user.login };
 }
 
-export function issueBody({ pr, url, by }, owner) {
+export function advisoryDescription({ pr, url, by }, owner) {
   return [
     `@${by} raised a possible security problem on #${pr.number}: ${url}`,
     "",
     `**Owner:** ${owner ? `@${owner}` : "unassigned. Set the SECURITY_TRIAGE_OWNER repository variable."}`,
     "",
-    "1. Confirm whether it is a real issue, and reply on the PR either way.",
-    "2. If it is, set the severity here. Remediation SLA from that point: Critical 7 days, High 30 days.",
-    "3. Close this issue with a one-line reason when it is fixed or ruled out.",
+    "1. Confirm whether it is a real issue.",
+    "2. If it is, set the severity and the affected package here. Remediation SLA from that point: Critical 7 days, High 30 days.",
+    "3. Close this advisory with a one-line reason when it is ruled out, or publish it once the fix ships.",
   ].join("\n");
 }
 
-const ackPrefix = (issue) => `Logged for security triage in #${issue}`;
-
 /**
- * Open the PR's triage issue or add the flag to it, then make sure the PR links to it.
+ * Open the PR's draft advisory or add the flag to it. Posts nothing on the PR.
  * `gh.list` returns every page of a GitHub list endpoint.
  */
-export async function recordFlag(flag, gh, owner) {
-  const title = `Security flag on PR #${flag.pr.number}`;
-  const triageIssues = async () =>
-    (await gh.list(`/issues?labels=${TRIAGE_LABEL}&state=open`))
-      .filter((issue) => issue.title === title)
-      .sort((a, b) => a.number - b.number);
-  let [issue] = await triageIssues();
-  let created = false;
-  if (!issue) {
-    const mine = await gh.post("/issues", {
-      title,
-      body: issueBody(flag, owner),
-      labels: [TRIAGE_LABEL],
-      assignees: owner ? [owner] : [],
+export async function recordFlag(flag, gh, owner, repo) {
+  const summary = `Security flag on PR #${flag.pr.number}`;
+  const drafts = async () =>
+    (await gh.list("/security-advisories?state=draft"))
+      .filter((a) => a.summary === summary)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.ghsa_id.localeCompare(b.ghsa_id));
+  let [advisory] = await drafts();
+  if (!advisory) {
+    const mine = await gh.post("/security-advisories", {
+      summary,
+      description: advisoryDescription(flag, owner),
+      // The API requires one affected package. Triage replaces this placeholder.
+      vulnerabilities: [{ package: { ecosystem: "other", name: repo } }],
     });
-    // Two flags at the same moment can both find no issue and both create one.
-    // The later issue closes itself and its flag moves to the earlier one.
-    const [first] = await triageIssues();
-    issue = first && first.number < mine.number ? first : mine;
-    created = issue === mine;
-    if (!created) {
-      await gh.post(`/issues/${mine.number}/comments`, { body: `Duplicate of #${issue.number}.` });
-      await gh.patch(`/issues/${mine.number}`, { state: "closed", state_reason: "not_planned" });
-    }
+    // Two flags at the same moment can both find no draft and both create one.
+    // The later draft closes itself and its flag moves to the earlier one.
+    const [first] = await drafts();
+    if (!first || first.ghsa_id === mine.ghsa_id) return;
+    await gh.patch(`/security-advisories/${mine.ghsa_id}`, { state: "closed" });
+    advisory = first;
   }
-  if (!created) await gh.post(`/issues/${issue.number}/comments`, { body: `Another flag from @${flag.by}: ${flag.url}` });
-  // A rerun after a failed PR reply finds the issue already open, so check for the reply instead of assuming it.
-  const prComments = await gh.list(`/issues/${flag.pr.number}/comments`);
-  if (prComments.some((c) => c.body?.startsWith(ackPrefix(issue.number)))) return;
-  await gh.post(`/issues/${flag.pr.number}/comments`, {
-    body: `${ackPrefix(issue.number)}${owner ? `, owned by ${owner}` : ""}.`,
-  });
+  // Appending rewrites the whole description, so a concurrent append can drop
+  // this one. Read it back and retry until the line is there.
+  for (let attempt = 0; ; attempt++) {
+    const { description } = await gh.get(`/security-advisories/${advisory.ghsa_id}`);
+    if (description.includes(flag.url)) return;
+    if (attempt === 3) throw new Error(`Could not add the flag to ${advisory.ghsa_id}.`);
+    await gh.patch(`/security-advisories/${advisory.ghsa_id}`, { description: `${description}\n\nAnother flag from @${flag.by}: ${flag.url}` });
+  }
 }
 
-async function main(env = process.env) {
+export async function main(env = process.env, fetchImpl = fetch) {
   const flag = flagFromEvent(env.GITHUB_EVENT_NAME, JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")));
   if (!flag) return;
-  const api = async (path, init = {}) => {
-    const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, {
+  // The default GITHUB_TOKEN cannot write repository advisories. Failing here
+  // is deliberate: falling back to a public issue would expose the flag.
+  const token = env.SECURITY_ADVISORY_TOKEN;
+  if (!token) {
+    throw new Error(
+      "SECURITY_ADVISORY_TOKEN is not set. Add a repository secret holding a token with " +
+        "Repository security advisories: Read and write, so this flag can open a draft advisory.",
+    );
+  }
+  const base = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}`;
+  const request = async (url, init = {}) => {
+    const res = await fetchImpl(url, {
       ...init,
-      headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json" },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
     });
-    if (!res.ok) throw new Error(`${init.method ?? "GET"} ${path} -> ${res.status} ${await res.text()}`);
-    return res.json();
+    if (!res.ok) throw new Error(`${init.method ?? "GET"} ${url} -> ${res.status} ${await res.text()}`);
+    return res;
   };
-  const send = (method) => (path, body) => api(path, { method, body: JSON.stringify(body) });
+  const get = async (path) => (await request(`${base}${path}`)).json();
+  const send = (method) => async (path, body) =>
+    (await request(`${base}${path}`, { method, body: JSON.stringify(body) })).json();
+  // Advisory lists page by cursor, so follow the Link header.
   const list = async (path) => {
     const items = [];
-    for (let page = 1; ; page++) {
-      const batch = await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
-      items.push(...batch);
-      if (batch.length < 100) return items;
+    let url = `${base}${path}${path.includes("?") ? "&" : "?"}per_page=100`;
+    while (url) {
+      const res = await request(url);
+      items.push(...(await res.json()));
+      url = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
     }
+    return items;
   };
   const owner = env.SECURITY_TRIAGE_OWNER;
-  if (!owner) console.error("::warning::SECURITY_TRIAGE_OWNER is not set; the triage issue has no assignee.");
-  await recordFlag(flag, { list, post: send("POST"), patch: send("PATCH") }, owner);
+  if (!owner) console.error("::warning::SECURITY_TRIAGE_OWNER is not set; the advisory names no owner.");
+  await recordFlag(flag, { get, list, post: send("POST"), patch: send("PATCH") }, owner, env.GITHUB_REPOSITORY);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
