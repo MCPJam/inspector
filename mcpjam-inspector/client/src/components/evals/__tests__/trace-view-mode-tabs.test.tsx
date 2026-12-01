@@ -145,12 +145,18 @@ describe("TraceViewModeTabs — the Scorecard tab", () => {
         appearance="result"
       />,
     );
-    expect(screen.getByRole("button", { name: "Scorecard" })).toHaveClass(
+    const scorecard = screen.getByRole("button", { name: "Scorecard" });
+    expect(scorecard).toHaveClass(
       "min-h-12",
       "text-base",
+      "gap-3",
+      "px-4",
+      "py-2",
+      "rounded-lg",
       "bg-muted/50",
       "border-border",
     );
+    expect(scorecard.querySelector("svg")).toHaveClass("h-5", "w-5");
     expect(screen.getByRole("button", { name: "Chat" })).toHaveClass(
       "min-h-12",
       "text-base",
