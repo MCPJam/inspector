@@ -4,6 +4,7 @@ import { useSelectedRun } from "./use-selected-run";
 import { JudgeInstructionsEditor } from "./judge-instructions-editor";
 import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
+import { SuiteToolRuleSettings } from "./suite-tool-rule-settings";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
 import type { ReactNode } from "react";
@@ -3229,6 +3230,10 @@ export function SuiteIterationsView({
                   />
                 )}
               </SuiteSettingsRow>
+
+              {environmentCapabilities?.boundedEvalRuleAuthoring && !editingDisabled && (
+                <SuiteToolRuleSettings key={suite._id} suiteId={suite._id} cases={cases} />
+              )}
 
               {computerEnvironmentRowVisible ? (
                 <SuiteSettingsRow
