@@ -444,10 +444,8 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("the Origin check is not era-skipped on a modern run", async () => {
+  it("reports a connection error on the modern Origin probe as could not run", async () => {
     // SERVER_URL is a closed local port, so the probe is refused at once.
-    // What matters is that the check ran instead of skipping on the era; its
-    // verdicts against a live server are in security-origin.integration.
     const config = normalize({ protocolVersion: "2026-07-28" });
     const results = await runSecurityChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
@@ -455,7 +453,10 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     );
 
     expect(results).toHaveLength(1);
-    expect(results[0].skipReason).not.toBe("not-applicable");
-    expect(results[0].error?.message ?? "").not.toMatch(/Not applicable/);
+    expect(results[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { probeError: expect.stringContaining("ECONNREFUSED") },
+    });
   });
 });

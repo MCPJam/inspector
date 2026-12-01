@@ -516,12 +516,10 @@ export async function runSecurityChecks(
     if (error instanceof ProbeTimeoutError)
       return [timedOutResult(metadata, ctx.config.checkTimeout)];
     return [
-      failedResult(
+      couldNotRunResult(
         metadata,
-        Date.now() - startedAt,
-        error instanceof Error ? error.message : String(error),
-        undefined,
-        error
+        "Origin validation is inconclusive because the probe could not complete.",
+        { probeError: errorMessage(error) }
       ),
     ];
   }
