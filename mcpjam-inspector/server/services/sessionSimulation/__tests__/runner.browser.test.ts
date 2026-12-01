@@ -611,6 +611,66 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
   it("creates one context per session, runs per-turn hygiene before the engine, merges computer tools, threads hooks, and disposes", async () => {
     const fake = buildFakeBrowserContext({ computerUse: true });
     createBrowserSessionContextMock.mockReturnValue(fake);
+    const collidingMcpComputer = { _serverId: "mcp-server", execute: vi.fn() };
+    prepareChatV2Mock.mockResolvedValueOnce({
+      allTools: {
+        computer: collidingMcpComputer,
+        search: { description: "noop" },
+      },
+      enhancedSystemPrompt: "enhanced system",
+      resolvedTemperature: undefined,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+    });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => {
+      callOrder.push("runAssistantTurn");
+      opts.onToolCall({
+        toolCallId: "tc-shot",
+        toolName: "computer",
+        input: { action: "screenshot" },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-click",
+        toolName: "computer",
+        input: { action: "left_click", coordinate: [10, 20] },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-extra-screenshot-input",
+        toolName: "computer",
+        input: { action: "screenshot", region: [0, 0, 10, 10] },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-prefixed-mcp",
+        toolName: "computer_screenshot",
+        input: { action: "screenshot" },
+      });
+      const span = (toolCallId: string, toolName = "computer") => ({
+        id: `span-${toolCallId}`,
+        name: toolName,
+        category: "tool" as const,
+        startMs: 0,
+        endMs: 1,
+        status: "ok" as const,
+        toolCallId,
+        toolName,
+        toolOrigin: "unknown" as const,
+      });
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: {
+          ...TURN_TRACE,
+          spans: [
+            span("tc-shot"),
+            span("tc-click"),
+            span("tc-extra-screenshot-input"),
+            span("tc-prefixed-mcp", "computer_screenshot"),
+          ],
+        },
+      };
+    });
 
     const hostCapabilities = { serverResources: {} };
     const result = await runSyntheticHostSession(
@@ -638,6 +698,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
 
     // Computer tools merged into the advertised set + hooks threaded.
     const engineOpts = runAssistantTurnMock.mock.calls[0]![0] as any;
+    expect(engineOpts.tools.computer).toBe(fake.computerWidgetTools.computer);
+    expect(engineOpts.tools.computer).not.toBe(collidingMcpComputer);
     expect(Object.keys(engineOpts.tools).sort()).toEqual([
       "computer",
       "finish_widget",
@@ -656,6 +718,14 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     // with the turn index (this is how the swarm captures widget snapshots).
     expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
     expect(turnPersistedCalls).toEqual([{ promptIndex: 0 }]);
+    const persistedSpans = persistChatSessionToConvexMock.mock.calls[0]![0]
+      .turnTrace.spans;
+    expect(persistedSpans).toMatchObject([
+      { toolCallId: "tc-shot", toolOrigin: "builtin" },
+      { toolCallId: "tc-click", toolOrigin: "unknown" },
+      { toolCallId: "tc-extra-screenshot-input", toolOrigin: "unknown" },
+      { toolCallId: "tc-prefixed-mcp", toolOrigin: "unknown" },
+    ]);
   });
 
   it("gives non-Claude drivers no computer tools", async () => {
@@ -670,6 +740,61 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(Object.keys(engineOpts.tools)).toEqual(["search"]);
     expect(engineOpts.prepareAdvertisedTools).toBeUndefined();
   });
+
+  it(
+    "does not mark an MCP computer screenshot when no browser computer tool owns the name",
+    async () => {
+    const fake = buildFakeBrowserContext({ computerUse: false });
+    const mcpComputer = { _serverId: "mcp-server", execute: vi.fn() };
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    prepareChatV2Mock.mockResolvedValueOnce({
+      allTools: { computer: mcpComputer, search: { description: "noop" } },
+      enhancedSystemPrompt: "enhanced system",
+      resolvedTemperature: undefined,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+    });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => {
+      callOrder.push("runAssistantTurn");
+      opts.onToolCall({
+        toolCallId: "mcp-computer-shot",
+        toolName: "computer",
+        input: { action: "screenshot" },
+      });
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: {
+          ...TURN_TRACE,
+          spans: [
+            {
+              id: "mcp-computer-shot-span",
+              name: "computer",
+              category: "tool",
+              startMs: 0,
+              endMs: 1,
+              status: "ok",
+              toolCallId: "mcp-computer-shot",
+              toolName: "computer",
+              toolOrigin: "mcp",
+              serverId: "mcp-server",
+            },
+          ],
+        },
+      };
+    });
+
+    await runSyntheticHostSession(baseAdapter() as never);
+
+    const engineTools = runAssistantTurnMock.mock.calls[0]![0].tools;
+    expect(engineTools.computer).toBe(mcpComputer);
+      expect(
+        persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace.spans[0],
+      ).toMatchObject({ toolOrigin: "mcp", serverId: "mcp-server" });
+    },
+  );
 
   it("passes computer resources to the built-in tool resolver (non-swarm surface)", async () => {
     const fake = buildFakeBrowserContext({ computerUse: false });
