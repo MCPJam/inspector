@@ -154,6 +154,7 @@ describe("classifyHarnessTurnResult", () => {
       pendingToolResultCount: 0,
       observedToolCallIds: [] as string[],
       completedToolCallIds: [] as string[],
+      settledToolCallIds: [] as string[],
       notDispatchedToolCallIds: [] as string[],
       scopeStepUpContinuationPersisted: false,
       scopeStepUpDispatch: "unknown" as const,
@@ -289,6 +290,29 @@ describe("classifyHarnessTurnResult", () => {
       }),
     ).toMatchObject({ state: "awaiting", reason: "scope-step-up", resumable: false });
   });
+
+  it("settles handled errors without confirming external execution", () => {
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        evidence: {
+          ...base.evidence,
+          observedToolCallIds: ["error-call"],
+          settledToolCallIds: ["error-call"],
+        },
+        completed: true,
+      }),
+    ).toEqual({ state: "finished", dispatch: "unknown" });
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        evidence: {
+          ...base.evidence,
+          observedToolCallIds: ["unanswered-call"],
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", reason: "suspended", resumable: false, dispatch: "unknown" });
+  });
 });
 
 describe("hasUnfinishedHarnessContinuation", () => {
@@ -344,6 +368,7 @@ describe("HarnessTurnEvidenceCollector", () => {
     );
     expect(evidence).toMatchObject({
       completedToolCallIds: ["success"],
+      settledToolCallIds: ["denied", "error", "success"],
       notDispatchedToolCallIds: ["denied"],
       pendingApprovalBindings: [{ approvalId: "approval", toolCallId: "approval-call" }],
       pendingToolResultCount: 1,

@@ -2321,7 +2321,6 @@ export async function runHarnessTurn(
             })).catch((error) => {
               logger.warn("[harness] lease cleanup deferred to expiry", { error });
             });
-          assertHarnessPromptAllowed(claim.state, isApprovalResume);
           if (warmAgentPilot && !claim.supportsApprovalFence) {
             throw new Error("The server cannot protect pending approvals for this pilot. Disable warm-agent reuse and try again.");
           }
@@ -2942,6 +2941,7 @@ export async function runHarnessTurn(
       tBroker = turnEvent.mark("broker");
 
       continuity = org.continuityOnLeasedKey(continuity);
+      assertHarnessPromptAllowed(continuity?.state, isApprovalResume);
       // 4. Assemble the harness over the host's E2B computer (the provider and
       // its working directory were resolved in step 3a, so the streaming session
       // uses the same one).

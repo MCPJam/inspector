@@ -148,6 +148,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
+import { claimHarnessSessionState } from "../harness-session-state.js";
 
 const BRIDGE = {
   port: 39271,
@@ -392,5 +393,62 @@ describe("runHarnessTurn hosted resume", () => {
     await result.response!.text();
 
     expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
+
+  it("does not recreate a session when an expired lease fences its old snapshot", async () => {
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: "harness_turn_in_progress",
+    } as any);
+
+    await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
+      "Couldn't continue this chat. Another turn is running, or the previous turn's result is unavailable. Wait for it to finish or start a new chat.",
+    );
+    expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
+
+  it("settles a handled server error and permits a follow-up turn", async () => {
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "error-call", toolName: "read", input: {} },
+      {
+        type: "tool-result",
+        toolCallId: "error-call",
+        toolName: "read",
+        result: { content: [{ type: "text", text: "server error" }] },
+        isError: true,
+      },
+      { type: "text-delta", delta: "The server returned an error." },
+      { type: "finish", finishReason: "stop" },
+    ];
+    let outcome: unknown;
+    const first = await runHarnessTurn({
+      ...options(),
+      onStreamComplete: (result: unknown) => { outcome = result; },
+    } as any, "ui");
+    await first.response!.text();
+
+    expect(outcome).toEqual({ state: "finished", dispatch: "unknown" });
+
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      resumeState: {
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: "claude-1", bridge: BRIDGE },
+      },
+    };
+    harnessState.streamParts = [
+      { type: "text-delta", delta: "Next turn." },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const second = await runHarnessTurn(options() as any, "ui");
+    await second.response!.text();
+
+    expect(harnessState.createSession).toHaveBeenCalledWith({
+      sessionId: "harness-session-0",
+    });
   });
 });

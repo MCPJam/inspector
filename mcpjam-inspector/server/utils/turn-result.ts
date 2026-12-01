@@ -25,6 +25,7 @@ export type HarnessFinalizationEvidence = {
   pendingToolResultCount: number;
   observedToolCallIds: string[];
   completedToolCallIds: string[];
+  settledToolCallIds: string[];
   notDispatchedToolCallIds: string[];
   suspendedScopeToolCallId?: string;
   scopeStepUpContinuationPersisted: boolean;
@@ -36,6 +37,7 @@ export type HarnessFinalizationEvidence = {
 export class HarnessTurnEvidenceCollector {
   private pendingApprovalBindings: TurnApprovalBinding[] = [];
   private completedToolCallIds = new Set<string>();
+  private settledToolCallIds = new Set<string>();
   private notDispatchedToolCallIds = new Set<string>();
   private scopeStepUpAuthorityPersisted = false;
   private snapshot?: {
@@ -56,6 +58,7 @@ export class HarnessTurnEvidenceCollector {
   }
 
   recordToolExecution(toolCallId: string, policyBlock: boolean, isError: boolean): boolean {
+    this.settledToolCallIds.add(toolCallId);
     if (policyBlock) this.recordNotDispatchedToolCall(toolCallId);
     if (policyBlock || isError) return false;
     this.recordSuccessfulToolCall(toolCallId);
@@ -68,7 +71,7 @@ export class HarnessTurnEvidenceCollector {
 
   capture(
     snapshot: HarnessFinalizationEvidenceCapture["snapshot"],
-    input: Omit<HarnessFinalizationEvidenceCapture, "snapshot" | "pendingApprovalBindings" | "completedToolCallIds" | "notDispatchedToolCallIds" | "scopeStepUpContinuationPersisted">,
+    input: Omit<HarnessFinalizationEvidenceCapture, "snapshot" | "pendingApprovalBindings" | "completedToolCallIds" | "settledToolCallIds" | "notDispatchedToolCallIds" | "scopeStepUpContinuationPersisted">,
   ): HarnessFinalizationEvidence {
     if (snapshot) this.snapshot = snapshot;
     const pendingApprovals = (this.snapshot?.pendingToolApprovals ?? []).map(
@@ -81,6 +84,7 @@ export class HarnessTurnEvidenceCollector {
       pendingToolResultCount: this.snapshot?.pendingToolResults?.length ?? 0,
       observedToolCallIds: [...input.observedToolCallIds],
       completedToolCallIds,
+      settledToolCallIds: [...this.settledToolCallIds],
       notDispatchedToolCallIds: [...this.notDispatchedToolCallIds],
       ...(input.suspendedScopeToolCallId
         ? { suspendedScopeToolCallId: input.suspendedScopeToolCallId }
@@ -116,6 +120,7 @@ type HarnessFinalizationEvidenceCapture = {
   localStateCommitted: boolean;
   pendingApprovalBindings: readonly TurnApprovalBinding[];
   completedToolCallIds: readonly string[];
+  settledToolCallIds: readonly string[];
   notDispatchedToolCallIds: readonly string[];
   scopeStepUpContinuationPersisted: boolean;
 };
@@ -165,6 +170,7 @@ export function classifyHarnessTurnResult(input: {
   }
   const evidence = input.evidence;
   const completedIds = new Set(evidence.completedToolCallIds);
+  const settledIds = new Set(evidence.settledToolCallIds);
   const notDispatchedIds = new Set(evidence.notDispatchedToolCallIds);
   const approvalCallIds = new Set(
     evidence.pendingApprovals.flatMap((approval) =>
@@ -174,10 +180,16 @@ export function classifyHarnessTurnResult(input: {
   const unresolvedAction = evidence.observedToolCallIds.some(
     (toolCallId) =>
       !completedIds.has(toolCallId) &&
+      !settledIds.has(toolCallId) &&
       !notDispatchedIds.has(toolCallId) &&
       !approvalCallIds.has(toolCallId) &&
       toolCallId !== evidence.suspendedScopeToolCallId,
   );
+  const uncertainAction = evidence.settledToolCallIds.some(
+    (toolCallId) =>
+      !completedIds.has(toolCallId) && !notDispatchedIds.has(toolCallId),
+  );
+  const unconfirmedAction = unresolvedAction || uncertainAction;
   const approvalBindings = evidence.pendingApprovalBindings.map(({ approvalId, toolCallId }) =>
     JSON.stringify([approvalId, toolCallId]),
   );
@@ -191,7 +203,7 @@ export function classifyHarnessTurnResult(input: {
     new Set(pendingApprovalBindings).size === pendingApprovalBindings.length &&
     approvalBindings.every((binding) => pendingApprovalBindings.includes(binding));
   const scopeStepUpHasOtherPendingWork =
-    unresolvedAction ||
+    unconfirmedAction ||
     evidence.pendingToolResultCount > 0 ||
     evidence.pendingApprovals.length > 0;
   const awaiting = input.pausedForScopeStepUp && evidence.suspendedScopeToolCallId
@@ -218,8 +230,8 @@ export function classifyHarnessTurnResult(input: {
             resumable:
               evidence.localStateCommitted &&
               approvalSnapshotMatches &&
-              !unresolvedAction,
-            dispatch: unresolvedAction
+              !unconfirmedAction,
+            dispatch: unconfirmedAction
               ? ("unknown" as const)
               : completedIds.size > 0
                 ? ("confirmed" as const)
@@ -234,7 +246,7 @@ export function classifyHarnessTurnResult(input: {
           : undefined;
   const dispatch = awaiting
     ? awaiting.dispatch
-    : unresolvedAction
+    : unconfirmedAction
       ? "unknown"
       : completedIds.size > 0
         ? "confirmed"
