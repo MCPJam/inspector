@@ -228,21 +228,16 @@ describe("/api/web/harness-mcp", () => {
       turnId: "turn",
       leaseId: "lease",
     };
-
+    loadPinned.mockResolvedValueOnce([
+      { tool: "echo", action: "accept", content: { seat: "window" } },
+    ]);
     const scoped = signTestProxyToken({
       serverId: "srv-a",
       evalToolGrant: grant,
     });
-    await loadPinned.withImplementation(
-      async () => [
-        { tool: "echo", action: "accept", content: { seat: "window" } },
-      ],
-      async () => {
-        expect(
-          (await post("srv-a", { "X-MCPJam-Proxy-Token": scoped })).status,
-        ).toBe(200);
-      },
-    );
+    expect(
+      (await post("srv-a", { "X-MCPJam-Proxy-Token": scoped })).status,
+    ).toBe(200);
     const options = vi.mocked(createAuthorizedManager).mock.lastCall?.[7];
     expect(options).toHaveProperty("mrtrInputCollectorForServer");
     expect(options).not.toHaveProperty("inputAnswers");
