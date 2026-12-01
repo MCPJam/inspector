@@ -4366,6 +4366,9 @@ export async function runHarnessTurn(
                 event: (part as { event?: unknown }).event,
                 path: (part as { path?: unknown }).path,
               });
+              // This is a completed mutation even if Stop interrupts its UI callbacks.
+              observedHarnessToolCalls.push({ toolCallId, toolName: fcName, input });
+              harnessTurnEvidence.recordToolExecution(toolCallId, false, false);
               const startMs = Date.now();
               toolMeta.set(toolCallId, {
                 toolName: fcName,
@@ -5243,7 +5246,7 @@ export async function runHarnessTurn(
         logger.warn("[harness] could not record uncertain turn before lease expiry", { error });
       });
     }
-    if (interruptedRequestId && aborted && !turnErrored && onConversationComplete) {
+    if (interruptedRequestId && chatSessionId && aborted && !turnErrored && onConversationComplete) {
       flushInterruptedSegment?.();
       const trace: PersistedTurnTrace = {
         ...(driver?.buildPersistedTrace() ?? {
@@ -5257,14 +5260,20 @@ export async function runHarnessTurn(
         turnId: interruptedRequestId,
         finishReason: "interrupted",
       };
+      const receipt = { chatSessionId, turnId: interruptedRequestId };
       try {
-        await onConversationComplete(
+        const outcome = await onConversationComplete(
           presentNativeTranscript(messageHistory, nativePresentations),
           trace,
           undefined,
           capturedTurnResult,
         );
+        // Stop ended generation. The separate, bounded transcript retry may
+        // still receive fresh authorization while the browser reads its receipt.
+        const persisted = await finishPendingPersist(outcome, receiptWriter, receipt);
+        if (persisted) writePersistReceipt(receiptWriter, persisted, receipt);
       } catch (error) {
+        writePersistReceipt(receiptWriter, { outcome: "failed", failureKind: "exception" }, receipt);
         logger.warn("[harness] interrupted transcript save failed", {
           errorName: error instanceof Error ? error.name : typeof error,
         });

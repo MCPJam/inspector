@@ -17,7 +17,9 @@ export function nativeScopeStepUpHandoff(
   if (!binding?.continuationId || !binding.toolCallId ||
     evidence?.suspendedScopeToolCallId !== binding.toolCallId ||
     evidence.pendingApprovalBindings.length > 0 ||
-    evidence.completedToolCallIds.some(id => id !== binding.toolCallId)) return undefined;
+    // Only a matching observed call and successful result prove that another
+    // operation already finished. Its transcript stays in the chat.
+    evidence.completedToolCallIds.some(id => !evidence.observedToolCallIds.includes(id))) return undefined;
   const result = classifyFinalizedHarnessTurn(evidence, {
     completed: false,
     failed: false,

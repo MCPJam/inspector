@@ -879,13 +879,27 @@ describe("runHarnessTurn local continuity", () => {
       { type: "tool-call", toolCallId: "write-note", toolName: "Write", input: { name: "notes" } },
       { type: "tool-result", toolCallId: "write-note", toolName: "Write", output: "later" },
     ];
-    const onConversationComplete = vi.fn();
+    const owner = { subject: "actor", projectId: "project-1", chatSessionId: "chat-1", turnId: "local-request-1" };
+    let retryHandle = "";
+    const onConversationComplete = vi.fn(async () => {
+      retryHandle = completedTurnPersistence.register(owner, "interrupted-body", owner.chatSessionId, owner.turnId)!;
+      return { outcome: "failed" as const, failureKind: "http_error" as const, retryHandle, retryProjectId: owner.projectId };
+    });
     const onToolCall = vi.fn(() => stop.abort());
     const result = await runHarnessTurn(localOptions({
       messages, abortSignal: stop.signal, harnessStartupRequestId: "local-request-1",
       onToolCall, onConversationComplete,
     }), "ui");
-    await result.response!.text();
+    const response = result.response!.text();
+    await vi.waitFor(() => expect(retryHandle).toBeTruthy());
+    const saved = await completedTurnPersistence.retry(retryHandle, owner, async (body) => {
+      expect(body).toBe("interrupted-body");
+      return { outcome: "saved", version: 2 };
+    });
+    expect(saved).toEqual({ outcome: "saved", version: 2 });
+    const wire = await response;
+    expect(wire).toContain('"retryHandle":' + JSON.stringify(retryHandle));
+    expect(wire).toContain('"outcome":"saved","chatSessionId":"chat-1","turnId":"local-request-1"');
     expect(onToolCall).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledOnce();
     expect(onConversationComplete).toHaveBeenCalledWith(

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { HarnessTurnEvidenceCollector } from "../../turn-result.js";
-import { finalizeManagedScopeStepUp, scopeStepUpVisibleHistory } from "../scope-step-up-handoff.js";
+import { finalizeManagedScopeStepUp, nativeScopeStepUpHandoff, scopeStepUpVisibleHistory } from "../scope-step-up-handoff.js";
 import { DEMOTED_SYSTEM_MESSAGE_LABEL } from "../../history-provenance.js";
 
 const event = { continuationId: "operation-1", toolCallId: "orders-1" };
@@ -40,6 +40,23 @@ describe("native OAuth handoff", () => {
       expect(h.destroy).toHaveBeenCalledOnce();
     },
   );
+  it("requires a matched success for prior work and an undispatched challenged call", () => {
+    const evidence = new HarnessTurnEvidenceCollector();
+    evidence.markScopeStepUpAuthorityPersisted();
+    const capture = (ids: string[], unboundApprovedAction = false) => evidence.capture(undefined, {
+      observedToolCallIds: ids, suspendedScopeToolCallId: event.toolCallId, pendingScopeChallenge: true,
+      sdkHasUnfinishedTurn: false, localStateCommitted: false, unboundApprovedAction,
+    });
+    const observed = ["lookup", event.toolCallId];
+    evidence.recordToolExecution("lookup", false, true);
+    expect(nativeScopeStepUpHandoff(event, capture(observed))).toBeUndefined();
+    evidence.recordToolExecution("lookup", false, false);
+    expect(nativeScopeStepUpHandoff(event, capture(observed))).toEqual(marker);
+    expect(nativeScopeStepUpHandoff(event, capture([event.toolCallId]))).toBeUndefined();
+    expect(nativeScopeStepUpHandoff(event, capture(observed, true))).toBeUndefined();
+    evidence.recordToolExecution(event.toolCallId, false, false);
+    expect(nativeScopeStepUpHandoff(event, capture(observed))).toBeUndefined();
+  });
   it("withholds the operation when the lease commit lost its race", async () => {
     const h = setup({ lostCommit: true });
     await expect(h.run()).rejects.toThrow();
