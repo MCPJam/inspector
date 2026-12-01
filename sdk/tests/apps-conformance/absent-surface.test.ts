@@ -145,7 +145,8 @@ describe("absent Apps surface", () => {
         url: "https://example.com/mcp",
       }).run();
       expect(result.outcome).toBe("failed");
-      expect(result.checks[0]?.status).toBe("failed");
+      const id = kind === "declaration" ? "ui-tool-metadata-valid" : "ui-listed-resources-valid";
+      expect(result.checks.find((check) => check.id === id)?.status).toBe("failed");
     }
   );
 });
