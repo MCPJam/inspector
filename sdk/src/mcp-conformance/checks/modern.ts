@@ -67,6 +67,8 @@ import {
   notApplicableResult,
 } from "./helpers.js";
 import {
+  answeredInFrontOfServer,
+  inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcResult,
   logRecords,
@@ -1275,6 +1277,14 @@ async function runProtocolVersionHeaderMismatchCheck(
     headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
   });
 
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with a mismatched MCP-Protocol-Version header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
+
   const { problems, error } = checkRejection(result, {
     status: 400,
     code: HEADER_MISMATCH,
@@ -1306,6 +1316,14 @@ async function runMethodHeaderMismatchCheck(
     method: "server/discover",
     headerOverrides: { "Mcp-Method": "tools/list" },
   });
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with a mismatched Mcp-Method header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1445,14 +1463,7 @@ async function runUnsupportedVersionCheck(
     );
   }
 
-  // A non-2xx with no JSON-RPC error was not written by the MCP server: a
-  // gateway or proxy page, a rate limiter, a login wall. The rule binds the
-  // server, so there is nothing to grade (the shared "W" rows of the catalog).
-  // Same reading as `post-response-content-type`.
-  if (
-    (result.status < 200 || result.status >= 300) &&
-    jsonRpcError(result) === undefined
-  ) {
+  if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(
       meta,
       `server/discover returned HTTP ${result.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,
@@ -1691,6 +1702,14 @@ async function runMissingMethodHeaderCheck(
     method: "server/discover",
     omitHeaders: ["Mcp-Method"],
   });
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with no Mcp-Method header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1948,6 +1967,7 @@ async function runRemovedMethodsCheck(
   const meta = MODERN_CHECK_METADATA["modern-removed-methods-not-found"];
   const startedAt = Date.now();
   const problems: string[] = [];
+  const unobserved: string[] = [];
   const observed: Record<string, unknown> = {};
 
   let legacyVersion: string | undefined;
@@ -1964,6 +1984,13 @@ async function runRemovedMethodsCheck(
         };
         continue;
       }
+    }
+    if (answeredInFrontOfServer(result, 404)) {
+      // A gateway or a login wall answered: this method's rule went unseen,
+      // which says nothing about the server's own answer to it.
+      unobserved.push(method);
+      observed[method] = { httpStatus: result.status };
+      continue;
     }
     const { problems: methodProblems, error } = checkRejection(result, {
       status: 404,
@@ -1992,6 +2019,21 @@ async function runRemovedMethodsCheck(
       meta,
       `initialize negotiated legacy MCP ${legacyVersion}`,
       details
+    );
+  }
+  if (unobserved.length > 0) {
+    const statuses = [
+      ...new Set(
+        unobserved.map(
+          (method) => (observed[method] as { httpStatus: number }).httpStatus
+        )
+      ),
+    ];
+    return couldNotRunResult(
+      meta,
+      `${unobserved.join(", ")} returned HTTP ${statuses.join("/")} with no JSON-RPC error body, so something in front of the server answered and no MCP-layer response was observed to judge`,
+      // One status for every unseen method keeps a 401 recognized as a login.
+      statuses.length === 1 ? { ...details, httpStatus: statuses[0] } : details
     );
   }
   return passedResult(meta, Date.now() - startedAt, details);
