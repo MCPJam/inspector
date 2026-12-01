@@ -73,7 +73,7 @@ import type { AgentStepModel } from "./agent-step/model";
 import type { AgentStepSecrets } from "./agent-step/secrets";
 import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { resolveCaseSecrets, withTypedSecrets } from "./case-secrets";
-import { withReplySecrets } from "./input-answers.js";
+import { scrubCaseSecrets, withReplySecrets } from "./input-answers.js";
 import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
@@ -537,11 +537,12 @@ async function runAssertStep(
   }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
-  const [result] = evaluateWithPinnedResults(
+  // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
+  const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
     snapshotTranscript(state, assertionScope(state, step.assertion)),
     [step.assertion],
     state.pinnedCalls,
-  );
+  ));
   state.assertionResults.push({
     stepId: step.id,
     stepIndex,
@@ -585,7 +586,9 @@ export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutor
   });
   if ("failure" in secrets) return notRun(args, secrets.failure);
   if (!secrets.values.size) return runSteps(args, secrets.values);
-  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })));
+  // A saved reply sends its value whenever its question comes, and the app can show it.
+  const sent = args.inputAnswers?.some((answer) => JSON.stringify(answer.content ?? {}).includes("{{secret:"));
+  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })), sent);
   return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
 }
 
@@ -963,7 +966,7 @@ async function runSteps(
       recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
       emitSkipped(stepIndex + 1);
       if (agent.modelError) {
-        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false };
+        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
       }
       // Fail closed: an instruction nobody carried out never reads as passed.
       state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });

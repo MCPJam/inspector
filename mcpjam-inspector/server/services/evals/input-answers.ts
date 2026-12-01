@@ -41,6 +41,8 @@ export interface ToolCallScope {
   serverId?: string;
   orderedAnswers?: boolean;
   record?: (exchange: InputExchange) => void;
+  /** Its result as returned, for a pinned call, which grades it and scrubs what it shows. */
+  raw?: true;
 }
 
 const toolCallScope = new AsyncLocalStorage<ToolCallScope>();
@@ -96,7 +98,11 @@ export function withInputAnswerResolverScope<T>(
 
 export function withToolCallScope<T>(scope: ToolCallScope, run: () => T | Promise<T>): Promise<T> {
   const resolver = resolverScope.getStore();
-  return toolCallScope.run(scope, async () => resolver ? resolver.withToolCall(scope, run) : run());
+  // A server sent a saved reply's secret can echo it, so the model and the trace get its placeholder.
+  return toolCallScope.run(scope, async () => {
+    const result = await (resolver ? resolver.withToolCall(scope, run) : run());
+    return scope.raw ? result : scrubCaseSecrets(result);
+  });
 }
 
 export interface InputAnswerResolver {
@@ -157,6 +163,7 @@ export function createInputAnswerResolver(
     }
   >();
   const nextAnswerIndex = new WeakMap<ToolCallScope, number>();
+  const seenSecrets = new Set<SecretValues | undefined>();
 
   function activeCallFor(serverId: string | undefined): ToolCallScope | undefined {
     // A persistent transport can deliver a legacy request outside the call's
@@ -177,9 +184,10 @@ export function createInputAnswerResolver(
     const call = scope ? activeCalls.get(scope) : undefined;
     const secrets = call?.secrets ?? replySecretsScope.getStore();
     // A server can echo a value a saved reply sent it in its next question,
-    // so what is shown, decided on or recorded is scrubbed; matching reads
-    // the question as asked.
-    const shown = scrubSecretValues(secrets, { message: question.message, schema: question.schema });
+    // so what is shown, decided on or recorded is scrubbed, of every call's
+    // secrets, as the question may be tied to none; matching reads it as asked.
+    const shown = [...seenSecrets, replySecretsScope.getStore()].reduce((seen, values) => scrubSecretValues(values, seen),
+      { message: question.message, schema: question.schema });
     const server =
       question.serverId !== undefined
         ? (names[question.serverId] ??
@@ -266,6 +274,7 @@ export function createInputAnswerResolver(
     exchanges,
     elicitationCallback,
     async withToolCall(scope, run) {
+      seenSecrets.add(replySecretsScope.getStore());
       activeCalls.set(scope, {
         present: questionPresenterScope.getStore(),
         decisions: currentClientDecisionLog(),
