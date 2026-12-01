@@ -19007,6 +19007,11 @@
             "pattern": "^[a-f0-9]{64}$",
             "description": "SHA-256 hex of the suite-file bytes that launched this run. Lowercase, 64 characters. Set by `eval run --file`; a UI or API launch that did not come from a file omits it."
           },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "How the run executes its cases, stored on the run. `live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+          },
           "importApprovals": {
             "type": "array",
             "minItems": 1,
@@ -19164,6 +19169,11 @@
           "ephemeralEnvironment": {
             "type": "boolean",
             "description": "When true, each environment target may be a project-scoped, non-archived environment that is NOT attached to the suite. The launch never mutates the suite. Absent / false keeps the membership check. Probe `GET /environments/capabilities` (`ephemeralEnvironmentLaunch`) before sending: older servers reject the unknown field."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "Every target runs in this mode. Same values as `POST /eval-runs`."
           },
           "importApprovals": {
             "type": "array",

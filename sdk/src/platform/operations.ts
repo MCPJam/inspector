@@ -52,6 +52,7 @@ import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
 import { toolApprovalsSchema } from "../contract/tool-approvals.js";
+import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -2989,10 +2990,12 @@ function runKnobBody(
     idempotencyKey?: string;
     sourceHash?: string;
     importApprovals?: Array<{ testCaseId: string; reason: string }>;
+    mode?: EvalRunMode;
   },
   caseIds: string[] | undefined
 ): Record<string, unknown> {
   return {
+    ...(input.mode ? { mode: input.mode } : {}),
     ...(input.accounts ? { accounts: input.accounts } : {}),
     ...(input.iterations !== undefined || input.repetitions !== undefined
       ? { iterationOverride: input.iterations ?? input.repetitions }
@@ -4172,6 +4175,11 @@ const RUN_KNOB_FIELDS = {
     .describe(
       "Approve `approximated` imported cases for THIS RUN ONLY. Each entry names a hosted test-case id and a reason (1-500 characters). The approver's identity and the approval time are derived by the server and frozen into the run's own snapshot — never supplied here. Approval does not persist: the next run of the same case needs a new one."
     ),
+  mode: evalRunModeSchema
+    .optional()
+    .describe(
+      "`live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model and no model tokens: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+    ),
 } as const;
 
 const evalAccountSelectionsSchema = z.array(z.object({
@@ -4919,6 +4927,7 @@ const runEvalCaseInput = z
     // very same case. Two ways to run one case should not disagree about
     // whether it may run.
     importApprovals: RUN_KNOB_FIELDS.importApprovals,
+    mode: RUN_KNOB_FIELDS.mode,
   })
   .superRefine((input, ctx) => {
     if (input.iterations !== undefined && input.repetitions !== undefined) {
@@ -5103,6 +5112,7 @@ export const runEvalCaseOperation: PlatformOperation<
             ...(input.importApprovals?.length
               ? { importApprovals: input.importApprovals }
               : {}),
+            ...(input.mode ? { mode: input.mode } : {}),
           },
         },
         { signal }
