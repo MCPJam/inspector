@@ -555,7 +555,6 @@
       "conversationState": null,
       "defaultPermissionMode": "allow-all",
       "displayName": "OpenCode",
-      "durableApiApprovalVersion": "1.18.34",
       "id": "opencode",
       "liveApprovalRuntime": true,
       "mcpDelivery": "mcpjam",

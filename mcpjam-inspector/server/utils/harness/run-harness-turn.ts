@@ -2929,9 +2929,9 @@ export async function runHarnessTurn(
         connectionPreparedByBroker = true;
         // A durable Codex approval keeps the app-server process across two
         // broker leases. Its next model request needs a fresh connection.
-        const closeModelConnections = warmAgentPilot ||
-          (harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined);
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, closeModelConnections);
+        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
+        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
         modelEndpoint = org.brokeredEndpoint;
       }
       await settleMcpConfig();

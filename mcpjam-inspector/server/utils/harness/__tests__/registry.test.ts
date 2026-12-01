@@ -49,8 +49,8 @@ const lastClaudeCodeSettings = () =>
 import { LOCAL_UNATTENDED_SANDBOX_POLICY } from "../codex-appserver/shared/sandbox-policy.js";
 
 describe("harness registry", () => {
-  it.each(["codex", "opencode"])("requires host tools for %s durable MCP approvals", (id) => {
-    const adapter = getHarnessAdapter(id);
+  it("requires host tools for durable Codex MCP approvals", () => {
+    const adapter = getHarnessAdapter("codex");
     const required = { adapter, requireToolApproval: true, hasSelectedMcpServers: true };
     expect(harnessToolApprovalRefusalReason({ ...required, mcpClient: "mcpjam" })).toBeUndefined();
     expect(harnessToolApprovalRefusalReason({ ...required, mcpClient: "harness" })).toMatch(/cannot wait for approval/);
@@ -58,7 +58,7 @@ describe("harness registry", () => {
 
   it("admits only the tested client pins after a public API worker restart", () => {
     const allowed = HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
-    expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli", "opencode"]);
+    expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli"]);
     for (const id of allowed) {
       const adapter = getHarnessAdapter(id);
       expect(supportsDurableApiApprovals({ ...adapter, pinnedRuntimeVersion: "unqualified" })).toBe(false);
