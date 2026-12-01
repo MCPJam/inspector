@@ -1,3 +1,8 @@
+import type {
+  ChatApprovalDecision,
+  PlatformChatApprovalState,
+  ChatMessageInput,
+} from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
 import { ExportDestinationClient } from "./export-destination-client.js";
@@ -28,15 +33,11 @@ import type {
   PlatformSessionBrowserResults,
 } from "./types.js";
 import type {
-  PlatformSessionBrowserInput,
   PlatformSessionBrowserOperation,
   PlatformSessionBrowserOpened,
   PlatformBrowserToolPolicy,
 } from "./types.js";
-import type {
-  ModelReasoningEffort,
-  ModelSelection,
-} from "../host-config/model-selection.js";
+import type { ModelSelection } from "../host-config/model-selection.js";
 import { PlatformApiError } from "./errors.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
@@ -62,7 +63,6 @@ import type {
   PlatformChatSessionDetail,
   PlatformChatSessionTrace,
   PlatformChatTurn,
-  PlatformToolMode,
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
@@ -1341,29 +1341,43 @@ export class PlatformApiClient extends ExportDestinationClient {
   ): Promise<PlatformSessionBrowserOpened> {
     return this.request("POST", "/chat-sessions/browser", { body }, options);
   }
-  sendChatMessage(
-    params: {
-      idempotencyKey: string;
-      message: string;
-      browser?: PlatformSessionBrowserInput;
-      projectId?: string;
-      sessionId?: string;
-      modelId?: string;
-      hostId?: string;
-      environmentId?: string;
-      serverIds?: string[];
-      systemPrompt?: string;
-      temperature?: number;
-      /** First turn only; pinned to the session. Excludes `temperature`. */
-      reasoningEffort?: ModelReasoningEffort;
-      maxSteps?: number;
-      toolMode?: PlatformToolMode;
-      allowedServerIds?: string[];
-      allowedTools?: string[];
-      maxToolCalls?: number;
-    },
+  getChatTurnApprovals(
+    turnId: string,
     options?: RequestOptions
-  ): Promise<PlatformChatTurn> {
+  ): Promise<PlatformChatApprovalState> {
+    return this.request(
+      "GET",
+      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
+      {},
+      options
+    );
+  }
+
+  respondToChatTurnApproval(
+    turnId: string,
+    decision: ChatApprovalDecision,
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
+    return this.request(
+      "POST",
+      `/chat-sessions/turns/${encodeURIComponent(turnId)}/approvals`,
+      { body: decision },
+      options
+    );
+  }
+
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState>;
+  sendChatMessage(
+    params: ChatMessageInput,
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn>;
+  sendChatMessage(
+    params: ChatMessageInput & { interactionMode?: "durable" },
+    options?: RequestOptions
+  ): Promise<PlatformChatTurn | PlatformChatApprovalState> {
     // Built field by field rather than forwarded wholesale. The route's body
     // schema is STRICT, so any extra key a caller happens to carry on its own
     // params object would turn a valid request into a 400 — and forwarding an
@@ -1374,6 +1388,9 @@ export class PlatformApiClient extends ExportDestinationClient {
       "/chat-sessions/messages",
       {
         body: {
+          ...(params.interactionMode
+            ? { interactionMode: params.interactionMode }
+            : {}),
           idempotencyKey: params.idempotencyKey,
           message: params.message,
           ...(params.browser !== undefined ? { browser: params.browser } : {}),

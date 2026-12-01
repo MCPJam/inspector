@@ -2875,6 +2875,7 @@ describe("operation catalog consistency", () => {
     },
     drive_chat_session_browser: { op: "close", sessionId: "cs_1" },
     observe_chat_session_browser: { op: "trace", sessionId: "cs_1" },
+    get_chat_turn_approvals: { turnId: "turn_1" },
     get_chat_session: { sessionId: "cs_1" },
     get_chat_session_trace: { sessionId: "cs_1" },
     request_session_export: { swarmRunId: "w" },
