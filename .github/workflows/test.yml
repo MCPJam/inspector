@@ -450,10 +450,8 @@ jobs:
             exit 1
           fi
 
-      # The Inspector's PostHog plugin downloads a binary during install.
-      # This job only needs the Python generator and its Node driver.
-      - name: Install Python SDK and driver dependencies
-        run: npm ci --legacy-peer-deps -w @mcpjam/python -w @mcpjam/sdk -w @mcpjam/evaluators
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
 
       - name: Check the generated protocol and Python code are current
         run: |
