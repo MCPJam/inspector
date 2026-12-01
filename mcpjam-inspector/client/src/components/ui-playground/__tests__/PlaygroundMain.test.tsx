@@ -4055,8 +4055,7 @@ describe("PlaygroundMain", () => {
       ).toHaveClass("hidden");
       const grid = screen.getByTestId("playground-multi-model-grid");
       expect(grid.className.includes("hidden")).toBe(false);
-      expect(grid).toHaveClass("xl:grid-cols-3");
-      expect(grid).not.toHaveClass("2xl:grid-cols-3");
+      expect(grid).toHaveClass("grid-cols-3");
       expect(
         screen.getByTestId("playground-trace-view-tabs")
       ).toBeInTheDocument();

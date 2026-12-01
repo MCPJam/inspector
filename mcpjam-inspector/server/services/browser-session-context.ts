@@ -1,7 +1,11 @@
+import { randomUUID } from "node:crypto";
+import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
+import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
+import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
-import type { HarnessPresentation } from "../../shared/unattended-workspace";
+import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
@@ -48,11 +52,13 @@ import { currentAppToolVisibility } from "../utils/browser-harness/current-tool"
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolSet } from "ai";
 import {
+  ChromiumNotInstalledError,
   DEFAULT_VIEWPORT,
   McpAppBrowserHarness,
   type WidgetToolCall,
   type McpAppBrowserHarnessOptions,
 } from "../utils/mcp-app-browser-harness";
+import { acquireRunWorkspaceSlot } from "./evals/run-concurrency";
 import {
   MAX_SCRIPTED_STEP_TEXT_CHARS,
   type ElementLocator,
@@ -84,6 +90,7 @@ import {
   type LiveBrowserFrame,
 } from "@/shared/browser-live-frame";
 import { logger } from "../utils/logger";
+import { targetWaitMs, waitForApp } from "../utils/browser-harness/app-wait";
 
 /** Cap on the number of `ui/message` follow-ups recorded as a per-step artifact
  *  (the *driven* count is bounded separately by `MAX_WIDGET_FOLLOWUP_TURNS`). */
@@ -280,6 +287,13 @@ export interface PersonaAppControl {
 }
 
 export interface BrowserSessionContext {
+  startWorkspace(options: {
+    host?: RunAppCatalogHost;
+    servers: readonly { id: string; name: string }[];
+    discoverApps: boolean;
+    hasClientDecisions?: boolean;
+    signal?: AbortSignal;
+  }): Promise<void>;
   /** Text-only presentation; never installs another execution owner. */
   setWorkspacePresentation?: (read: () => HarnessPresentation) => void;
   /** Whether the driver model gets the `computer` / `finish_widget` tools. */
@@ -415,6 +429,7 @@ export interface BrowserSessionContext {
    * from the shared finalize step.
    */
   collectVideo(): Promise<Buffer | null>;
+  performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void>;
   /** Tear down the harness (and Chromium, if launched). Always call. */
   dispose(): Promise<void>;
 }
@@ -445,6 +460,12 @@ export async function createBrowserSessionContext(
     (computerUseVersion !== null ||
       (await modelSupportsComputerUse(params.model)));
 
+  // Keep the decision document separate from every app iframe. Saved form
+  // values and approval gestures belong to the iteration, not the widget.
+  let controlHarness: McpAppBrowserHarness | undefined;
+  let controlTail = Promise.resolve();
+  let releaseWorkspaceSlot: (() => void) | undefined;
+  let disposed = false;
   const widgetHarnessRef: { current: McpAppBrowserHarness | null } = {
     current: null,
   };
@@ -454,6 +475,78 @@ export async function createBrowserSessionContext(
   // capture order. Drained by the runner, which replays each as a new model
   // turn (the run-side analogue of chat's `onSendFollowUp -> sendMessage`).
   let readWorkspacePresentation = params.getWorkspacePresentation;
+  let workspaceId: string | undefined;
+  let runClient: ReturnType<typeof createRunClientSession> | undefined;
+  let appCatalog: RunAppCatalog | undefined;
+  let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
+  let launcherTail = Promise.resolve();
+  const launcherInstances = new Map<string, string>();
+  const retryingServers = new Set<string>();
+  const presentation = (): HarnessPresentation => ({
+    ...readWorkspacePresentation?.(),
+    ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
+  });
+  const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
+    const options = workspaceOptions;
+    const server = options?.servers.find(({ id }) => id === intent.serverId);
+    if (!options?.discoverApps || !server || !appCatalog || disposed) return;
+    if (intent.kind === "open-app") {
+      const launch = launcherTail.then(async () => {
+        if (disposed || !workspaceId) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const row = appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+        if (!row?.entries.some((entry) => entry.kind === intent.entrypoint && entry.toolName === intent.toolName && !entry.unopenable)) {
+          throw new Error("This App is unavailable.");
+        }
+        const harness = ensureWidgetHarness();
+        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+        const existing = launcherInstances.get(scopeKey);
+        if (existing && await harness.showMountedApp(existing)) return;
+        if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
+        const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
+        if (disposed) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const result = widgetToolCall
+          ? await widgetToolCall(server.id, params.name, params.arguments)
+          : await mcpClientManager.executeTool(server.id, params.name, params.arguments, {
+              request: { signal: options.signal }, retry: { retries: 0, retryDelayMs: 0 },
+            });
+        validateResult(result);
+        if (result && typeof result === "object" && "isError" in result && result.isError) {
+          throw new Error("The App tool reported an error.");
+        }
+        options.signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        const toolCallId = randomUUID();
+        await renderIfRenderable({ toolCallId, toolName: params.name, serverId: server.id, toolInput: params.arguments, output: result });
+        if (!harness.isWidgetMounted(toolCallId)) throw new Error("This App could not be displayed.");
+        launcherInstances.set(scopeKey, toolCallId);
+      });
+      launcherTail = launch.then(() => undefined, () => undefined);
+      return launch;
+    }
+    if (retryingServers.has(server.id)) return;
+    retryingServers.add(server.id);
+    try {
+      const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
+      const row = fresh?.servers[0];
+      if (row && !disposed) {
+        appCatalog.servers = appCatalog.servers.map((item) => item.serverId === server.id ? row : item);
+      }
+    } finally {
+      retryingServers.delete(server.id);
+    }
+  };
+  const ensureControlHarness = () => controlHarness ??= new McpAppBrowserHarness({
+    getWorkspacePresentation: presentation,
+    onWorkspaceIntent,
+    callTool: async () => {
+      throw new Error("The client decision page has no widget tools.");
+    },
+    readResource: async () => {
+      throw new Error("The client decision page has no widget resources.");
+    },
+  });
   const capturedFollowUps: string[] = [];
   const stepIndexByToolCallId = new Map<string, number>();
   // Per-widget accumulator of widget→host tool calls, so a `widgetToolCalled`
@@ -480,6 +573,17 @@ export async function createBrowserSessionContext(
   // mismatched widget. The harness keeps at most one widget mounted, so a
   // single { toolCallId, toolName } is sufficient (no ambiguity by construction).
   let mountedWidget: { toolCallId: string; toolName: string } | null = null;
+  const retainedWidgets = new Map<string, string>();
+
+  function widgetForTool(toolName: string): string | undefined {
+    const harness = widgetHarnessRef.current;
+    const activeId = harness?.getMountedWidgetId();
+    if (!workspaceId) return mountedWidget?.toolName === toolName && activeId === mountedWidget.toolCallId ? activeId : undefined;
+    if (!harness) return undefined;
+    if (activeId && retainedWidgets.get(activeId) === toolName) return activeId;
+    const matches = [...retainedWidgets].filter(([id, name]) => name === toolName && harness.isWidgetMounted(id));
+    return matches.length === 1 ? matches[0][0] : undefined;
+  }
   // The unified step executor sets this when the case contains `interact` /
   // widget-`assert` steps so a rendered widget is KEPT mounted (independent of
   // Computer Use / legacy widget-check groups) and a later step can drive it.
@@ -502,7 +606,9 @@ export async function createBrowserSessionContext(
       widgetHarnessRef.current = new McpAppBrowserHarness({
         enableViewTools: params.enableViewTools,
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, call }),
-        getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
+        getWorkspacePresentation: presentation,
+        onWorkspaceIntent,
+        canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
         callTool: (sid, name, args) =>
@@ -824,6 +930,7 @@ export async function createBrowserSessionContext(
     toolCallId: string,
     step: ScriptedStep,
     personaTarget?: RunnerBrowserInteractionStep["target"],
+    timeoutMs?: number,
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -835,6 +942,7 @@ export async function createBrowserSessionContext(
       toolCallId,
       step,
       priorWidgetToolCalls,
+      ...(timeoutMs !== undefined && { timeoutMs }),
     });
     if (res.widgetToolCalls.length) {
       priorWidgetCallsByToolCallId.set(toolCallId, [
@@ -953,7 +1061,7 @@ export async function createBrowserSessionContext(
         // widget-check group needs to run against it, OR when the unified step
         // executor has pending `interact`/`assert` steps for this case.
         keepMounted:
-          params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
+          !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
       });
       // Stamp promptIndex at push-time — the harness type stays pure; the
       // runner loop is the single source of truth for promptIndex. Split off
@@ -976,7 +1084,12 @@ export async function createBrowserSessionContext(
       // Track the live widget for unified `interact`/`assert` targeting. Only a
       // successfully-rendered, kept-mounted widget is drivable; otherwise leave
       // `mountedWidget` so a later interact/assert fails closed.
-      if (
+      if (workspaceId && obs.status === "rendered") {
+        for (const id of retainedWidgets.keys()) {
+          if (!widgetHarnessRef.current?.isWidgetMounted(id)) retainedWidgets.delete(id);
+        }
+        if (widgetHarnessRef.current?.isWidgetMounted(args.toolCallId)) retainedWidgets.set(args.toolCallId, args.toolName);
+      } else if (
         obs.status === "rendered" &&
         (computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps)
       ) {
@@ -1132,8 +1245,9 @@ export async function createBrowserSessionContext(
     get mountedWidgetToolName(): string | null {
       // Only report the live widget when the harness still has it mounted —
       // guards against a stale `mountedWidget` after an external dismiss.
-      if (!mountedWidget) return null;
       const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
+      if (workspaceId) return liveId ? retainedWidgets.get(liveId) ?? null : null;
+      if (!mountedWidget) return null;
       return liveId === mountedWidget.toolCallId
         ? mountedWidget.toolName
         : null;
@@ -1172,38 +1286,36 @@ export async function createBrowserSessionContext(
       toolName: string,
       action: InteractAction,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      // Fail closed: nothing mounted, the live widget is a different tool, or
-      // our tracked id drifted from the harness's actual mount.
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
       return replayWidgetScriptedStep(
-        live.toolCallId,
+        toolCallId,
         interactActionToScriptedStep(action),
+        undefined,
+        targetWaitMs(waitedMs),
       );
     },
     async evaluateWidgetAssertion(
       toolName: string,
       assertion: WidgetAssertion,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const toolCallId = widgetForTool(toolName);
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
-      return replayWidgetScriptedStep(live.toolCallId, {
+      return replayWidgetScriptedStep(toolCallId, {
         kind: "assert",
         assertion: widgetAssertionToStepAssertion(assertion),
       });
@@ -1218,6 +1330,7 @@ export async function createBrowserSessionContext(
       return { observations, steps };
     },
     async dismissCarriedWidget(): Promise<void> {
+      if (workspaceId) return;
       const carriedWidgetId =
         widgetHarnessRef.current?.getMountedWidgetId() ?? null;
       if (carriedWidgetId && params.enableViewTools && (await widgetHarnessRef.current!.viewTools.list())?.tools.length) return;
@@ -1229,8 +1342,62 @@ export async function createBrowserSessionContext(
     async collectVideo(): Promise<Buffer | null> {
       return (await widgetHarnessRef.current?.collectVideo()) ?? null;
     },
+    async startWorkspace(options) {
+      options.signal?.throwIfAborted();
+      if (disposed) throw new Error("The browser session has ended.");
+      workspaceOptions = options;
+      workspaceId ??= randomUUID();
+      runClient ??= createRunClientSession({
+        sessionId: workspaceId,
+        host: options.host,
+        surface: scope === "sessionSimulation" ? "swarms" : "evals",
+        presentation,
+        perform: (action, signal) => ensureWidgetHarness().performClientAction(action, signal),
+        ended: () => disposed,
+      });
+      if (options.discoverApps && mcpClientManager) {
+        appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
+      }
+      const hasApps = appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed);
+      if (!hasApps && !options.hasClientDecisions) return;
+      releaseWorkspaceSlot ??= await acquireRunWorkspaceSlot(options.signal);
+      try {
+        options.signal?.throwIfAborted();
+        if (disposed) {
+          releaseWorkspaceSlot();
+          throw new Error("The browser session has ended.");
+        }
+        await ensureWidgetHarness().showWorkspace();
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (!(error instanceof ChromiumNotInstalledError)) throw error;
+        // A workspace preview is optional. A later decision still has to
+        // render successfully before its tool or answer can be released.
+      }
+    },
+    performClientAction(action, signal) {
+      const pending = controlTail.then(async () => {
+        signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        if (runClient) await runClient.drive(action, signal);
+        else await ensureControlHarness().performClientAction(action, signal);
+      });
+      // A failed decision must not prevent the next queued request from running.
+      controlTail = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
     async dispose(): Promise<void> {
-      await widgetHarnessRef.current?.dispose();
+      disposed = true;
+      try {
+        const results = await Promise.allSettled([
+          widgetHarnessRef.current?.dispose(),
+          controlHarness?.dispose(),
+        ]);
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+      } finally {
+        releaseWorkspaceSlot?.();
+      }
       if (widgetRenderObservations.length > 0) {
         logger.debug(`[${scope}] widget render observations`, {
           count: widgetRenderObservations.length,

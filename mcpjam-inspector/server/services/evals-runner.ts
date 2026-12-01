@@ -1,3 +1,5 @@
+import { executeStepsWithClientControls } from "./evals/shared-client-eval";
+import { recordingOutcome } from "./evals/recording-outcome";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -348,17 +350,12 @@ import {
 } from "../utils/run-bearer.js";
 import type { RunAssistantTurnAuthContext } from "../utils/assistant-turn.js";
 
-/**
- * Max render-check (`widget_probe`) cases that may execute at once. Each one
- * launches a headless Chromium (~hundreds of MB), so a monitoring suite full
- * of render checks would otherwise spawn one browser PER case in parallel and
- * exhaust the worker's memory. LLM-only cases are network-bound and run
- * unbounded. Override with MCPJAM_MAX_CONCURRENT_RENDER_CHECKS.
- */
-const MAX_CONCURRENT_RENDER_CHECKS = (() => {
-  const raw = Number(process.env.MCPJAM_MAX_CONCURRENT_RENDER_CHECKS);
-  return Number.isInteger(raw) && raw >= 1 ? raw : 4;
-})();
+import {
+  createConcurrencyLimiter,
+  MAX_CONCURRENT_RENDER_CHECKS,
+} from "./evals/run-concurrency.js";
+
+export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
 /**
  * Narrow the run-level benchmark write guard to ONE case's iteration.
@@ -437,39 +434,6 @@ export function resolveEnforcementGate(args: {
   });
 }
 
-/**
- * Minimal async concurrency limiter: returns a function that runs at most
- * `max` thunks concurrently and queues the rest. A slot is released when its
- * thunk SETTLES (resolve or reject), so a slot can never leak even if the work
- * throws — unlike tying the cap to a browser's dispose() call.
- */
-export function createConcurrencyLimiter(max: number) {
-  const limit = Math.max(1, max);
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const pump = () => {
-    while (active < limit && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return <T>(thunk: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      const run = async () => {
-        try {
-          resolve(await thunk());
-        } catch (err) {
-          reject(err);
-        } finally {
-          active--;
-          pump();
-        }
-      };
-      queue.push(run);
-      pump();
-    });
-}
-
 export type EvalTestCase = {
   title: string;
   query: string;
@@ -516,6 +480,11 @@ export type EvalTestCase = {
    */
   steps?: TestStep[];
   inputAnswers?: InputAnswer[];
+  /**
+   * The case's `toolApprovals`, as the run payload carries them. The approval
+   * driver validates them per iteration.
+   */
+  toolApprovals?: unknown;
   advancedConfig?: {
     system?: string;
     temperature?: number;
@@ -759,6 +728,12 @@ export type EvalIterationOutcome = {
    * `total`/`passed`/`failed`, as the backend's legacy header does.
    */
   infraError?: EvalInfraError;
+  /**
+   * The iteration ended `left_recording`: it failed after the run left its
+   * recording, so the run summary leaves it out of every count, as the
+   * backend's verdict does.
+   */
+  leftRecording?: true;
 };
 
 /**
@@ -4811,10 +4786,11 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError } of outcomes) {
-          // An infra trial measured nothing about the server: in no count,
-          // matching the backend's legacy header.
-          if (infraError) continue;
+        for (const { evaluation, infraError, leftRecording } of outcomes) {
+          // An infra trial measured nothing about the server, and one that
+          // left its recording measured a different journey: in no count,
+          // matching the backend's header.
+          if (infraError || leftRecording) continue;
           summary.total += 1;
           if (evaluation.passed) {
             summary.passed += 1;
@@ -5876,7 +5852,7 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
-    const stepOutcome = await executeSteps({
+    const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -5898,6 +5874,15 @@ const runLocalIteration = async ({
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      toolApprovals: test.toolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = stepState.skippedSteps;
@@ -5963,6 +5948,7 @@ const runLocalIteration = async ({
       ...toolDeclarations,
       accountRouting,
       pinnedCalls: stepState.pinnedCalls,
+      clientDecisions: stepState.clientDecisionLog?.decisions,
       promptTurns,
       toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
       isNegativeTest: test.isNegativeTest,
@@ -6119,6 +6105,11 @@ const runLocalIteration = async ({
         : localInfraError
           ? "failed"
           : "completed",
+      recording: recordingOutcome({
+        log: stepState.clientDecisionLog,
+        interactionFailures: stepState.interactionFailures,
+        browserInteractionSteps: browser.browserInteractionSteps,
+      }),
       ...(localInfraError ? { infraError: localInfraError } : {}),
       startedAt: runStartedAt,
       // PR 5a (mirror PR 4b): if the per-turn loop set `iterationError`
@@ -6213,6 +6204,7 @@ const runLocalIteration = async ({
         ? { policyBlockCount: toolPolicyGate.blocks.length }
         : {}),
       ...(localInfraError ? { infraError: localInfraError } : {}),
+      ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
     };
   } catch (error) {
     // Rethrown, not swallowed: this iteration ran out of its own budget, and
@@ -7787,7 +7779,7 @@ const runHostedIterationWithBrowser = async (
   const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
   let result: Awaited<ReturnType<typeof executeSteps>>;
   try {
-    result = await executeSteps({
+    result = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
@@ -7808,6 +7800,15 @@ const runHostedIterationWithBrowser = async (
               }),
           }
         : {}),
+    }, browser, {
+      bearer: bearerNow(convexAuthToken),
+      eligible: !harnessOfHostConfig(workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
+      hasSavedAnswers: Boolean(test.inputAnswers?.length),
+      toolApprovals: test.toolApprovals,
+      requireToolApproval: (test.hostConfigOverride?.requireToolApproval ?? suiteHostConfig?.requireToolApproval) === true,
+      host: workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride),
+      servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
+      signal: abortSignal,
     });
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.
@@ -7913,6 +7914,7 @@ const runHostedIterationWithBrowser = async (
     ...toolDeclarations,
     accountRouting,
     pinnedCalls: stepState.pinnedCalls,
+    clientDecisions: stepState.clientDecisionLog?.decisions,
     promptTurns,
     toolsCalledByPrompt: toolsCalledByPromptWithWidgets,
     isNegativeTest: test.isNegativeTest,
@@ -8080,6 +8082,11 @@ const runHostedIterationWithBrowser = async (
       : infraError
         ? "failed"
         : "completed",
+    recording: recordingOutcome({
+      log: stepState.clientDecisionLog,
+      interactionFailures: stepState.interactionFailures,
+      browserInteractionSteps: browser.browserInteractionSteps,
+    }),
     ...(infraError ? { infraError } : {}),
     startedAt: runStartedAt,
     ...(iterationError ? { error: iterationError } : {}),
@@ -8167,6 +8174,7 @@ const runHostedIterationWithBrowser = async (
       ? { policyBlockCount: toolPolicyGate.blocks.length }
       : {}),
     ...(infraError ? { infraError } : {}),
+    ...(finishParams.status === "left_recording" ? { leftRecording: true as const } : {}),
   };
 };
 

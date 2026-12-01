@@ -1800,6 +1800,37 @@ describe("v1 eval-edit routes", () => {
     });
   });
 
+  describe("a case's approval rules", () => {
+    const CASES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases";
+    const CASE_URL = `${CASES}/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;
+    const RULES = [
+      { server: "flights", tool: "book_flight", arguments: { city: "Lima" }, action: "approve", times: 1 },
+      { tool: "cancel_booking", action: "deny" },
+    ];
+    const PROMPT = [{ id: "s1", kind: "prompt", prompt: "hi" }];
+
+    it("POST stores the rules with the case, GET reads them back, and a bad rule is refused", async () => {
+      const res = await request("POST", CASES, { title: "books", steps: PROMPT, toolApprovals: RULES });
+      expect(res.status).toBe(201);
+      expect(authoredCaseArgs().toolApprovals).toEqual(RULES);
+
+      convexQueryMock.mockImplementation((name: string) =>
+        name === "testSuites:getTestCase"
+          ? Promise.resolve({ ...CASE_DOC, toolApprovals: RULES })
+          : defaultQueryImpl(name),
+      );
+      const read = (await (await request("GET", CASE_URL)).json()) as any;
+      expect(read.toolApprovals).toEqual(RULES);
+
+      const refused = await request("POST", CASES, {
+        title: "books",
+        steps: PROMPT,
+        toolApprovals: [{ tool: "book_flight", action: "approve", times: 0 }],
+      });
+      expect(refused.status).toBe(400);
+    });
+  });
+
   describe("a case's replies to a server's question", () => {
     const CASES = "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-suites/suite1xxxxxxxxxxxxxxxxxxxxxxxxxx/cases";
     const CASE_URL = `${CASES}/case1xxxxxxxxxxxxxxxxxxxxxxxxxxx`;

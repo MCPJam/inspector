@@ -486,6 +486,16 @@ export function humanizeSwarmAttemptError(
     };
   }
   const input = (raw ?? "").trim();
+  if (
+    /Harness session \S+ has an unfinished turn and must be continued before accepting a new prompt\./.test(
+      input,
+    )
+  ) {
+    return {
+      code: "unfinished_turn",
+      message: scrub(input).slice(0, MAX_ATTEMPT_ERROR_CHARS),
+    };
+  }
   if (errorCode === "spending_reservation_busy") {
     return {
       code: errorCode,

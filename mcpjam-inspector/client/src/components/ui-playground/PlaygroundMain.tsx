@@ -75,7 +75,7 @@ import {
   OwnedModelAppPortsProvider,
   useOwnedModelAppWorkspace,
 } from "@/components/host-workspace/OwnedModelApp";
-import { HostWorkspace } from "@/components/host-workspace/HostWorkspace";
+import { ClientWorkspace } from "@/components/client-workspace/ClientWorkspace";
 import { useThreadAppWorkspace } from "@/components/host-workspace/ThreadAppPanel";
 import {
   dismissRail,
@@ -145,6 +145,8 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  * which manages PiP/fullscreen at the widget level.
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
+import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -178,7 +180,7 @@ import type { UIMessage } from "ai";
 import { toast } from "sonner";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { getProviderLogo } from "@/lib/provider-registry";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -221,6 +223,10 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import { createDeterministicToolMessages } from "./playground-helpers";
+import {
+  clientCompareLane,
+  PlaygroundCompareLayout,
+} from "./playground-compare-layout";
 import type { MCPPromptResult } from "@/components/chat-v2/chat-input/prompts/mcp-prompts-popover";
 import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-types";
 import {
@@ -1251,7 +1257,11 @@ export function PlaygroundMain({
   const currentUserForSender = useQuery(
     "users:getCurrentUser" as any,
     isConvexAuthenticated ? ({} as any) : "skip",
-  ) as { _id?: string } | undefined;
+  ) as { _id?: string; isAnonymous?: boolean } | null | undefined;
+  // Guests hold a Convex identity too, so only a loaded, non-anonymous user
+  // counts as a signed-in member.
+  const isSignedInMember =
+    isConvexAuthenticated && currentUserForSender != null && currentUserForSender.isAnonymous !== true;
 
   // ── Local Claude Code execution ──────────────────────────────────────────
   //
@@ -1573,6 +1583,9 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    // Read when called: the adapter is created further down this component.
+    onMrtrRoundAnswered: (round, responses, origin) =>
+      playgroundSession.recordQuestionRound(round, responses, origin),
     pluginWorkspace: extensionWorkspaceForSession,
     pluginContextReferences: currentExtensionContext,
     pluginGlobalContext: currentGlobalExtensionContext,
@@ -2464,9 +2477,21 @@ export function PlaygroundMain({
   // whether its project is still open. A layout effect, so the ref is current
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
+  const playgroundSession = usePlaygroundClientSession();
+  const decisionRecording = useDecisionRecording(isSignedInMember);
+  // An eval preview brings its own recorder; a study's tester doesn't own the chat.
+  const appStepRecording = useAppStepRecording(isSignedInMember && !recorder && !tester);
+  const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
-  }, [multiHostProjectId]);
+    playgroundSession.update({
+      sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
+      profile: previewedHost?.config, messages, status, pendingElicitations,
+      respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
+      appStepRecorder: appStepRecording,
+    });
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -2828,20 +2853,13 @@ export function PlaygroundMain({
     }
   }, [isMultiModelMode, modelCompareCards]);
 
-  // On a phone the compare columns stack into slivers too thin to read, so
-  // one client shows at a time behind a switcher. The others stay mounted
-  // (hidden): each card owns its own stream and transcript.
-  const isMobile = useIsMobile();
-  // Prefixed: a host id can equal a model key, and the selection survives
-  // a switch between the two modes.
+  // Send recipients are independent of which lane is visible.
   const compareLanes = isMultiHostMode
     ? multiHostColumns.map((column) => ({
         id: `host:${column.compareId}`,
-        label: column.compareLabel,
       }))
     : modelCompareCards.map((entry) => ({
         id: `model:${entry.key}`,
-        label: entry.label,
       }));
   const compareReadiness = useRef(
     new Map<string, { ready: boolean; error?: string }>(),
@@ -2879,15 +2897,9 @@ export function PlaygroundMain({
     return false;
   };
 
-  const [mobileCompareLaneId, setMobileCompareLaneId] = useState<
+  const [selectedCompareLaneId, setSelectedCompareLaneId] = useState<
     string | null
   >(null);
-  const singleCompareLane = isMobile && compareLanes.length > 1;
-  const activeCompareLaneId =
-    compareLanes.find((lane) => lane.id === mobileCompareLaneId)?.id ??
-    compareLanes[0]?.id;
-  const compareLaneHidden = (laneId: string) =>
-    singleCompareLane && laneId !== activeCompareLaneId ? "hidden" : undefined;
 
   // What each column's host actually attaches, resolved by the SAME hook the
   // single pane uses (`effectiveBuiltInToolIds` above). The grid used to
@@ -5472,9 +5484,9 @@ export function PlaygroundMain({
         compareId: cardKey,
       });
       setCompareSelections(next.selections);
-      // A new effort is a new comparison key; the phone switcher follows
+      // A new effort is a new comparison key; the selected tab follows
       // the card rather than falling back to the first one.
-      setMobileCompareLaneId((current) =>
+      setSelectedCompareLaneId((current) =>
         current === `model:${cardKey}` ? `model:${next.key}` : current,
       );
     },
@@ -6917,7 +6929,7 @@ export function PlaygroundMain({
       <WidgetFullscreenPlacementContext.Provider value={railFullscreenPlacement}>
       <ChatDeepLinkProvider value={chatDeepLinks}>
       <WorkspaceFileActionsProvider value={threadApps.fileActions}>
-        <HostWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
+        <ClientWorkspace appPanel={threadApps.panel} appOpen={threadApps.open}>
           {/* Each chat keeps its pending forms (and their answers) while
               another chat is shown. */}
           <ChatPluginFormHosts
@@ -7145,7 +7157,9 @@ export function PlaygroundMain({
                     }
                     onToolApprovalResponse={(response) => {
                       if (!conversationSendBlockedRef.current)
-                        return addToolApprovalResponse(response);
+                        return playgroundSession.decide(decisionSelection, "approval", response.id, (request) => ({
+                          ...response, kind: "decide", request,
+                        }));
                     }}
                     toolRenderOverrides={mergedToolRenderOverrides}
                     mcpToolResultImageRendering={
@@ -7241,7 +7255,7 @@ export function PlaygroundMain({
                     }
                     showSenderAvatars={showSenderAvatars}
                     resolveSenderAvatar={resolveSenderAvatar}
-                    recorder={recorderWithResolver}
+                    recorder={recorderWithResolver ?? (appStepRecording && playgroundSession.appRecorder)}
                   />
                   {/* Invoking indicator while tool execution is in progress */}
                   {isExecuting && executingToolName && (
@@ -7330,7 +7344,7 @@ export function PlaygroundMain({
               }}
             />
           )}
-        </HostWorkspace>
+        </ClientWorkspace>
       </WorkspaceFileActionsProvider>
       </ChatDeepLinkProvider>
       </WidgetFullscreenPlacementContext.Provider>
@@ -7662,50 +7676,38 @@ export function PlaygroundMain({
                 )}
                 aria-hidden={!effectiveHasMessages && !isMultiHostMode}
               >
-                <div className="flex min-h-64 flex-1 flex-col overflow-hidden px-4 py-4">
-                  {singleCompareLane ? (
-                    <div
-                      role="group"
-                      aria-label="Clients"
-                      data-testid="playground-compare-lane-switcher"
-                      className="mb-3 flex shrink-0 gap-1 overflow-x-auto rounded-lg bg-muted/50 p-1"
-                    >
-                      {compareLanes.map((lane) => {
-                        const selected = lane.id === activeCompareLaneId;
-                        return (
-                          <button
-                            key={lane.id}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => setMobileCompareLaneId(lane.id)}
-                            className={cn(
-                              "min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                              selected
-                                ? "bg-background text-foreground shadow-sm"
-                                : "text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            {lane.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                  {isMultiHostMode ? (
-                    <div
-                      data-testid="playground-multi-host-grid"
-                      className={cn(
-                        "grid h-full min-h-0 w-full min-w-0 gap-4 auto-rows-[minmax(0,1fr)] [&>*]:min-h-0",
-                        comparePanes.length <= 1 && "grid-cols-1",
-                        comparePanes.length === 2 &&
-                          "grid-cols-1 xl:grid-cols-2",
-                        comparePanes.length >= 3 &&
-                          "grid-cols-1 xl:grid-cols-3",
-                      )}
-                    >
-                      {clientResolutions.map((resolution, columnIndex) => {
-                        if (resolution.status !== "ready") return (
-                          <div key={resolution.compareId} role="status" className="rounded-lg border p-4 text-sm">
+                <PlaygroundCompareLayout
+                  lanes={
+                    isMultiHostMode
+                      ? clientResolutions.map((resolution) =>
+                          clientCompareLane(
+                            resolution,
+                            compareSummaries,
+                            globalThemeMode,
+                          ),
+                        )
+                      : modelCompareCards.map((entry) => ({
+                          id: `model:${entry.key}`,
+                          label: entry.label,
+                          logoSrc: getProviderLogo(
+                            entry.model.provider,
+                            globalThemeMode,
+                          ),
+                          status: compareSummaries[entry.key]?.status,
+                        }))
+                  }
+                  selectedLaneId={selectedCompareLaneId}
+                  onSelectLane={setSelectedCompareLaneId}
+                  gridTestId={
+                    isMultiHostMode
+                      ? "playground-multi-host-grid"
+                      : "playground-multi-model-grid"
+                  }
+                >
+                  {(renderPanel) => isMultiHostMode
+                    ? clientResolutions.map((resolution, columnIndex) => {
+                        if (resolution.status !== "ready") return renderPanel(`host:${resolution.compareId}`, () => (
+                          <div role="status" className="h-full overflow-auto rounded-lg border p-4 text-sm">
                             <div className="flex items-center justify-between gap-2">
                               <strong>{resolution.compareLabel}</strong>
                               {paneControls.blockedPaneActions(
@@ -7718,7 +7720,7 @@ export function PlaygroundMain({
                               <p>{resolution.reason}</p>
                             )}
                           </div>
-                        );
+                        ));
                         const column = resolution.column;
                         const columnDisplay = paneDisplays[column.compareId];
                         const { theme: columnTheme } = resolveComparePaneTheme(
@@ -7727,10 +7729,9 @@ export function PlaygroundMain({
                           column.hostConfig.hostContext,
                           column.preferAppThemeInCompare,
                         );
-                        return (
+                        return renderPanel(`host:${column.compareId}`, (active) => (
                         <MultiModelPlaygroundCard
-                          className={compareLaneHidden(`host:${column.compareId}`)}
-                          active={!singleCompareLane || activeCompareLaneId === `host:${column.compareId}`}
+                          active={active}
                           extensionBinding={compareLaneBinding(
                             column.hostId,
                             {
@@ -7846,30 +7847,16 @@ export function PlaygroundMain({
                           hostSnapshot={column.hostSnapshot}
                           hostCapsResolver={column.hostConfig}
                         />
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div
-                      data-testid="playground-multi-model-grid"
-                      className={cn(
-                        "grid h-full min-h-0 w-full min-w-0 gap-4 auto-rows-[minmax(0,1fr)] [&>*]:min-h-0",
-                        modelCompareCards.length <= 1 && "grid-cols-1",
-                        modelCompareCards.length === 2 &&
-                          "grid-cols-1 xl:grid-cols-2",
-                        modelCompareCards.length >= 3 &&
-                          "grid-cols-1 xl:grid-cols-3",
-                      )}
-                    >
-                      {modelCompareCards.map((entry, modelIndex) => {
+                        ));
+                      })
+                    : modelCompareCards.map((entry, modelIndex) => {
                         // `comparisonKey`: Sonnet·Low and Sonnet·High are
                         // two cards, each sending its own selection + effort.
                         const compareId = entry.key;
                         const { model, card } = entry;
-                        return (
+                        return renderPanel(`model:${compareId}`, (active) => (
                           <MultiModelPlaygroundCard
-                            className={compareLaneHidden(`model:${compareId}`)}
-                            active={!singleCompareLane || activeCompareLaneId === `model:${compareId}`}
+                            active={active}
                             extensionBinding={compareLaneBinding(
                               previewedHostId,
                               previewedHost?.config
@@ -8003,11 +7990,9 @@ export function PlaygroundMain({
                             // via `useContext`, so the rendered tree is
                             // behavior-identical to today.
                           />
-                        );
+                        ));
                       })}
-                    </div>
-                  )}
-                </div>
+                </PlaygroundCompareLayout>
 
                 {!showMultiModelTraceEmptyPanel ? (
                   <div className="shrink-0 border-t border-border bg-background/80 backdrop-blur-sm">
@@ -8196,7 +8181,9 @@ export function PlaygroundMain({
       <ElicitationRequestDialog
         key={pendingElicitations[0]?.rendezvousId ?? "none"}
         request={pendingElicitations[0] ?? null}
-        onRespond={respondToElicitation}
+        onRespond={(answer) => playgroundSession.decide(decisionSelection, "question", answer.rendezvousId, (request) => ({
+          kind: "answer", request, action: answer.action, content: answer.content,
+        }))}
         loading={elicitationResponding}
       />
       <UrlElicitationRequiredDialog

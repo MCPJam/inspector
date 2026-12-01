@@ -45,6 +45,7 @@ export type {
   TranscriptToolCallTiming,
   TranscriptToolInventoryEntry,
   TranscriptToolAnnotations,
+  TranscriptClientDecision,
   TranscriptCapture,
   TranscriptCaptureState,
   TranscriptUsage,
@@ -71,6 +72,7 @@ export {
   isTurnScopablePredicateKind,
   OBSERVATION_PREDICATE_KINDS,
   isObservationPredicateKind,
+  CLIENT_DECISION_PREDICATE_KINDS,
 } from "./types.js";
 export {
   MAX_MATCH_PATTERNS,

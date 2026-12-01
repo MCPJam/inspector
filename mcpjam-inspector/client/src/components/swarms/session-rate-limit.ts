@@ -311,6 +311,17 @@ export function describeSwarmAttemptFailure(
       ...diagnostics,
     };
   }
+  if (info.code === "unfinished_turn") {
+    return {
+      ...fallback,
+      title: "Unfinished turn",
+      oneLine:
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
+      likelyCauses: [],
+      nextSteps: [],
+      ...diagnostics,
+    };
+  }
   // Older attempt rows only have the browser's message and a generic code.
   if (APP_VIEW_REPLACED.test(info.message)) {
     return {

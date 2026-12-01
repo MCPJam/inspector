@@ -1,0 +1,211 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import { redactSensitiveValue } from "@mcpjam/sdk";
+import { createToolApprovalLedger, toolApprovalsSchema } from "@mcpjam/sdk/contract";
+import type { ToolSet } from "ai";
+import { z } from "zod";
+import { CLIENT_DENIAL_MARKER, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
+import type { BrowserSessionContext } from "../browser-session-context";
+import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
+import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
+
+type ApprovalDriver = {
+  serverIds: ReadonlySet<string>;
+  /** Whether a call to this tool asks for approval before it runs. */
+  asks(serverId: string, toolName: string): boolean;
+  ask(request: {
+    serverId: string;
+    toolName: string;
+    invocationId: string;
+    input: unknown;
+    signal?: AbortSignal;
+    promptIndex: number;
+  }): Promise<ApprovalAnswer>;
+};
+
+/**
+ * The client's answer to one call. `denied` is a denial the case decided, a
+ * deny rule within its cap, so the run did what the recording did. `refused`
+ * is any other denial: no rule fits, the rule's cap is used up, or the
+ * decision couldn't be shown.
+ */
+type ApprovalAnswer = "approved" | ClientDenial;
+
+const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
+
+/** How the trace names a denial the recording didn't cover. */
+const OFF_RECORDING_SPAN: Record<ApprovalOffRecording, string> = {
+  "no-rule": "no rule fits this call",
+  "over-cap": "past the rule's limit",
+};
+
+export class InvalidModelToolApprovalsError extends Error {
+  constructor() {
+    super("Couldn't run this case because its tool approval rules aren't valid. Fix the rules and run it again.");
+  }
+}
+
+/**
+ * Decides the calls the model makes to tools that need approval from the
+ * case's `toolApprovals`, for one iteration: the first rule that fits the
+ * call's tool, server and arguments decides it, until its `times` cap is used
+ * up. A call no rule fits, or past the cap, is denied and marked as leaving
+ * the recording. A case without the field keeps today's behaviour.
+ */
+export function withModelToolApprovals<T>(options: {
+  rules: unknown;
+  selectedServerIds: readonly string[];
+  /** The suite's name for a connection's server; a rule's `server` matches it. */
+  serverName: (serverId: string) => string | undefined;
+  requireToolApproval: boolean;
+  /**
+   * Shows each decision on the client's approval card. Absent where the
+   * workspace has no client interface to show one: the rule then decides the
+   * call on its own, so a deny rule still keeps its tool from running.
+   */
+  browser: Pick<BrowserSessionContext, "performClientAction"> | undefined;
+  onDecision?: (span: EvalTraceSpan) => void;
+  decisions?: ClientDecisionLog;
+}, run: () => T): T {
+  if (options.rules === undefined) return run();
+  const parsed = toolApprovalsSchema.safeParse(options.rules);
+  if (!parsed.success) throw new InvalidModelToolApprovalsError();
+  const ledger = createToolApprovalLedger(parsed.data);
+  const requests = new Set<string>();
+  const started = Date.now();
+  const driver: ApprovalDriver = {
+    serverIds: new Set(options.selectedServerIds),
+    // A rule is an approval the recording asked for, so its tool asks on any
+    // client, as it did when it was recorded.
+    asks: (serverId, toolName) =>
+      options.requireToolApproval ||
+      parsed.data.some((rule) =>
+        rule.tool === toolName && (rule.server === undefined || rule.server === options.serverName(serverId))),
+    async ask({ serverId, toolName, invocationId, input, signal, promptIndex }) {
+      signal?.throwIfAborted();
+      if (!invocationId || requests.has(invocationId) || requests.size >= 120) return "refused";
+      requests.add(invocationId);
+      const server = options.serverName(serverId);
+      const decision = ledger.decide({
+        ...(server !== undefined && { server }),
+        tool: toolName,
+        arguments: input,
+      });
+
+      const askedAt = Date.now();
+      const ms = askedAt - started;
+      const inspection = z.record(z.string(), z.unknown()).safeParse(input);
+      const serialized = inspection.success ? JSON.stringify(inspection.data) : undefined;
+      const inspectable = inspection.success && serialized !== undefined &&
+        serialized.length <= 5000 && serialized === JSON.stringify(redactSensitiveValue(inspection.data));
+      let approved = false;
+      // Whether the decision was taken: on the card, or by the rule alone
+      // where there is no card to show.
+      let decided = false;
+      const id = randomUUID();
+      if (!options.browser) {
+        decided = true;
+        approved = decision.action === "approve";
+      } else if (inspectable) {
+        try {
+          const expected = decision.action === "approve";
+          await options.browser.performClientAction({
+            control: { kind: "approval", requestId: id, toolName, input: inspection.data },
+            expected,
+          }, signal);
+          signal?.throwIfAborted();
+          decided = true;
+          approved = expected;
+        } catch {
+          // An unresolved or interrupted card cannot authorize tool execution.
+          signal?.throwIfAborted();
+        }
+      }
+      // Only a decision taken leaves the recording. A card that never showed
+      // is the client failing, which stays a failure the gates count, as an
+      // Interact target that never appeared does.
+      const offRecording = decided && "reason" in decision ? decision.reason : undefined;
+      options.onDecision?.({
+        id,
+        name: approved
+          ? "Saved client approval granted"
+          : offRecording
+            ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
+            : "Saved client approval denied",
+        category: "step",
+        promptIndex,
+        serverId,
+        status: decided ? "ok" : "error",
+        startMs: ms,
+        endMs: Date.now() - started,
+      });
+      options.decisions?.approval({
+        ...(server !== undefined && { server }),
+        tool: toolName,
+        approved,
+        ...(offRecording && { offRecording }),
+      }, Date.now() - askedAt);
+      if (approved) return "approved";
+      // A deny card that never showed is not the person's denial replayed:
+      // the client failed, so the call fails as it would for an approval.
+      return decided && decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
+    },
+  };
+  return driverScope.run(driver, run);
+}
+
+/** The existing executor remains the owner of the call and its cancellation. */
+export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number): ToolSet {
+  const driver = driverScope.getStore();
+  if (!driver) return tools;
+  return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
+    const { _serverId: serverId, _mcpToolName } = tool as {
+      _serverId?: string;
+      _mcpToolName?: string;
+    };
+    // The connection manager keys its unqualified tool set by the MCP name.
+    const toolName = _mcpToolName ?? name;
+    const execute = tool.execute;
+    // Keep the dynamic and built-in gates with their existing runtime owners.
+    if (!serverId || !toolName || !driver.serverIds.has(serverId) || !execute ||
+        typeof tool.needsApproval === "function" ||
+        (!driver.asks(serverId, toolName) && tool.needsApproval !== true)) return [name, tool];
+    const denials = new Map<string, ClientDenial>();
+    const project = tool.toModelOutput;
+    return [name, {
+      ...tool,
+      needsApproval: false,
+      ...(project && {
+        toModelOutput: (options: Parameters<typeof project>[0]) => {
+          const denial = denials.get(options.toolCallId);
+          // The case's own denial reads as the Playground's: a call that
+          // never ran.
+          if (denial === "denied") return { type: "execution-denied" as const, reason: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+          if (denial === "refused") return { type: "text" as const, value: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+          return project(options);
+        },
+      }),
+      execute: async (input: unknown, execution: Parameters<typeof execute>[1]) => {
+        const signal = execution.abortSignal;
+        const answer = await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex });
+        if (answer !== "approved") {
+          denials.set(execution.toolCallId, answer);
+          const content = [{ type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL }];
+          // A denial the case decided is what the recording did, so it is not
+          // a tool error. Any other denial still fails the call.
+          return { ...(answer === "refused" && { isError: true }), content, [CLIENT_DENIAL_MARKER]: answer };
+        }
+        signal?.throwIfAborted();
+        return execute(input, execution);
+      },
+    }];
+  }));
+}
+
+export function withEvalNativeModelApprovals<T>(promptIndex: number, run: () => T): T {
+  const driver = driverScope.getStore();
+  return withNativeMcpApprovalDriver(driver && (async (request) =>
+    driver.serverIds.has(request.serverId) &&
+      await driver.ask({ ...request, promptIndex }) === "approved"), run);
+}

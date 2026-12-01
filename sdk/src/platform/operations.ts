@@ -2,6 +2,7 @@ import {
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
 } from "./recorded-app-operations.js";
+import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
@@ -50,6 +51,7 @@ import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
+import { toolApprovalsSchema } from "../contract/tool-approvals.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -209,6 +211,28 @@ import {
   cancelEvalRunInsightsOperation,
   requestEvalRunInsightsOperation,
 } from "./eval-run-insights-operations.js";
+import {
+  getSessionExportOperation,
+  requestSessionExportOperation,
+} from "./session-export-operations.js";
+import {
+  createExportDestinationOperation,
+  deleteExportDestinationOperation,
+  getExportDestinationOperation,
+  listExportDestinationsOperation,
+  testExportDestinationOperation,
+  updateExportDestinationOperation,
+} from "./export-destination-operations.js";
+import {
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+} from "./swarm-run-read-operations.js";
+import {
+  launchSwarmRunOperation,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
 import type {
   PlatformScenarioSummary,
   PlatformScenarioDetail,
@@ -2558,6 +2582,10 @@ export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
 export * from "./eval-run-insights-operations.js";
+export * from "./session-export-operations.js";
+export * from "./export-destination-operations.js";
+export * from "./swarm-run-read-operations.js";
+export * from "./swarm-run-launch-operations.js";
 
 // ── Eval operations ──────────────────────────────────────────────────
 
@@ -5156,16 +5184,36 @@ const stepInputSchema = z
     z
       .object({
         id: z.string().min(1),
+        kind: z.literal("agent"),
+        instruction: z.string().min(1),
+        toolName: z.string().min(1).optional(),
+        maxActions: z.number().int().optional(),
+        timeoutMs: z.number().int().optional(),
+        canApprove: z.boolean().optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        id: z.string().min(1),
         kind: z.literal("assert"),
         assertion: z.record(z.string(), z.any()),
       })
       .passthrough(),
   ])
-  .describe("One authored test step (prompt | toolCall | interact | assert).");
+  .describe(
+    "One authored test step (prompt | toolCall | interact | agent | assert). An `agent` step is an instruction an agent carries out in an app at run time."
+  );
 
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
   inputAnswers: inputAnswersSchema.optional(),
+  // Named here, or the object would strip it and a proposed case would lose
+  // its recorded approvals on the way to the suite.
+  toolApprovals: toolApprovalsSchema
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording."
+    ),
   intent: caseIntentSchema
     .optional()
     .describe(
@@ -5524,6 +5572,12 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "What the run answers when a server asks a question mid-run: a list of replies, the first whose listed fields (server, tool, message) all fit answers. Each is {action: accept|decline|cancel, content?, server?, tool?, message?}. On an update, replaces the list; pass null to clear it."
+    ),
+  toolApprovals: toolApprovalsSchema
+    .nullable()
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
     ),
 } as const;
 
@@ -9383,7 +9437,7 @@ export const sendChatMessageOperation: PlatformOperation<
   name: "send_chat_message",
   title: "Send one agent Playground message",
   description:
-    "Send one message to a project's MCP servers and get the model's reply PLUS the telemetry a participant could not see: which tools ran, with what arguments, what each returned, per-call latency, and token usage. Pass the returned sessionId back to continue the conversation. SPENDS model credits per call. Configuration (model, target, system prompt, tool mode) pins on the first turn; a continuation that resends it is refused. Tools default to read_only; toolMode:'auto' may cause real external side effects. Pass hostId (or target an environment, which pins its own host) to run a saved host — including one that declares a real agent harness; the response's `engine` field always names what actually ran.",
+    "Send one message to a project's MCP servers and get the model's reply PLUS the telemetry a participant could not see: which tools ran, with what arguments, what each returned, per-call latency, and token usage. Pass the returned sessionId back to continue the conversation. SPENDS model credits per call. Configuration (model, target, system prompt, tool mode) pins on the first turn; a continuation that resends it is refused. Tools default to read_only; toolMode:'auto' may cause real external side effects. Pass hostId (or target an environment, which pins its own host) to run a saved host — including one that declares a real agent harness; the response's `engine` field always names what actually ran. For full, uncut content, export the session with request_session_export.",
   readOnly: false,
   // Unknowable upstream of the call in the SAME sense `call_server_tool` is:
   // under `auto` this executes arbitrary third-party tools, and softening the
@@ -9732,7 +9786,7 @@ export const getChatSessionOperation: PlatformOperation<
   name: "get_chat_session",
   title: "Read a chat session's messages",
   description:
-    "Return a session's metadata plus a bounded window of its raw messages, indexed by ABSOLUTE transcript position. The companion to get_chat_session_trace: spans reference messages by index, so resolving a span to the payload that produced it needs both. A transcript that could not be read reports transcriptUnavailable and a null messageCount rather than an empty conversation.",
+    "Return a session's metadata plus a bounded window of its raw messages, indexed by ABSOLUTE transcript position. The companion to get_chat_session_trace: spans reference messages by index, so resolving a span to the payload that produced it needs both. A transcript that could not be read reports transcriptUnavailable and a null messageCount rather than an empty conversation. For full, uncut content, export the session with request_session_export.",
   readOnly: true,
   permalink: derivePermalinks((result) => [
     { type: "chat_session", id: result.sessionId, ...projectIdOf(result) },
@@ -13164,7 +13218,7 @@ export const listGoalRunSessionsOperation: PlatformOperation<
   name: "list_goal_run_sessions",
   title: "List the sessions a goal run produced",
   description:
-    "The chat sessions a goal run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. Transcript bodies are not on this API yet; use the returned `id` in the app to open a session.",
+    "The chat sessions a goal run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. get_chat_session reads a session's transcript by the row's `id`.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((session) => ({
@@ -13263,7 +13317,7 @@ export const launchGoalRunOperation: PlatformOperation<
   risk: "spend",
   title: "Launch an MCPJam goal run",
   description:
-    "Start a goal run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. Idempotent on idempotencyKey: a retry with the same key does not run the goal twice. Behind the sandboxes-enabled beta.",
+    "Start a goal run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. Idempotent on idempotencyKey: a retry with the same key does not run the goal twice.",
   readOnly: false,
   permalink: derivePermalinks((result) => [
     {
@@ -13504,7 +13558,7 @@ export const createGoalOperation: PlatformOperation<
   name: "create_goal",
   title: "Create an MCPJam goal",
   description:
-    "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — launch_goal_run does, and that is the call that spends. Behind the sandboxes-enabled beta.",
+    "Author a goal: a persona, a task, and the environments to pursue it against. Creating does NOT run it — launch_goal_run does, and that is the call that spends.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -13895,7 +13949,7 @@ export const listJourneyRunSessionsOperation: PlatformOperation<
   name: "list_journey_run_sessions",
   title: "List the sessions a journey run produced",
   description:
-    "The chat sessions a journey run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. Transcript bodies are not on this API yet; use the returned `id` in the app to open a session.",
+    "The chat sessions a journey run produced — one per persona attempt against each target — with graded verdicts, check observations, readiness, goal scores and a first-message preview. `verdict` is the graded goal result; `outcome` is execution lifecycle. A broken execution may have met its goal. get_chat_session reads a session's transcript by the row's `id`.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((session) => ({
@@ -13991,7 +14045,7 @@ export const launchJourneyRunOperation: PlatformOperation<
   risk: "spend",
   title: "Launch an MCPJam journey run",
   description:
-    "Start a journey run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. IDEMPOTENT on idempotencyKey: pass one, because a launch spends model credits and a retry must not run the journey twice. Behind the sandboxes-enabled beta.",
+    "Start a journey run and return immediately with its id — a fan-out can take hours, so nothing here waits for it. Run status and per-session details become available as execution progresses. IDEMPOTENT on idempotencyKey: pass one, because a launch spends model credits and a retry must not run the journey twice.",
   readOnly: false,
   permalink: derivePermalinks((result) => [
     {
@@ -19618,14 +19672,29 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   observeChatSessionBrowserOperation,
   getChatSessionOperation,
   getChatSessionTraceOperation,
+  requestSessionExportOperation,
+  getSessionExportOperation,
+  listExportDestinationsOperation,
+  getExportDestinationOperation,
+  createExportDestinationOperation,
+  updateExportDestinationOperation,
+  deleteExportDestinationOperation,
+  testExportDestinationOperation,
   compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
+  launchSwarmRunOperation,
+  stopSwarmRunOperation,
+  resumeSwarmRunOperation,
   // Studies. The deprecated `*_scenario` and `*_user_testing_*` operations are
   // deliberately NOT here, for the same reason the `*_host` ones are not: every
   // registered surface partitions this list, so leaving them out is what

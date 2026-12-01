@@ -12,11 +12,12 @@ afterEach(async () => {
 
 async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
   const bindings = new Map<string, Parameters<Page["exposeBinding"]>[1]>();
-  const frame = {} as Frame;
+  let hostUrl = "about:blank";
+  const frame = { url: () => hostUrl } as Frame;
   const page = {
     on: vi.fn(),
     exposeBinding: vi.fn(async (name, callback) => bindings.set(name, callback)),
-    goto: vi.fn(async () => null),
+    goto: vi.fn(async (url: string) => { hostUrl = url; return null; }),
     setContent: vi.fn(async () => {}),
     addScriptTag: vi.fn(),
     mainFrame: () => frame,
@@ -49,7 +50,8 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
     toolName: "show",
     html: "",
   });
-  harness["mounted"].set("view", { serverId: "saved", actionCount: 0 });
+  harness["mounted"].set("view", { serverId: "saved", title: "Show", actionCount: 0 });
+  harness["activeWidgetId"] = "view";
   const call = bindings.get("__mcpjamHostRpc")!;
   const source = { page: page as Page, frame, context: context as BrowserContext };
   return {
@@ -57,6 +59,7 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
     callTool,
     bindings,
     source,
+    navigate: (url: string) => { hostUrl = url; },
     invoke: (name = "refresh") => call(source, {
       widgetId: "view", name, args: { value: 1 },
     }),
@@ -64,6 +67,13 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
 }
 
 describe("headless App server-tool admission", () => {
+  it("refuses bindings if the main frame has left the trusted workspace", async () => {
+    const f = await fixture();
+    f.navigate("https://example.invalid");
+    expect(await f.invoke()).toEqual({ error: "Host binding unavailable" });
+    expect(f.callTool).not.toHaveBeenCalled();
+  });
+
   it.each([{}, { serverTools: false }])(
     "does not dispatch without the host serverTools capability: %j",
     async (hostCapabilities) => {
@@ -119,7 +129,7 @@ describe("headless App server-tool admission", () => {
     const f = await fixture({ resolveToolVisibility: () => pending });
     const request = f.invoke();
     expect(f.harness["pendingRpcCount"]).toBe(1);
-    f.harness["mounted"].set("view", { serverId: "other", actionCount: 0 });
+    f.harness["mounted"].set("view", { serverId: "other", title: "Show", actionCount: 0 });
     release(["app"]);
     expect(await request).toHaveProperty("error");
     expect(f.harness["pendingRpcCount"]).toBe(0);
@@ -162,6 +172,41 @@ describe("headless App server-tool admission", () => {
     const f = await fixture({ hostCapabilities: { serverTools: {} } });
     await f.bindings.get("__mcpjamHostFollowUp")!(f.source, { widgetId: "view", text: "hello" });
     expect(f.harness["followUpBuffer"]).toEqual([]);
+  });
+
+  it("records an isError result as failed and still returns it to the App", async () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Item is out of stock" }],
+    };
+    const f = await fixture({ callTool: vi.fn(async () => result) });
+
+    expect(await f.invoke()).toEqual({ result });
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ name: "refresh", ok: false, result }),
+    ]);
+    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("error");
+  });
+
+  it("records a normal result as ok", async () => {
+    const f = await fixture();
+    await f.invoke();
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ ok: true, result: { content: [] } }),
+    ]);
+  });
+
+  it("records a call that threw as failed, with its error and no result", async () => {
+    const callTool = vi.fn(async () => {
+      throw new Error("connection closed");
+    });
+    const f = await fixture({ callTool });
+
+    expect(await f.invoke()).toEqual({ error: "connection closed" });
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ ok: false, error: "connection closed" }),
+    ]);
+    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("result");
   });
 
   it.each(["frame", "page"] as const)("refuses calls from a different %s", async (field) => {

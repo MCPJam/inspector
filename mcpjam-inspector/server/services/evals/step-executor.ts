@@ -67,6 +67,7 @@ import type { PinnedCallEvidence } from "./pinned-turn";
 import { extractTranscriptEvidence } from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
+import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
 export interface UsageSummary {
@@ -153,6 +154,8 @@ export interface StepExecutionState {
   declarationsCaptured?: "complete" | "partial" | "absent";
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
+  /** The decisions channel so far (live); absent where the runner can't see it. */
+  clientDecisionLog?: ClientDecisionLog;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -362,7 +365,7 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  return buildIterationTranscript({
+  const transcript = buildIterationTranscript({
     toolCalls: state.toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
@@ -386,6 +389,9 @@ function snapshotTranscript(
     turnCount: state.messages.filter((m) => m.role === "user").length,
     ...scope,
   });
+  return state.clientDecisionLog
+    ? { ...transcript, clientDecisions: [...state.clientDecisionLog.decisions] }
+    : transcript;
 }
 
 async function runInteractStep(
@@ -570,6 +576,7 @@ export async function executeSteps(args: {
   handlers: StepExecutorHandlers;
   /** Records a client decision made by the executor rather than a turn handler. */
   onClientDecision?: (span: EvalTraceSpan) => void;
+  onScriptedApproval?: (step: ToolCallStep, approved: boolean) => Promise<void>;
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
@@ -741,6 +748,18 @@ export async function executeSteps(args: {
 
     if (isToolCallStep(step)) {
       browser.setActivePromptIndex(turnOrdinal);
+      const presentApproval = async (approved: boolean): Promise<StepExecutorResult | undefined> => {
+        try {
+          await args.onScriptedApproval?.(step, approved);
+        } catch {
+          if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
+          const iterationError = `Could not present the saved approval for "${step.toolName}".`;
+          emitStatus(stepIndex, "fail");
+          recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+          emitSkipped(stepIndex + 1);
+          return { state, iterationError, setupFailure: false };
+        }
+      };
       if (step.approval === "deny") {
         const serverKey = args.resolveDeniedToolServer?.(step);
         if (!serverKey || !state.toolDeclarations?.some(
@@ -752,6 +771,8 @@ export async function executeSteps(args: {
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
         }
+        const failure = await presentApproval(false);
+        if (failure) return failure;
         const elapsedMs = Date.now() - startedAt;
         const denial: EvalTraceSpan = {
           id: crypto.randomUUID(),
@@ -770,6 +791,10 @@ export async function executeSteps(args: {
         continue;
       }
       emitStatus(stepIndex, "running");
+      if (step.approval === "approve") {
+        const failure = await presentApproval(true);
+        if (failure) return failure;
+      }
       const outcome = await handlers.onToolCall({
         step,
         stepIndex,
@@ -844,6 +869,16 @@ export async function executeSteps(args: {
       if (followUpResult) return followUpResult;
       emitStatus(stepIndex, "ok");
       continue;
+    }
+
+    if (step.kind === "agent") {
+      // Fail closed rather than skip: an instruction nobody carried out must
+      // never read as a step that passed.
+      const iterationError = "This runner can't carry out agent steps yet.";
+      emitStatus(stepIndex, "fail");
+      recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
+      emitSkipped(stepIndex + 1);
+      return { state, iterationError, setupFailure: false };
     }
 
     if (isAssertStep(step)) {

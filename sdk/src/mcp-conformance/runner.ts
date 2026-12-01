@@ -24,6 +24,7 @@ import {
 import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import {
+  type ListToolsParams,
   listPrompts,
   listResources,
   listTools,
@@ -35,6 +36,7 @@ import {
   MODERN_CHECK_METADATA,
   probeServerDiscover,
   runModernChecks,
+  subscriptionCloseAdvice,
 } from "./checks/modern.js";
 import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
@@ -102,7 +104,6 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
@@ -260,54 +261,6 @@ async function safeListResourceTemplates(
   }
 }
 
-async function safeListTools(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listTools(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      tools: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListPrompts(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listPrompts(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      prompts: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListResources(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listResources(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      resources: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
 async function runClientChecks(
   config: NormalizedMCPConformanceConfig,
   selectedCheckIds: Set<MCPCheckId>,
@@ -432,21 +385,33 @@ async function runClientChecks(
         // A listing that failed is not an empty listing: checks that would
         // call "nothing to test" on an empty one must know the difference.
         const unlisted: SurfaceListing[] = [];
+        const listingErrors = new Map<SurfaceListing, unknown>();
+        async function readListing<T>(
+          listing: SurfaceListing,
+          read: (manager: MCPClientCheckContext["manager"], params: ListToolsParams) => Promise<T>
+        ) {
+          try {
+            return await read(manager, {
+              serverId,
+              signal: config.signal,
+              cacheMode: "bypass",
+              onMethodUnavailable: (error) => listingErrors.set(listing, error),
+            });
+          } catch (error) {
+            listingErrors.set(listing, error);
+            unlisted.push(listing);
+            return undefined;
+          }
+        }
         const [
           toolsResult,
           promptsResult,
           resourcesResult,
           availableResourceTemplates,
         ] = await Promise.all([
-          safeListTools({ manager, serverId }, config.signal, () =>
-            unlisted.push("tools")
-          ),
-          safeListPrompts({ manager, serverId }, config.signal, () =>
-            unlisted.push("prompts")
-          ),
-          safeListResources({ manager, serverId }, config.signal, () =>
-            unlisted.push("resources")
-          ),
+          readListing("tools", listTools),
+          readListing("prompts", listPrompts),
+          readListing("resources", listResources),
           safeListResourceTemplates({ manager, serverId }, config.signal, () =>
             unlisted.push("resourceTemplates")
           ),
@@ -480,8 +445,15 @@ async function runClientChecks(
           config: effectiveConfig,
           initializationInfo,
           connectDurationMs,
+          listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
+          promptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
@@ -783,6 +755,7 @@ export class MCPConformanceTest {
         ? new Set()
         : selectedCheckIds;
 
+    const modernState = { toolsRelisted: 0 };
     const runSessionAdvice =
       !clientRun.versionRefused &&
       rawContext.config.era === "modern" &&
@@ -799,7 +772,7 @@ export class MCPConformanceTest {
         runProtocolChecks(rawContext, rawSelection),
         runSecurityChecks(rawContext, rawSelection),
         runTransportChecks(rawContext, rawSelection),
-        runModernChecks(rawContext, rawSelection),
+        runModernChecks(rawContext, rawSelection, modernState),
         // No advice about a version the server refused.
         clientRun.versionRefused
           ? Promise.resolve<MCPReadinessOutcome[]>([])
@@ -809,6 +782,19 @@ export class MCPConformanceTest {
       this.config.signal
     );
     this.config.signal?.throwIfAborted();
+
+    if (
+      !clientRun.authorizationRefused &&
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, "readiness-subscription-graceful-close")
+    ) {
+      const advice = await awaitWithSignal(
+        subscriptionCloseAdvice(rawContext, modernState),
+        this.config.signal
+      );
+      if (advice) rawReadiness.push(advice);
+    }
 
     // LAST, and deliberately not inside the `Promise.all` above: its subject is
     // everything the other families made the server say, so it has to run after

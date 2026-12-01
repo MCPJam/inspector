@@ -42,7 +42,6 @@ export const MCP_CHECK_IDS = [
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
   "server-sse-polling-session",
   "server-sse-streams-functional",
   // Streamable HTTP transport MUSTs stated verbatim by the 2025 revisions:
@@ -97,7 +96,6 @@ export const MCP_CHECK_IDS = [
   "modern-logs-require-log-level",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families already made the
   // server say against the revision's published JSON Schema. Both eras — each
@@ -224,7 +222,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // The response-Content-Type MUST is stated identically by every revision.
   "post-response-content-type": ["legacy", "modern"],
   "localhost-host-rebinding-rejected": ["legacy"],
-  "localhost-host-valid-accepted": ["legacy"],
   "tools-list": ["legacy", "modern"],
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
@@ -258,7 +255,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-logs-require-log-level": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
-  "modern-subscription-graceful-close": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
 
@@ -537,6 +533,7 @@ export const MCP_READINESS_IDS = [
   // are only outside that MAY, so this is informational advice for the
   // operator who supplied a logging tool, never a violation.
   "readiness-log-level-filtering",
+  "readiness-subscription-graceful-close",
 ] as const;
 
 export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
@@ -547,6 +544,7 @@ export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
  * written for that SDK still run instead of failing as unknown.
  */
 export const RETIRED_MCP_CHECK_IDS = {
+  "modern-subscription-graceful-close": "readiness-subscription-graceful-close",
   "modern-no-session-id": "readiness-no-session-id",
   "modern-log-level-filtering": "readiness-log-level-filtering",
 } as const satisfies Record<string, MCPReadinessId>;
@@ -568,6 +566,8 @@ export type RetiredMCPCheckId = keyof typeof RETIRED_MCP_CHECK_IDS;
  * streams that come back.
  */
 export const REMOVED_MCP_CHECK_IDS = {
+  "localhost-host-valid-accepted":
+    "MCP requires Origin validation and leaves the allowed origins to the server.",
   "server-accepts-multiple-post-streams":
     "It graded a rule that binds the client, not the server: the 2025 revisions only say the client MAY remain connected to multiple SSE streams.",
 } as const satisfies Record<string, string>;
@@ -593,6 +593,7 @@ export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
   // Legacy: only when the server negotiates 2025-11-25.
   "readiness-tool-name-conventions": ["legacy", "modern"],
   "readiness-log-level-filtering": ["modern"],
+  "readiness-subscription-graceful-close": ["modern"],
 };
 
 /**
@@ -731,8 +732,11 @@ export interface MCPClientCheckContext {
   initializationInfo: ReturnType<MCPClientManager["getInitializationInfo"]>;
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
+  listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
+  /** Argument names each listed prompt declares, keyed by prompt name. */
+  promptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

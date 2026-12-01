@@ -34,13 +34,21 @@ import {
   discoveryFieldProblems,
   requireCompleteDiscovery,
 } from "../../discovery-result.js";
+import {
+  checkTimedOutDetails,
+  checkTimedOutMessage,
+  isRequestTimeoutError,
+} from "../../conformance-timeout.js";
+import { READINESS_CATALOG } from "../../conformance-catalog.js";
 import type {
+  MCPReadinessOutcome,
   MCPCheckSkipReason,
   MCPCheckId,
   MCPCheckResult,
   RawHttpCheckContext,
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
+import { legacyInitializeVersion } from "./legacy-initialize-version.js";
 import { gradeToolOutputSchemas } from "./tool-output-schema.js";
 import { runLegacyToolOutputSchemaCheck } from "./legacy-tool-output-schema.js";
 import { readUnsupportedVersionData } from "./unsupported-version-data.js";
@@ -59,6 +67,8 @@ import {
   notApplicableResult,
 } from "./helpers.js";
 import {
+  answeredInFrontOfServer,
+  inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcResult,
   logRecords,
@@ -74,6 +84,7 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
+import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
   type ConformanceInputKey,
@@ -85,7 +96,7 @@ import {
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
   compareAcknowledgedFilter,
-  filterRequests,
+  checkSubscriptionFilter,
   isSubscriptionNotificationMethod,
   observeListenStream,
   subscriptionTagOf,
@@ -338,13 +349,6 @@ const MODERN_CHECK_METADATA = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    id: "modern-subscription-graceful-close",
-    category: "transport",
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   // The one modern check that reads as a `tools-*` check in a report. It lives
   // on the RAW path for the same reason as its neighbours: the official client
   // hides exactly the fact it asserts — `Client.listTools()` EXCLUDES tools
@@ -361,7 +365,7 @@ const MODERN_CHECK_METADATA = {
 } as const satisfies Record<string, CheckMeta>;
 
 /**
- * The three subscription MUST checks, all driven off ONE observed
+ * The subscription MUST checks share one observed
  * `subscriptions/listen` stream (see `raw-listen.ts`).
  *
  * They are on the raw path for the same reason as their neighbours here: the
@@ -373,7 +377,6 @@ const MODERN_CHECK_METADATA = {
 export const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
 ] as const;
 
 function isModernCheckId(id: MCPCheckId): id is ModernCheckId {
@@ -488,10 +491,8 @@ interface ModernRunState {
   /** The `server/discover` probe, run at most once per run. */
   discover?: RawHttpResult;
   /**
-   * The single `subscriptions/listen` observation the three subscription
-   * checks share. One stream, three assertions: opening a stream per check
-   * would triple the traffic and — worse — let the checks disagree about what
-   * the server did, since each stream is a fresh subscription.
+   * The single `subscriptions/listen` observation the subscription checks
+   * and graceful-close advice share so all three grade the same stream.
    */
   subscription?: Promise<SubscriptionProbe>;
   /**
@@ -1276,6 +1277,14 @@ async function runProtocolVersionHeaderMismatchCheck(
     headerOverrides: { "MCP-Protocol-Version": "2025-11-25" },
   });
 
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with a mismatched MCP-Protocol-Version header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
+
   const { problems, error } = checkRejection(result, {
     status: 400,
     code: HEADER_MISMATCH,
@@ -1307,6 +1316,14 @@ async function runMethodHeaderMismatchCheck(
     method: "server/discover",
     headerOverrides: { "Mcp-Method": "tools/list" },
   });
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with a mismatched Mcp-Method header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1446,14 +1463,7 @@ async function runUnsupportedVersionCheck(
     );
   }
 
-  // A non-2xx with no JSON-RPC error was not written by the MCP server: a
-  // gateway or proxy page, a rate limiter, a login wall. The rule binds the
-  // server, so there is nothing to grade (the shared "W" rows of the catalog).
-  // Same reading as `post-response-content-type`.
-  if (
-    (result.status < 200 || result.status >= 300) &&
-    jsonRpcError(result) === undefined
-  ) {
+  if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(
       meta,
       `server/discover returned HTTP ${result.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,
@@ -1520,16 +1530,20 @@ async function runUndeclaredCapabilityCheck(
     );
   }
 
-  // Declared capabilities are deliberately EMPTY: that is the condition under
-  // test. A server that needs `elicitation` (or any other client capability) to
-  // serve `input_required` must answer -32021 instead of asking anyway.
-  const result = await modernToolCall(ctx, state, {
-    id: 7600,
-    method: "tools/call",
-    params: { name: probe.toolName, arguments: probe.arguments ?? {} },
-    name: probe.toolName,
-    clientCapabilities: {},
-  });
+  // Every round declares no client capabilities. A state-only round can be
+  // retried with the original arguments and the server's opaque state.
+  const params = { name: probe.toolName, arguments: probe.arguments ?? {} };
+  const { result, retries, stateOnly } = await probeStateOnlyRounds(
+    (round, requestState) =>
+      modernToolCall(ctx, state, {
+        id: 7600 + round,
+        method: "tools/call",
+        params: requestState === undefined ? params : { ...params, requestState },
+        name: probe.toolName,
+        clientCapabilities: {},
+      }),
+    ctx.config.signal
+  );
 
   // Still refused for its headers, after the retry: the request never
   // reached the tool, so nothing here is about an undeclared capability.
@@ -1550,11 +1564,24 @@ async function runUndeclaredCapabilityCheck(
   }
 
   const payload = jsonRpcResult(result);
+  if (
+    stateOnly ||
+    (retries > 0 && payload?.resultType === "complete" && payload.isError !== true)
+  ) {
+    return couldNotRunResult(
+      meta,
+      stateOnly
+        ? `Tool "${probe.toolName}" kept returning only requestState through ${retries} retries, so the undeclared-capability path was never exercised`
+        : `Tool "${probe.toolName}" completed after retrying with requestState, so the undeclared-capability path was never exercised`,
+      { httpStatus: result.status, resultType: payload?.resultType, retries }
+    );
+  }
+
   if (payload?.resultType === "input_required") {
     return failedResult(
       meta,
       Date.now() - startedAt,
-      "Server requested input although the request declared no client capabilities; it must answer JSON-RPC -32021 instead",
+      "Server returned input_required without a valid state-only reply. If it needs a client capability, it must answer JSON-RPC -32021 because the call declared no capabilities",
       { httpStatus: result.status, resultType: payload.resultType }
     );
   }
@@ -1675,6 +1702,14 @@ async function runMissingMethodHeaderCheck(
     method: "server/discover",
     omitHeaders: ["Mcp-Method"],
   });
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage("A server/discover with no Mcp-Method header", result),
+      rejectionDetails(result, undefined)
+    );
+  }
 
   const { problems, error } = checkRejection(result, {
     status: 400,
@@ -1823,6 +1858,8 @@ async function runToolOutputSchemaCheck(
 
   const { schemas: declared, complete } = await toolOutputSchemas(ctx, state);
   return await gradeToolOutputSchemas(meta, startedAt, {
+    signal: ctx.config.signal,
+    era: ctx.config.era,
     fixtures,
     declared,
     complete,
@@ -1930,11 +1967,31 @@ async function runRemovedMethodsCheck(
   const meta = MODERN_CHECK_METADATA["modern-removed-methods-not-found"];
   const startedAt = Date.now();
   const problems: string[] = [];
+  const unobserved: string[] = [];
   const observed: Record<string, unknown> = {};
 
+  let legacyVersion: string | undefined;
   let id = 7700;
   for (const method of REMOVED_MODERN_METHODS) {
-    const result = await modernProbe(ctx, { id: id++, method });
+    const requestId = id++;
+    const result = await modernProbe(ctx, { id: requestId, method });
+    if (method === "initialize") {
+      legacyVersion = legacyInitializeVersion(result, requestId);
+      if (legacyVersion) {
+        observed[method] = {
+          httpStatus: result.status,
+          protocolVersion: legacyVersion,
+        };
+        continue;
+      }
+    }
+    if (answeredInFrontOfServer(result, 404)) {
+      // A gateway or a login wall answered: this method's rule went unseen,
+      // which says nothing about the server's own answer to it.
+      unobserved.push(method);
+      observed[method] = { httpStatus: result.status };
+      continue;
+    }
     const { problems: methodProblems, error } = checkRejection(result, {
       status: 404,
       code: METHOD_NOT_FOUND,
@@ -1948,16 +2005,38 @@ async function runRemovedMethodsCheck(
     }
   }
 
-  return problems.length > 0
-    ? failedResult(
-        meta,
-        Date.now() - startedAt,
-        `Methods removed by the 2026 revision were not rejected as required: ${problems.join(
-          "; "
-        )}`,
-        { removedMethods: observed }
-      )
-    : passedResult(meta, Date.now() - startedAt, { removedMethods: observed });
+  const details = { removedMethods: observed };
+  if (problems.length > 0) {
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `Methods removed by the 2026 revision were not rejected as required: ${problems.join("; ")}`,
+      details
+    );
+  }
+  if (legacyVersion) {
+    return notApplicableResult(
+      meta,
+      `initialize negotiated legacy MCP ${legacyVersion}`,
+      details
+    );
+  }
+  if (unobserved.length > 0) {
+    const statuses = [
+      ...new Set(
+        unobserved.map(
+          (method) => (observed[method] as { httpStatus: number }).httpStatus
+        )
+      ),
+    ];
+    return couldNotRunResult(
+      meta,
+      `${unobserved.join(", ")} returned HTTP ${statuses.join("/")} with no JSON-RPC error body, so something in front of the server answered and no MCP-layer response was observed to judge`,
+      // One status for every unseen method keeps a 401 recognized as a login.
+      statuses.length === 1 ? { ...details, httpStatus: statuses[0] } : details
+    );
+  }
+  return passedResult(meta, Date.now() - startedAt, details);
 }
 
 /**
@@ -2253,9 +2332,9 @@ async function runLogLevelCheck(
 
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
- * reason none could be observed. A reason is always a SKIP for all three
+ * reason none could be observed. A reason is always a SKIP for both
  * checks — "this server has nothing to subscribe to" and "this server would
- * not open a stream" are not violations of the three MUSTs asserted here, and
+ * not open a stream" are not violations of the MUSTs asserted here, and
  * a check that failed on them would be reporting a conformance failure it did
  * not observe.
  */
@@ -2348,12 +2427,24 @@ async function probeSubscription(
     };
   }
 
-  const observation = await observeListenStream(ctx, {
-    id: 8000,
-    filter,
-    protocolVersion: protocolVersion(ctx),
-    maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
-  });
+  let observation: ListenObservation;
+  try {
+    observation = await observeListenStream(ctx, {
+      id: 8000,
+      filter,
+      protocolVersion: protocolVersion(ctx),
+      maxMs: Math.min(ctx.config.checkTimeout, LISTEN_OBSERVATION_WINDOW_MS),
+    });
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    if (!isRequestTimeoutError(error)) throw error;
+    return {
+      kind: "unavailable",
+      skipReason: "could-not-run",
+      reason: checkTimedOutMessage(ctx.config.checkTimeout),
+      details: checkTimedOutDetails(ctx.config.checkTimeout),
+    };
+  }
 
   if (observation.outcome === "not-a-stream") {
     const code = (
@@ -2528,29 +2619,21 @@ async function runSubscriptionFilterAndTaggingCheck(
     );
   }
 
-  const unrequested = subscriptionNotifications(observation).filter(
-    ({ method, message }) =>
-      !filterRequests(
-        observation.requestedFilter,
-        method,
-        (message.params as { uri?: unknown } | undefined)?.uri
-      )
-  );
+  const { notificationMethods, unrequested } =
+    checkSubscriptionFilter(observation);
   if (unrequested.length > 0) {
     problems.push(
       `${
         unrequested.length
       } notification(s) were of a type the subscription never requested: ${[
-        ...new Set(unrequested.map(({ method }) => method)),
+        ...new Set(unrequested),
       ].join(", ")}`
     );
   }
 
   const details = {
     ...observationDetails(observation),
-    notificationMethods: subscriptionNotifications(observation).map(
-      ({ method }) => method
-    ),
+    notificationMethods,
     untaggedMessages: untagged,
   };
 
@@ -2566,47 +2649,39 @@ async function runSubscriptionFilterAndTaggingCheck(
     : passedResult(meta, Date.now() - startedAt, details);
 }
 
-async function runSubscriptionGracefulCloseCheck(
+export async function subscriptionCloseAdvice(
   ctx: RawHttpCheckContext,
   state: ModernRunState
-): Promise<MCPCheckResult> {
-  const meta = MODERN_CHECK_METADATA["modern-subscription-graceful-close"];
-  const startedAt = Date.now();
-  const probe = await subscriptionOnce(ctx, state);
-  if (probe.kind === "unavailable") {
-    return skippedFromProbe(meta, probe.reason, probe.skipReason, probe.details);
+): Promise<MCPReadinessOutcome | undefined> {
+  let probe: SubscriptionProbe;
+  try {
+    probe = await subscriptionOnce(ctx, state);
+  } catch {
+    ctx.config.signal?.throwIfAborted();
+    // Discovery or the listen request failed before a close could be observed.
+    return undefined;
   }
-
-  const { observation } = probe;
-  const details = {
-    ...observationDetails(observation),
-    completionResult: observation.completionResult,
+  if (
+    probe.kind !== "observed" ||
+    probe.observation.status < 200 ||
+    probe.observation.status >= 300
+  ) {
+    return undefined;
+  }
+  const id = "readiness-subscription-graceful-close";
+  if (probe.observation.outcome === "completed") {
+    return { id, title: READINESS_CATALOG[id].title, specStrength: "SHOULD" };
+  }
+  if (probe.observation.outcome !== "stream-ended") return undefined;
+  return {
+    id,
+    title: READINESS_CATALOG[id].title,
+    severity: "warning",
+    specStrength: "SHOULD",
+    message:
+      "The subscription stream closed without a final result. Send the subscriptions/listen completion result before closing the stream.",
+    details: observationDetails(probe.observation),
   };
-
-  if (observation.outcome === "completed") {
-    return passedResult(meta, Date.now() - startedAt, details);
-  }
-  if (observation.outcome === "stream-ended") {
-    // The body ended cleanly: the server chose to end the subscription, and
-    // the completion result is what the spec says that choice looks like on
-    // the wire. An UNCLEAN end never reaches here — it is a `stream-error`,
-    // which the probe reports as a skip.
-    return failedResult(
-      meta,
-      Date.now() - startedAt,
-      `Server closed the ${LISTEN_METHOD} stream without returning the completion result for subscription ${observation.subscriptionId}`,
-      details
-    );
-  }
-
-  // Only the server can end the stream, and nothing a client probe sends can
-  // make it: an open stream at the end of the window says nothing about the
-  // server, so there is nothing here to test.
-  return notApplicableResult(
-    meta,
-    `Only the server can close this stream, and it stayed open during the test (${observation.observedMs}ms).`,
-    details
-  );
 }
 
 /**
@@ -2706,8 +2781,6 @@ async function runModernCheck(
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
       return await runSubscriptionFilterAndTaggingCheck(ctx, state);
-    case "modern-subscription-graceful-close":
-      return await runSubscriptionGracefulCloseCheck(ctx, state);
     case "tools-x-mcp-header-declarations-valid":
       return await runXMcpHeaderDeclarationsCheck(ctx, state);
   }
@@ -2767,10 +2840,18 @@ async function runXMcpHeaderDeclarationsCheck(
   for (const entry of walk.tools) {
     if (entry.inputSchema === undefined) continue;
     const scan = scanXMcpHeaderDeclarations(entry.inputSchema);
-    if (!scan.valid) {
+    // The shared scanner still admits `number` so the client mirrors what the
+    // bundled upstream client lists. The spec does not: "Parameters with type
+    // `number` are not permitted", and upstream rejects it from 2.4.0.
+    const numberTyped = scan.valid
+      ? scan.declarations.find((declaration) => declaration.type === "number")
+      : undefined;
+    if (!scan.valid || numberTyped !== undefined) {
       violations.push({
         tool: typeof entry.name === "string" ? entry.name : "<unnamed>",
-        reason: scan.reason,
+        reason: !scan.valid
+          ? scan.reason
+          : `${numberTyped!.path.join(".")}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got number`,
       });
     } else if (scan.declarations.length > 0) {
       declaringTools += 1;
@@ -2842,7 +2923,8 @@ function terminationReason(termination: ToolsListWalkTermination): string {
  */
 export async function runModernChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>
+  selectedCheckIds: Set<MCPCheckId>,
+  state: ModernRunState = { toolsRelisted: 0 }
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const requested = [...selectedCheckIds].filter(isModernCheckId);
@@ -2872,7 +2954,6 @@ export async function runModernChecks(
     return results;
   }
 
-  const state: ModernRunState = { toolsRelisted: 0 };
   let cacheable: Array<{ method: string; result: RawHttpResult }> | undefined;
   const cacheableProbes = async () => {
     cacheable ??= await collectCacheableResults(ctx, state);
