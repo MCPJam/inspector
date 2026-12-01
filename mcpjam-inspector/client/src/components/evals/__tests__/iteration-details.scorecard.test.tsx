@@ -138,6 +138,31 @@ describe("IterationDetails — the scorecard layout", () => {
     );
   });
 
+  it("reports an argument match for an expected call with empty arguments", async () => {
+    const expectedWithoutArgs = {
+      ...iteration,
+      actualToolCalls: [{ toolName: "search", arguments: {} }],
+      testCaseSnapshot: {
+        ...iteration.testCaseSnapshot,
+        steps: [],
+        expectedToolCalls: [{ toolName: "search", arguments: {} }],
+      },
+    };
+
+    render(
+      <IterationDetails
+        iteration={expectedWithoutArgs}
+        testCase={testCase}
+        layoutMode="full"
+      />,
+    );
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "passed",
+    );
+  });
+
   it("uses the larger result tabs when the full iteration page requests them", async () => {
     render(
       <IterationDetails
