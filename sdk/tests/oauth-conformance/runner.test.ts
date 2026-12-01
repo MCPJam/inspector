@@ -766,7 +766,7 @@ describe("OAuthConformanceTest", () => {
   it.each([
     [400, { error: "invalid_client" }, "passed", "passed"],
     [401, { error: "invalid_client" }, "passed", "passed"],
-    [400, { error: "invalid_grant" }, "passed", "passed"],
+    [400, { error: "invalid_grant" }, "skipped", "incomplete"],
     [400, { error: "invalid_request" }, "skipped", "incomplete"],
     [403, { error: "invalid_grant" }, "skipped", "incomplete"],
     [400, { access_token: "issued-token", error: "invalid_grant" }, "failed", "failed"],
@@ -907,10 +907,6 @@ describe("OAuthConformanceTest", () => {
 
     expect(result.outcome).toBe(runOutcome);
     expect(result.passed).toBe(runOutcome === "passed");
-    const step = result.steps.find((entry) => entry.step === "oauth_invalid_client");
-    if (typeof responseBody === "object" && "error" in responseBody && responseBody.error === "invalid_grant" && checkStatus === "passed") {
-      expect(step?.warnings).toContainEqual(expect.stringContaining("does not isolate client ID validation"));
-    }
     const reported = toConformanceReport(result);
     expect(reported.outcome).toBe(runOutcome);
     const invalidClient = reported.groups[0].cases.find(
