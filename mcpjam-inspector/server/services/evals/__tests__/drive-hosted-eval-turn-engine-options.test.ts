@@ -40,6 +40,7 @@ import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.j
 import { releaseHarnessSessionState } from "../../../utils/harness/harness-session-state.js";
 import {
   assertEvalCheckpointMatchesOwner,
+  commitEvalHarnessTurnCheckpoint,
   createEvalHarnessOwnerRef,
 } from "../../../utils/harness/eval-harness-continuity.js";
 import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
@@ -59,7 +60,7 @@ const selection = {
   connectionRef: { kind: "orgProvider", id: "orgprov_1" },
 };
 
-it("rejects crossed harness, computer, iteration, and attempt checkpoints", () => {
+function checkpointFixture() {
   const expectedOwner = createEvalHarnessOwnerRef({
     projectId: "project-1",
     harnessId: "claude-code",
@@ -90,6 +91,11 @@ it("rejects crossed harness, computer, iteration, and attempt checkpoints", () =
     runtimeFingerprint: "runtime-fingerprint",
   } satisfies EvalHarnessSessionCommitPayload;
 
+  return { checkpoint, expectedOwner };
+}
+
+it("rejects crossed harness, computer, iteration, and attempt checkpoints", () => {
+  const { checkpoint, expectedOwner } = checkpointFixture();
   expect(() => assertEvalCheckpointMatchesOwner(checkpoint, expectedOwner)).not.toThrow();
   for (const crossed of [
     { ...checkpoint, harnessId: "codex" },
@@ -102,6 +108,24 @@ it("rejects crossed harness, computer, iteration, and attempt checkpoints", () =
     expect(() => assertEvalCheckpointMatchesOwner(crossed, expectedOwner)).toThrow(
       "Eval harness checkpoint",
     );
+  }
+});
+
+it("abandons a stalled credential renewal at the remaining turn deadline without a late commit", async () => {
+  vi.useFakeTimers();
+  try {
+    const { checkpoint, expectedOwner } = checkpointFixture();
+    const renewal = Promise.withResolvers<string>();
+    const before = commitHarnessSessionMock.mock.calls.length;
+    const write = commitEvalHarnessTurnCheckpoint(checkpoint, () => renewal.promise, expectedOwner, undefined, 20);
+    const rejected = expect(write).rejects.toMatchObject({ code: "eval_harness_checkpoint_commit_failed" });
+    await vi.advanceTimersByTimeAsync(20);
+    await rejected;
+    renewal.resolve("fixture-authorization");
+    await Promise.resolve();
+    expect(commitHarnessSessionMock.mock.calls).toHaveLength(before);
+  } finally {
+    vi.useRealTimers();
   }
 });
 

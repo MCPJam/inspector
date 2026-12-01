@@ -1,3 +1,5 @@
+import { withDeadline } from "../run-supervisor/deadline.js";
+import { abortable } from "../../services/sessionSimulation/target-discovery.js";
 import {
   commitHarnessSessionState,
   type EvalHarnessSessionCommitPayload,
@@ -299,18 +301,25 @@ export function assertEvalCheckpointMatchesOwner(
 
 export async function commitEvalHarnessTurnCheckpoint(
   checkpoint: HarnessCallerSessionCommitPayload | undefined,
-  bearer: string | undefined,
+  authorization: string | (() => Promise<string>),
   expectedOwner: HarnessOwnerRef,
-  signal?: AbortSignal,
+  parentSignal: AbortSignal | undefined,
+  remainingTurnMs: number,
 ): Promise<void> {
+  const deadline = withDeadline(parentSignal, Math.min(30_000, remainingTurnMs), "turn");
   try {
     assertEvalCheckpointMatchesOwner(checkpoint, expectedOwner);
+    deadline.signal.throwIfAborted();
+    const bearer = typeof authorization === "string"
+      ? authorization
+      : await abortable(authorization(), deadline.signal);
+    deadline.signal.throwIfAborted();
     if (!bearer) {
       throw new EvalHarnessCheckpointCommitError(
         "Eval harness checkpoint requires the iteration's user authorization.",
       );
     }
-    const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer, signal);
+    const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer, deadline.signal);
     if (!saved) {
       throw new Error("Eval harness checkpoint could not be committed.");
     }
@@ -320,12 +329,7 @@ export async function commitEvalHarnessTurnCheckpoint(
       "Eval harness checkpoint could not be committed.",
       { cause },
     );
+  } finally {
+    deadline.dispose();
   }
-}
-
-export function evalHostConfigIdFrom(
-  config: Record<string, unknown> | null | undefined,
-): string | undefined {
-  const candidate = config?.id;
-  return typeof candidate === "string" ? candidate : undefined;
 }

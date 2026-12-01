@@ -1273,19 +1273,12 @@ export async function driveHostedEvalTurn(
         harnessSandboxBinding: params.harnessSandboxBinding,
         harnessExecutionTarget: params.harnessExecutionTarget,
       });
-      const bearer =
-        params.evalAuthContext.kind === "user_bearer"
-          ? await (params.evalAuthContext.turnAuthorization?.getAuthorization() ??
-              Promise.resolve(params.evalAuthContext.token))
-          : undefined;
-      const commitTimeout = AbortSignal.timeout(30_000);
       await commitEvalHarnessTurnCheckpoint(
         turnResult.harnessSessionCommit,
-        bearer,
+        evidenceReadAuthorization(params.evalAuthContext),
         expectedOwner,
-        params.abortSignal
-          ? AbortSignal.any([params.abortSignal, commitTimeout])
-          : commitTimeout,
+        params.abortSignal,
+        activeTurnDeadline.remainingMs(),
       );
       params.acc.committedNativeCheckpointAttemptId =
         params.evalExecutionAttemptId;
