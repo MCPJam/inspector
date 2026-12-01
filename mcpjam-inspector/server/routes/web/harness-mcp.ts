@@ -46,6 +46,7 @@ import {
   authorizeSessionRequest,
   sameSessionTurn,
 } from "../../utils/harness/session-proxy-request.js";
+import { logHarnessAuthDiagnostic } from "../../utils/harness/harness-auth-diagnostic.js";
 import { SESSION_GRANT_HEADER } from "../../utils/harness/session-grant.js";
 import {
   cancelSessionCall,
@@ -272,19 +273,51 @@ async function handle(c: any) {
     session?.claims ??
     verifyHarnessProxyToken(sealed?.token ?? presentedToken, serverId);
   if (!claims || !claims.externalId || !claims.orgId) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage: "proxy-token-auth",
+      denialReason: "proxy-claims-rejected",
+      currentGrantValid: null,
+      turnRelation: "unknown",
+    });
     return c.json({ error: "Unauthorized" }, 401);
   }
   const correlationId = session?.turnId ?? readScopeStepUpCorrelationId(c);
 
   const turn = sealed?.turn;
-  const checkTurn = turn
-    ? () => authorizeProxyTurn(turn, claims)
+  const checkTurn:
+    | ((requestStage?: "proxy-turn-auth" | "turn-recheck") => Promise<Response | undefined>)
+    | undefined = turn
+    ? async (requestStage = "proxy-turn-auth") => {
+        const denied = await authorizeProxyTurn(turn, claims);
+        if (denied) {
+          logHarnessAuthDiagnostic({
+            event: "authorization",
+            requestStage,
+            denialReason:
+              denied.status === 401
+                ? "proxy-turn-denied"
+                : "turn-authority-unavailable",
+            currentGrantValid: null,
+            turnRelation: "unknown",
+          });
+        }
+        return denied;
+      }
     : sessionEnvelope && session
       ? () =>
           sameSessionTurn(sessionEnvelope, serverId, boxGrant, session.turnId)
       : undefined;
-  const denied = turn ? await checkTurn?.() : undefined;
+  const denied = turn ? await checkTurn?.("proxy-turn-auth") : undefined;
   if (denied) return denied;
+
+  logHarnessAuthDiagnostic({
+    event: "authorization",
+    requestStage: "admission-passed",
+    denialReason: "none",
+    currentGrantValid: session ? true : null,
+    turnRelation: session ? "current" : "unknown",
+  });
 
   if (rateLimited(`${claims.userId}:${serverId}`)) {
     return c.json({ error: "Rate limited" }, 429);
@@ -512,7 +545,7 @@ async function handle(c: any) {
       // A manager of the stream's own, for as long as the stream lasts.
       const created = await createAuthorized();
       const manager = "manager" in created ? created.manager : created;
-      const refused = await checkTurn?.();
+      const refused = await checkTurn?.("turn-recheck");
       if (refused) {
         await manager.disconnectAllServers();
         return refused;
@@ -531,7 +564,8 @@ async function handle(c: any) {
           ...(turnKey ? { onChange: () => discardTurnManager(turnKey) } : {}),
           ...(checkTurn
             ? {
-                stillAuthorized: async () => (await checkTurn()) === undefined,
+                stillAuthorized: async () =>
+                  (await checkTurn("turn-recheck")) === undefined,
               }
             : {}),
           onEnd: () =>
@@ -568,7 +602,7 @@ async function handle(c: any) {
         // Connecting to a slow server can outlive the message that requested
         // it, and a request on the turn's reused connection was first checked
         // before its body arrived. Checked again here, just before it runs.
-        const refused = await checkTurn?.();
+        const refused = await checkTurn?.("turn-recheck");
         if (refused) return refused;
         // Enforce `toolPolicy` BEFORE the bridge: a denied call must never
         // reach `executeTool`. Only `tools/call` is gated, `tools/list` stays
@@ -707,12 +741,19 @@ async function handle(c: any) {
     );
     if (response instanceof Response) return response;
     // A tool already running at Stop may finish. Never return its data to a later turn.
-    const finished = await checkTurn?.();
+    const finished = await checkTurn?.("turn-recheck");
     if (finished) return finished;
     // Notification (no id) → 202 Accepted, no body.
     if (!response) return c.body("Accepted", 202);
     return c.json(response);
   } catch (e: any) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage: "upstream",
+      denialReason: "upstream-failure",
+      currentGrantValid: null,
+      turnRelation: "unknown",
+    });
     // Report the real cause server-side (classified — the old bare
     // logger.error paged Sentry unconditionally), but NEVER leak internal
     // exception text to the sandbox — return a generic JSON-RPC error so the

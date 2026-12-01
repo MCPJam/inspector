@@ -5,6 +5,7 @@ import {
 } from "./harness-proxy-token.js";
 import { authorizeSessionTurn } from "./proxy-turn.js";
 import { sessionPolicyDigest } from "./session-mcp-config.js";
+import { logHarnessAuthDiagnostic } from "./harness-auth-diagnostic.js";
 
 const unauthorized = () =>
   Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -20,11 +21,41 @@ export async function authorizeSessionRequest(
   sealed: SealedHarnessProxyPolicy,
   serverId: string,
   boxGrant: string | undefined,
+  requestStage: "session-auth" | "turn-recheck" = "session-auth",
 ): Promise<
   { claims: HarnessMcpProxyClaims; turnId: string; laneId: string } | Response
 > {
   const handle = verifyHarnessSessionHandle(sealed.token, serverId);
-  if (!handle || !sealed.profile || !boxGrant) return unauthorized();
+  if (!handle) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage,
+      denialReason: "session-handle-invalid",
+      currentGrantValid: null,
+      turnRelation: "unknown",
+    });
+    return unauthorized();
+  }
+  if (!sealed.profile) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage,
+      denialReason: "session-profile-missing",
+      currentGrantValid: null,
+      turnRelation: "unknown",
+    });
+    return unauthorized();
+  }
+  if (!boxGrant) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage,
+      denialReason: "session-grant-missing",
+      currentGrantValid: false,
+      turnRelation: "unknown",
+    });
+    return unauthorized();
+  }
   const turn = await authorizeSessionTurn({
     laneId: handle.laneId,
     userId: handle.userId,
@@ -32,12 +63,39 @@ export async function authorizeSessionRequest(
     serverId,
     boxGrant,
   });
-  if (turn instanceof Response) return turn;
+  if (turn instanceof Response) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage,
+      denialReason:
+        turn.status === 401
+          ? "session-turn-denied"
+          : "session-authority-unavailable",
+      currentGrantValid: turn.status === 401 ? false : null,
+      turnRelation: "unknown",
+    });
+    return turn;
+  }
   if (
     turn.policyDigest !==
     sessionPolicyDigest(serverId, sealed.policy, sealed.profile)
-  )
+  ) {
+    logHarnessAuthDiagnostic({
+      event: "authorization",
+      requestStage,
+      denialReason: "policy-mismatch",
+      currentGrantValid: true,
+      turnRelation: "unknown",
+    });
     return unauthorized();
+  }
+  logHarnessAuthDiagnostic({
+    event: "authorization",
+    requestStage,
+    denialReason: "none",
+    currentGrantValid: true,
+    turnRelation: "current",
+  });
   return {
     claims: {
       userId: handle.userId,
@@ -58,7 +116,20 @@ export async function sameSessionTurn(
   boxGrant: string | undefined,
   turnId: string,
 ): Promise<Response | undefined> {
-  const again = await authorizeSessionRequest(sealed, serverId, boxGrant);
+  const again = await authorizeSessionRequest(
+    sealed,
+    serverId,
+    boxGrant,
+    "turn-recheck",
+  );
   if (again instanceof Response) return again;
-  return again.turnId === turnId ? undefined : unauthorized();
+  if (again.turnId === turnId) return undefined;
+  logHarnessAuthDiagnostic({
+    event: "authorization",
+    requestStage: "turn-recheck",
+    denialReason: "turn-advanced",
+    currentGrantValid: true,
+    turnRelation: "previous",
+  });
+  return unauthorized();
 }

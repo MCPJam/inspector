@@ -5,10 +5,19 @@ import WebSocket from "ws";
 import { z } from "zod";
 import { withBridgeToken } from "@ai-sdk/harness/utils";
 import type { HarnessMcpJson } from "../mcp-config.js";
+import { logHarnessAuthDiagnostic } from "../harness-auth-diagnostic.js";
 const response = z.object({
   type: z.literal("mcpjam-mcp-refreshed"),
   id: z.string(),
   ok: z.boolean(),
+  reason: z
+    .enum([
+      "none",
+      "refresh-unavailable",
+      "configuration-rejected",
+      "refresh-failed",
+    ])
+    .optional(),
 });
 
 /** A side socket never sends start/resume and therefore never owns the stream. */
@@ -19,7 +28,17 @@ export async function refreshForwardingBridge(args: {
   signal?: AbortSignal;
   timeoutMs?: number;
 }): Promise<void> {
-  args.signal?.throwIfAborted();
+  try {
+    args.signal?.throwIfAborted();
+  } catch (error) {
+    logHarnessAuthDiagnostic({
+      event: "refresh",
+      requestStage: "forwarding-refresh",
+      denialReason: "refresh-cancelled",
+      refreshOutcome: "cancelled",
+    });
+    throw error;
+  }
   const endpoint = withBridgeToken({
     endpoint: args.endpoint,
     token: args.token,
@@ -36,12 +55,46 @@ export async function refreshForwardingBridge(args: {
     const socket = new WebSocket(endpoint.url, { headers: endpoint.headers });
     let settled = false;
     let sent = false;
-    const finish = (error?: Error) => {
+    const finish = (
+      error?: Error,
+      runtimeReason?:
+        "refresh-unavailable" | "configuration-rejected" | "refresh-failed",
+    ) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       args.signal?.removeEventListener("abort", abort);
       socket.terminate();
+      const message = error?.message;
+      const refreshOutcome = !error
+        ? "acknowledged"
+        : message?.includes("refused")
+          ? "refused"
+          : message?.includes("did not confirm")
+            ? "timeout"
+            : message?.includes("connection failed")
+              ? "connection-failed"
+              : message?.includes("closed before")
+                ? "closed"
+                : message?.includes("invalid forwarding refresh response")
+                  ? "invalid-response"
+                  : message?.includes("cancelled")
+                    ? "cancelled"
+                    : "failed";
+      logHarnessAuthDiagnostic({
+        event: "refresh",
+        requestStage: "forwarding-refresh",
+        denialReason: runtimeReason
+          ? runtimeReason === "configuration-rejected"
+            ? "refresh-configuration-rejected"
+            : runtimeReason === "refresh-unavailable"
+              ? "refresh-unavailable"
+              : "refresh-reconnect-failed"
+          : refreshOutcome === "acknowledged"
+            ? "none"
+            : `refresh-${refreshOutcome}`,
+        refreshOutcome,
+      });
       if (error) reject(error);
       else resolve();
     };
@@ -94,6 +147,7 @@ export async function refreshForwardingBridge(args: {
         ack.data.ok
           ? undefined
           : new Error("The runtime refused the forwarding refresh."),
+        ack.data.ok || ack.data.reason === "none" ? undefined : ack.data.reason,
       );
     });
   });
@@ -167,17 +221,62 @@ export function withForwardingResume<T extends HarnessV1>(
       if (key === "doStart")
         return async (options: Parameters<T["doStart"]>[0]) => {
           if (options.continueFrom) {
+            logHarnessAuthDiagnostic({
+              event: "refresh",
+              requestStage: "forwarding-refresh",
+              denialReason: "none",
+              refreshOutcome: "started",
+            });
+            let state: z.infer<typeof bridgeState>;
+            try {
+              state = bridgeState.parse(options.continueFrom);
+            } catch (error) {
+              logHarnessAuthDiagnostic({
+                event: "refresh",
+                requestStage: "forwarding-refresh",
+                denialReason: "refresh-invalid-state",
+                refreshOutcome: "refused",
+              });
+              throw error;
+            }
             const {
               data: { bridge, mcpjamForwardingPolicy },
-            } = bridgeState.parse(options.continueFrom);
-            if (mcpjamForwardingPolicy !== policyDigest)
+            } = state;
+            if (mcpjamForwardingPolicy !== policyDigest) {
+              logHarnessAuthDiagnostic({
+                event: "refresh",
+                requestStage: "forwarding-refresh",
+                denialReason: "refresh-policy-mismatch",
+                refreshOutcome: "refused",
+              });
               throw new Error("The pending turn's tool policy has changed.");
-            if (!("getPortEndpoint" in options.sandboxSession))
+            }
+            if (!("getPortEndpoint" in options.sandboxSession)) {
+              logHarnessAuthDiagnostic({
+                event: "refresh",
+                requestStage: "forwarding-refresh",
+                denialReason: "refresh-endpoint-unavailable",
+                refreshOutcome: "refused",
+              });
               throw new Error("Forwarding refresh needs a bridge endpoint.");
-            const endpoint = await options.sandboxSession.getPortEndpoint({
-              port: bridge.port,
-              protocol: "ws",
-            });
+            }
+            let endpoint: Parameters<
+              typeof refreshForwardingBridge
+            >[0]["endpoint"];
+            try {
+              endpoint = await options.sandboxSession.getPortEndpoint({
+                port: bridge.port,
+                protocol: "ws",
+              });
+            } catch (error) {
+              logHarnessAuthDiagnostic({
+                event: "refresh",
+                requestStage: "forwarding-refresh",
+                denialReason: "refresh-endpoint-unavailable",
+                refreshOutcome: "refused",
+              });
+              throw error;
+            }
             await refreshForwardingBridge({
               endpoint,
               token: bridge.token,
@@ -188,6 +287,12 @@ export function withForwardingResume<T extends HarnessV1>(
             const sandboxSession = withoutRespawn(options.sandboxSession);
             return target.doStart({ ...options, sandboxSession });
           }
+          logHarnessAuthDiagnostic({
+            event: "refresh",
+            requestStage: "forwarding-refresh",
+            denialReason: "refresh-not-requested",
+            refreshOutcome: "not-requested",
+          });
           return target.doStart(options);
         };
       const value = Reflect.get(target, key);

@@ -4,6 +4,7 @@ import { WebSocketServer } from "ws";
 import { createHostedClaudeCodeHarness } from "../../claude-code-typed-errors.js";
 import type { HarnessV1NetworkSandboxSession } from "@ai-sdk/harness";
 import { sealHarnessProxyToken } from "../../harness-proxy-policy-seal.js";
+import { logger } from "../../../logger.js";
 import {
   patchClaudeForwardingResume,
   withClaudeForwardingResume,
@@ -64,6 +65,7 @@ async function bridge(
           type: "mcpjam-mcp-refreshed",
           id: reply === "wrong-id" ? "other" : message.id,
           ok: reply !== "refuse",
+          reason: reply === "refuse" ? "configuration-rejected" : "none",
         }),
       );
     });
@@ -79,21 +81,51 @@ async function bridge(
 
 describe("Claude forwarding refresh", () => {
   it("waits for the matching acknowledgement and sends no start or resume", async () => {
+    const info = vi.spyOn(logger, "info");
     const target = await bridge("ok", 30);
     await refreshForwardingBridge(target);
     expect(target.messages).toEqual([
       { type: "mcpjam-refresh-mcp", id: expect.any(String), servers },
     ]);
+    expect(info).toHaveBeenCalledWith(
+      "[harness] auth diagnostic",
+      expect.objectContaining({
+        event: "refresh",
+        requestStage: "forwarding-refresh",
+        denialReason: "none",
+        refreshOutcome: "acknowledged",
+      }),
+    );
+    info.mockRestore();
   });
   it.each(["refuse", "close", "wrong-id", "silent"] as const)(
     "refuses continuation on %s",
     async (reply) => {
+      const info = vi.spyOn(logger, "info");
       const target = await bridge(reply);
       await expect(refreshForwardingBridge(target)).rejects.toThrow();
       expect(target.messages).toHaveLength(1);
+      expect(info).toHaveBeenCalledWith(
+        "[harness] auth diagnostic",
+        expect.objectContaining({
+          event: "refresh",
+          requestStage: "forwarding-refresh",
+          refreshOutcome:
+            reply === "refuse"
+              ? "refused"
+              : reply === "close"
+                ? "closed"
+                : "timeout",
+          ...(reply === "refuse"
+            ? { denialReason: "refresh-configuration-rejected" }
+            : {}),
+        }),
+      );
+      info.mockRestore();
     },
   );
   it("cancels without allowing a late acknowledgement", async () => {
+    const info = vi.spyOn(logger, "info");
     const target = await bridge("silent");
     const abort = new AbortController();
     const promise = refreshForwardingBridge({
@@ -102,6 +134,11 @@ describe("Claude forwarding refresh", () => {
     });
     abort.abort();
     await expect(promise).rejects.toThrow("cancelled");
+    expect(info).toHaveBeenCalledWith(
+      "[harness] auth diagnostic",
+      expect.objectContaining({ event: "refresh", refreshOutcome: "cancelled" }),
+    );
+    info.mockRestore();
   });
   it("patches the installed hosted bridge, preserves host tools, and refuses changed destinations", async () => {
     const bootstrap = await createHostedClaudeCodeHarness().getBootstrap?.();
@@ -112,7 +149,10 @@ describe("Claude forwarding refresh", () => {
     const patched = patchClaudeForwardingResume(source);
     expect(patchClaudeForwardingResume(patched)).toBe(patched);
     expect(patched).toContain(
-      'sendControl(ws, { type: "mcpjam-mcp-refreshed", id: msg.id, ok });',
+      'sendControl(ws, { type: "mcpjam-mcp-refreshed", id: msg.id, ok, reason });',
+    );
+    expect(patched).toContain(
+      'if (error?.name === "McpjamRefreshConfigurationError") reason = "configuration-rejected";',
     );
     expect(patched).toContain(
       "if (mcpjamRefreshNativeMcp === refreshNativeMcp) mcpjamRefreshNativeMcp = void 0;",
@@ -298,6 +338,34 @@ describe("Claude forwarding refresh", () => {
       expect(unavailable).not.toHaveBeenCalled();
     },
   );
+  it("classifies a rejected continuation before opening the refresh bridge", async () => {
+    const info = vi.spyOn(logger, "info");
+    const harness = createHostedClaudeCodeHarness();
+    const wrapped = withClaudeForwardingResume(harness, servers, "current-policy");
+    await expect(
+      wrapped.doStart({
+        sessionId: "session",
+        sessionWorkDir: "/work",
+        sandboxSession: {} as never,
+        continueFrom: {
+          data: {
+            bridge: { port: 1234, token: "bridge-token" },
+            mcpjamForwardingPolicy: "stale-policy",
+          },
+        },
+      } as never),
+    ).rejects.toThrow("tool policy has changed");
+    expect(info).toHaveBeenCalledWith(
+      "[harness] auth diagnostic",
+      expect.objectContaining({
+        event: "refresh",
+        requestStage: "forwarding-refresh",
+        denialReason: "refresh-policy-mismatch",
+        refreshOutcome: "refused",
+      }),
+    );
+    info.mockRestore();
+  });
   it("refuses an unrecognized pinned bridge shape", () => {
     expect(() => patchClaudeForwardingResume("changed vendor code")).toThrow(
       "does not support",

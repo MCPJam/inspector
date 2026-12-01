@@ -20,6 +20,10 @@ import {
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
 import { sealHarnessSessionEnvelope } from "./harness-proxy-policy-seal.js";
 import {
+  classifyHarnessProxyConfigKind,
+  logHarnessAuthDiagnostic,
+} from "./harness-auth-diagnostic.js";
+import {
   resolveHarnessProxyUrl,
   type HarnessMcpProxyStrategy,
 } from "./harness-proxy-strategy.js";
@@ -142,7 +146,7 @@ export async function sessionProxyInputs(args: {
     servers.map(({ serverId, policyDigest }) => ({ serverId, policyDigest })),
     args.authHeader,
   );
-  return Promise.all(
+  const inputs = await Promise.all(
     servers.map(async ({ serverId, policy, profile }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
@@ -168,4 +172,19 @@ export async function sessionProxyInputs(args: {
       };
     }),
   );
+  if (args.strategy.plane === "web-authorized") {
+    logHarnessAuthDiagnostic({
+      event: "proxy_config",
+      proxyMode: args.strategy.mode,
+      configKinds: Array.from(
+        new Set(
+          inputs.map(({ sealedProxyToken, proxyToken }) =>
+            classifyHarnessProxyConfigKind(sealedProxyToken, proxyToken),
+          ),
+        ),
+      ),
+      sameOrigin: null,
+    });
+  }
+  return inputs;
 }

@@ -56,6 +56,10 @@ import { getManagerConnections } from "../mcp-connections.js";
 import { harnessToolOutputError, toToolResultOutput } from "./tool-result-output.js";
 import { coerceToolInput } from "./tool-input.js";
 import { sessionProxyInputs, toolCatalogVersion, type HarnessSessionTurn } from "./session-mcp-config.js";
+import {
+  classifyHarnessProxyConfigKind,
+  logHarnessAuthDiagnostic,
+} from "./harness-auth-diagnostic.js";
 import { startHarnessSessionGrant } from "./session-grant.js";
 export { toToolResultOutput } from "./tool-result-output.js";
 import {
@@ -538,6 +542,21 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         );
       }
     }
+  }
+  if (strategy.plane === "web-authorized" && !args.session) {
+    const configKinds = Array.from(
+      new Set(
+        inputs.map(({ sealedProxyToken, proxyToken }) =>
+          classifyHarnessProxyConfigKind(sealedProxyToken, proxyToken),
+        ),
+      ),
+    );
+    logHarnessAuthDiagnostic({
+      event: "proxy_config",
+      proxyMode: strategy.mode,
+      configKinds,
+      sameOrigin: null,
+    });
   }
   return {
     mcpJson,
@@ -1775,6 +1794,15 @@ export async function runHarnessTurn(
         }),
       });
       turnMcpPlan = mcpPlan;
+      if (harnessMcpProxy?.plane === "web-authorized") {
+        logHarnessAuthDiagnostic({
+          event: "route",
+          proxyMode: harnessMcpProxy.mode,
+          delivery: mcpPlan.delivery,
+          forwardingKind: mcpPlan.forwardingKind ?? "none",
+          planReasons: mcpPlan.reasons,
+        });
+      }
       const approvalRefusal = harnessToolApprovalRefusalReason({
         adapter: harnessAdapter,
         mcpClient: mcpPlan.delivery === "host-tools" ? "mcpjam" : "harness",
@@ -2359,9 +2387,13 @@ export async function runHarnessTurn(
         ({ mcpJson, keyToServerId } = await takeEarly(started));
         harnessKeyToServerId = keyToServerId;
       };
-      const sessionGrantMissed = (grantOrigin: string | undefined) => {
+      const sessionGrantMissed = () => {
+        logHarnessAuthDiagnostic({
+          event: "grant_origin",
+          sameOrigin: false,
+        });
         logger.warn("[harness] session grant origin differs from the MCP proxy; using per-turn tokens", {
-          proxyOrigin: sessionGrantOrigin, grantOrigin: grantOrigin ?? null,
+          sameOrigin: false,
         });
         sessionGrantOrigin = undefined;
       };
@@ -2850,9 +2882,11 @@ export async function runHarnessTurn(
           // That turn keeps per-turn tokens, as a relay does; teardown revokes
           // the grant it installed. Every other refusal above fails closed.
           if (grant.origin !== sessionGrantOrigin) {
-            sessionGrantMissed(grant.origin);
+            sessionGrantMissed();
             ({ mcpJson, keyToServerId } = await perTurnProxyConfig());
             harnessKeyToServerId = keyToServerId;
+          } else {
+            logHarnessAuthDiagnostic({ event: "grant_origin", sameOrigin: true });
           }
         }
         if (harnessAdapter.id === "cursor") {
@@ -2911,11 +2945,13 @@ export async function runHarnessTurn(
         // As for an external-account grant: a backend that installed none, or
         // injects it on another origin, leaves this turn on per-turn tokens.
         if (sessionGrantOrigin && broker.sessionGrantOrigin !== sessionGrantOrigin) {
-          sessionGrantMissed(broker.sessionGrantOrigin);
+          sessionGrantMissed();
           if (!useNativeForwarding) {
             ({ mcpJson, keyToServerId } = await perTurnProxyConfig());
             harnessKeyToServerId = keyToServerId;
           }
+        } else if (sessionGrantOrigin) {
+          logHarnessAuthDiagnostic({ event: "grant_origin", sameOrigin: true });
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
