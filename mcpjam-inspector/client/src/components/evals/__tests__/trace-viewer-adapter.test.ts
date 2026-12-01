@@ -273,6 +273,125 @@ describe("adaptTraceToUiMessages", () => {
     );
   });
 
+  it("preserves reused screenshot IDs even if the external span is missing", () => {
+    const trace: TraceEnvelope = {
+      traceVersion: 1,
+      spans: [
+        {
+          id: "builtin-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 0,
+          endMs: 1,
+          status: "ok",
+          toolCallId: "reused-computer-shot",
+          toolName: "computer",
+          toolOrigin: "builtin",
+        },
+        {
+          id: "mcp-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 2,
+          endMs: 3,
+          status: "ok",
+          toolCallId: "reused-computer-shot",
+          toolName: "computer",
+          toolOrigin: "mcp",
+          serverId: "screenshot-server",
+        },
+      ],
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "builtin-screenshot" },
+            },
+          ],
+        },
+        { role: "user", content: "Take another screenshot." },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              serverId: "screenshot-server",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "mcp-screenshot" },
+            },
+          ],
+        },
+      ],
+    };
+    const originalTrace = structuredClone(trace);
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+    const toolParts = result.messages
+      .flatMap((message) => message.parts)
+      .filter((part) => part.type === "dynamic-tool");
+
+    expect(toolParts).toHaveLength(2);
+    expect(toolParts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "reused-computer-shot",
+        output: { screenshotBase64: "builtin-screenshot" },
+      }),
+    );
+    expect(toolParts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "reused-computer-shot",
+        output: { screenshotBase64: "mcp-screenshot", _serverId: "screenshot-server" },
+      }),
+    );
+    expect(trace).toEqual(originalTrace);
+
+    const incompleteSpanResult = adaptTraceToUiMessages({
+      trace: { ...trace, spans: trace.spans?.slice(0, 1) },
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+    expect(
+      incompleteSpanResult.messages
+        .flatMap((message) => message.parts)
+        .filter((part) => part.type === "dynamic-tool"),
+    ).toHaveLength(2);
+  });
+
   it("preserves empty assistant messages when screenshot filtering is disabled", () => {
     const result = adaptTraceToUiMessages({
       trace: { messages: [{ role: "assistant", content: [] }] },

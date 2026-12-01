@@ -412,6 +412,49 @@ function isInternalScreenshotPart(
   );
 }
 
+function getUnambiguousInternalScreenshotToolCallIds(
+  messages: TraceSourceMessage[],
+  internalScreenshotToolCallIds: ReadonlySet<string>,
+): Set<string> {
+  const toolCallIdCounts = new Map<string, number>();
+  const externalToolResultIds = new Set<string>();
+
+  for (const message of messages) {
+    for (const part of normalizeMessageContent(message)) {
+      const { toolCallId } = part;
+      if (
+        typeof toolCallId !== "string" ||
+        !internalScreenshotToolCallIds.has(toolCallId)
+      ) {
+        continue;
+      }
+
+      if (part.type === "tool-call") {
+        toolCallIdCounts.set(
+          toolCallId,
+          (toolCallIdCounts.get(toolCallId) ?? 0) + 1,
+        );
+      }
+
+      if (
+        part.type === "tool-result" &&
+        ((typeof part.serverId === "string" && part.serverId.length > 0) ||
+          !!readToolResultServerId(getToolResultPayload(part)))
+      ) {
+        externalToolResultIds.add(toolCallId);
+      }
+    }
+  }
+
+  return new Set(
+    [...internalScreenshotToolCallIds].filter(
+      (toolCallId) =>
+        (toolCallIdCounts.get(toolCallId) ?? 0) <= 1 &&
+        !externalToolResultIds.has(toolCallId),
+    ),
+  );
+}
+
 function getToolResultPayload(part: TraceContentPart): unknown {
   if (part.output !== undefined) {
     const unwrappedOutput = unwrapTraceToolOutput(part.output);
@@ -1064,6 +1107,12 @@ export function adaptTraceToUiMessages(params: {
   internalScreenshotToolCallIds?: ReadonlySet<string>;
 }): AdaptedTraceResult {
   const { messages, widgetSnapshots } = resolveTraceMessages(params.trace);
+  const internalScreenshotToolCallIds = params.internalScreenshotToolCallIds
+    ? getUnambiguousInternalScreenshotToolCallIds(
+        messages,
+        params.internalScreenshotToolCallIds,
+      )
+    : undefined;
   const widgetSnapshotMap = new Map(
     widgetSnapshots.map((snapshot) => [snapshot.toolCallId, snapshot]),
   );
@@ -1079,8 +1128,6 @@ export function adaptTraceToUiMessages(params: {
   const toolServerMap = params.toolServerMap ?? {};
   const connectedServerIds = new Set(params.connectedServerIds ?? []);
   const toolResultDisplay = params.toolResultDisplay ?? "sibling-text";
-  const internalScreenshotToolCallIds =
-    params.internalScreenshotToolCallIds;
 
   function recordUiMessage(entry: AdaptedUiMessage): void {
     uiMessages.push(entry.message);

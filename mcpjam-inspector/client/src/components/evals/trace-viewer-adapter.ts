@@ -92,6 +92,35 @@ export interface AdaptedTraceResult
   toolRenderOverrides: Record<string, ToolRenderOverride>;
 }
 
+function getUnambiguousInternalScreenshotToolCallIds(
+  traceSpans: EvalTraceSpan[],
+): Set<string> {
+  const toolCallIdCounts = new Map<string, number>();
+  for (const span of traceSpans) {
+    if (span.category !== "tool" || typeof span.toolCallId !== "string") {
+      continue;
+    }
+    toolCallIdCounts.set(
+      span.toolCallId,
+      (toolCallIdCounts.get(span.toolCallId) ?? 0) + 1,
+    );
+  }
+
+  return new Set<string>(
+    traceSpans.flatMap((span) =>
+      span.category === "tool" &&
+      span.toolName === "computer" &&
+      span.toolOrigin === "builtin" &&
+      !span.serverId &&
+      span.status === "ok" &&
+      typeof span.toolCallId === "string" &&
+      toolCallIdCounts.get(span.toolCallId) === 1
+        ? [span.toolCallId]
+        : [],
+    ),
+  );
+}
+
 export function adaptTraceToUiMessages(params: {
   trace: TraceEnvelope | TraceSourceMessage | TraceSourceMessage[] | null;
   toolsMetadata?: Record<string, Record<string, unknown>>;
@@ -108,18 +137,7 @@ export function adaptTraceToUiMessages(params: {
       ? params.trace.spans
       : [];
   const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
-    ? new Set<string>(
-        traceSpans.flatMap((span) =>
-          span.category === "tool" &&
-          span.toolName === "computer" &&
-          span.toolOrigin === "builtin" &&
-          !span.serverId &&
-          span.status === "ok" &&
-          typeof span.toolCallId === "string"
-            ? [span.toolCallId]
-            : [],
-        ),
-      )
+    ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
     : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time

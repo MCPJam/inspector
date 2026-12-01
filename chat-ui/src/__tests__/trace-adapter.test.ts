@@ -69,6 +69,110 @@ describe("adaptTraceToUiMessages internal screenshot filtering", () => {
     expect(trace.messages[0].content).toHaveLength(4);
   });
 
+  it("keeps screenshot calls visible when tool-call IDs are reused", () => {
+    const trace = {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "first-shot" },
+            },
+          ],
+        },
+        { role: "user", content: "Take another screenshot." },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "second-shot" },
+            },
+          ],
+        },
+      ],
+    };
+    const originalTrace = structuredClone(trace);
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      internalScreenshotToolCallIds: new Set(["reused-shot"]),
+    });
+    const visibleToolCallIds = result.messages
+      .flatMap((message) => message.parts)
+      .flatMap((part) =>
+        part.type === "dynamic-tool" ? [part.toolCallId] : [],
+      );
+
+    expect(visibleToolCallIds).toEqual(["reused-shot", "reused-shot"]);
+    expect(trace).toEqual(originalTrace);
+  });
+
+  it("keeps an external orphan screenshot result visible", () => {
+    const trace = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "external-orphan-shot",
+            toolName: "computer",
+            input: { action: "screenshot" },
+            result: {
+              screenshotBase64: "external-orphan-shot",
+              _serverId: "screenshot-server",
+            },
+          },
+        ],
+      },
+    ];
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      internalScreenshotToolCallIds: new Set(["external-orphan-shot"]),
+    });
+    const visibleToolParts = result.messages
+      .flatMap((message) => message.parts)
+      .filter((part) => part.type === "dynamic-tool");
+
+    expect(visibleToolParts).toHaveLength(1);
+    expect(visibleToolParts[0]).toMatchObject({
+      toolCallId: "external-orphan-shot",
+      output: { _serverId: "screenshot-server" },
+    });
+  });
+
   it("keeps screenshots and empty assistant messages by default", () => {
     const result = adaptTraceToUiMessages({
       trace: {
