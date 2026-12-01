@@ -135,7 +135,7 @@ An iteration passes only if every predicate passes. The full list of types is in
 
 ## Plugin bundles
 
-SDK 3 parses plugin bundles in the Agent Plugins 1.0 format only. `@mcpjam/sdk/plugin-bundle` no longer reads the Codex layout: a `.codex-plugin/` manifest folder, `.mcp.json`, the `CODEX_PLUGIN_ROOT` alias and `agents/openai.yaml` skill metadata. To keep a bundle parsing, move its manifest to a root `plugin.json` and its servers to a root `mcp.json`, each with `$schema`, and set `type` on every MCP server entry. From SDK 10, `parsePluginBundle({ profile: "openai-compatible" })` reads the Codex layout again.
+SDK 3 parses plugin bundles in the Agent Plugins 1.0 format only. `@mcpjam/sdk/plugin-bundle` no longer reads the Codex layout: a `.codex-plugin/` manifest folder, `.mcp.json`, the `CODEX_PLUGIN_ROOT` alias and `agents/openai.yaml` skill metadata. To keep a bundle parsing, move its manifest to a root `plugin.json` and its servers to a root `mcp.json`, each with `$schema`, and set `type` on every MCP server entry. From SDK 10, `parsePluginBundle(source, { profile: "openai-compatible" })` reads the Codex layout again, where `source` is the bundle's files (a `PluginFileSource`).
 
 ## Unchanged
 
