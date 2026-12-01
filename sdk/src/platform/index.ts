@@ -170,6 +170,9 @@ export type {
 // The directory submission operations and their input and result types.
 export * from "./directory-submission-operations.js";
 export * from "./directory-reviewer-attempt-operations.js";
+export * from "./publishing-pack-operations.js";
+export * from "./publishing-pack-input.js";
+export type * from "./publishing-pack-client.js";
 export * from "./directory-submission-handoff-operations.js";
 export * from "./directory-test-plan-operations.js";
 export * from "./directory-submission-eval-operations.js";
@@ -1227,3 +1230,4 @@ export type {
 export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 
 export * from "./recorded-app-operations.js";
+export * from "./propose-eval-case-operation.js";

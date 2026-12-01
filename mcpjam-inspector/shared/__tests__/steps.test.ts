@@ -13,6 +13,7 @@ import {
   deriveExpectedToolCalls,
   stepsToPromptTurns,
   stepTurnIndices,
+  turnsNeedModel,
   type TestStep,
 } from "../steps";
 import type { PromptTurn } from "../steps";
@@ -362,6 +363,17 @@ describe("selectors", () => {
     ];
     expect(isModelFree(mf)).toBe(true);
     expect(needsModel(mf)).toBe(false);
+  });
+  it("counts an agent step as needing the model, though it has no turn", () => {
+    const withAgent: TestStep[] = [
+      { id: "1", kind: "toolCall", serverName: "s", toolName: "t", arguments: {} },
+      { id: "2", kind: "agent", instruction: "Pick the cheapest flight" },
+    ];
+    expect(countModelSteps(withAgent)).toBe(1);
+    expect(isModelFree(withAgent)).toBe(false);
+    const promptTurns = stepsToPromptTurns(withAgent);
+    expect(turnsNeedModel({ promptTurns })).toBe(false);
+    expect(turnsNeedModel({ promptTurns, steps: withAgent })).toBe(true);
   });
 });
 

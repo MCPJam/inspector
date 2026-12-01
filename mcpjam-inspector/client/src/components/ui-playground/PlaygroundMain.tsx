@@ -146,6 +146,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { useAppStepRecording, useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -428,7 +429,7 @@ import { WebApiError } from "@/lib/apis/web/base";
 import { useDirectChatSessionSubscription } from "@/hooks/use-direct-chat-session-subscription";
 import { WidgetSurfaceProvider } from "@/contexts/widget-surface-context";
 import { ChatAppDisplayBehaviorProvider } from "@/contexts/chat-app-display-behavior-context";
-import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
+import { combineRecorders, type RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import {
   isToolPart,
   isDynamicTool,
@@ -653,7 +654,7 @@ interface PlaygroundMainProps {
    * capture the conversation (prompts + observed tool calls) back into the case
    * spec. Pass a STABLE callback (useCallback) — it's an effect dependency.
    */
-  onMessagesChange?: (messages: UIMessage[]) => void;
+  onMessagesChange?: (messages: UIMessage[], chatSessionId: string) => void;
   /**
    * Fires when the live chat's streaming state changes. The eval preview uses
    * the true→false edge to detect that a Quick Run finished. Pass a STABLE
@@ -685,6 +686,11 @@ interface PlaygroundMainProps {
    * Playground itself and on the eval preview.
    */
   tester?: TesterChatRules;
+  /**
+   * One chat even when the project saved a comparison lineup. Record in the
+   * steps editor reads one transcript, and only this chat carries its recorder.
+   */
+  singleChat?: boolean;
 }
 
 type PlaygroundTraceViewMode = "chat" | "timeline" | "raw";
@@ -767,6 +773,7 @@ export function PlaygroundMain({
   recorder,
   syncConversationToUrl = false,
   tester,
+  singleChat = false,
 }: PlaygroundMainProps) {
   const { signUp, user: compareAuthUser } = useInspectorAuth();
   const clearLogs = useTrafficLogStore((s) => s.clear);
@@ -1178,9 +1185,10 @@ export function PlaygroundMain({
   const playgroundEnvironment = usePlaygroundEnvironment(multiHostProjectId, environmentsEnabled);
   // Each Compare pane says what it runs, so while Compare shows, the page's
   // environment rests; single chat and a reopened conversation still run it.
+  // A `singleChat` page never shows Compare, whatever panes are saved.
   const isEnvironmentMode =
     playgroundEnvironment.isEnvironmentMode &&
-    (isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
+    (singleChat || isSharedSession || viewingHistoryReplay || comparePanes.length < 2);
   // Whether this turn may use the tools of the page open in the WebMCP tab.
   // Derived from session liveness: a closed status leaves the last tool
   // snapshot in place, and advertising a dead browser's tools to a model is
@@ -1256,7 +1264,11 @@ export function PlaygroundMain({
   const currentUserForSender = useQuery(
     "users:getCurrentUser" as any,
     isConvexAuthenticated ? ({} as any) : "skip",
-  ) as { _id?: string } | undefined;
+  ) as { _id?: string; isAnonymous?: boolean } | null | undefined;
+  // Guests hold a Convex identity too, so only a loaded, non-anonymous user
+  // counts as a signed-in member.
+  const isSignedInMember =
+    isConvexAuthenticated && currentUserForSender != null && currentUserForSender.isAnonymous !== true;
 
   // ── Local Claude Code execution ──────────────────────────────────────────
   //
@@ -1578,6 +1590,9 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    // Read when called: the adapter is created further down this component.
+    onMrtrRoundAnswered: (round, responses, origin) =>
+      playgroundSession.recordQuestionRound(round, responses, origin),
     pluginWorkspace: extensionWorkspaceForSession,
     pluginContextReferences: currentExtensionContext,
     pluginGlobalContext: currentGlobalExtensionContext,
@@ -2470,16 +2485,23 @@ export function PlaygroundMain({
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
+  const decisionRecording = useDecisionRecording(isSignedInMember);
+  // An eval preview brings its own recorder, unless it asks for the person's
+  // steps to be saved too; a study's tester doesn't own the chat.
+  const appStepRecording = useAppStepRecording(
+    isSignedInMember && (!recorder || recorder.savePersonSteps === true) && !tester,
+  );
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
     playgroundSession.update({
       sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
       profile: previewedHost?.config, messages, status, pendingElicitations,
-      respondToElicitation, addToolApprovalResponse,
+      respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
+      appStepRecorder: appStepRecording,
     });
-  }, [addToolApprovalResponse, chatSessionId, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status]);
+  }, [addToolApprovalResponse, appStepRecording, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");
@@ -2552,7 +2574,7 @@ export function PlaygroundMain({
   // A study is one chat. Saved Playground panes would otherwise render a
   // comparison whose panes do not carry the study's session.
   const isComparingHosts =
-    !tester && !isSharedSession && comparePanes.length > 1;
+    !tester && !singleChat && !isSharedSession && comparePanes.length > 1;
   // Whether this page load came back from a comparison's sign-in. Read once:
   // a Connect click on this page adds the request before it redirects.
   const [comparisonRecoveryRequested, setComparisonRecoveryRequested] =
@@ -5292,8 +5314,8 @@ export function PlaygroundMain({
   // Surface the live conversation to embedders (eval preview captures it back
   // into the case spec). Effect-driven so it tracks streaming updates too.
   useEffect(() => {
-    onMessagesChange?.(messages);
-  }, [messages, onMessagesChange]);
+    onMessagesChange?.(messages, chatSessionId);
+  }, [messages, chatSessionId, onMessagesChange]);
 
   // Surface "is the run busy" to embedders. The eval preview uses the
   // true→false edge to know a Quick Run finished and grade/replay the result.
@@ -6627,7 +6649,8 @@ export function PlaygroundMain({
   // Compare lanes run the same prompt, so any lane that called tools stands for all.
   const compareTipTurns = isCompareMode ? Object.values(settledCompareTurns) : [];
   const compareTipSource = pickCompareTipSource(compareTipTurns);
-  const repeatPromptTip = isCompareMode && !compareTipSource ? null : (
+  // Record in the steps editor is already turning this chat into a case.
+  const repeatPromptTip = (isCompareMode && !compareTipSource) || recorder?.savePersonSteps ? null : (
     <RepeatPromptTip
       projectId={convexProjectId}
       chatSessionId={compareTipSource?.chatSessionId ?? chatSessionId}
@@ -6687,9 +6710,12 @@ export function PlaygroundMain({
           selectedHostIds,
           onHostChange: (hostId: string) => setPreviewedHostId(hostId),
           ...compareHandoff,
+          // The saved lineup stays as it is for the Playground; this chip
+          // shows only the one client this chat runs.
+          ...(singleChat ? { environmentPanes: [], environmentLeads: false } : {}),
           onMultiHostEnabledChange: handleMultiHostEnabledChange,
           onPromoteLead: handlePromoteLead,
-          enableMultiHost: canEnableMultiHost,
+          enableMultiHost: canEnableMultiHost && !singleChat,
           maxSelectedHosts: chipClientLimit(comparePanes),
         },
     systemPrompt,
@@ -7243,7 +7269,7 @@ export function PlaygroundMain({
                     }
                     showSenderAvatars={showSenderAvatars}
                     resolveSenderAvatar={resolveSenderAvatar}
-                    recorder={recorderWithResolver}
+                    recorder={combineRecorders(recorderWithResolver, appStepRecording && playgroundSession.appRecorder)}
                   />
                   {/* Invoking indicator while tool execution is in progress */}
                   {isExecuting && executingToolName && (
