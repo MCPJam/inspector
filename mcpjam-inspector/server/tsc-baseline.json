@@ -27,6 +27,7 @@
   "server/services/sessionSimulation/swarm-runner.ts": 1,
   "server/utils/built-in-tools/mcpjam.ts": 1,
   "server/utils/guest-spend-ip.ts": 1,
+  "server/utils/harness/local/inspector-layer-files.ts": 1,
   "server/utils/harness/run-harness-turn.ts": 2,
   "server/utils/local-server-resolver.ts": 1
 }
