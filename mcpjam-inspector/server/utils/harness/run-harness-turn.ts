@@ -4909,7 +4909,7 @@ export async function runHarnessTurn(
             managedHandoffUncommitted = false;
             emitScopeStepUpRequiredChunk(writer, event);
             finishScopePause?.();
-          } else if (pausedForApproval && !managedScopeHandoff && continuity && !aborted) {
+          } else if (pausedForApproval && !managedHandoffUncommitted && continuity && !aborted) {
             // WS3: keep the runtime/sandbox alive (suspendTurn, NOT stop) and
             // standalone-commit the continuation with awaitingApproval. The
             // commit releases the MCPJam lease (don't hold it across the human
@@ -4964,7 +4964,7 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (!managedScopeHandoff && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+          } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
             await persistSuspendedHarnessTurn({
               suspend: () => session.suspendTurn(),
@@ -4972,7 +4972,7 @@ export async function runHarnessTurn(
               commit: (state) => commitSuspendedState(continuity, state, org.commitState(state), false),
               destroy: async () => { await destroySuspension(); suspendedState = undefined; },
             });
-          } else if (runSucceeded && !aborted && continuity) {
+          } else if (!managedHandoffUncommitted && runSucceeded && !aborted && continuity) {
             captureFinalizationEvidence();
             const resumeState = await session.detach();
             capturedHarnessCommit = {
