@@ -24,6 +24,7 @@
  * (`ai_key_policy_unavailable`, `provider_unavailable`) are left to the
  * ordinary error path, which treats them as the retryable failures they are.
  */
+import { ORG_KEY_MISSING_MESSAGE } from "../../shared/org-key-surfaces.js";
 import { ConvexError } from "convex/values";
 import { describeAsSlug, orgPolicySlugForCode } from "@mcpjam/sdk";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
@@ -111,6 +112,11 @@ export function asAiRefusalRouteError(error: unknown): WebRouteError | null {
       | { code?: unknown; message?: unknown; problems?: unknown }
       | undefined
       | null;
+    if (data?.code === "cursor_key_missing") {
+      return new WebRouteError(409, ErrorCode.CONFLICT, ORG_KEY_MISSING_MESSAGE, {
+        reason: "EXTERNAL_ACCOUNT_CREDENTIAL_UNAVAILABLE",
+      });
+    }
     if (
       data &&
       typeof data === "object" &&

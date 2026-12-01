@@ -425,6 +425,12 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                       propertyNames: { type: "string" },
                       additionalProperties: {},
                     },
+                    approval: { type: "string", enum: ["approve", "deny"] },
+                    expectedQuestions: {
+                      type: "integer",
+                      minimum: 1,
+                      maximum: 20,
+                    },
                     renderTimeoutMs: {
                       type: "integer",
                       exclusiveMinimum: 0,
@@ -455,6 +461,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -497,6 +504,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                             target: {
                               type: "object",
                               properties: {
+                                scope: { type: "string", const: "host" },
                                 role: {
                                   type: "object",
                                   properties: {
@@ -605,6 +613,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -647,6 +656,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -686,6 +696,7 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
                                 target: {
                                   type: "object",
                                   properties: {
+                                    scope: { type: "string", const: "host" },
                                     role: {
                                       type: "object",
                                       properties: {
@@ -4319,6 +4330,36 @@ export const evalSuiteFileJsonSchema: Record<string, unknown> = {
           },
           expectedOutput: { type: "string" },
           isNegativeTest: { type: "boolean" },
+          inputAnswers: {
+            maxItems: 20,
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                server: { type: "string", minLength: 1, maxLength: 200 },
+                tool: { type: "string", minLength: 1, maxLength: 256 },
+                message: { type: "string", minLength: 1, maxLength: 500 },
+                action: {
+                  type: "string",
+                  enum: ["accept", "decline", "cancel"],
+                },
+                content: {
+                  type: "object",
+                  propertyNames: { type: "string" },
+                  additionalProperties: {
+                    anyOf: [
+                      { type: "string" },
+                      { type: "number" },
+                      { type: "boolean" },
+                      { type: "array", items: { type: "string" } },
+                    ],
+                  },
+                },
+              },
+              required: ["action"],
+              additionalProperties: false,
+            },
+          },
           model: { type: "string", minLength: 1 },
           repetitions: { type: "integer", minimum: 1, maximum: 100 },
           passThreshold: { type: "number", minimum: 0, maximum: 1 },

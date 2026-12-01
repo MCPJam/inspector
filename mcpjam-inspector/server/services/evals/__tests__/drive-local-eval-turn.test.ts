@@ -133,6 +133,54 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     );
   });
 
+  describe("server instructions", () => {
+    const SECTION = "# MCP Server Instructions\n\n## docs\nSearch first.";
+    const ranWith = (prepared: Record<string, unknown>) =>
+      params({
+        prepared: {
+          allTools: { search: { _serverId: "srv-1", inputSchema: {} } },
+          ...prepared,
+        } as never,
+      });
+
+    it("sends the section once when the prompt already holds it", async () => {
+      streamTextMock.mockReturnValueOnce(streamResult());
+      await driveLocalEvalTurn(
+        ranWith({
+          enhancedSystemPrompt: `sys\n\n${SECTION}`,
+          serverInstructions: SECTION,
+          serverInstructionsInPrompt: true,
+        }),
+      );
+      const system = streamTextMock.mock.calls[0][0].system as string;
+      expect(system.split(SECTION)).toHaveLength(2);
+    });
+
+    it("adds the section to a prompt prepared for a harness, which leaves it out", async () => {
+      streamTextMock.mockReturnValueOnce(streamResult());
+      await driveLocalEvalTurn(
+        ranWith({
+          enhancedSystemPrompt: "sys",
+          serverInstructions: SECTION,
+          serverInstructionsInPrompt: false,
+        }),
+      );
+      expect(streamTextMock.mock.calls[0][0].system).toBe(`sys\n\n${SECTION}`);
+    });
+
+    it("leaves the prompt as it is when the servers sent none", async () => {
+      streamTextMock.mockReturnValueOnce(streamResult());
+      await driveLocalEvalTurn(
+        ranWith({
+          enhancedSystemPrompt: "sys",
+          serverInstructions: "",
+          serverInstructionsInPrompt: false,
+        }),
+      );
+      expect(streamTextMock.mock.calls[0][0].system).toBe("sys");
+    });
+  });
+
   it("records the prompt without plugin context and stamps each tool part with its server", async () => {
     streamTextMock.mockReturnValueOnce(streamResult());
     const turnParams = params(

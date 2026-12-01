@@ -35,6 +35,7 @@ export interface ThreadAppDeclaration {
   title: string;
   kind: "thread" | "global" | "quick-action" | "file";
   resourceUri?: string;
+  unopenable?: string[];
   /** The entrypoint tool's `icons` (sidebar and pane-tab icon). */
   toolIcons?: PluginIconMetadata["toolIcons"];
   /** The server's icons: the fallback when the tool declares none. Resolve

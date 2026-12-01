@@ -341,6 +341,7 @@ export type JourneyManagerFactory = (
   hooks?: {
     /** Called once the factory starts waiting on the host's MCP servers. */
     onConnecting?: () => void;
+    clientDriver?: Parameters<SimulationManagerFactory>[0];
   },
 ) => Promise<{
   manager: Awaited<ReturnType<SimulationManagerFactory>>["manager"];
@@ -476,6 +477,10 @@ function runsLocally(
     return harness !== undefined && opts.localHarnessIds.includes(harness);
   }
   return isLocalHarnessVenue(harness, "unattended");
+}
+
+function personaClientActionsEnabled(): boolean {
+  return process.env.MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS?.trim().toLowerCase() === "true";
 }
 
 export async function startJourneyRun(
@@ -1588,6 +1593,7 @@ async function runJourneyFanOut(
             chatSessionId,
             maxTurns,
             runtime: {
+              clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),
@@ -1671,12 +1677,29 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
-            managerFactory: () => managerFactory(target),
+            managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.
             abortSignal: attemptSignal,
             budgets,
-            nextPersonaTurn: (transcriptSoFar) =>
+            ...(personaClientActionsEnabled()
+              ? {
+                  enablePersonaAppClicks: true,
+                  nextPersonaClientAction: async (transcriptSoFar, clientAction, signal) =>
+                    (await swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
+                      projectId,
+                      runId,
+                      hostId,
+                      ...(targetId ? { targetId } : {}),
+                      sessionIdx: attemptSessionIdx,
+                      transcriptSoFar,
+                      clientAction,
+                      signal,
+                      ...(sponsored ? { sponsored: true } : {}),
+                    })).message,
+                }
+              : {}),
+            nextPersonaTurn: (transcriptSoFar, appControls, recentActions) =>
               swarmPersonaNextTurn(convexHttpUrl, sessionBearer, {
                 projectId,
                 runId,
@@ -1684,6 +1707,8 @@ async function runJourneyFanOut(
                 ...(targetId ? { targetId } : {}),
                 sessionIdx: attemptSessionIdx,
                 transcriptSoFar,
+                ...(appControls?.length ? { appControls } : {}),
+                ...(recentActions?.length ? { recentActions } : {}),
                 // Forward the run-level stop (composed shutdown/cancel + spend-cap
                 // runStop) so a short-circuit aborts a parked persona fetch
                 // immediately and the session unwinds (instead of lingering up to
