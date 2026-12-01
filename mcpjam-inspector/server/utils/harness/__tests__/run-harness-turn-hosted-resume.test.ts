@@ -397,12 +397,17 @@ describe("runHarnessTurn hosted resume", () => {
       ...(supported ? { supportsScopeStepUpHandoff: true } : {}),
     });
     harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "lookup-1", toolName: "findOrder", input: {} },
+      { type: "tool-result", toolCallId: "lookup-1", toolName: "findOrder", output: "order-42" },
       { type: "tool-call", toolCallId: "orders-1", toolName: "orders", input: {} },
       { type: "finish", finishReason: "tool-calls" },
     ];
-    harnessState.afterPart = () => publishHarnessScopeStepUp(undefined, {
-      serverId: "orders", toolName: "orders", toolCallId: "orders-1", requiredScope: "orders:read",
-    });
+    let processed = 0;
+    harnessState.afterPart = () => {
+      if (++processed === 3) publishHarnessScopeStepUp(undefined, {
+        serverId: "orders", toolName: "orders", toolCallId: "orders-1", requiredScope: "orders:read",
+      });
+    };
     harnessState.unfinished = !supported;
     const create = vi.fn(() => ({
       version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "orders-1",
@@ -419,6 +424,8 @@ describe("runHarnessTurn hosted resume", () => {
       expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({
         awaitingApproval: false, resumeState: { type: "mcpjam-scope-step-up-handoff", continuationId: "operation-1", toolCallId: "orders-1" },
       }));
+      expect(wire).toContain("order-42");
+      expect(harnessState.streamCalls).toHaveLength(1);
       const card = wire.indexOf('"type":"data-scope-step-up-required"');
       expect(card).toBeGreaterThan(-1);
       expect(wire.indexOf('"type":"finish"', card)).toBeGreaterThan(card);

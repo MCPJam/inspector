@@ -317,6 +317,7 @@ export function classifyFinalizedHarnessTurn(
 
 export function classifyStreamTurnResult(input: {
   completed: boolean;
+  failed?: boolean;
   cancelled: boolean;
   awaitingApproval: boolean;
   awaitingScopeStepUp: boolean;
@@ -360,7 +361,7 @@ export function classifyStreamTurnResult(input: {
       : "not-started";
   return buildTurnResult({
     completed: input.completed,
-    failed: !input.completed && !input.cancelled && !awaiting,
+    failed: input.failed === true || (!input.completed && !input.cancelled && !awaiting),
     cancelled: input.cancelled,
     backgroundDrainEnded: false,
     dispatch,
