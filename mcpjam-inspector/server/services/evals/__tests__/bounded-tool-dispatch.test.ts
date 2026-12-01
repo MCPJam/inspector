@@ -48,6 +48,7 @@ describe("bounded configured Eval tool dispatch", () => {
   beforeEach(() => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.example");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service");
+    control.mockReset().mockImplementation(answerControl);
     vi.stubGlobal("fetch", control);
     actions.length = 0;
     vi.clearAllMocks();

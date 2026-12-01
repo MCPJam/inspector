@@ -227,6 +227,13 @@ export async function boundedToolDispatch<T>(args: {
     toolName: params.name,
     hasServer: (id) => manager.hasServer(id),
   });
+  if (!toolName) {
+    await request({ action: "refuse", reason: "operation_unsupported" });
+    throw new BoundedToolRefusal(
+      "operation_unsupported",
+      "The configured suite could not resolve the requested tool.",
+    );
+  }
   if (Buffer.byteLength(JSON.stringify(params.arguments ?? {})) > 8192) {
     await request({ action: "refuse", reason: "arguments_too_large" });
     throw new BoundedToolRefusal(
