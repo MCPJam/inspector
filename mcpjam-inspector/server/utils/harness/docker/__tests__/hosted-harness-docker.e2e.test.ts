@@ -80,8 +80,8 @@ const mocks = vi.hoisted(() => ({
   mcpUrl: "",
   revoke: vi.fn(async () => {}),
   start: vi.fn(),
-  // The sidecar a chat turn resumes from: the previous turn's commit, when a
-  // test carries one over (see `turn`'s `chat`).
+  // The sidecar a turn resumes from: the previous turn's commit, when a test
+  // carries one over.
   claimState: null as unknown,
 }));
 
@@ -601,6 +601,13 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           onChunk?: (chunk: Chunk, all: Chunk[], abort: () => void) => void;
           /** A chat turn: continuity is claimed, and the turn's commit kept. */
           chat?: { id: string };
+          evalAttempt?: {
+            iterationId: string;
+            executionAttemptId: string;
+            runId: string;
+            hostConfigId: string;
+          };
+          evalRequireResume?: boolean;
           warm?: boolean;
           bridged?: boolean;
           /** Files pasted with the prompt, as the composer sends them. */
@@ -648,9 +655,20 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             ...(control.chat
               ? { chatSessionId: control.chat.id }
               : {
-                  evalIterationId: `iteration-${randomUUID()}`,
-                  evalExecutionAttemptId: `attempt-${randomUUID()}`,
-                  evalHostConfigId: "host-config-e2e",
+                  evalIterationId:
+                    control.evalAttempt?.iterationId ??
+                    `iteration-${randomUUID()}`,
+                  evalExecutionAttemptId:
+                    control.evalAttempt?.executionAttemptId ??
+                    `attempt-${randomUUID()}`,
+                  ...(control.evalAttempt
+                    ? { evalRunId: control.evalAttempt.runId }
+                    : {}),
+                  evalHostConfigId:
+                    control.evalAttempt?.hostConfigId ?? "host-config-e2e",
+                  ...(control.evalRequireResume
+                    ? { evalRequireResume: true }
+                    : {}),
                 }),
             harness,
             ...(control.bridged ? { agentLoop: harness } : {}),
@@ -805,6 +823,109 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
         await finishHarnessSession(finalCommit);
         expect(await leftovers()).toEqual([]);
       }, TURN_TIMEOUT_MS);
+
+      it(
+        "reuses an Eval checkpoint across two prompts and ends the attempt",
+        async () => {
+          const evalAttempt = {
+            iterationId: `iteration-${randomUUID()}`,
+            executionAttemptId: `attempt-${randomUUID()}`,
+            runId: `run-${randomUUID()}`,
+            hostConfigId: "host-config-e2e",
+          };
+          const bridgeOwner = () =>
+            JSON.parse(
+              docker([
+                "exec",
+                container,
+                "python3",
+                "-c",
+                portListenerOwnerScript,
+                "39271",
+              ]),
+            ) as {
+              listening: boolean;
+              owners: Array<{ pid: string; comm: string }>;
+            };
+          const vendorPids = () =>
+            docker([
+              "exec",
+              container,
+              "sh",
+              "-c",
+              `ps -eo pid,args | grep -F '${spec.vendorProcess}' | grep -v grep | awk '{print $1}'`,
+            ]).trim();
+          let finalCommit: HarnessCallerSessionCommitPayload | undefined;
+          try {
+            const first = await turn("COUNT", { evalAttempt });
+            expect(terminalParts(first.chunks)).toEqual([
+              expect.objectContaining({ type: "finish" }),
+            ]);
+            expect(first.engineErrors).toEqual([]);
+            const firstCommit = first.commit;
+            if (!firstCommit || firstCommit.ownerType !== "eval-case") {
+              throw new Error("First Eval turn had no attempt checkpoint");
+            }
+            expect(firstCommit).toMatchObject({
+              evalIterationId: evalAttempt.iterationId,
+              evalExecutionAttemptId: evalAttempt.executionAttemptId,
+              evalRunId: evalAttempt.runId,
+              evalHostConfigId: evalAttempt.hostConfigId,
+              modelId: spec.modelId,
+            });
+            finalCommit = firstCommit;
+
+            const firstBridgeOwner = bridgeOwner();
+            expect(firstBridgeOwner.listening).toBe(true);
+            expect(firstBridgeOwner.owners).toHaveLength(1);
+            const firstVendorPids = vendorPids();
+            expect(firstVendorPids).not.toBe("");
+
+            mocks.claimState = firstCommit;
+            const second = await turn("COUNT", {
+              evalAttempt,
+              evalRequireResume: true,
+            });
+            expect(terminalParts(second.chunks)).toEqual([
+              expect.objectContaining({ type: "finish" }),
+            ]);
+            expect(second.engineErrors).toEqual([]);
+            expect(streamedText(second.chunks)).toMatch(/USER_TURNS=[2-9]/);
+            const secondCommit = second.commit;
+            if (!secondCommit || secondCommit.ownerType !== "eval-case") {
+              throw new Error("Eval follow-up had no attempt checkpoint");
+            }
+            expect(secondCommit).toMatchObject({
+              evalIterationId: evalAttempt.iterationId,
+              evalExecutionAttemptId: evalAttempt.executionAttemptId,
+              evalRunId: evalAttempt.runId,
+              evalHostConfigId: evalAttempt.hostConfigId,
+              modelId: spec.modelId,
+            });
+            expect(secondCommit.harnessSessionId).toBe(
+              firstCommit.harnessSessionId,
+            );
+            expect(secondCommit.computerId).toBe(firstCommit.computerId);
+            expect(secondCommit.runtimeFingerprint).toBe(
+              firstCommit.runtimeFingerprint,
+            );
+            expect(bridgeOwner()).toEqual(firstBridgeOwner);
+            expect(vendorPids()).toBe(firstVendorPids);
+            expect(mocks.revoke).toHaveBeenCalledTimes(1);
+            finalCommit = secondCommit;
+          } finally {
+            mocks.claimState = null;
+          }
+
+          await finishHarnessSession(finalCommit);
+          const remaining = await leftovers();
+          expect(remaining).toEqual([]);
+          process.stdout.write(
+            `[hosted-harness-docker] eval-attempt-cleanup harness=${harness} leftovers=${JSON.stringify(remaining)}\n`,
+          );
+        },
+        TURN_TIMEOUT_MS,
+      );
 
       it(
         "maps a native tool turn to the golden stream and evidence",
