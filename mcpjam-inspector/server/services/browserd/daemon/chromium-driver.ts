@@ -1780,6 +1780,17 @@ export class ChromiumDriver implements BrowserDriver {
           stillOurs();
           await focusBackendNodeId(cdp, refNode.backendNodeId);
           stillOurs();
+        } else if (selector) {
+          // On the element the selector names, never wherever focus is: an
+          // engine that can't focus by selector refuses instead.
+          if (!page.pressSelector) {
+            throw new ActError(
+              "unsupported_target",
+              "this browser presses a key on a ref or where focus is, not on a selector",
+            );
+          }
+          stillOurs();
+          return page.pressSelector(selector, action.value);
         }
         return page.press(action.value);
       case "scroll": {
