@@ -91,6 +91,7 @@ import {
 } from "@/shared/browser-live-frame";
 import { logger } from "../utils/logger";
 import { targetWaitMs, waitForApp } from "../utils/browser-harness/app-wait";
+import { readAppControls, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 
 /** Cap on the number of `ui/message` follow-ups recorded as a per-step artifact
  *  (the *driven* count is bounded separately by `MAX_WIDGET_FOLLOWUP_TURNS`). */
@@ -279,12 +280,7 @@ export interface CreateBrowserSessionContextParams {
   onBrowserAction?: (frame: LiveBrowserFrame) => void;
 }
 
-export interface PersonaAppControl {
-  toolCallId: string;
-  role: string;
-  name: string;
-  scope?: "host";
-}
+export type { PersonaAppControl };
 
 export interface BrowserSessionContext {
   startWorkspace(options: {
@@ -1255,24 +1251,7 @@ export async function createBrowserSessionContext(
     async listPersonaAppControls(): Promise<PersonaAppControl[]> {
       const harness = widgetHarnessRef.current;
       const toolCallId = harness?.getMountedWidgetId();
-      if (!harness || !toolCallId) return [];
-      const hostControl = await harness.visibleHostAppControl();
-      if (hostControl === "Show app")
-        return [{ toolCallId, role: "button", name: hostControl, scope: "host" }];
-      const { elements } = await harness.captureSnapshot(toolCallId);
-      const controls: PersonaAppControl[] = elements
-        .flatMap(({ role, ambiguous }) => {
-          if (ambiguous || !role?.name || role.name.length > 200) return [];
-          if (!["button", "link", "checkbox", "radio", "switch", "menuitem", "tab"].includes(role.role)) {
-            return [];
-          }
-          return [{ toolCallId, role: role.role, name: role.name }];
-        })
-        .slice(0, hostControl ? 19 : 20);
-      if (hostControl) {
-        controls.push({ toolCallId, role: "button", name: hostControl, scope: "host" });
-      }
-      return controls;
+      return harness && toolCallId ? readAppControls(harness, toolCallId) : [];
     },
     async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl) {
       const hostTarget = scope ? { scope } : {};
