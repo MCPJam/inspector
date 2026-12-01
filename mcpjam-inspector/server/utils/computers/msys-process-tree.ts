@@ -9,11 +9,13 @@
  *
  * What survives is the environment. The command is spawned with a per-command
  * id in its env, every descendant inherits it, and MSYS exposes each process's
- * environment at `/proc/<pid>/environ` (native Windows children included). The
- * reaper is the same bash, scanning with builtins only: forking per process
- * costs seconds on Windows. Two passes catch a child forked mid-scan. A
- * descendant that scrubs its own environment escapes, which is why the runner
- * still bounds how long it waits.
+ * environment at `/proc/<pid>/environ`. `/proc` lists only processes MSYS
+ * started or registered, so a native process started by another native process
+ * (node.exe from node.exe) is not found and can outlive teardown. The reaper is
+ * the same bash, scanning with builtins only: forking per process costs seconds
+ * on Windows. Two passes catch a child forked mid-scan. A descendant that
+ * scrubs its own environment escapes, which is why the runner still bounds how
+ * long it waits.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 
