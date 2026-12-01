@@ -131,7 +131,7 @@ import {
   type UIMessageChunk,
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
-import { pendingApprovalContinuations } from "./pending-approval-continuations.js";
+import { approvedContinuationCalls, pendingApprovalContinuations } from "./pending-approval-continuations.js";
 import {
   emitTraceSnapshot,
   getPromptIndex,
@@ -1164,12 +1164,14 @@ export async function runHarnessTurn(
   let retainLocalState = false;
   let localStateCommitted = false;
   const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
+  let resumedActions: ReturnType<typeof approvedContinuationCalls> = { callIds: [], unbound: false };
+  const observedActionIds = () => [
+    ...observedHarnessToolCalls.map((call) => call.toolCallId),
+    ...resumedActions.callIds,
+  ];
   const mustRetainHarnessLease = () =>
     !localStateCommitted &&
-    harnessTurnHasUncommittedAction(
-      capturedHarnessFinalizationEvidence,
-      observedHarnessToolCalls.map((call) => call.toolCallId),
-    );
+    harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds());
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
   // claim, and from then on the lease's own per-box fence is what excludes other
@@ -3563,7 +3565,8 @@ export async function runHarnessTurn(
       const turnFinalizer = createHarnessTurnFinalizer({
         evidence: harnessTurnEvidence,
         captureContext: () => ({
-          observedToolCallIds: observedHarnessToolCalls.map((call) => call.toolCallId),
+          observedToolCallIds: observedActionIds(),
+          unboundApprovedAction: resumedActions.unbound,
           ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
           pendingScopeChallenge: Boolean(pendingScopeChallenge),
           sdkHasUnfinishedTurn: session.hasUnfinishedTurn?.() ?? false,
@@ -3688,6 +3691,12 @@ export async function runHarnessTurn(
         modelInvoked = true;
         const images = await promptImages;
         releaseHarnessAttachmentDecodes(promptAttachments.attachments);
+        if (resumeFromApproval) {
+          // Once the runtime hears an allow, the call can run even if Stop
+          // arrives before its first stream event. Setup and denials stay safe.
+          effectiveAbortSignal.throwIfAborted();
+          resumedActions = approvedContinuationCalls(resumable?.resumeState, approvalContinuations);
+        }
         const res = resumeFromApproval
           ? await agent.continueStream({
               session,

@@ -24,6 +24,7 @@ export type HarnessFinalizationEvidence = {
   pendingApprovalBindings: TurnApprovalBinding[];
   pendingToolResultCount: number;
   observedToolCallIds: string[];
+  unboundApprovedAction?: boolean;
   completedToolCallIds: string[];
   settledToolCallIds: string[];
   notDispatchedToolCallIds: string[];
@@ -38,7 +39,7 @@ export function harnessTurnHasUncommittedAction(
   evidence: HarnessFinalizationEvidence | undefined,
   observedToolCallIds: readonly string[] = [],
 ): boolean {
-  if (evidence?.pendingToolResultCount) return true;
+  if (evidence?.unboundApprovedAction || evidence?.pendingToolResultCount) return true;
   const notDispatched = new Set(evidence?.notDispatchedToolCallIds ?? []);
   const pendingApprovalCalls = new Set(
     [
@@ -117,6 +118,7 @@ export class HarnessTurnEvidenceCollector {
       pendingApprovalBindings: [...this.pendingApprovalBindings],
       pendingToolResultCount: this.snapshot?.pendingToolResults?.length ?? 0,
       observedToolCallIds: [...input.observedToolCallIds],
+      ...(input.unboundApprovedAction ? { unboundApprovedAction: true } : {}),
       completedToolCallIds,
       settledToolCallIds: [...this.settledToolCallIds],
       notDispatchedToolCallIds: [...this.notDispatchedToolCallIds],
@@ -148,6 +150,7 @@ type HarnessFinalizationEvidenceCapture = {
     pendingToolResults?: readonly unknown[];
   };
   observedToolCallIds: readonly string[];
+  unboundApprovedAction?: boolean;
   suspendedScopeToolCallId?: string;
   pendingScopeChallenge: boolean;
   sdkHasUnfinishedTurn: boolean;
@@ -211,7 +214,7 @@ export function classifyHarnessTurnResult(input: {
       approval.toolCallId ? [approval.toolCallId] : [],
     ),
   );
-  const unresolvedAction = evidence.observedToolCallIds.some(
+  const unresolvedAction = evidence.unboundApprovedAction === true || evidence.observedToolCallIds.some(
     (toolCallId) =>
       !completedIds.has(toolCallId) &&
       !settledIds.has(toolCallId) &&
