@@ -1287,7 +1287,7 @@ test("a failing command does not leave its exit code on the next main()", async 
   }
 });
 
-test("Ctrl-C during a poll returns the last status and retains the private handoff", async () => {
+test("Ctrl-C during a poll returns the last status without logging the handoff", async () => {
   // Waking the backoff sleep is only half of it. When the interrupt lands while
   // a status request is in flight, nothing re-reads the flag until that request
   // resolves — so the CLI printed "Stopped watching" and then sat there for up
@@ -1360,10 +1360,10 @@ test("Ctrl-C during a poll returns the last status and retains the private hando
     );
     assert.equal(polls, 2);
     assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
+    assert.match(run.stderr, /restart with --no-wait/);
     assert.deepEqual(JSON.parse(run.stdout), {
       connectionRequestId: "scr_1",
       status: "validating",
-      handoffUrl,
     });
   } finally {
     process.exitCode = 0;

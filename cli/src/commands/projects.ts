@@ -506,11 +506,8 @@ export function registerProjectsCommands(program: Command): void {
       // An interrupt during the first request leaves no fresher status than the
       // one the create call returned, so report that rather than nothing.
       const latest = settled.result ?? created;
-      const pendingHandoff = settled.gaveUp && !handoffShown && handoffUrl;
-      writeResult(
-        pendingHandoff ? { ...latest, handoffUrl: pendingHandoff } : latest,
-        globalOptions.format
-      );
+      const { handoffUrl: _privateHandoff, ...status } = latest;
+      writeResult(status, globalOptions.format);
       if (settled.gaveUp) {
         // A script must be able to tell "it finished" from "I stopped
         // watching". Returning the last poll silently made those identical.
@@ -519,6 +516,13 @@ export function registerProjectsCommands(program: Command): void {
             `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
             `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`
         );
+        if (handoffUrl && !handoffShown) {
+          process.stderr.write(
+            process.stderr.isTTY
+              ? `Keep this link private. Use it if the connection asks for browser action.\n  ${handoffUrl}\n`
+              : "If the connection asks for browser action, cancel it and restart with --no-wait to get a new link.\n"
+          );
+        }
         setProcessExitCode(1);
       } else {
         reportUnusableConnection(latest);
