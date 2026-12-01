@@ -39,18 +39,22 @@ const check = (result: MCPAppsConformanceResult, id: MCPAppsCheckId) =>
   result.checks.find((entry) => entry.id === id);
 
 describe("ui-listed-resources-valid when resources/list is refused", () => {
-  it("is not applicable when the server answers method not found", async () => {
-    const result = await runApps({
-      "resources/list": { code: -32601, message: "Method not found" },
-    });
-    const listed = check(result, "ui-listed-resources-valid");
-    expect([listed?.status, listed?.skipReason]).toEqual([
-      "skipped",
-      "not-applicable",
-    ]);
-    // The UI resource the tool links to is still read and graded.
-    expect(check(result, "ui-resources-readable")?.status).toBe("passed");
-  });
+  it.each(["Method not found", "No such method"])(
+    "is not applicable when the server answers -32601 (%s)",
+    async (message) => {
+      // -32601 is the method-not-found code whatever the message says.
+      const result = await runApps({
+        "resources/list": { code: -32601, message },
+      });
+      const listed = check(result, "ui-listed-resources-valid");
+      expect([listed?.status, listed?.skipReason]).toEqual([
+        "skipped",
+        "not-applicable",
+      ]);
+      // The UI resource the tool links to is still read and graded.
+      expect(check(result, "ui-resources-readable")?.status).toBe("passed");
+    }
+  );
 
   it("could not run when the server answers an internal error", async () => {
     const result = await runApps({

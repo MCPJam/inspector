@@ -41,3 +41,19 @@ describe("method absence classification", () => {
     ).toBe(true);
   });
 });
+
+describe("method absence by JSON-RPC code", () => {
+  it("reads -32601 as an absent method whatever the message says", () => {
+    const noSuchMethod = Object.assign(new Error("No such method"), {
+      code: -32601,
+    });
+    expect(isMethodUnavailableError(noSuchMethod, "resources/list")).toBe(true);
+  });
+
+  it("does not read another code with a plain message as an absent method", () => {
+    const internal = Object.assign(new Error("Something broke"), {
+      code: -32603,
+    });
+    expect(isMethodUnavailableError(internal, "resources/list")).toBe(false);
+  });
+});

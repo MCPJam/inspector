@@ -3,6 +3,8 @@
  */
 import { SdkErrorCode } from "@modelcontextprotocol/client";
 
+const METHOD_NOT_FOUND = -32601;
+
 /**
  * Checks if an error indicates that a method is not available/implemented by the server.
  * Used for graceful degradation when servers don't support certain MCP features.
@@ -29,6 +31,9 @@ export function isMethodUnavailableError(
     message.includes("unsupported result type")
   )
     return false;
+
+  // JSON-RPC -32601 is "Method not found" whatever words the server chose.
+  if ("code" in error && error.code === METHOD_NOT_FOUND) return true;
 
   // Build set of tokens from the method name
   const methodTokens = new Set<string>();
