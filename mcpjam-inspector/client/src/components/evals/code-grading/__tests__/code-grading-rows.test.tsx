@@ -83,7 +83,8 @@ describe("Setup and cleanup scripts, with its flag on", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Give each test a fresh starting point. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run.",
+        "Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run. Setup can run for up to 5 minutes and cleanup for up to 2.",
+        { selector: "p" },
       ),
     ).toBeVisible();
 

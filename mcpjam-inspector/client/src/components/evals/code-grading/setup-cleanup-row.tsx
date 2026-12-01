@@ -27,8 +27,11 @@ import {
   type SuiteScripts,
 } from "./code-grading-values";
 
-const SETUP_CLEANUP_HINT =
-  "Bash that runs in an MCPJam cloud sandbox, never on this machine. Setup can run for up to 5 minutes and cleanup for up to 2.";
+const SCRIPT_EXAMPLE =
+  "For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run.";
+const SCRIPT_TIME_LIMITS =
+  "Setup can run for up to 5 minutes and cleanup for up to 2.";
+const SETUP_CLEANUP_HINT = `Bash that runs in an MCPJam cloud sandbox, never on this machine. ${SCRIPT_TIME_LIMITS}`;
 
 /** Monospace with ligatures off: JetBrains Mono would draw `!=` as one glyph. */
 export const SCRIPT_TEXT_CLASS =
@@ -76,7 +79,8 @@ export function SetupCleanupRow({
       settingKey="scripts"
       chained={false}
       data-subsection-id="scripts"
-      description="Give each test a fresh starting point. For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run."
+      description={`Give each test a fresh starting point. ${SCRIPT_EXAMPLE}`}
+      stackedDescription={`Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. ${SCRIPT_EXAMPLE} ${SCRIPT_TIME_LIMITS}`}
       hint={SETUP_CLEANUP_HINT}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}

@@ -53,6 +53,8 @@ export type SuiteSettingsRowProps = {
   onOpenChange?: (open: boolean) => void;
   actionLabel?: { open: string; closed: string };
   description?: string;
+  /** Replaces the description and visible hint in the stacked layout only. */
+  stackedDescription?: string;
   hint?: ReactNode;
   disabledReason?: string;
   accessory?: ReactNode;
@@ -100,6 +102,7 @@ function firstFocusable(
 function SectionHeader({
   title,
   description,
+  stackedDescription,
   hint,
   accessory,
   summary,
@@ -112,6 +115,7 @@ function SectionHeader({
 }: {
   title: string;
   description?: string;
+  stackedDescription?: string;
   hint?: ReactNode;
   accessory?: ReactNode;
   summary?: ReactNode;
@@ -151,12 +155,23 @@ function SectionHeader({
             ) : null}
             {accessory}
           </div>
+          {stackedDescription ? (
+            <p className="text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
+              {stackedDescription}
+            </p>
+          ) : null}
           {description ? (
-            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            <p
+              className={cn(
+                "max-w-2xl text-sm leading-relaxed text-muted-foreground",
+                stackedDescription &&
+                  "hidden group-data-[settings-layout=inline]/settings:block",
+              )}
+            >
               {description}
             </p>
           ) : null}
-          {hint ? (
+          {hint && !stackedDescription ? (
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
               {hint}
             </p>
@@ -216,6 +231,7 @@ export function SuiteSettingsRow({
   onOpenChange,
   actionLabel = DEFAULT_ACTION,
   description,
+  stackedDescription,
   hint,
   disabledReason,
   accessory,
@@ -283,6 +299,7 @@ export function SuiteSettingsRow({
     <SectionHeader
       title={resolvedLabel}
       description={description}
+      stackedDescription={stackedDescription}
       hint={hint}
       accessory={accessory}
       summary={summary}
