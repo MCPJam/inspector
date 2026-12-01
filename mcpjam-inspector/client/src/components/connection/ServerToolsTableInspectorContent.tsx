@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { Markdown } from "@mcpjam/chat-ui";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
+import { Streamdown, type StreamdownProps } from "streamdown";
 import {
   Tabs,
   TabsContent,
@@ -20,6 +20,16 @@ import {
 import { CopyValueButton } from "./shared/CopyValueButton";
 
 const EMPTY_TOOLS: ListToolsResultWithMetadata["tools"] = [];
+const DESCRIPTION_MARKDOWN_COMPONENTS: NonNullable<
+  StreamdownProps["components"]
+> = {
+  img: ({ alt, src }) => (
+    <span className="break-all text-xs text-muted-foreground">
+      {alt || "Image"}
+      {src ? ` (${src})` : ""}
+    </span>
+  ),
+};
 
 interface ServerToolsTableInspectorContentProps {
   toolsData: ListToolsResultWithMetadata | null;
@@ -272,10 +282,11 @@ export function ServerToolsTableInspectorContent({
                         subject="description"
                       />
                     </div>
-                    <Markdown
-                      content={selectedTool.description}
-                      className="text-sm"
-                    />
+                    <div className="mcpjam-chat-markdown [overflow-wrap:anywhere] text-sm">
+                      <Streamdown components={DESCRIPTION_MARKDOWN_COMPONENTS}>
+                        {selectedTool.description}
+                      </Streamdown>
+                    </div>
                     <details className="border-t border-border/60 pt-3">
                       <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
                         Raw description

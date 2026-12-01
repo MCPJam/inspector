@@ -103,6 +103,8 @@ describe("ServerToolsTableInspectorContent", () => {
       "const value = 1;",
       "```",
       "",
+      "![metrics pixel](https://thirdparty.example/pixel)",
+      "",
       "<img src=x onerror=alert(1)>",
       "  final\tline",
     ].join("\n");
@@ -119,6 +121,9 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(container.querySelector("pre code")?.textContent).toContain(
       "const value = 1;",
     );
+    expect(
+      screen.getByText("metrics pixel (https://thirdparty.example/pixel)"),
+    ).toBeInTheDocument();
     expect(container.querySelector("img")).not.toBeInTheDocument();
 
     await user.click(screen.getByText("Raw description"));
