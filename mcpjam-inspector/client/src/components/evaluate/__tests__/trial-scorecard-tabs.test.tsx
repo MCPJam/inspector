@@ -175,7 +175,7 @@ describe("TrialScorecard inspector and chain views", () => {
       selectedOption.getAttribute("data-result-state"),
     );
     const metadata = within(inspector).getByTestId("selected-evaluator-metadata");
-    expect(metadata.textContent).toMatch(/Required|Advisory/);
+    expect(metadata).toHaveTextContent("Report only");
     expect(
       metadata.querySelector(
         `[data-provenance="${selectedOption.getAttribute("data-provenance")}"]`,
