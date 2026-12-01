@@ -1269,7 +1269,7 @@ export async function driveHostedEvalTurn(
         evalExecutionAttemptId: params.evalExecutionAttemptId,
         evalRunId: params.evalRunId,
         evalHostConfigId: params.evalHostConfigId,
-        modelId: params.modelId,
+        modelId: params.modelSelection?.modelId ?? params.modelId,
         harnessSandboxBinding: params.harnessSandboxBinding,
         harnessExecutionTarget: params.harnessExecutionTarget,
       });

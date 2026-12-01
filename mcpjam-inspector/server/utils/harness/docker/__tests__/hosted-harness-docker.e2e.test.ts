@@ -866,6 +866,14 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             }
             return sessionId;
           };
+          const vendorPids = () =>
+            docker([
+              "exec",
+              container,
+              "sh",
+              "-c",
+              `ps -eo pid,args | grep -F '${spec.vendorProcess}' | grep -v grep | awk '{print $1}'`,
+            ]).trim();
           let finalCommit: HarnessCallerSessionCommitPayload | undefined;
           try {
             const first = await turn("COUNT", { evalAttempt });
@@ -890,8 +898,14 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             expect(firstBridgeOwner.listening).toBe(true);
             expect(firstBridgeOwner.owners).toHaveLength(1);
             const firstNativeSessionId = nativeSessionId(firstCommit);
+            // Claude's query subprocess is turn-scoped; Codex's app-server stays with its detached bridge.
+            const firstVendorPids =
+              harness === "codex" ? vendorPids() : undefined;
+            if (firstVendorPids !== undefined) {
+              expect(firstVendorPids).not.toBe("");
+            }
             process.stdout.write(
-              `[hosted-harness-docker] eval-attempt-checkpoint harness=${harness} listener=${JSON.stringify(firstBridgeOwner)} nativeSessionPresent=true\n`,
+              `[hosted-harness-docker] eval-attempt-checkpoint harness=${harness} listener=${JSON.stringify(firstBridgeOwner)} vendorPids=${firstVendorPids ?? "not-asserted"} nativeSessionPresent=true\n`,
             );
 
             mocks.claimState = firstCommit;
@@ -925,8 +939,11 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             const secondBridgeOwner = bridgeOwner();
             expect(secondBridgeOwner).toEqual(firstBridgeOwner);
             expect(nativeSessionId(secondCommit)).toBe(firstNativeSessionId);
+            if (firstVendorPids !== undefined) {
+              expect(vendorPids()).toBe(firstVendorPids);
+            }
             process.stdout.write(
-              `[hosted-harness-docker] eval-attempt-reuse harness=${harness} listener=${JSON.stringify(secondBridgeOwner)} nativeSessionReused=true\n`,
+              `[hosted-harness-docker] eval-attempt-reuse harness=${harness} listener=${JSON.stringify(secondBridgeOwner)} vendorPids=${firstVendorPids ?? "not-asserted"} nativeSessionReused=true\n`,
             );
             expect(mocks.revoke).toHaveBeenCalledTimes(1);
             finalCommit = secondCommit;

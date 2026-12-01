@@ -25,6 +25,18 @@ export type EvalStreamToolCall = {
 // `assert`/`interact` failed. The step card greys out rather than ticking ok/fail.
 export type EvalStepStatus = "running" | "ok" | "fail" | "skipped" | "not_applicable";
 
+export type QuickRunExecutionSummary = {
+  total: number;
+  completed: number;
+  failed: number;
+  inProgress: number;
+};
+
+export function formatQuickRunExecutionFailure(failed: number): string {
+  const repetitions = failed === 1 ? "repetition" : "repetitions";
+  return `Couldn't execute ${failed} ${repetitions}. Open the iteration for details.`;
+}
+
 export type EvalStreamEvent =
   | { type: "turn_start"; turnIndex: number; prompt: string }
   | { type: "text_delta"; content: string }
@@ -76,5 +88,10 @@ export type EvalStreamEvent =
       status: EvalStepStatus;
       detail?: string;
     }
-  | { type: "complete"; iterationId?: string; iteration: unknown }
+  | {
+      type: "complete";
+      iterationId?: string;
+      iteration: unknown;
+      executionSummary?: QuickRunExecutionSummary;
+    }
   | { type: "error"; message: string; details?: string };

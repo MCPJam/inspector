@@ -46,6 +46,7 @@ import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-edito
 import { useEvalsStartRecordingEnabled } from "@/hooks/useEvalsStartRecordingEnabled";
 import { mintCaseId } from "@mcpjam/sdk/contract";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
+import { formatQuickRunExecutionFailure } from "@/shared/eval-stream-events";
 import {
   Circle,
   Code2,
@@ -3679,10 +3680,21 @@ export function TestTemplateEditor({
                     iteration: (event.iteration as EvalIteration) ?? null,
                     completedAt: Date.now(),
                   });
+                  const failureCount = event.executionSummary?.failed ?? 0;
+                  const inProgressCount = event.executionSummary?.inProgress ?? 0;
+                  const completionRecord = failureCount > 0
+                    ? {
+                        ...record,
+                        status: "failed" as const,
+                        error: formatQuickRunExecutionFailure(failureCount),
+                      }
+                    : inProgressCount > 0
+                      ? { ...record, status: "running" as const }
+                      : record;
                   setCompareRunRecords((previous) => ({
                     ...previous,
                     [modelValue]: {
-                      ...record,
+                      ...completionRecord,
                       streamingTrace: previous[modelValue]?.streamingTrace,
                       streamingDraftMessages:
                         previous[modelValue]?.streamingDraftMessages,
@@ -3700,17 +3712,17 @@ export function TestTemplateEditor({
                     },
                   }));
 
-                  if (record.status === "running" || !record.iteration) return;
+                  if (completionRecord.status === "running" || !completionRecord.iteration) return;
                   track("compare_model_completed", {
                     location: "test_template_editor",
                     suite_id: suiteId,
                     test_case_id: currentTestCase._id,
                     compare_run_id: compareRunId,
                     model: modelValue,
-                    result: record.result ?? "unknown",
-                    duration_ms: record.metrics.durationMs ?? null,
-                    tool_call_count: record.metrics.toolCallCount,
-                    mismatch_count: record.metrics.mismatchCount,
+                    result: failureCount > 0 ? "execution_failed" : record.result ?? "unknown",
+                    duration_ms: completionRecord.metrics.durationMs ?? null,
+                    tool_call_count: completionRecord.metrics.toolCallCount,
+                    mismatch_count: completionRecord.metrics.mismatchCount,
                   });
                   return;
                 }

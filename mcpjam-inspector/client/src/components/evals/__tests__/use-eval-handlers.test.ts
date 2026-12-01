@@ -2669,6 +2669,76 @@ describe("useEvalHandlers", () => {
       });
     });
 
+    it("uses buffered execution summaries without double-counting active failures", async () => {
+      mockAuthFetch
+        .mockResolvedValueOnce(
+          createFetchResponse({
+            success: true,
+            replayed: true,
+            message: "The quick run is still in progress.",
+            iteration: { _id: "iter-active", status: "completed" },
+            executionSummary: {
+              total: 2,
+              completed: 1,
+              failed: 0,
+              inProgress: 1,
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          createFetchResponse({
+            success: false,
+            message: "The quick run failed.",
+            iteration: { _id: "iter-failed", status: "completed" },
+            executionSummary: {
+              total: 2,
+              completed: 0,
+              failed: 1,
+              inProgress: 1,
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          createFetchResponse({
+            success: true,
+            iteration: { _id: "iter-complete", status: "completed" },
+            executionSummary: {
+              total: 1,
+              completed: 1,
+              failed: 0,
+              inProgress: 0,
+            },
+          }),
+        );
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      await act(async () => {
+        await result.current.handleRunTestCase(
+          {
+            _id: "suite-123",
+            name: "Test Suite",
+            description: "A test suite",
+            environment: { servers: ["server-1"] },
+          } as any,
+          {
+            _id: "case-123",
+            title: "Multi-model case",
+            query: "Test query",
+            models: [
+              { provider: "openai", model: "gpt-4o" },
+              { provider: "anthropic", model: "claude-3-5-sonnet" },
+              { provider: "google", model: "gemini-2.5-pro" },
+            ],
+            expectedToolCalls: [],
+          } as any,
+        );
+      });
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "1 completed, 1 in progress, 1 failed.",
+      );
+    });
+
     it("keeps the single-model path when a model is explicitly selected", async () => {
       const { result } = renderHook(() => useEvalHandlers(defaultProps));
 

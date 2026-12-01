@@ -49,7 +49,7 @@ export async function sessionForwardingHeaders(args: {
       policyDigest: sessionPolicyDigest(owner.serverId, policy, profile),
     };
   });
-  const handles = await bindSessionTurnHandles(
+  const { handles } = await bindSessionTurnHandles(
     args.session,
     servers.map(({ owner, policyDigest }) => ({
       serverId: owner.serverId,

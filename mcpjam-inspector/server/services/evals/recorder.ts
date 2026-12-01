@@ -264,6 +264,7 @@ export const createSuiteRunRecorder = ({
       executionType: ExecutionType;
       startOffsetMs: number;
       attemptId: string;
+      nativeAdmitted: boolean;
     }
   >();
   const iterationHostConfigIds = new Map<string, string>();
@@ -461,6 +462,7 @@ export const createSuiteRunRecorder = ({
             executionType,
             startOffsetMs,
             attemptId: attempt.attemptId,
+            nativeAdmitted: requireRuntimeStartAck,
           });
         }
 
@@ -508,11 +510,14 @@ export const createSuiteRunRecorder = ({
       if (runDeleted) {
         return;
       }
+      const runtime = params.iterationId
+        ? iterationRuntime.get(params.iterationId)
+        : undefined;
+      const attemptId = runtime?.nativeAdmitted ? runtime.attemptId : undefined;
       if (params.iterationId && runtimeAttempt) {
-        const timing = iterationRuntime.get(params.iterationId);
-        if (timing) {
+        if (runtime) {
           const endOffsetMs = Math.max(
-            timing.startOffsetMs,
+            runtime.startOffsetMs,
             performance.now() - runtimeAttempt.monotonicStartedAt,
           );
           trackRuntimeWrite(
@@ -523,9 +528,9 @@ export const createSuiteRunRecorder = ({
                   {
                     iterationId: params.iterationId,
                     attemptId: runtimeAttempt.attemptId,
-                    executionType: timing.executionType,
+                    executionType: runtime.executionType,
                     executionOutcome: params.status,
-                    startOffsetMs: timing.startOffsetMs,
+                    startOffsetMs: runtime.startOffsetMs,
                     endOffsetMs,
                   },
                 ),
@@ -538,6 +543,7 @@ export const createSuiteRunRecorder = ({
       await finalizeEvalIteration({
         convexClient,
         ...params,
+        ...(attemptId ? { attemptId } : {}),
         // Suite-run-scoped short-circuit: flip the recorder's
         // `runDeleted` flag when the shared finalize step sees a
         // "not found" / "unauthorized" / "cancelled" update error so

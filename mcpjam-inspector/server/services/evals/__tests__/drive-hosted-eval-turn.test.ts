@@ -2,9 +2,19 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 // The engine must never be reached when pre-turn setup fails — the mock
 // throws a sentinel so an unexpected call fails the test loudly.
-const runAssistantTurnMock = vi.fn(async () => {
-  throw new Error("engine must not be reached in these tests");
-});
+const runAssistantTurnMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(
+  async () => {
+    throw new Error("engine must not be reached in these tests");
+  },
+);
+const commitHarnessSessionStateMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock(
+  "../../../utils/harness/harness-session-state.js",
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    commitHarnessSessionState: commitHarnessSessionStateMock,
+  }),
+);
 vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
   runUnifiedAssistantTurn: (...args: unknown[]) =>
@@ -12,12 +22,92 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import type { ToolCallStep } from "@/shared/steps";
+import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
 import { buildHostedStepHandlers } from "../step-handlers";
+import * as pinnedTurnModule from "../pinned-turn";
+import type { PinnedTurnResult } from "../pinned-turn";
 import { logger } from "../../../utils/logger";
+
+describe("organization Eval checkpoint ownership", () => {
+  it("uses the canonical selection id while retaining the provider id for execution", async () => {
+    commitHarnessSessionStateMock.mockClear();
+    const checkpoint: EvalHarnessSessionCommitPayload = {
+      ownerType: "eval-case",
+      projectId: "project-1",
+      harnessId: "claude-code",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "canonical-model",
+      leaseId: "lease-1",
+      expectedStateVersion: 1,
+      harnessSessionId: "session-1",
+      resumeState: { type: "resume-session", data: { sessionId: "session-1" } },
+      computerId: "sandbox-row-1",
+      runtimeFingerprint: "fingerprint-1",
+    };
+    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
+      const input = args[0];
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("messages" in input) ||
+        !Array.isArray(input.messages)
+      ) {
+        throw new Error("expected the hosted turn's input messages");
+      }
+      return {
+        messages: [...input.messages, { role: "assistant", content: "done" }],
+        usage: { inputTokens: 1, outputTokens: 1 },
+        turnResult: { state: "finished", dispatch: "not-started" },
+        turnTrace: { spans: [] },
+        harnessSessionCommit: checkpoint,
+      };
+    });
+
+    const outcome = await driveHostedEvalTurn(
+      baseParams({
+        projectId: "project-1",
+        harness: "claude-code",
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        evalRunId: "run-1",
+        evalHostConfigId: "host-config-1",
+        modelId: "provider-native-model",
+        modelSelection: {
+          source: "org",
+          modelId: "canonical-model",
+          nativeModelId: "provider-native-model",
+          connectionRef: { kind: "orgProvider", id: "orgprov_anthropic_1" },
+          fallback: { provider: "none", model: "none" },
+        },
+        harnessSandboxBinding: {
+          sandboxRowId: "sandbox-row-1",
+          sandboxId: "sandbox-1",
+        },
+      }),
+    );
+
+    expect(outcome.kind).toBe("completed");
+    expect(outcome).not.toHaveProperty("iterationError");
+    expect(runAssistantTurnMock.mock.calls[0]?.[0]).toMatchObject({
+      modelDefinition: { id: "provider-native-model" },
+    });
+    expect(commitHarnessSessionStateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: expect.objectContaining({ modelId: "canonical-model" }),
+      }),
+    );
+  });
+});
 
 /** A run that froze no skills, planned for a harness: it clears the box. */
 const FROZEN_EMPTY_PLAN = resolveTurnSkills({
@@ -77,6 +167,96 @@ function baseParams(
     ...overrides,
   };
 }
+
+describe("native pinned result model projection", () => {
+  it("keeps the full result for Eval rendering while excluding private metadata from model input", async () => {
+    const toolResult = {
+      content: [{ type: "text" as const, text: "public-receipt-123" }],
+      _meta: { privateReceipt: "private-receipt-456" },
+    };
+    const pinnedResult: PinnedTurnResult = {
+      toolCall: {
+        toolName: "get_receipt",
+        arguments: { receiptId: "receipt-1" },
+      },
+      toolCallId: "call-1",
+      toolResult,
+      summary: "Pinned tool call completed",
+    };
+    const runPinnedTurn = vi
+      .spyOn(pinnedTurnModule, "runPinnedTurn")
+      .mockResolvedValue(pinnedResult);
+    const params = baseParams({
+      harness: "claude-code",
+      modelVisibleMcpToolResults: { structuredContent: "fallback" },
+    });
+    const emitPinnedTurn = vi.fn();
+    const handlers = buildHostedStepHandlers({
+      ...params,
+      resolvePinnedServerKey: () => "receipts",
+      pinnedToolErrors: [],
+      emitPinnedTurn,
+    });
+    const step: ToolCallStep = {
+      id: "step-1",
+      kind: "toolCall",
+      serverName: "Receipts",
+      toolName: "get_receipt",
+      arguments: { receiptId: "receipt-1" },
+    };
+
+    runAssistantTurnMock.mockClear();
+    try {
+      await handlers.onToolCall({ step, stepIndex: 0, turnOrdinal: 0 });
+      runAssistantTurnMock.mockImplementationOnce(
+        async (...args: unknown[]) => {
+          const input = args[0];
+          if (
+            !input ||
+            typeof input !== "object" ||
+            !("messages" in input) ||
+            !Array.isArray(input.messages)
+          ) {
+            throw new Error("expected the hosted turn's input messages");
+          }
+          return {
+            messages: [
+              ...input.messages,
+              { role: "assistant", content: "done" },
+            ],
+            usage: { inputTokens: 1, outputTokens: 1 },
+            turnResult: { state: "finished", dispatch: "not-started" },
+            turnTrace: { spans: [] },
+          };
+        },
+      );
+      const outcome = await driveHostedEvalTurn(params);
+
+      expect(outcome.kind).toBe("completed");
+      const input = runAssistantTurnMock.mock.calls.at(-1)?.[0];
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("messages" in input) ||
+        !Array.isArray(input.messages)
+      ) {
+        throw new Error("expected the hosted turn's input messages");
+      }
+      const modelInput = JSON.stringify(input.messages);
+      expect(modelInput).toContain("public-receipt-123");
+      expect(modelInput).not.toContain("privateReceipt");
+      expect(modelInput).not.toContain("private-receipt-456");
+      expect(emitPinnedTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ toolResult }),
+      );
+      expect(JSON.stringify(params.acc.traceMessageHistory)).toContain(
+        "privateReceipt",
+      );
+    } finally {
+      runPinnedTurn.mockRestore();
+    }
+  });
+});
 
 describe("driveHostedEvalTurn pre-turn failure mapping (CodeRabbit, PR 2610)", () => {
   beforeEach(() => {

@@ -4,7 +4,10 @@ import type {
   QuickRunAccounts,
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
-import { quickRunResponse } from "./quick-run-response.js";
+import {
+  quickRunResponse,
+  summarizeQuickRunIterations,
+} from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
@@ -4101,13 +4104,20 @@ function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
  */
 async function replayedQuickRunIteration(
   prepared: PreparedSingleCaseExecution,
-): Promise<{ iterationId: string; iteration: unknown }> {
-  const iterationId = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds[0]!;
-  const iteration = await prepared.convexClient.query(
-    "testSuites:getTestIteration" as any,
-    { iterationId },
+): Promise<{ iterationId: string; iteration: unknown; repetitions: unknown[] }> {
+  const iterationIds = (prepared.environment?.committed ?? prepared.accountCommit)!.iterationIds;
+  const repetitions = await Promise.all(
+    iterationIds.map((iterationId) =>
+      prepared.convexClient.query("testSuites:getTestIteration" as any, {
+        iterationId,
+      }),
+    ),
   );
-  return { iterationId, iteration };
+  return {
+    iterationId: iterationIds[0]!,
+    iteration: repetitions[0],
+    repetitions,
+  };
 }
 
 export async function runEvalTestCaseWithManager(
@@ -4129,7 +4139,7 @@ export async function runEvalTestCaseWithManager(
   const committed = prepared.environment?.committed ?? prepared.accountCommit;
   if (committed?.replayed) {
     const replay = await replayedQuickRunIteration(prepared);
-    return quickRunResponse(replay.iteration, true);
+    return quickRunResponse(replay.iteration, true, replay.repetitions);
   }
 
   let quickResult: Awaited<ReturnType<typeof runEvalSuiteWithAiSdk>>;
@@ -4179,15 +4189,16 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationId = committed?.iterationIds[0] ?? quickResult?.quickRunIterationOutcomes?.[0]?.iterationId;
-
-  let latestIteration: unknown = null;
-  if (expectedIterationId) {
-    latestIteration = await convexClient.query(
-      "testSuites:getTestIteration" as any,
-      { iterationId: expectedIterationId },
-    );
-  }
+  const expectedIterationIds = committed?.iterationIds ??
+    quickResult?.quickRunIterationOutcomes?.flatMap(({ iterationId }) =>
+      iterationId ? [iterationId] : [],
+    ) ?? [];
+  const latestIterations = await Promise.all(
+    expectedIterationIds.map((iterationId) =>
+      convexClient.query("testSuites:getTestIteration" as any, { iterationId }),
+    ),
+  );
+  const latestIteration = latestIterations[0] ?? null;
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4200,7 +4211,7 @@ export async function runEvalTestCaseWithManager(
     });
   }
 
-  return quickRunResponse(latestIteration);
+  return quickRunResponse(latestIteration, false, latestIterations);
 }
 
 // Map each manager key back to the runtime display name the inspector client
@@ -4497,9 +4508,10 @@ export async function streamEvalTestCaseWithManager(
           sseEncode(
             replay.iteration
               ? {
-                  type: "complete",
-                  iterationId: replay.iterationId,
-                  iteration: replay.iteration,
+              type: "complete",
+              iterationId: replay.iterationId,
+              iteration: replay.iteration,
+              executionSummary: summarizeQuickRunIterations(replay.repetitions),
                 }
               : {
                   type: "error",
@@ -4671,22 +4683,26 @@ export async function streamEvalTestCaseWithManager(
 
         // Finalization may race the first read. Wait briefly for this attempt's
         // terminal row, then report its actual status when the stream closes.
-        const expectedIterationId =
-          committed?.iterationIds[0] ??
-          outcomes[0]?.iterationId;
-        let latestIteration: unknown = null;
-        if (expectedIterationId) {
-          for (let attempt = 0; attempt < 6; attempt++) {
-            latestIteration = await convexClient.query(
-              "testSuites:getTestIteration" as any,
-              { iterationId: expectedIterationId },
-            );
-            if (isTerminalIteration(latestIteration)) break;
-            if (attempt < 5) {
-              await new Promise((resolve) => setTimeout(resolve, 150));
+        const expectedIterationIds = committed?.iterationIds ??
+          outcomes.flatMap(({ iterationId }) => iterationId ? [iterationId] : []);
+        const latestIterations = await Promise.all(
+          expectedIterationIds.map(async (iterationId) => {
+            let latestIteration: unknown = null;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              latestIteration = await convexClient.query(
+                "testSuites:getTestIteration" as any,
+                { iterationId },
+              );
+              if (isTerminalIteration(latestIteration)) break;
+              if (attempt < 5) {
+                await new Promise((resolve) => setTimeout(resolve, 150));
+              }
             }
-          }
-        }
+            return latestIteration;
+          }),
+        );
+        const expectedIterationId = expectedIterationIds[0];
+        const latestIteration = latestIterations[0] ?? null;
         if (!latestIteration) {
           throw new Error(quickRunResponse(null).message);
         }
@@ -4710,6 +4726,7 @@ export async function streamEvalTestCaseWithManager(
               type: "complete",
               iterationId: expectedIterationId,
               iteration: latestIteration,
+              executionSummary: summarizeQuickRunIterations(latestIterations),
             }),
           );
         } catch {

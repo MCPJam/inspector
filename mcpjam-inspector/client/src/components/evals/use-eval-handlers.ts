@@ -1659,10 +1659,21 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
-        const activeRuns = savedRuns.filter((run) => quickRunInProgress(run.data?.iteration?.status));
-        const successfulRuns = savedRuns.filter(
-          (run) => run.data?.success !== false && !quickRunInProgress(run.data?.iteration?.status),
-        );
+        const activeRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return summary
+            ? summary.inProgress > 0 && summary.failed === 0
+            : quickRunInProgress(run.data?.iteration?.status);
+        });
+        const successfulRuns = savedRuns.filter((run) => {
+          const summary = run.data?.executionSummary;
+          return (
+            run.data?.success !== false &&
+            (summary
+              ? summary.inProgress === 0 && summary.failed === 0
+              : !quickRunInProgress(run.data?.iteration?.status))
+          );
+        });
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (

@@ -906,6 +906,87 @@ describe("createSuiteRunRecorder", () => {
     }
   });
 
+  it("keeps a delayed native callback on the attempt that admitted its iteration", async () => {
+    const client = new ConvexHttpClient("https://attempt.test");
+    const query = vi.spyOn(client, "query");
+    query
+      .mockResolvedValueOnce({ status: "running" })
+      .mockResolvedValueOnce({
+        iterations: [{ _id: "iter1", testCaseId: "tc1", iterationNumber: 1 }],
+      })
+      .mockResolvedValueOnce({ status: "running" })
+      .mockResolvedValueOnce({
+        iterations: [{ _id: "iter1", testCaseId: "tc1", iterationNumber: 1 }],
+      })
+      .mockResolvedValueOnce({ status: "running" });
+    vi.spyOn(client, "mutation").mockResolvedValue(undefined);
+    const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const oldWorker = createSuiteRunRecorder({
+      convexClient: client,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    await oldWorker.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 1,
+      modelIdentifiers: [],
+    });
+    const iterationId = await oldWorker.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+      executionType: "harness",
+      requireRuntimeStartAck: true,
+    });
+    const oldAttemptId = oldWorker.executionAttemptIdFor?.("iter1");
+
+    const replacementWorker = createSuiteRunRecorder({
+      convexClient: client,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+    await replacementWorker.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 1,
+      modelIdentifiers: [],
+    });
+    await replacementWorker.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+      executionType: "harness",
+      requireRuntimeStartAck: true,
+    });
+    const currentAttemptId = replacementWorker.executionAttemptIdFor?.("iter1");
+
+    expect(oldAttemptId).toBeDefined();
+    expect(currentAttemptId).toBeDefined();
+    expect(oldAttemptId).not.toBe(currentAttemptId);
+    await oldWorker.finishIteration({
+      iterationId,
+      passed: true,
+      status: "completed",
+      toolsCalled: [],
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      messages: [{ role: "user", content: "the old worker finished" }],
+    });
+
+    const writes = action.mock.calls.filter(([ref]) =>
+      [
+        "testSuites:appendEvalTurnTrace",
+        "testSuites:updateTestIteration",
+        "testSuites:lockEvalSession",
+      ].includes(String(ref)),
+    );
+    expect(writes.map(([, args]) => args.attemptId)).toEqual([
+      oldAttemptId,
+      oldAttemptId,
+      oldAttemptId,
+    ]);
+  });
+
   it("keeps execution available when runtime telemetry cannot start", async () => {
     const query = vi.fn(async (ref: string) => {
       if (ref === "testSuites:getTestSuiteRun") return { status: "running" };

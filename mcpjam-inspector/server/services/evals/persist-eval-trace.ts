@@ -233,6 +233,7 @@ export type EvalTraceModelSource =
 export async function persistEvalTraceFanout(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   /** Used as `chatSessions.displayLabel`. */
   displayLabel?: string;
   /** Real iteration start (ms epoch) — surfaces in `chatSessions.startedAt`.
@@ -364,6 +365,7 @@ export async function persistEvalTraceFanout(args: {
         args.convexClient,
         {
           iterationId: args.iterationId,
+          ...(args.attemptId ? { attemptId: args.attemptId } : {}),
           modelId,
           modelSource,
           ...(args.displayLabel ? { displayLabel: args.displayLabel } : {}),
@@ -458,12 +460,17 @@ export async function persistEvalTraceFanout(args: {
 export async function lockEvalSessionAfterUpdate(args: {
   convexClient: ConvexHttpClient;
   iterationId: string;
+  attemptId?: string;
   reason: "eval_completed" | "eval_failed" | "eval_cancelled";
 }): Promise<void> {
   try {
     await args.convexClient.action(
       "testSuites:lockEvalSession" as any,
-      { iterationId: args.iterationId, reason: args.reason },
+      {
+        iterationId: args.iterationId,
+        ...(args.attemptId ? { attemptId: args.attemptId } : {}),
+        reason: args.reason,
+      },
     );
   } catch (error) {
     logger.warn(

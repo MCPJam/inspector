@@ -1079,6 +1079,8 @@ export function buildIterationFinishParams(args: {
 
 export type FinalizeEvalIterationParams = {
   convexClient: ConvexHttpClient;
+  /** Native Suite attempt epoch; absent for quick, web and non-native runs. */
+  attemptId?: string;
   /**
    * The Convex bearer `convexClient` writes with. Screenshots and the replay
    * video are uploaded as this identity (MJ-006); without it they are left out
@@ -1381,6 +1383,7 @@ export async function finalizeEvalIteration(
 
   const fanout = await persistEvalTraceFanout({
     convexClient,
+    ...(params.attemptId ? { attemptId: params.attemptId } : {}),
     ...(typeof metadata?.engineVersion === "string" ? {
       discoveryAtTurn: {
         engineVersion: metadata.engineVersion,
@@ -1436,6 +1439,7 @@ export async function finalizeEvalIteration(
   try {
     await writeIterationResult(convexClient, {
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       status: iterationStatus === "completed" ? "completed" : iterationStatus,
       result,
       actualToolCalls: sanitizeForConvexTransport(toolsCalled),
@@ -1562,6 +1566,7 @@ export async function finalizeEvalIteration(
     await lockEvalSessionAfterUpdate({
       convexClient,
       iterationId,
+      ...(params.attemptId ? { attemptId: params.attemptId } : {}),
       reason: terminalReason,
     });
   }

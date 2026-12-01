@@ -4,6 +4,7 @@ import {
   commitHarnessSessionState,
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
+  bindHarnessSessionTurn,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
@@ -15,6 +16,18 @@ const OWNER: HarnessOwnerRef = {
   harnessId: "claude-code",
   ownerType: "direct-chat",
   chatSessionId: "c1",
+};
+const EVAL_OWNER: HarnessOwnerRef = {
+  projectId: "p1",
+  harnessId: "cursor",
+  ownerType: "eval-case",
+  evalIterationId: "iteration-1",
+  evalExecutionAttemptId: "attempt-1",
+  evalRunId: "run-1",
+  evalHostConfigId: "host-config-1",
+  evalSandboxRowId: "sandbox-row-1",
+  evalSandboxId: "provider-sandbox-1",
+  modelId: "cursor/auto",
 };
 
 beforeEach(() => {
@@ -139,6 +152,57 @@ describe("claimHarnessSessionState", () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.status).toBe(409);
+  });
+});
+
+describe("bindHarnessSessionTurn", () => {
+  const args = {
+    owner: EVAL_OWNER,
+    leaseId: "lease-1",
+    turnId: "turn-1",
+    servers: [{ serverId: "srv-a", policyDigest: "digest-1" }],
+    bearer: "tok",
+  };
+
+  it("fails closed when Eval binding omits its frozen evidence decision", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+    }));
+    await expect(bindHarnessSessionTurn(args)).resolves.toMatchObject({
+      ok: false,
+      status: 502,
+      error: "The session binding returned no frozen Eval evidence decision.",
+    });
+  });
+
+  it("returns the backend-frozen Eval evidence decision with the handle", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+    }));
+    await expect(bindHarnessSessionTurn(args)).resolves.toEqual({
+      ok: true,
+      handles: { "srv-a": "handle-1" },
+      harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+    });
+  });
+
+  it("allows quick Eval session binding without suite evidence", async () => {
+    mockFetch(() => Response.json({
+      ok: true,
+      bound: true,
+      handles: { "srv-a": "handle-1" },
+    }));
+    await expect(
+      bindHarnessSessionTurn({
+        ...args,
+        owner: { ...EVAL_OWNER, evalRunId: undefined },
+      }),
+    ).resolves.toEqual({ ok: true, handles: { "srv-a": "handle-1" } });
   });
 });
 

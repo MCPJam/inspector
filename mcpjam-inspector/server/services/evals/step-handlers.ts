@@ -1,7 +1,8 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
-import type { ModelMessage } from "ai";
+import type { ModelMessage, UIMessage } from "ai";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
+import { convertToMcpjamModelMessages } from "../../utils/mcp-tool-result-model-output.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -434,11 +435,31 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
+        const modelVisibleResult = await convertToMcpjamModelMessages(
+          [
+            {
+              role: "assistant",
+              parts: [
+                {
+                  type: "dynamic-tool",
+                  toolCallId: result.toolCallId,
+                  toolName,
+                  state: "output-available",
+                  input: result.toolCall.arguments,
+                  output: result.toolResult,
+                },
+              ],
+            } satisfies Omit<UIMessage, "id">,
+          ],
+          {
+            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
+          },
+        );
         (acc.pendingNativeToolResults ??= []).push({
           server: step.serverName,
           tool: toolName,
           callId: result.toolCallId,
-          output: resultText,
+          output: JSON.stringify(modelVisibleResult) ?? "",
           isError: result.toolResultIsError === true,
         });
         const toolResultMessage: ModelMessage = {

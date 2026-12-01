@@ -172,10 +172,11 @@ function readEvidenceTurnId(c: any): string | undefined {
  */
 function armToolCallEvidence(
   c: any,
-  claims: { runId?: string; iterationId?: string }
+  claims: { runId?: string; iterationId?: string },
+  authenticatedTurnId?: string,
 ): ToolCallEvidenceHook | undefined {
   if (!claims.runId || !claims.iterationId) return undefined;
-  const turnId = readEvidenceTurnId(c);
+  const turnId = authenticatedTurnId ?? readEvidenceTurnId(c);
   if (!turnId) return undefined;
   if (!isHarnessEvidenceConfigured()) {
     // The run's mint said capture is on and this instance cannot write. Loud,
@@ -293,7 +294,7 @@ async function handle(c: any) {
   // Armed once per REQUEST, not per call: JSON-RPC batches are rejected
   // upstream, so one request is one `tools/call`, and the request id this
   // holds is what makes start/settle replays idempotent.
-  const evidenceHook = armToolCallEvidence(c, claims);
+  const evidenceHook = armToolCallEvidence(c, claims, session?.turnId);
 
   const method = c.req.method;
 

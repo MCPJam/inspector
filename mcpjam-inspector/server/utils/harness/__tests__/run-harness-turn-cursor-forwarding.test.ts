@@ -87,7 +87,8 @@ vi.mock("../runtime-skills.js", async (importOriginal) => ({
 vi.mock("../reconcile-skill-dirs.js", () => ({
   reconcileSkillDirs: vi.fn(async () => {}),
 }));
-vi.mock("../harness-proxy-token-client.js", () => ({
+vi.mock("../harness-proxy-token-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../harness-proxy-token-client.js")>()),
   fetchHarnessProxyTokens: vi.fn(async () => ({
     ok: true,
     tokens: { "srv-a": "per-turn-token" },
@@ -264,6 +265,9 @@ beforeEach(() => {
           bound: true,
           laneId: "lane-1",
           handles: { "srv-a": HANDLE },
+          ...(body.ownerType === "eval-case" && body.evalRunId
+            ? { harnessEvidence: { captureEnabled: true, gradingSource: "evidence" } }
+            : {}),
         });
       if (path === "/internal/v1/harness-forwarding/executions")
         return Response.json(
@@ -345,6 +349,40 @@ describe("the Cursor CLI on pass-through forwarding", () => {
     // The signed proxy takes the session envelope only with this box's grant.
     expect(posted("/web/harness/session-grant/start")).toHaveLength(1);
     expect(new URL(configs()[0]!.mcpServers[KEY]!.url).searchParams.has("native")).toBe(false);
+  });
+
+  it("keeps Cursor's native Eval proxy config stable while binding each prompt separately", async () => {
+    const suiteEvalIteration = { ...evalIteration, evalRunId: "run-1" };
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+
+    const [first, second] = configs();
+    expect(first!.mcpServers).toHaveProperty(KEY);
+    expect(toAcpMcpServers(second!)).toEqual(toAcpMcpServers(first!));
+    const entry = first!.mcpServers[KEY]!;
+    expect(unsealHarnessProxyToken(entry.headers!["X-MCPJam-Proxy-Token"], "srv-a"))
+      .toMatchObject({
+        session: true,
+        harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+      });
+
+    const binds = posted("/web/harness/session-state/bind-turn");
+    expect(binds).toHaveLength(2);
+    expect(binds[0]).toMatchObject({
+      projectId: "p1",
+      harnessId: "cursor",
+      ownerType: "eval-case",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "cursor/auto",
+      servers: [expect.objectContaining({ serverId: "srv-a", policyDigest: expect.any(String) })],
+    });
+    expect(binds[0]!.turnId).not.toBe(binds[1]!.turnId);
+    expect(binds[0]!.leaseId).not.toBe(binds[1]!.leaseId);
   });
 
   it.each([

@@ -260,6 +260,62 @@ describe("environment quick runs", () => {
     );
   });
 
+  it("reports a later execution failure across buffered repetitions", async () => {
+    const originalQuery = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (ref, args) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (name === "testSuites:getTestIteration" && (args as any)?.iterationId === "iter-2") {
+        return { _id: "iter-2", status: "setup_failed", result: "failed" };
+      }
+      return originalQuery(ref, args);
+    });
+
+    const result = await runEvalTestCaseWithManager(
+      clientManager as never,
+      baseRequest(),
+    );
+
+    expect(queryMock).toHaveBeenCalledWith("testSuites:getTestIteration", {
+      iterationId: "iter-2",
+    });
+    expect(result.success).toBe(false);
+    expect(result.executionSummary).toEqual({
+      total: 2,
+      completed: 1,
+      failed: 1,
+      inProgress: 0,
+    });
+  });
+
+  it("includes later execution failures in the streamed completion", async () => {
+    const originalQuery = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (ref, args) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (name === "testSuites:getTestIteration" && (args as any)?.iterationId === "iter-2") {
+        return { _id: "iter-2", status: "setup_failed", result: "failed" };
+      }
+      return originalQuery(ref, args);
+    });
+
+    const stream = await streamEvalTestCaseWithManager(
+      clientManager as never,
+      baseRequest(),
+    );
+    const text = await drain(stream);
+    const complete = text
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => JSON.parse(line.replace(/^data:\s*/, "")))
+      .find((event) => event.type === "complete");
+
+    expect(complete.executionSummary).toEqual({
+      total: 2,
+      completed: 1,
+      failed: 1,
+      inProgress: 0,
+    });
+  });
+
   it("grades a quick run at the quick-run mode, since no suite run froze one", async () => {
     await runEvalTestCaseWithManager(clientManager as never, baseRequest());
     const params = runEvalSuiteMock.mock.calls[0]![0] as Record<string, any>;

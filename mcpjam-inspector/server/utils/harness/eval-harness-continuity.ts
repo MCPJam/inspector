@@ -57,6 +57,17 @@ export function createEvalHarnessOwnerRef(args: {
     );
   }
 
+  const owner = {
+    projectId: args.projectId,
+    harnessId: args.harnessId,
+    ownerType: "eval-case" as const,
+    evalIterationId: args.evalIterationId,
+    evalExecutionAttemptId: args.evalExecutionAttemptId,
+    ...(args.evalRunId ? { evalRunId: args.evalRunId } : {}),
+    evalHostConfigId: args.evalHostConfigId,
+    modelId: args.modelId,
+  };
+
   if (args.harnessSandboxBinding) {
     const binding = args.harnessSandboxBinding;
     if (!binding.sandboxRowId || !binding.sandboxId) {
@@ -65,16 +76,9 @@ export function createEvalHarnessOwnerRef(args: {
       );
     }
     return {
-      projectId: args.projectId,
-      harnessId: args.harnessId,
-      ownerType: "eval-case",
-      evalIterationId: args.evalIterationId,
-      evalExecutionAttemptId: args.evalExecutionAttemptId,
-      ...(args.evalRunId ? { evalRunId: args.evalRunId } : {}),
-      evalHostConfigId: args.evalHostConfigId,
+      ...owner,
       evalSandboxRowId: binding.sandboxRowId,
       evalSandboxId: binding.sandboxId,
-      modelId: args.modelId,
     };
   }
 
@@ -85,17 +89,10 @@ export function createEvalHarnessOwnerRef(args: {
     );
   }
   return {
-    projectId: args.projectId,
-    harnessId: args.harnessId,
-    ownerType: "eval-case",
-    evalIterationId: args.evalIterationId,
-    evalExecutionAttemptId: args.evalExecutionAttemptId,
-    ...(args.evalRunId ? { evalRunId: args.evalRunId } : {}),
-    evalHostConfigId: args.evalHostConfigId,
+    ...owner,
     evalLocalMachineId: target.machineId,
     evalLocalWorkspaceGrantId: target.workspaceGrantId,
     evalLocalRuntimeId: target.runtimeId,
-    modelId: args.modelId,
   };
 }
 
@@ -215,29 +212,8 @@ export function commitEvalHarnessCheckpoint(
 ) {
   return commitHarnessSessionState({
     owner: {
-      projectId: checkpoint.projectId,
+      ...evalHarnessCommitOwner(checkpoint),
       harnessId: checkpoint.harnessId,
-      ownerType: checkpoint.ownerType,
-      evalIterationId: checkpoint.evalIterationId,
-      evalExecutionAttemptId: checkpoint.evalExecutionAttemptId,
-      ...(checkpoint.evalRunId ? { evalRunId: checkpoint.evalRunId } : {}),
-      evalHostConfigId: checkpoint.evalHostConfigId,
-      ...(checkpoint.evalSandboxRowId
-        ? { evalSandboxRowId: checkpoint.evalSandboxRowId }
-        : {}),
-      ...(checkpoint.evalSandboxId
-        ? { evalSandboxId: checkpoint.evalSandboxId }
-        : {}),
-      ...(checkpoint.evalLocalMachineId
-        ? { evalLocalMachineId: checkpoint.evalLocalMachineId }
-        : {}),
-      ...(checkpoint.evalLocalWorkspaceGrantId
-        ? { evalLocalWorkspaceGrantId: checkpoint.evalLocalWorkspaceGrantId }
-        : {}),
-      ...(checkpoint.evalLocalRuntimeId
-        ? { evalLocalRuntimeId: checkpoint.evalLocalRuntimeId }
-        : {}),
-      modelId: checkpoint.modelId,
     },
     leaseId: checkpoint.leaseId,
     expectedStateVersion: checkpoint.expectedStateVersion,
@@ -271,31 +247,15 @@ export function assertEvalCheckpointMatchesOwner(
     );
   }
 
-  const actualOwner = evalHarnessCommitOwner({
-    projectId: checkpoint.projectId,
-    harnessId: checkpoint.harnessId,
-    ownerType: checkpoint.ownerType,
-    evalIterationId: checkpoint.evalIterationId,
-    evalExecutionAttemptId: checkpoint.evalExecutionAttemptId,
-    ...(checkpoint.evalRunId ? { evalRunId: checkpoint.evalRunId } : {}),
-    evalHostConfigId: checkpoint.evalHostConfigId,
-    ...(checkpoint.evalSandboxRowId
-      ? { evalSandboxRowId: checkpoint.evalSandboxRowId }
-      : {}),
-    ...(checkpoint.evalSandboxId
-      ? { evalSandboxId: checkpoint.evalSandboxId }
-      : {}),
-    ...(checkpoint.evalLocalMachineId
-      ? { evalLocalMachineId: checkpoint.evalLocalMachineId }
-      : {}),
-    ...(checkpoint.evalLocalWorkspaceGrantId
-      ? { evalLocalWorkspaceGrantId: checkpoint.evalLocalWorkspaceGrantId }
-      : {}),
-    ...(checkpoint.evalLocalRuntimeId
-      ? { evalLocalRuntimeId: checkpoint.evalLocalRuntimeId }
-      : {}),
-    modelId: checkpoint.modelId,
-  });
+  let actualOwner: ReturnType<typeof evalHarnessCommitOwner>;
+  try {
+    actualOwner = evalHarnessCommitOwner(checkpoint);
+  } catch (cause) {
+    throw new EvalHarnessCheckpointCommitError(
+      "Eval harness checkpoint identity does not match the active attempt.",
+      { cause },
+    );
+  }
   const expected = evalHarnessCommitOwner(expectedOwner);
   const expectedComputerId = expectedOwner.evalSandboxRowId ??
     (expectedOwner.evalLocalMachineId && expectedOwner.evalLocalRuntimeId

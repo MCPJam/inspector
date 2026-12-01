@@ -441,8 +441,10 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   const inputs: HarnessProxyServerInput[] = [];
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
-    inputs.push(...(await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
-      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) })));
+    const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
+      ...(args.fingerprintedSession ? { fingerprinted: true } : {}) });
+    inputs.push(...sessionInputs.servers);
+    mintedHarnessEvidence = sessionInputs.harnessEvidence;
   } else if (configured.length > 0 && strategy.plane === "web-authorized") {
     // HOSTED plane: servers are persisted Convex rows, and the harness-mcp route
     // rebuilds the connection per-request via acting-as. Convex mints a signed
@@ -1812,9 +1814,15 @@ export async function runHarnessTurn(
       if (!useNativeForwarding) onHarnessMcpReady?.();
       // A hosted chat turn gets its lane's session handles once the lane is
       // claimed, so its configuration is the same on every turn of the lane;
-      // an eval turn has no lane to keep.
-      const deferSessionConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !evalIterationId &&
-        harnessMcpProxy?.plane === "web-authorized";
+      // Native Eval turns use their attempt-scoped owner lane.
+      const fingerprintedEvalSessionConfig =
+        nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding &&
+        sourceType === "eval" && !!evalIterationId && !!options.evalExecutionAttemptId &&
+        harnessAdapter.fingerprintsMcpConfig === true &&
+        harnessMcpProxy?.plane === "web-authorized" && harnessMcpProxy.mode === "direct";
+      const deferSessionConfig =
+        (nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !evalIterationId &&
+          harnessMcpProxy?.plane === "web-authorized") || fingerprintedEvalSessionConfig;
       const proxyConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !deferSessionConfig
         ? await buildNativeProxyConfig()
         : { mcpJson: { mcpServers: {} }, keyToServerId: {} };
@@ -2399,13 +2407,21 @@ export async function runHarnessTurn(
       let earlyMcpConfig: EarlyStart<Awaited<ReturnType<typeof perTurnProxyConfig>>> | undefined;
       if (deferSessionConfig && !externalAccountAuth) {
         const lane = continuity?.laneId && publicBaseUrl ? continuity : undefined;
+        if (fingerprintedEvalSessionConfig && !lane) {
+          throw new Error("The Eval session is unavailable. Send the run again.");
+        }
         if (lane && publicBaseUrl && (selectedServers?.length ?? 0) > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         earlyMcpConfig = startEarly(() => lane
           ? buildNativeProxyConfig(undefined, { owner: lane.owner, leaseId: lane.leaseId, turnId })
           : perTurnProxyConfig());
       } else if (deferSessionConfig) {
+        if (fingerprintedEvalSessionConfig && (!continuity?.laneId || !publicBaseUrl)) {
+          throw new Error("The Eval session is unavailable. Send the run again.");
+        }
         if (continuity?.laneId && publicBaseUrl) {
-          ({ mcpJson, keyToServerId } = await buildNativeProxyConfig(undefined, { owner: continuity.owner, leaseId: continuity.leaseId, turnId }));
+          const sessionConfig = await buildNativeProxyConfig(undefined, { owner: continuity.owner, leaseId: continuity.leaseId, turnId });
+          ({ mcpJson, keyToServerId } = sessionConfig);
+          if (sessionConfig.harnessEvidence) onHarnessEvidenceDecision?.({ ...sessionConfig.harnessEvidence, turnId });
           if (Object.keys(mcpJson.mcpServers).length > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         } else ({ mcpJson, keyToServerId } = await perTurnProxyConfig());
         harnessKeyToServerId = keyToServerId;
@@ -3553,7 +3569,8 @@ export async function runHarnessTurn(
       } else if (resumable) {
         try {
           const retainEvalBridge =
-            sourceType === "eval" && options.evalRequireResume === true;
+            sourceType === "eval" && options.evalRequireResume === true &&
+            !localPrepared;
           session = await agent.createSession({
             sessionId: resumable.harnessSessionId,
             // Hosted too, not only local: see `diskResumeState`. An approval
