@@ -29,10 +29,10 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-const seed = () => promisify(execFile)(process.execPath, [
+const seed = (workdir?: string) => promisify(execFile)(process.execPath, [
   "--input-type=module", "-e",
-  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2]);",
-  moduleFile, configRoot,
+  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2], process.argv[3]);",
+  moduleFile, configRoot, ...(workdir ? [workdir] : []),
 ]);
 
 it("publishes the pinned plugin into an empty config under concurrent starts", async () => {
@@ -43,7 +43,7 @@ it("publishes the pinned plugin into an empty config under concurrent starts", a
   const lock = JSON.parse(await readFile(join(target, "package-lock.json"), "utf8"));
   expect(manifest.dependencies["@opencode-ai/plugin"]).toBe("1.18.34");
   expect(lock.packages["node_modules/@opencode-ai/plugin"].version).toBe("1.18.34");
-  expect(await readdir(configRoot)).toEqual(["opencode"]);
+  expect(await readdir(configRoot)).toEqual([".mcpjam-api-plugin-1.18.34", "opencode"]);
 });
 
 it("seeds a member's ordinary settings without changing their contents", async () => {
@@ -73,4 +73,21 @@ it("refuses an unprepared linked config without writing through it", async () =>
   await symlink(linked, join(configRoot, "opencode"), "dir");
   await expect(seed()).rejects.toThrow(/Install and lock that dependency/);
   expect(await readdir(linked)).toEqual([]);
+});
+
+it("keeps prepared dependencies outside a tracked project config and preserves ignore rules", async () => {
+  const repo = join(root, "member-repo");
+  const config = join(repo, ".opencode");
+  await mkdir(config, { recursive: true });
+  const git = (...args: string[]) => promisify(execFile)("git", ["-C", repo, ...args]);
+  await git("init", "--quiet");
+  const ignore = "node_modules\npackage.json\npackage-lock.json\nmember-only.tmp\n";
+  await writeFile(join(config, ".gitignore"), ignore);
+  await writeFile(join(config, "opencode.json"), "{}");
+  await git("add", ".opencode");
+  await seed(repo);
+  expect((await git("ls-files", "--others", "--exclude-standard")).stdout).toBe("");
+  expect(await readFile(join(config, ".gitignore"), "utf8")).toBe(ignore);
+  const installed = JSON.parse(await readFile(join(config, "node_modules/@opencode-ai/plugin/package.json"), "utf8"));
+  expect(installed.version).toBe("1.18.34");
 });

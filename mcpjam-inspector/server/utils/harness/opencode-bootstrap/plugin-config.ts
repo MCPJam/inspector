@@ -8,10 +8,11 @@ const dependencyDir = "mcpjam-plugin-config";
 // OpenCode uses npm Arborist inside the vendor process to install this plugin
 // when its config is empty. The first approval can exhaust a 2 GiB guest.
 // An existing configuration keeps its files and must have compatible dependencies.
-const seedConfig = `import { constants } from 'node:fs';
+const seedConfig = `import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
 import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const plugin = '@opencode-ai/plugin';
@@ -41,20 +42,23 @@ async function verifyManaged(dir) {
   }
   conflict();
 }
-async function seedDirectory(dir) {
+async function seedDirectory(dir, cacheRoot) {
+  const prepared = join(cacheRoot, createHash('sha256').update(dir).digest('hex'));
+  const linkRoot = relative(dir, prepared);
   const entryPaths = entries.map((name) => join(dir, name));
   for (const [index, path] of entryPaths.entries()) {
     if (await missing(path)) continue;
     const info = await lstat(path);
-    if (!info.isSymbolicLink() || await readlink(path) !== join(kit, entries[index]))
+    if (!info.isSymbolicLink() || await readlink(path) !== join(linkRoot, entries[index]))
       return verifyManaged(dir);
   }
   // The private copy lets a later member install update its own dependencies.
   // Each published symlink is exclusive. An interrupted first start can finish
   // the remaining links, and a concurrent custom manifest always wins.
-  const prepared = join(dir, kit);
+  await mkdir(cacheRoot, { recursive: true, mode: 0o700 });
+  if (!(await lstat(cacheRoot)).isDirectory()) conflict();
   if (await missing(prepared)) {
-    const stage = await mkdtemp(join(dir, '.mcpjam-api-plugin-stage-'));
+    const stage = await mkdtemp(join(cacheRoot, 'stage-'));
     try {
       const source = fileURLToPath(new URL('./${dependencyDir}/', import.meta.url));
       await cp(source, stage, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
@@ -65,7 +69,7 @@ async function seedDirectory(dir) {
   if (!(await lstat(prepared)).isDirectory()) conflict();
   await verifyManaged(prepared);
   for (const [index, path] of entryPaths.entries()) {
-    const link = join(kit, entries[index]);
+    const link = join(linkRoot, entries[index]);
     try { await symlink(link, path); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
@@ -92,7 +96,7 @@ export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || joi
     if ((await lstat(dir)).isSymbolicLink()) { await verifyManaged(dir); continue; }
     try { await access(dir, constants.W_OK); }
     catch (error) { if (error.code === 'EACCES' || error.code === 'EROFS') continue; throw error; }
-    await seedDirectory(dir);
+    await seedDirectory(dir, join(configRoot, kit));
   }
 }
 `;
