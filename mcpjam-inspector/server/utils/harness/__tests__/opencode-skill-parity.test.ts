@@ -32,9 +32,9 @@ import {
 const descriptor = getHarnessAdapter("opencode").skills;
 const folder = boxSkillsFolder(descriptor, BOX_HOME);
 
-const openCode = (requiredOpenCodeSessionId?: string) =>
+const openCode = (openCodeEval?: { resumeSessionId?: string }) =>
   createOpenCodeHarness({
-    requiredOpenCodeSessionId,
+    openCodeEval,
     modelId: "anthropic/claude-haiku-4.5",
     auth: buildBrokerDummyAuth("opencode", "https://broker.example"),
   }) as never;
@@ -138,10 +138,16 @@ describe("OpenCode skill parity (real adapter)", () => {
   });
 
   it("hands the saved Eval identity to the spawned bridge, including through a frozen local session", async () => {
-    const { spawns, error } = await promptWithSkills(openCode("native-eval-session"), [], { frozenRestricted: true });
+    const { spawns, error } = await promptWithSkills(openCode({ resumeSessionId: "native-eval-session" }), [], { frozenRestricted: true });
     expect(error).toBeUndefined();
     expect(spawns).toHaveLength(1);
-    expect(spawns[0]!.env).toMatchObject({ OPENCODE_MCPJAM_REQUIRED_SESSION: "native-eval-session" });
+    expect(spawns[0]!.env).toMatchObject({ OPENCODE_MCPJAM_EVAL_BRIDGE: "1", OPENCODE_MCPJAM_REQUIRED_SESSION: "native-eval-session" });
+  });
+
+  it("selects strict matching on the Eval's first bridge before any session id exists", async () => {
+    const { spawns, error } = await promptWithSkills(openCode({}), [], { frozenRestricted: true });
+    expect(error).toBeUndefined();
+    expect(spawns[0]?.env).toMatchObject({ OPENCODE_MCPJAM_EVAL_BRIDGE: "1", OPENCODE_MCPJAM_REQUIRED_SESSION: "" });
   });
 
   it("starts the same way on a session whose restricted view is frozen, as a local one is", async () => {

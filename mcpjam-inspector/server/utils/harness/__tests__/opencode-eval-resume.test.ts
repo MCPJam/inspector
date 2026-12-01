@@ -6,7 +6,7 @@ import { buildBrokerDummyAuth, getHarnessAdapter } from "../registry.js";
 import { harnessRecipeIdentity } from "../harness-bake.js";
 import { inspectorLayerRecipe } from "../local/inspector-layer.js";
 import { filterBridgeSuppliedEnv } from "../local/session-env.js";
-import { REQUIRED_OPENCODE_SESSION } from "../opencode-resume.js";
+import { OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION } from "../opencode-resume.js";
 
 const nativeId = "session-owned-by-this-attempt";
 
@@ -23,7 +23,7 @@ async function hostedRecipe() {
     modelId: "anthropic/claude-sonnet-4-6",
     auth: buildBrokerDummyAuth("opencode", "https://broker.test"),
     permissionMode: "allow-reads",
-    requiredOpenCodeSessionId: nativeId,
+    openCodeEval: { resumeSessionId: nativeId },
   }).getBootstrap?.({});
 }
 
@@ -31,7 +31,7 @@ describe.each([
   { venue: "hosted", recipe: hostedRecipe },
   { venue: "local", recipe: () => inspectorLayerRecipe("opencode") },
 ])("$venue OpenCode Eval bridge", ({ recipe }) => {
-  async function runtime(required?: string) {
+  async function runtime(required?: string, evalBridge = required !== undefined) {
     const source = bridgeSource(await recipe());
     const begin = source.indexOf("async function ensureSession(");
     const end = source.indexOf("\nasync function runPrompt(", begin);
@@ -42,7 +42,7 @@ describe.each([
     const prompt = vi.fn();
     const ensureSession: (input: { client: object; start: { resumeSessionId?: string }; emit: () => void }) => Promise<string> =
       runInNewContext(`${source.slice(begin, end)}; ensureSession;`, {
-        process: { env: { [REQUIRED_OPENCODE_SESSION]: required } }, runtime: {},
+        process: { env: { [REQUIRED_OPENCODE_SESSION]: required, [OPENCODE_EVAL_BRIDGE]: evalBridge ? "1" : "0" } }, runtime: {},
         legacySessionGet: get, legacySessionCreate: create, readSessionId: (data?: { id: string }) => data?.id,
       });
     return { get, create, prompt, send: async (resumeSessionId?: string) =>
@@ -60,6 +60,17 @@ describe.each([
     expect(next.get).toHaveBeenCalledWith({ client: {}, sessionId: nativeId });
     expect(next.create).not.toHaveBeenCalled();
     expect(next.prompt).toHaveBeenCalledWith(nativeId);
+  });
+
+  it("checks each follow-up on the original live bridge before prompting", async () => {
+    const warm = await runtime(undefined, true);
+    await warm.send();
+    await warm.send("new-session");
+    await expect(warm.send("another-session")).rejects.toThrow();
+    await expect(warm.send()).rejects.toThrow();
+    expect(warm.prompt.mock.calls).toEqual([["new-session"], ["new-session"]]);
+    expect(warm.create).toHaveBeenCalledOnce();
+    expect(warm.get).not.toHaveBeenCalled();
   });
 
   it.each(["missing", "mismatch", "absent", "failure"] as const)(
@@ -88,7 +99,7 @@ it("the hosted recipe differs from the vendor bake and the local launcher admits
   const vendor = await createOpenCode().getBootstrap?.({});
   if (!hosted || !vendor) throw new Error("Missing OpenCode recipe.");
   expect(harnessRecipeIdentity(hosted)).not.toEqual(harnessRecipeIdentity(vendor));
-  const env = { [REQUIRED_OPENCODE_SESSION]: nativeId };
+  const env = { [OPENCODE_EVAL_BRIDGE]: "1", [REQUIRED_OPENCODE_SESSION]: nativeId };
   expect(filterBridgeSuppliedEnv(env, "opencode")).toEqual(env);
 });
 

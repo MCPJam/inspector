@@ -3044,8 +3044,8 @@ export async function runHarnessTurn(
               ...org.runtimeField(),
             })
           : harnessAdapter.createHarness({
-              ...(harnessAdapter.id === "opencode" && nativeResumeId
-                ? { requiredOpenCodeSessionId: nativeResumeId } : {}),
+              ...(harnessAdapter.id === "opencode" && sourceType === "eval"
+                ? { openCodeEval: { resumeSessionId: nativeResumeId } } : {}),
               startupTimeoutMs,
               sandboxHomeDir,
               warmAgent: warmAgentPilot,

@@ -1,16 +1,19 @@
 import type { HarnessV1 } from "@ai-sdk/harness";
 import { replaceInRegion } from "./bridge-source-patch.js";
 
+export const OPENCODE_EVAL_BRIDGE = "OPENCODE_MCPJAM_EVAL_BRIDGE";
 export const REQUIRED_OPENCODE_SESSION = "OPENCODE_MCPJAM_REQUIRED_SESSION";
 
 const original = "async function ensureSession({ client, start, emit }) {";
 const guarded = original + `
-  const required = process.env.${REQUIRED_OPENCODE_SESSION};
+  const evalBridge = process.env.${OPENCODE_EVAL_BRIDGE} === "1";
+  const required = process.env.${REQUIRED_OPENCODE_SESSION} ||
+    (evalBridge ? runtime.sessionId || start.resumeSessionId : undefined);
   if (required) {
-    if (runtime.sessionId === required) return required;
-    if (runtime.sessionId || start.resumeSessionId !== required) {
+    if (start.resumeSessionId !== required || (runtime.sessionId && runtime.sessionId !== required)) {
       throw new Error("The saved OpenCode session is unavailable for this Eval follow-up.");
     }
+    if (runtime.sessionId === required) return required;
     const existing = await legacySessionGet({ client, sessionId: required });
     if (!existing || existing.error || readSessionId(existing.data) !== required) {
       throw new Error("The saved OpenCode session is unavailable for this Eval follow-up.");
