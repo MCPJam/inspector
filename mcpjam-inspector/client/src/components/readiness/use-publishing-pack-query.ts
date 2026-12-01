@@ -5,6 +5,7 @@ type QueryResult<T> = { data: T | null; error: string; loading: boolean };
 /** A request belongs to the scoped pack view that subscribed to it. Ignore late responses after a scope change. */
 export function usePublishingPackQuery<T>(
   read: ((signal: AbortSignal) => Promise<T>) | null,
+  refreshKey?: string | number,
 ) {
   const store = useMemo(() => {
     let snapshot: QueryResult<T> = {
@@ -20,6 +21,7 @@ export function usePublishingPackQuery<T>(
     };
     const replace = (data: T) => publish({ data, error: "", loading: false });
     return {
+      refreshKey,
       snapshot: () => snapshot,
       active: () => listeners.size > 0,
       replace,
@@ -51,7 +53,7 @@ export function usePublishingPackQuery<T>(
         };
       },
     };
-  }, [read]);
+  }, [read, refreshKey]);
   const result = useSyncExternalStore(
     store.subscribe,
     store.snapshot,

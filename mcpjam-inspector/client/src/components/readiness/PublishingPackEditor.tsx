@@ -80,14 +80,14 @@ export function PublishingPackEditor({
       if (!signal.aborted) importVersion.current = pluginVersionId;
       return next;
     },
-    [api, projectId, submissionId, pluginVersionId, epoch],
+    [api, projectId, submissionId, pluginVersionId],
   );
-  const query = usePublishingPackQuery(readPack);
+  const query = usePublishingPackQuery(readPack, epoch);
   const view = query.data;
   const list = useCallback(
     (signal: AbortSignal) =>
       api.listPublishingPackRevisions({ projectId, submissionId }, { signal }),
-    [api, projectId, submissionId, view?.revision, historyEpoch],
+    [api, projectId, submissionId],
   );
   const compare = useCallback(
     (signal: AbortSignal) =>
@@ -95,10 +95,11 @@ export function PublishingPackEditor({
         { projectId, submissionId, from: baseline },
         { signal },
       ),
-    [api, projectId, submissionId, view?.revision, historyEpoch, baseline],
+    [api, projectId, submissionId, baseline],
   );
-  const revisions = usePublishingPackQuery(view?.draft ? list : null);
-  const differences = usePublishingPackQuery(view?.draft ? compare : null);
+  const historyKey = `${view?.revision ?? ""}:${historyEpoch}`;
+  const revisions = usePublishingPackQuery(view?.draft ? list : null, historyKey);
+  const differences = usePublishingPackQuery(view?.draft ? compare : null, historyKey);
   const history = revisions.data;
   const comparison = differences.data;
   const busy = acting || query.loading;
