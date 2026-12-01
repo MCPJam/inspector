@@ -4059,7 +4059,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1795996800000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4150,7 +4150,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           uiInitialize: {
             hostInfo: {
               name: "Cursor",
-              version: "3.32.23",
+              version: "3.32.24",
             },
           },
           sandbox: {

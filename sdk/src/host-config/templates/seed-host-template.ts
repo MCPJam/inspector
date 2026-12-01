@@ -2600,7 +2600,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             // `ui/initialize`. Apps that branch on `hostInfo.name === "Cursor"`
             // need this to take that path. The version is identity metadata
             // only; bumped with the latest re-probe.
-            hostInfo: { name: "Cursor", version: "3.32.23" },
+            hostInfo: { name: "Cursor", version: "3.32.24" },
           },
           mcpAppsOverrides: {
             // The 2026-09-02 capture omits `hostContext.safeAreaInsets` entirely.
