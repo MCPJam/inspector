@@ -14,6 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import { buildBrokerDummyAuth } from "../registry.js";
 
 const adapterState = vi.hoisted(() => ({ brokered: false }));
 const harnessState = vi.hoisted(() => ({
@@ -444,6 +445,16 @@ describe("a fingerprinting runtime's MCP config", () => {
 describe("a brokered runtime's lane configuration", () => {
   beforeEach(() => {
     adapterState.brokered = true;
+  });
+
+  it("closes Codex model connections before its durable API approval can rotate the broker lease", async () => {
+    await runHarnessTurn(turn({ harness: "codex" }) as never, "none");
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", false);
+    await runHarnessTurn(turn({
+      harness: "codex",
+      harnessApiApproval: { turnId: "turn", executionOwnerToken: "owner", hostConfigId: "config", resumeRequestJson: "{}", resuming: false },
+    }) as never, "none");
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", true);
   });
 
   it("is the lane's session configuration on every turn, with its grant on the model lease", async () => {

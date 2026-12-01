@@ -2927,7 +2927,11 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot);
+        // A durable Codex approval keeps the app-server process across two
+        // broker leases. Its next model request needs a fresh connection.
+        const closeModelConnections = warmAgentPilot ||
+          (harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined);
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, closeModelConnections);
         modelEndpoint = org.brokeredEndpoint;
       }
       await settleMcpConfig();
