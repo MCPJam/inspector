@@ -364,6 +364,20 @@ describe("clickedText", () => {
     expect(text("form")).toBe("");
     expect(text("notes")).toBe("Window seat");
   });
+
+  it("keeps out a value kept back as a secret, whatever its spacing", () => {
+    mount(
+      `<div id="card">Card <b>4111  1111</b>\n 1111</div>` +
+        `<div id="pin">Confirm 739</div>` +
+        `<div id="seats">7 seats</div>`
+    );
+    const keptBack = ["4111 1111\n1111", "739"];
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES, keptBack);
+    expect(text("card")).toBe("");
+    expect(text("pin")).toBe("");
+    expect(text("seats")).toBe("7 seats");
+  });
 });
 
 describe("resolveLocator (inverse of generateLocator)", () => {

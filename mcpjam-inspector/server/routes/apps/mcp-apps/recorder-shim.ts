@@ -323,8 +323,9 @@ export function clickedText(
       new RegExp(source, flags).test(text)
     ) ||
     // An app that echoes a value typed into a secret field, as a locator
-    // would carry it out.
-    keptBack.some((value) => value.length >= 4 && text.includes(value));
+    // would carry it out. Compared with spacing collapsed, as `text` is, so
+    // a kept-back value with a newline or double space still matches.
+    holdsWithheld(text, keptBack);
   return secret ? "" : text.slice(0, maxChars).trim();
 }
 
