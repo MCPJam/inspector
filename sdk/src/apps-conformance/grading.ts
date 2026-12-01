@@ -217,16 +217,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         const nestedResourceUri = nested?.resourceUri;
         const legacyResourceUri = toolMeta?.["ui/resourceUri"];
 
-        if (
-          nestedResourceUri &&
-          legacyResourceUri &&
-          nestedResourceUri !== legacyResourceUri
-        ) {
-          violations.push(
-            `Tool ${tool.name} defines conflicting ui.resourceUri and ui/resourceUri values`,
-          );
-        }
-
         for (const uri of new Set([nestedResourceUri, legacyResourceUri])) {
           if (uri !== undefined && (typeof uri !== "string" || !uri.startsWith("ui://"))) {
             violations.push(`Tool ${tool.name} must use a ui:// URI for its UI resource`);
@@ -247,7 +237,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           }
         }
 
-        if (!nestedResourceUri && typeof legacyResourceUri === "string" && legacyResourceUri) {
+        if (legacyResourceUri !== undefined) {
           legacyFieldTools.push(tool.name);
         }
       }
