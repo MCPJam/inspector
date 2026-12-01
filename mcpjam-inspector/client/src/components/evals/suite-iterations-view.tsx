@@ -136,10 +136,6 @@ import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import { buildEvalSharePath } from "@/lib/app-navigation";
-// SuiteExecutionConfigEditor was previously rendered on the suite settings
-// page; hidden there in the judge-config rework (see comment at the
-// removed render site). Import kept dropped to avoid an unused-symbol
-// lint and to make the removal obvious if someone reaches for it later.
 import {
   useSuiteData,
   useSuiteDataFromMetrics,
@@ -183,7 +179,10 @@ import {
   type ExecutionBudgetBounds,
   type SuiteSettingsKey,
 } from "./suite-settings-draft";
-import { SuiteSettingsRow } from "./suite-settings-row";
+import {
+  SuiteSettingsRow,
+  SuiteSettingsUnsavedBadge,
+} from "./suite-settings-row";
 import {
   VISIBLE_SUITE_SETTINGS_GROUPS,
   NESTED_SETTING_KEYS,
@@ -385,11 +384,7 @@ function LedgerRowChips({
   if (!dirty && !conflict) return null;
   return (
     <>
-      {dirty ? (
-        <span className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground">
-          Unsaved
-        </span>
-      ) : null}
+      {dirty ? <SuiteSettingsUnsavedBadge /> : null}
       {conflict ? (
         <span className="rounded-md border border-warning/40 px-1.5 py-px text-[11px] text-warning-foreground">
           Changed elsewhere
@@ -1750,7 +1745,7 @@ export function SuiteIterationsView({
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
-  // A failed setup or cleanup script's card leads to Setup and cleanup.
+  // A failed script's card leads back to its settings.
   const editScripts = editingDisabled
     ? undefined
     : () => navigation.toSuiteEdit(suite._id);
@@ -3311,7 +3306,7 @@ export function SuiteIterationsView({
                 runRefusal={sandboxPhaseRefusal?.message}
                 accessory={
                   <LedgerRowChips
-                    dirty={rowIsDirty("scripts")}
+                    dirty={false}
                     conflict={rowIsConflict("scripts")}
                   />
                 }

@@ -452,6 +452,36 @@ describe("tasks-ttl-integer-shape", () => {
     );
   });
 
+  it("fails a ttlMs sent as a string, which is not an integer either", async () => {
+    // The extension schema types `ttlMs` as integer or null: "60000" is
+    // neither, even though it spells a whole number.
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { ttlMs: "60000" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'ttlMs is "60000", a string, which is not an integer',
+    );
+  });
+
+  it("fails a pollIntervalMs sent as a string", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: "5" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'pollIntervalMs is "5", a string, which is not an integer',
+    );
+  });
+
+  it("fails an explicit null pollIntervalMs", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: null } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("pollIntervalMs is null");
+  });
+
   it("fails a whole number beyond the schema's safe-integer range", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, ttlMs: Number.MAX_SAFE_INTEGER + 1 };
@@ -933,5 +963,57 @@ describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
     expect(entry.error?.message).toContain(
       "the undeclared tools/call was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request",
     );
+  });
+});
+
+describe("a malformed task the client refuses is still graded (catalog T6.F1, T10.F2)", () => {
+  // The client refuses a CreateTaskResult whose status is outside the five or
+  // whose ttlMs is not a number, so the run used to say "there was no task to
+  // check". The wire names the task the server made; the payload checks
+  // exist for exactly these frames.
+  const T6: MCPTasksCheckId = "tasks-ttl-shape";
+  const T10: MCPTasksCheckId = "tasks-status-payload-shape";
+
+  it("fails T10 for a status outside the five (T10.F2)", async () => {
+    const result = await run(
+      await serve(quickPhases(), { misbehave: { status: "paused" } }),
+      [T10],
+    );
+    const entry = check(result, T10);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain('got "paused"');
+  });
+
+  it("passes T6 on the raw frames when only the status is wrong", async () => {
+    const entry = check(
+      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), [T6]),
+      T6,
+    );
+
+    expect(entry.status).toBe("passed");
+  });
+
+  it("fails T6 for a task with no ttlMs (T6.F1)", async () => {
+    const result = await run(
+      await serve(quickPhases(), { misbehave: { omitTaskFields: ["ttlMs"] } }),
+      [T6],
+    );
+    const entry = check(result, T6);
+
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("TTL shape violation");
+    expect(JSON.stringify(entry.details)).toContain("extension task ttlMs must be a number or null");
+  });
+});
+
+describe("tasks-mcp-name-routing when the client refuses the routed task", () => {
+  it("passes: the server served tasks/get with the header, and the payload is another check's", async () => {
+    const entry = check(
+      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), ["tasks-mcp-name-routing"]),
+      "tasks-mcp-name-routing",
+    );
+
+    expect(entry.status).toBe("passed");
   });
 });
