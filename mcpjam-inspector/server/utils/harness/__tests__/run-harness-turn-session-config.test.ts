@@ -14,6 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import { buildBrokerDummyAuth } from "../registry.js";
 
 const adapterState = vi.hoisted(() => ({ brokered: false }));
 const harnessState = vi.hoisted(() => ({
@@ -444,6 +445,18 @@ describe("a fingerprinting runtime's MCP config", () => {
 describe("a brokered runtime's lane configuration", () => {
   beforeEach(() => {
     adapterState.brokered = true;
+  });
+
+  it("gives durable Codex API approvals fresh model connections and direct host tools", async () => {
+    await runHarnessTurn(turn({ harness: "codex" }) as never, "none");
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", false);
+    expect(harnessState.createRuntime.mock.lastCall?.[0].auth).not.toHaveProperty("MCPJAM_CODEX_DIRECT_HOST_TOOLS");
+    await runHarnessTurn(turn({
+      harness: "codex",
+      harnessApiApproval: { turnId: "turn", executionOwnerToken: "owner", hostConfigId: "config", resumeRequestJson: "{}", resuming: false },
+    }) as never, "none");
+    expect(buildBrokerDummyAuth).toHaveBeenLastCalledWith("codex", "https://broker.example", true);
+    expect(harnessState.createRuntime.mock.lastCall?.[0].auth).toHaveProperty("MCPJAM_CODEX_DIRECT_HOST_TOOLS", "1");
   });
 
   it("is the lane's session configuration on every turn, with its grant on the model lease", async () => {
