@@ -7,8 +7,7 @@
  * with HTTP 403 Forbidden." The same 400-rejecting server therefore passes
  * under a 2025-06-18 pin and fails under a 2025-11-25 pin.
  *
- * A real listener is required: the security probes forge the Host header via
- * `node:http`, which `fetch` forbids, so there is no fetchFn to stub.
+ * A local HTTP listener checks the Host and Origin received on the wire.
  */
 
 import http from "node:http";
@@ -22,6 +21,10 @@ async function serveStatus(status: number, denyAll = false) {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
     requests.push({ method: req.method, host, origin });
+    if (host !== `127.0.0.1:${req.socket.localPort}`) {
+      res.writeHead(421).end();
+      return;
+    }
     if (status !== 200 && (denyAll || origin === "http://evil.example.com")) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "rejected" }));
@@ -88,12 +91,19 @@ describe("Origin rejection status by protocol version", () => {
     }
   );
 
-  it("accepts any 4xx under a 2025-06-18 pin", async () => {
-    const server = await serveStatus(400);
+  it.each([
+    ["2025-03-26", 200, "failed"],
+    ["2025-03-26", 400, "passed"],
+    ["2025-03-26", 403, "passed"],
+    ["2025-06-18", 200, "failed"],
+    ["2025-06-18", 400, "passed"],
+    ["2025-06-18", 403, "passed"],
+  ] as const)("%s with HTTP %i is %s", async (protocolVersion, status, verdict) => {
+    const server = await serveStatus(status);
     try {
       const config = normalizeMCPConformanceConfig({
         serverUrl: server.url,
-        protocolVersion: "2025-06-18",
+        protocolVersion,
         checkTimeout: 3_000,
       });
       const results = await runSecurityChecks(
@@ -101,7 +111,10 @@ describe("Origin rejection status by protocol version", () => {
         SELECTED
       );
       expect(results).toHaveLength(1);
-      expect(results[0].status).toBe("passed");
+      expect(results[0]).toMatchObject({
+        status: verdict,
+        details: { statusCode: status },
+      });
     } finally {
       await server.stop();
     }
