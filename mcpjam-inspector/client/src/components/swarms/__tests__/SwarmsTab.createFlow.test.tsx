@@ -47,7 +47,6 @@ const { environmentsFlagRef } = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
-  useProjectEnvironmentsEnabledState: () => environmentsFlagRef.current,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -787,8 +786,16 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
       "Ana",
     );
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
+    expect(screen.getByTestId("new-swarm-continue")).toBeEnabled();
     environmentsFlagRef.current = true;
     rendered.rerender(createFlowTab());
+    expect(screen.getByTestId("new-swarm-environments-picker")).toHaveTextContent(
+      "1 env",
+    );
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /cursor/i,
     );

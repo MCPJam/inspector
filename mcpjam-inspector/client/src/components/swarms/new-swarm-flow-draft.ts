@@ -557,7 +557,7 @@ export function restoreLastSwarmTarget(
     );
     return environment ? [environment] : [];
   });
-  if (!state.customized && state.environmentIds.length > 0) {
+  if (!state.customized && savedRows.length > 0) {
     return composerStateFromEnvironments(savedRows, {
       skillsEnabled: true,
       computersEnabled: true,
@@ -569,6 +569,7 @@ export function restoreLastSwarmTarget(
   return {
     ...state,
     environmentIds: savedRows.map((row) => row.environmentId),
+    customized: state.customized || savedRows.length === 0,
     stack: {
       ...stack,
       hostIds: stack.hostIds.filter((id) =>

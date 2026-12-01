@@ -33,7 +33,6 @@ vi.mock("@/hooks/use-available-models", () => ({
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
-  useProjectEnvironmentsEnabledState: () => true,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({

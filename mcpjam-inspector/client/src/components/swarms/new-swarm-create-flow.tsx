@@ -101,7 +101,7 @@ import {
 } from "@/shared/journey-rubric";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
-import { useProjectEnvironmentsEnabledState } from "@/hooks/useProjectEnvironmentsEnabled";
+import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
@@ -411,8 +411,7 @@ export function NewSwarmCreateFlow({
   const skillsEnabled = useSkillsEnabled();
   // Materialized targets carry an image pin only under its own flag.
   const sandboxImagesEnabled = useSandboxImagesEnabled();
-  const environmentsFlag = useProjectEnvironmentsEnabledState();
-  const environmentsEnabled = environmentsFlag === true;
+  const environmentsEnabled = useProjectEnvironmentsEnabled();
   // Ad-hoc AND archived, because this is the lookup Confirm uses to say where a
   // reused goal is set up to run, and both kinds are exactly what a journey
   // ends up pointing at. It never feeds a list anyone picks from.
@@ -525,10 +524,11 @@ export function NewSwarmCreateFlow({
   const [targetState, setTargetState] = useState<EnvironmentComposerState>(
     () => restoredDraft?.targetState ?? emptyComposerState(),
   );
-  /** One-shot auto-seed — never overwrite after the user clears or edits. */
-  const targetSeededRef = useRef(restoredDraft?.targetInitialized === true);
+  const targetSeed = useRef<"pending" | "fallback" | "ready">(
+    restoredDraft?.targetInitialized ? "ready" : "pending",
+  );
   const handleTargetChange = (next: EnvironmentComposerState) => {
-    targetSeededRef.current = true;
+    targetSeed.current = "ready";
     setTargetState(next);
   };
   /** Env ids after materialize (compose path). Cleared when the composer changes. */
@@ -737,13 +737,8 @@ export function NewSwarmCreateFlow({
   const envList = useMemo(() => environments ?? [], [environments]);
 
   useEffect(() => {
-    if (targetSeededRef.current) return;
-    if (
-      environmentsFlag === undefined &&
-      lastSetup?.targetState.environmentIds.length
-    ) {
-      return;
-    }
+    if (targetSeed.current === "ready") return;
+    if (targetSeed.current === "fallback" && !environmentsEnabled) return;
     // Wait until the queries that feed the seed have settled — but only when
     // those queries are actually enabled. A skipped host/attachment query
     // reports loading forever (`undefined`), which used to block seeding for
@@ -759,14 +754,15 @@ export function NewSwarmCreateFlow({
     // Any non-empty stack or customized flag means the user already touched
     // the composer; do not overwrite a slot-only edit that landed before seed.
     if (
-      targetState.customized ||
-      targetState.environmentIds.length > 0 ||
-      targetState.stack.hostIds.length > 0 ||
-      targetState.stack.serverAttachmentId != null ||
-      targetState.stack.skillSelection != null ||
-      targetState.stack.computerEnvironmentId != null
+      targetSeed.current === "pending" &&
+      (targetState.customized ||
+        targetState.environmentIds.length > 0 ||
+        targetState.stack.hostIds.length > 0 ||
+        targetState.stack.serverAttachmentId != null ||
+        targetState.stack.skillSelection != null ||
+        targetState.stack.computerEnvironmentId != null)
     ) {
-      targetSeededRef.current = true;
+      targetSeed.current = "ready";
       return;
     }
     const effectiveEnvList = environmentsEnabled ? envList : [];
@@ -795,7 +791,12 @@ export function NewSwarmCreateFlow({
     // landed, leaving the composer blank for the rest of the flow.
     // `use-swarm-default-target.ts` has always done it in this order.
     if (!next) return;
-    targetSeededRef.current = true;
+    // Keep the editable stack usable while named Environments are unavailable.
+    // If the flag arrives later, replace the automatic fallback exactly once.
+    targetSeed.current =
+      !environmentsEnabled && lastSetup?.targetState.environmentIds.length
+        ? "fallback"
+        : "ready";
     setTargetState(next);
   }, [
     attachmentsLoading,
@@ -803,7 +804,6 @@ export function NewSwarmCreateFlow({
     envList,
     environments,
     environmentsEnabled,
-    environmentsFlag,
     hosts,
     hostsLoading,
     hostsQueryEnabled,
@@ -1362,6 +1362,7 @@ export function NewSwarmCreateFlow({
 
   const handleContinue = useCallback(() => {
     if (!canContinue) return;
+    targetSeed.current = "ready";
     if (wantsGenerate) {
       void handleGenerate();
       return;
@@ -1849,7 +1850,7 @@ export function NewSwarmCreateFlow({
     generatingSince !== null ||
     attachingFile !== null ||
     interruptedFile !== null ||
-    targetSeededRef.current ||
+    targetSeed.current === "ready" ||
     targetState.environmentIds.length > 0 ||
     targetState.stack.hostIds.length > 0;
 
@@ -1889,8 +1890,9 @@ export function NewSwarmCreateFlow({
       name: swarmName,
       nameEdited,
       description: draft,
-      targetState,
-      targetInitialized: targetSeededRef.current,
+      targetState:
+        targetSeed.current === "fallback" ? emptyComposerState() : targetState,
+      targetInitialized: targetSeed.current === "ready",
       resolvedEnvironmentIds,
       resolvedEnvironments,
       createdEnvOverlay,
