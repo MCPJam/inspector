@@ -266,6 +266,29 @@ describe("environment quick runs", () => {
     expect(params.gradingMode).toBe(QUICK_RUN_GRADING_MODE);
   });
 
+  it.each(["buffered", "streamed"])("never borrows a prior case result for a %s legacy Quick run without an iteration ID", async (kind) => {
+    const request = baseRequest({
+      environmentId: undefined,
+      serverIds: ["srv-1"],
+      model: "openai/gpt-5",
+      provider: "openai",
+    });
+    // The shared fixture has a successful historical iteration for this case.
+    runEvalSuiteMock.mockResolvedValue({ quickRunIterationOutcomes: [] });
+    streamTestCaseMock.mockResolvedValue([]);
+    if (kind === "buffered") {
+      const result = await runEvalTestCaseWithManager(clientManager as never, request);
+      expect(result).toMatchObject({ success: false, iteration: null });
+    } else {
+      const stream = await streamEvalTestCaseWithManager(clientManager as never, request);
+      const events = await drain(stream);
+      expect(events).toContain('"type":"error"');
+      expect(events).not.toContain("someone-elses-iteration");
+    }
+    expect(queryMock).not.toHaveBeenCalledWith("testSuites:listTestIterations", expect.anything());
+    expect(mutationMock).not.toHaveBeenCalledWith("testSuites:updateTestCase", expect.anything());
+  });
+
   it.each([
     { status: "setup_failed", replayed: false, success: false },
     { status: "setup_failed", replayed: true, success: false },

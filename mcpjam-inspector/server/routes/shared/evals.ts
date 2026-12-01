@@ -4188,13 +4188,6 @@ export async function runEvalTestCaseWithManager(
       { iterationId: expectedIterationId },
     );
   }
-  if (!expectedIterationId && !committed) {
-    const recentIterations = await convexClient.query(
-      "testSuites:listTestIterations" as any,
-      { testCaseId },
-    );
-    latestIteration = recentIterations?.[0] || null;
-  }
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4704,51 +4697,13 @@ export async function streamEvalTestCaseWithManager(
               { iterationId: expectedIterationId },
             );
             if (isTerminalIteration(latestIteration)) break;
-            // Backoff ~150ms between reads; total budget ~0.75s before we fall
-            // back. Don't keep the last (possibly non-terminal) read on the
-            // final attempt — let the fallback try a fresh listing instead.
             if (attempt < 5) {
               await new Promise((resolve) => setTimeout(resolve, 150));
-            } else {
-              latestIteration = null;
             }
           }
         }
-        if (
-          committed &&
-          expectedIterationId &&
-          !isTerminalIteration(latestIteration)
-        ) {
-          // Still finalizing: report the committed row as it stands. Never
-          // the listing fallback below, which can pick another run's row.
-          latestIteration = await convexClient.query(
-            "testSuites:getTestIteration" as any,
-            { iterationId: expectedIterationId },
-          );
-        } else if (!isTerminalIteration(latestIteration)) {
-          const recentIterations = await convexClient.query(
-            "testSuites:listTestIterations" as any,
-            { testCaseId },
-          );
-          // Prefer a TERMINAL row so we never emit a `running` iteration on
-          // `complete` (the client reads that as a failed run). Order: our own
-          // created row if terminal → most recent terminal row → then the
-          // non-terminal fallbacks only as a last resort.
-          const byId = expectedIterationId
-            ? recentIterations?.find(
-                (iter: any) => iter?._id === expectedIterationId,
-              )
-            : undefined;
-          const terminalById = isTerminalIteration(byId) ? byId : undefined;
-          const terminalRecent = recentIterations?.find((iter: any) =>
-            isTerminalIteration(iter),
-          );
-          latestIteration =
-            terminalById ??
-            terminalRecent ??
-            byId ??
-            recentIterations?.[0] ??
-            latestIteration;
+        if (!latestIteration) {
+          throw new Error(quickRunResponse(null).message);
         }
 
         // Update lastMessageRun
