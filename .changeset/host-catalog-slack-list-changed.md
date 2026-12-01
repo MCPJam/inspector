@@ -2,4 +2,4 @@
 "@mcpjam/sdk": patch
 ---
 
-The built-in Slackbot client no longer listens for `tools/list_changed`, matching the Slack 4.53.292 probe: Slack opens no `subscriptions/listen` stream. The built-in Codex CLI client records that it does not re-fetch `tools/list` after `list_changed`, as measured on Codex CLI 0.172.0.
+The built-in Slackbot client no longer listens for `tools/list_changed`, matching the Slack 4.53.292 probe: Slack opens no `subscriptions/listen` stream. The built-in Codex CLI client records that it does not re-fetch `tools/list` after `list_changed` (Codex CLI 0.172.0), and the built-in Copilot CLI client that it does (Copilot CLI 1.0.118).

@@ -2933,9 +2933,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         initialize: { clientInfo: { name: "copilot-cli", version: "1.0.92" } },
         // Probed: it followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // Same probe: it opened the `subscriptions/listen` channel. Whether
-        // it re-fetches after `list_changed` was not measured.
-        toolListChanged: { listens: true },
+        // Same probe: it opened the `subscriptions/listen` channel. On 1.0.118
+        // list_changed arrived there and `tools/list` followed 6.4 s later;
+        // the session listed tools only twice, so it was not routine.
+        toolListChanged: { listens: true, refetches: true },
         apps: { mcpAppsOverrides: MCP_APPS_NO_CLAIMS },
       },
     }),

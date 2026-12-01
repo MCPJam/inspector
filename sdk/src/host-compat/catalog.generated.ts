@@ -4223,7 +4223,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: false,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
-      verifiedAt: 1794528000000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -4289,6 +4289,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
+          refetches: true,
         },
         apps: {
           mcpAppsOverrides: {
