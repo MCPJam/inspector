@@ -529,9 +529,12 @@ export async function runReadChecks(context: TaskCheckContext) {
         sentRequestIds(sent, "tasks/get")
       );
       const payloads: Array<{ source: string; task: unknown }> = [
-        // Only a task-shaped creation is a `Task`; an ordinary tool
-        // result may carry a `taskId` and other extra fields.
-        ...(creationPayload && isRawTaskShaped(creationPayload)
+        // A flat extension creation is a `Task` only when task-shaped; an
+        // ordinary tool result may carry a `taskId` and other extra fields.
+        // A 2025-11-25 `CreateTaskResult.task` is the `Task` by position, so
+        // it is graded as it is, extra fields and all.
+        ...(creationPayload &&
+        (wire === "legacy" || isRawTaskShaped(creationPayload))
           ? [{ source: "tools/call", task: creationPayload }]
           : []),
         ...rawStates.map((state) => ({

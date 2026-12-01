@@ -98,6 +98,19 @@ describe("TTL And Poll Interval Are Integers on 2025-11-25", () => {
     );
   });
 
+  // The creation's `Task` is graded as it is, extra fields and all: the
+  // shape guard that tells a flat extension task from a tool result does not
+  // apply to `CreateTaskResult.task`, which is a `Task` by position.
+  it("fails a fractional creation ttl when the creation task also carries content", async () => {
+    const check = await run({
+      taskFields: { creation: { ttl: 60_000.5, content: [] } },
+    });
+    expect(verdict(check)).toBe("failed");
+    expect(check.error?.message).toContain(
+      "tools/call: ttl is 60000.5, which is not an integer"
+    );
+  });
+
   it("fails a null pollInterval, which the schema does not allow", async () => {
     const check = await run({ taskFields: { get: { pollInterval: null } } });
     expect(verdict(check)).toBe("failed");
