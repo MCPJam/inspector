@@ -16,9 +16,7 @@ import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js"
 import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
-async function serveStatus(
-  status: number,
-) {
+async function serveStatus(status: number) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
@@ -27,13 +25,30 @@ async function serveStatus(
     // Keyed on the ORIGIN as well as the Host: the requirement under test is
     // about a present-and-invalid `Origin`, so a fixture that rejected on Host
     // alone would stay green even if the probe stopped sending Origin at all.
-    if (host.includes("evil.example.com") && origin === "http://evil.example.com") {
+    if (
+      status !== 200 &&
+      host.includes("evil.example.com") &&
+      origin === "http://evil.example.com"
+    ) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "rejected" }));
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Mcp-Session-Id": "origin-test-session",
+    });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          serverInfo: { name: "origin-test", version: "1" },
+        },
+      })
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -45,7 +60,7 @@ async function serveStatus(
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
+        server.close((error) => (error ? reject(error) : resolve()))
       ),
   };
 }
@@ -63,7 +78,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
@@ -81,11 +96,15 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results[0].status).toBe("failed");
       expect(server.requests).toEqual([
-        { method: "POST", host: "evil.example.com", origin: "http://evil.example.com" },
+        {
+          method: "POST",
+          host: "evil.example.com",
+          origin: "http://evil.example.com",
+        },
       ]);
     } finally {
       await server.stop();
@@ -102,7 +121,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("failed");
@@ -126,7 +145,7 @@ describe("Origin rejection status by protocol version", () => {
       expect(config.protocolVersion).toBeUndefined();
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
@@ -145,7 +164,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");

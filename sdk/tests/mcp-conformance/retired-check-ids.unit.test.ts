@@ -49,7 +49,11 @@ describe("check ids an older SDK accepted", () => {
     // Multiple POST Streams graded a client rule, so nothing runs in its place.
     const config = normalizeMCPConformanceConfig({
       serverUrl,
-      checkIds: ["ping", "server-accepts-multiple-post-streams", "localhost-host-valid-accepted"],
+      checkIds: [
+        "ping",
+        "server-accepts-multiple-post-streams",
+        "localhost-host-valid-accepted",
+      ],
     });
     expect(config.checkIds).toEqual(["ping"]);
   });
@@ -90,7 +94,10 @@ describe("check ids an older SDK accepted", () => {
   it("runs a renamed Tasks check under its current name", () => {
     const config = normalizeMCPTasksConformanceConfig({
       url: serverUrl,
-      checkIds: ["tasks-input-required-update-completes", "tasks-update-ack-shape"],
+      checkIds: [
+        "tasks-input-required-update-completes",
+        "tasks-update-ack-shape",
+      ],
     });
     expect(config.checkIds).toEqual(["tasks-update-ack-shape"]);
   });
