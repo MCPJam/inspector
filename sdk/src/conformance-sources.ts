@@ -82,9 +82,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
   },
-  "localhost-host-valid-accepted": {
-    legacy: `${LEGACY_TRANSPORTS}#security-warning`,
-  },
   "server-sse-polling-session": {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
