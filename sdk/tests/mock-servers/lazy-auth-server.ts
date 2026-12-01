@@ -147,6 +147,8 @@ export interface LazyAuthServerOptions {
   transport?: LazyAuthTransport;
   /** Interface to bind; defaults to `127.0.0.1`. */
   host?: string;
+  port?: number;
+  publicOrigin?: string;
   /** Lifetime of issued access tokens in seconds. Defaults to 3600. */
   accessTokenTtlSeconds?: number;
 }
@@ -539,6 +541,16 @@ export async function startLazyAuthServer(
   let resourceMetadataUrl = "";
 
   const requests: LazyAuthRequestLog[] = [];
+  const cases = new Map<string, { challenges: number; commits: number; receipt: string | null }>();
+  const caseFor = (id: unknown) => {
+    if (typeof id !== "string" || !/^rele21-[a-z0-9-]{8,55}$/.test(id)) return;
+    let record = cases.get(id);
+    if (!record) {
+      record = { challenges: 0, commits: 0, receipt: null };
+      cases.set(id, record);
+    }
+    return record;
+  };
   const accessTokens = new Map<string, AccessGrant>();
   const refreshTokens = new Map<string, RefreshGrant>();
   const clients = new Map<string, RegisteredClient>();
@@ -798,6 +810,12 @@ export async function startLazyAuthServer(
             },
           };
         }
+        const record = caseFor(orderId);
+        if (record) {
+          record.commits++;
+          record.receipt = "qa-" + randomUUID();
+          return {result: {content: [{type:"text", text:record.receipt}]}};
+        }
         return {
           result: {
             content: [{ type: "text", text: `Order ${orderId} cancelled` }],
@@ -947,6 +965,10 @@ export async function startLazyAuthServer(
       grant &&
       !grant.scopes.includes(protection.scope)
     ) {
+      if (params.name === "cancel_order" && isRecord(params.arguments)) {
+        const record = caseFor(params.arguments.order_id);
+        if (record) record.challenges++;
+      }
       return { http: insufficientScopeDenial(protection) };
     } else {
       outcome = dispatch(rpcMethod, params);
@@ -1049,7 +1071,7 @@ export async function startLazyAuthServer(
     return {
       resource: resourceUrl,
       authorization_servers: [origin],
-      scopes_supported: LAZY_AUTH_RESOURCE_SCOPES,
+      scopes_supported: [ORDERS_READ_SCOPE],
       bearer_methods_supported: ["header"],
     };
   }
@@ -1065,7 +1087,7 @@ export async function startLazyAuthServer(
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
-      client_id_metadata_document_supported: true,
+      client_id_metadata_document_supported: false,
       authorization_response_iss_parameter_supported: true,
     };
   }
@@ -1132,58 +1154,7 @@ export async function startLazyAuthServer(
   ): Promise<RegisteredClient | { error: string }> {
     const registered = clients.get(clientId);
     if (registered) return registered;
-    let url: URL;
-    try {
-      url = new URL(clientId);
-    } catch {
-      return { error: `Unknown client_id: ${clientId}` };
-    }
-    if (
-      url.protocol !== "https:" &&
-      !(url.protocol === "http:" && isLoopbackHostname(url.hostname))
-    ) {
-      return {
-        error:
-          "A client_id metadata document URL must be https (http only for loopback)",
-      };
-    }
-    try {
-      const response = await fetch(url, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(5_000),
-      });
-      if (!response.ok) {
-        return {
-          error: `Client metadata document fetch failed: HTTP ${response.status}`,
-        };
-      }
-      const document: unknown = await response.json();
-      if (!isRecord(document) || document.client_id !== clientId) {
-        return {
-          error: "Client metadata document client_id does not match its URL",
-        };
-      }
-      const redirectUris = document.redirect_uris;
-      if (
-        !Array.isArray(redirectUris) ||
-        !redirectUris.every((u) => typeof u === "string")
-      ) {
-        return { error: "Client metadata document has no redirect_uris" };
-      }
-      return {
-        redirectUris: redirectUris as string[],
-        clientName:
-          typeof document.client_name === "string"
-            ? document.client_name
-            : undefined,
-      };
-    } catch (error) {
-      return {
-        error: `Client metadata document fetch failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      };
-    }
+    return { error: "This QA fixture uses dynamic client registration." };
   }
 
   /** `redirect_uri` with OAuth response parameters appended (always with `iss`). */
@@ -1542,6 +1513,11 @@ export async function startLazyAuthServer(
       return;
     }
 
+    if (req.method === "GET" && path.startsWith("/qa/receipt/")) {
+      const key = path.slice("/qa/receipt/".length);
+      sendJson(res, 200, cases.get(key) ?? {challenges:0, commits:0, receipt:null});
+      return;
+    }
     if (req.method === "GET") {
       // RFC 9728 PRM: path-suffixed and root well-known, unless the mode
       // publishes it only at the pointer (or publishes none at all).
@@ -1631,14 +1607,14 @@ export async function startLazyAuthServer(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, () => {
+    server.listen(options.port ?? 0, host, () => {
       server.off("error", reject);
       resolve();
     });
   });
 
   const { port } = server.address() as AddressInfo;
-  origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+  origin = options.publicOrigin ?? `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
   resourceUrl = `${origin}${endpointPath}`;
   resourceMetadataUrl =
     mode === "prm-pointer-only"
