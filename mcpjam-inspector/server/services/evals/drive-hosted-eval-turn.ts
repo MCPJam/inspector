@@ -63,7 +63,14 @@ import type {
   RunAssistantTurnOptions,
 } from "../../utils/assistant-turn.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
-import { commitEvalHarnessTurnCheckpoint } from "../../utils/harness/eval-harness-continuity.js";
+import {
+  commitEvalHarnessTurnCheckpoint,
+  createEvalHarnessOwnerRef,
+} from "../../utils/harness/eval-harness-continuity.js";
+import {
+  getHarnessAdapter,
+  isHarnessId,
+} from "../../utils/harness/registry.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
 import { withWidgetContextSystemPrompt, buildEvalWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -413,6 +420,7 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
+    committedNativeCheckpointAttemptId?: string;
   };
   buildSinks?: (ctx: HostedEvalTurnSinkContext) => HostedEvalTurnSinks;
 }
@@ -829,6 +837,10 @@ export async function driveHostedEvalTurn(
   // remaining allowance spent on a turn that was never coming back.
   turnDeadline = withDeadline(abortSignal, turnTimeoutMs, "turn");
   const activeTurnDeadline = turnDeadline;
+  const nativeSdkHarness =
+    params.harness !== undefined &&
+    isHarnessId(params.harness) &&
+    getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
@@ -938,7 +950,11 @@ export async function driveHostedEvalTurn(
                     ...(params.evalHostConfigId
                       ? { evalHostConfigId: params.evalHostConfigId }
                       : {}),
-                    evalRequireResume: params.promptIndex > 0,
+                    evalRequireResume:
+                      nativeSdkHarness &&
+                      params.evalExecutionAttemptId !== undefined &&
+                      params.acc.committedNativeCheckpointAttemptId ===
+                        params.evalExecutionAttemptId,
                   }
                 : {}),
               ...(params.webClientRun
@@ -1230,13 +1246,34 @@ export async function driveHostedEvalTurn(
     );
   }
 
-  if (params.harness && params.evalIterationId) {
+  if (nativeSdkHarness && params.evalIterationId && params.harness) {
+    const expectedOwner = createEvalHarnessOwnerRef({
+      projectId: params.projectId,
+      harnessId: params.harness,
+      evalIterationId: params.evalIterationId,
+      evalExecutionAttemptId: params.evalExecutionAttemptId,
+      evalRunId: params.evalRunId,
+      evalHostConfigId: params.evalHostConfigId,
+      modelId: params.modelId,
+      harnessSandboxBinding: params.harnessSandboxBinding,
+      harnessExecutionTarget: params.harnessExecutionTarget,
+    });
+    const bearer =
+      params.evalAuthContext.kind === "user_bearer"
+        ? await (params.evalAuthContext.turnAuthorization?.getAuthorization() ??
+            Promise.resolve(params.evalAuthContext.token))
+        : undefined;
+    const commitTimeout = AbortSignal.timeout(30_000);
     await commitEvalHarnessTurnCheckpoint(
       turnResult.harnessSessionCommit,
-      params.evalAuthContext.kind === "user_bearer"
-        ? params.evalAuthContext.token
-        : undefined,
+      bearer,
+      expectedOwner,
+      params.abortSignal
+        ? AbortSignal.any([params.abortSignal, commitTimeout])
+        : commitTimeout,
     );
+    params.acc.committedNativeCheckpointAttemptId =
+      params.evalExecutionAttemptId;
   }
 
   sinks.onTurnSuccess?.();

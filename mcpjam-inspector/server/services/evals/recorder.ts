@@ -121,6 +121,7 @@ export type SuiteRunRecorder = {
     modelIdentifiers: Array<{ provider: string; model: string }>;
   }): Promise<void>;
   executionAttemptIdFor?(iterationId: string): string | undefined;
+  hostConfigIdFor?(iterationId: string): string | undefined;
   startIteration(args: {
     testCaseId?: string;
     testCaseSnapshot?: {
@@ -142,6 +143,7 @@ export type SuiteRunRecorder = {
     iterationNumber: number;
     startedAt: number;
     executionType?: ExecutionType;
+    requireRuntimeStartAck?: boolean;
   }): Promise<string | undefined>;
   finishIteration(args: {
     iterationId?: string;
@@ -259,6 +261,8 @@ export const createSuiteRunRecorder = ({
       attemptId: string;
     }
   >();
+  const iterationHostConfigIds = new Map<string, string>();
+  let runtimeAttemptFailure: unknown;
   const pendingRuntimeWrites = new Set<Promise<void>>();
 
   const warnRuntimeFailure = (message: string, error: unknown) => {
@@ -271,7 +275,7 @@ export const createSuiteRunRecorder = ({
   const runRuntimeTelemetry = async <T>(
     operation: () => Promise<T>,
     failureMessage: string,
-  ): Promise<{ ok: true; value: T } | { ok: false }> => {
+  ): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const settled = Promise.resolve()
       .then(operation)
@@ -290,15 +294,14 @@ export const createSuiteRunRecorder = ({
     if (result.kind === "success") {
       return { ok: true, value: result.value };
     }
-    warnRuntimeFailure(
-      failureMessage,
+    const error =
       result.kind === "timeout"
         ? new Error(
             `runtime telemetry timed out after ${RUNTIME_TELEMETRY_TIMEOUT_MS}ms`,
           )
-        : result.error,
-    );
-    return { ok: false };
+        : result.error;
+    warnRuntimeFailure(failureMessage, error);
+    return { ok: false, error };
   };
 
   const trackRuntimeWrite = (write: Promise<unknown>) => {
@@ -314,9 +317,14 @@ export const createSuiteRunRecorder = ({
     executionAttemptIdFor(iterationId) {
       return iterationRuntime.get(iterationId)?.attemptId;
     },
+    hostConfigIdFor(iterationId) {
+      return iterationHostConfigIds.get(iterationId);
+    },
     async beginExecutionAttempt(metadata) {
       runtimeAttempt = undefined;
+      runtimeAttemptFailure = undefined;
       iterationRuntime.clear();
+      iterationHostConfigIds.clear();
       const attemptId = randomUUID();
       try {
         const currentRunResult = await runRuntimeTelemetry(
@@ -324,7 +332,10 @@ export const createSuiteRunRecorder = ({
             convexClient.query("testSuites:getTestSuiteRun" as any, { runId }),
           "[evals] Failed to read current runtime attempt",
         );
-        if (!currentRunResult.ok) return;
+        if (!currentRunResult.ok) {
+          runtimeAttemptFailure = currentRunResult.error;
+          return;
+        }
         const currentRun = currentRunResult.value;
         const beginResult = await runRuntimeTelemetry(
           () =>
@@ -338,9 +349,13 @@ export const createSuiteRunRecorder = ({
             }),
           "[evals] Failed to begin runtime telemetry",
         );
-        if (!beginResult.ok) return;
+        if (!beginResult.ok) {
+          runtimeAttemptFailure = beginResult.error;
+          return;
+        }
         runtimeAttempt = { attemptId, monotonicStartedAt: performance.now() };
       } catch (error) {
+        runtimeAttemptFailure = error;
         warnRuntimeFailure("[evals] Failed to begin runtime telemetry", error);
       }
     },
@@ -349,6 +364,7 @@ export const createSuiteRunRecorder = ({
       testCaseSnapshot,
       iterationNumber,
       executionType = "model",
+      requireRuntimeStartAck = false,
     }) {
       if (runDeleted) {
         // Silently skip if run was deleted
@@ -388,6 +404,13 @@ export const createSuiteRunRecorder = ({
           return undefined;
         }
 
+        if (requireRuntimeStartAck && !runtimeAttempt) {
+          throw (
+          runtimeAttemptFailure ??
+            new Error("The Eval could not start. Try the run again.")
+          );
+        }
+
         // Mark it as running
         await convexClient.mutation("testSuites:startTestIteration" as any, {
           iterationId: matchingIteration._id,
@@ -400,26 +423,37 @@ export const createSuiteRunRecorder = ({
             0,
             performance.now() - attempt.monotonicStartedAt,
           );
-          trackRuntimeWrite(
-            runRuntimeTelemetry(
-              () =>
-                convexClient.mutation(
-                  "testSuites:recordEvalIterationRuntimeStart" as any,
-                  {
-                    iterationId,
-                    attemptId: attempt.attemptId,
-                    executionType,
-                    startOffsetMs,
-                  },
-                ),
-              "[evals] Failed to record iteration runtime start",
-            ),
+          const runtimeStartWrite = runRuntimeTelemetry(
+            () =>
+              convexClient.mutation(
+                "testSuites:recordEvalIterationRuntimeStart" as any,
+                {
+                  iterationId,
+                  attemptId: attempt.attemptId,
+                  executionType,
+                  startOffsetMs,
+                },
+              ),
+            "[evals] Failed to record iteration runtime start",
           );
+          if (requireRuntimeStartAck) {
+            const acknowledgement = await runtimeStartWrite;
+            if (!acknowledgement.ok) throw acknowledgement.error;
+          } else {
+            trackRuntimeWrite(runtimeStartWrite);
+          }
           iterationRuntime.set(iterationId, {
             executionType,
             startOffsetMs,
             attemptId: attempt.attemptId,
           });
+        }
+
+        if (typeof matchingIteration.hostConfigId === "string") {
+          iterationHostConfigIds.set(
+            matchingIteration._id as string,
+            matchingIteration.hostConfigId,
+          );
         }
 
         return matchingIteration._id as string;
@@ -439,8 +473,9 @@ export const createSuiteRunRecorder = ({
 
         logger.error(
           "[evals] Failed to record iteration start:",
-          new Error(errorMessage),
+          error,
         );
+        if (requireRuntimeStartAck) throw error;
         return undefined;
       }
     },

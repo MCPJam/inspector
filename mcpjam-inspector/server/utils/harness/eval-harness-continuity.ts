@@ -185,6 +185,7 @@ export function evalHarnessCommitOwner(owner: HarnessOwnerRef) {
 export function commitEvalHarnessCheckpoint(
   checkpoint: EvalHarnessSessionCommitPayload,
   bearer: string,
+  signal?: AbortSignal,
 ) {
   return commitHarnessSessionState({
     owner: {
@@ -221,26 +222,104 @@ export function commitEvalHarnessCheckpoint(
     ...(checkpoint.skillsHash ? { skillsHash: checkpoint.skillsHash } : {}),
     ...(checkpoint.awaitingApproval ? { awaitingApproval: true } : {}),
     bearer,
+    ...(signal ? { signal } : {}),
   });
+}
+
+export class EvalHarnessCheckpointCommitError extends Error {
+  readonly code = "eval_harness_checkpoint_commit_failed";
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "EvalHarnessCheckpointCommitError";
+  }
+}
+
+export function assertEvalCheckpointMatchesOwner(
+  checkpoint: HarnessCallerSessionCommitPayload | undefined,
+  expectedOwner: HarnessOwnerRef,
+): asserts checkpoint is EvalHarnessSessionCommitPayload {
+  if (checkpoint?.ownerType !== "eval-case") {
+    throw new EvalHarnessCheckpointCommitError(
+      "Eval harness turn did not return its native session checkpoint.",
+    );
+  }
+
+  const actualOwner = evalHarnessCommitOwner({
+    projectId: checkpoint.projectId,
+    harnessId: checkpoint.harnessId,
+    ownerType: checkpoint.ownerType,
+    evalIterationId: checkpoint.evalIterationId,
+    evalExecutionAttemptId: checkpoint.evalExecutionAttemptId,
+    ...(checkpoint.evalRunId ? { evalRunId: checkpoint.evalRunId } : {}),
+    evalHostConfigId: checkpoint.evalHostConfigId,
+    ...(checkpoint.evalSandboxRowId
+      ? { evalSandboxRowId: checkpoint.evalSandboxRowId }
+      : {}),
+    ...(checkpoint.evalSandboxId
+      ? { evalSandboxId: checkpoint.evalSandboxId }
+      : {}),
+    ...(checkpoint.evalLocalMachineId
+      ? { evalLocalMachineId: checkpoint.evalLocalMachineId }
+      : {}),
+    ...(checkpoint.evalLocalWorkspaceGrantId
+      ? { evalLocalWorkspaceGrantId: checkpoint.evalLocalWorkspaceGrantId }
+      : {}),
+    ...(checkpoint.evalLocalRuntimeId
+      ? { evalLocalRuntimeId: checkpoint.evalLocalRuntimeId }
+      : {}),
+    modelId: checkpoint.modelId,
+  });
+  const expected = evalHarnessCommitOwner(expectedOwner);
+  const expectedComputerId = expectedOwner.evalSandboxRowId ??
+    (expectedOwner.evalLocalMachineId && expectedOwner.evalLocalRuntimeId
+      ? `${expectedOwner.evalLocalMachineId}:${expectedOwner.evalLocalRuntimeId}`
+      : undefined);
+  if (
+    checkpoint.harnessId !== expectedOwner.harnessId ||
+    !expectedComputerId ||
+    checkpoint.computerId !== expectedComputerId
+  ) {
+    throw new EvalHarnessCheckpointCommitError(
+      "Eval harness checkpoint target does not match the active attempt.",
+    );
+  }
+  const actualRecord: Record<string, unknown> = actualOwner;
+  const expectedRecord: Record<string, unknown> = expected;
+  const keys = new Set([
+    ...Object.keys(actualRecord),
+    ...Object.keys(expectedRecord),
+  ]);
+  if ([...keys].some((key) => actualRecord[key] !== expectedRecord[key])) {
+    throw new EvalHarnessCheckpointCommitError(
+      "Eval harness checkpoint identity does not match the active attempt.",
+    );
+  }
 }
 
 export async function commitEvalHarnessTurnCheckpoint(
   checkpoint: HarnessCallerSessionCommitPayload | undefined,
   bearer: string | undefined,
+  expectedOwner: HarnessOwnerRef,
+  signal?: AbortSignal,
 ): Promise<void> {
-  if (checkpoint?.ownerType !== "eval-case") {
-    throw new Error(
-      "Eval harness turn did not return its native session checkpoint.",
+  try {
+    assertEvalCheckpointMatchesOwner(checkpoint, expectedOwner);
+    if (!bearer) {
+      throw new EvalHarnessCheckpointCommitError(
+        "Eval harness checkpoint requires the iteration's user authorization.",
+      );
+    }
+    const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer, signal);
+    if (!saved) {
+      throw new Error("Eval harness checkpoint could not be committed.");
+    }
+  } catch (cause) {
+    if (cause instanceof EvalHarnessCheckpointCommitError) throw cause;
+    throw new EvalHarnessCheckpointCommitError(
+      "Eval harness checkpoint could not be committed.",
+      { cause },
     );
-  }
-  if (!bearer) {
-    throw new Error(
-      "Eval harness checkpoint requires the iteration's user authorization.",
-    );
-  }
-  const saved = await commitEvalHarnessCheckpoint(checkpoint, bearer);
-  if (!saved) {
-    throw new Error("Eval harness checkpoint could not be committed.");
   }
 }
 

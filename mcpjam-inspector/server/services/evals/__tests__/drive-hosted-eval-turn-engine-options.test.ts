@@ -39,9 +39,18 @@ import type { BrowserSessionContext } from "../../browser-session-context.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
 import { releaseHarnessSessionState } from "../../../utils/harness/harness-session-state.js";
 import {
+  assertEvalCheckpointMatchesOwner,
+  createEvalHarnessOwnerRef,
+} from "../../../utils/harness/eval-harness-continuity.js";
+import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
+import {
   createDiscoveryState,
   DEFAULT_TOOL_DISCOVERY_POLICY,
+  MCPClientManager,
 } from "@mcpjam/sdk";
+import type { ToolCallStep } from "@/shared/steps";
+import type { TestStep } from "@/shared/steps";
+import { createStepExecutionState, executeSteps } from "../step-executor";
 
 const manager = { id: "manager" };
 const selection = {
@@ -49,6 +58,52 @@ const selection = {
   modelId: "anthropic/claude-sonnet-4.5",
   connectionRef: { kind: "orgProvider", id: "orgprov_1" },
 };
+
+it("rejects crossed harness, computer, iteration, and attempt checkpoints", () => {
+  const expectedOwner = createEvalHarnessOwnerRef({
+    projectId: "project-1",
+    harnessId: "claude-code",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
+    modelId: "anthropic/m",
+    harnessSandboxBinding: {
+      sandboxRowId: "sandbox-row-1",
+      sandboxId: "sandbox-1",
+    },
+  });
+  const checkpoint = {
+    ownerType: "eval-case",
+    projectId: "project-1",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
+    evalSandboxRowId: "sandbox-row-1",
+    evalSandboxId: "sandbox-1",
+    modelId: "anthropic/m",
+    harnessId: "claude-code",
+    leaseId: "lease-1",
+    expectedStateVersion: 1,
+    harnessSessionId: "session-1",
+    resumeState: { type: "resume-session", data: {} },
+    computerId: "sandbox-row-1",
+    runtimeFingerprint: "runtime-fingerprint",
+  } satisfies EvalHarnessSessionCommitPayload;
+
+  expect(() => assertEvalCheckpointMatchesOwner(checkpoint, expectedOwner)).not.toThrow();
+  for (const crossed of [
+    { ...checkpoint, harnessId: "codex" },
+    { ...checkpoint, computerId: "other-computer" },
+    { ...checkpoint, evalIterationId: "iteration-2" },
+    { ...checkpoint, evalExecutionAttemptId: "attempt-2" },
+    { ...checkpoint, evalHostConfigId: "host-config-2" },
+    { ...checkpoint, modelId: "openai/gpt-5" },
+  ]) {
+    expect(() => assertEvalCheckpointMatchesOwner(crossed, expectedOwner)).toThrow(
+      "Eval harness checkpoint",
+    );
+  }
+});
 
 /** A browser with no page: nothing in these turns renders a widget. */
 function browserWithoutWidgets(): BrowserSessionContext {
@@ -172,7 +227,8 @@ async function engineOptions(
                 type: "resume-session",
                 data: { priorToolResult: "receipt" },
               },
-              computerId: "computer-1",
+              computerId:
+                overrides.harnessSandboxBinding?.sandboxRowId ?? "computer-1",
               runtimeFingerprint: "fp",
             },
           }
@@ -302,6 +358,12 @@ describe("hosted eval turn engine options", () => {
 
   it("commits native Eval state and sends only the current prompt on a follow-up", async () => {
     const lifecycle: string[] = [];
+    const turnAuthorization = {
+      start: vi.fn(),
+      getAuthorization: vi.fn(async () => "renewed-bearer"),
+      getCleanupAuthorization: vi.fn(async () => "cleanup-bearer"),
+      dispose: vi.fn(),
+    };
     const checkpoint = {
       ownerType: "eval-case" as const,
       projectId: "project-1",
@@ -320,7 +382,7 @@ describe("hosted eval turn engine options", () => {
         type: "resume-session",
         data: { priorToolResult: "receipt" },
       },
-      computerId: "computer-1",
+      computerId: "sandbox-row-1",
       runtimeFingerprint: "fp",
     };
     runAssistantTurnMock.mockImplementationOnce(async () => {
@@ -342,7 +404,7 @@ describe("hosted eval turn engine options", () => {
     });
     const input = params({
       prompt: "second prompt",
-      promptIndex: 1,
+      promptIndex: 0,
       harness: "claude-code",
       projectId: "project-1",
       evalIterationId: "iteration-1",
@@ -353,10 +415,16 @@ describe("hosted eval turn engine options", () => {
         sandboxRowId: "sandbox-row-1",
         sandboxId: "sandbox-1",
       },
+      evalAuthContext: {
+        kind: "user_bearer",
+        token: "startup-bearer",
+        turnAuthorization,
+      },
       acc: {
         ...params({}).acc,
+        committedNativeCheckpointAttemptId: "attempt-1",
         messageHistory: [
-          { role: "tool", content: "prior tool result: receipt" },
+          { role: "assistant", content: "prior turn evidence" },
         ],
       },
     });
@@ -383,9 +451,11 @@ describe("hosted eval turn engine options", () => {
           projectId: "project-1",
         }),
         resumeState: checkpoint.resumeState,
-        bearer: "t",
+        bearer: "renewed-bearer",
+        signal: expect.any(AbortSignal),
       }),
     );
+    expect(turnAuthorization.getAuthorization).toHaveBeenCalledOnce();
     expect(lifecycle).toEqual([
       "engine-returned-checkpoint",
       "caller-committed-checkpoint",
@@ -411,7 +481,7 @@ describe("hosted eval turn engine options", () => {
         type: "resume-session",
         data: { priorToolResult: "receipt" },
       },
-      computerId: "computer-1",
+      computerId: "sandbox-row-1",
       runtimeFingerprint: "fp",
     };
     runAssistantTurnMock.mockResolvedValueOnce({
@@ -438,7 +508,9 @@ describe("hosted eval turn engine options", () => {
       },
     });
 
-    await expect(driveHostedEvalTurn(input)).rejects.toThrow();
+    await expect(driveHostedEvalTurn(input)).rejects.toMatchObject({
+      code: "eval_harness_checkpoint_commit_failed",
+    });
 
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
@@ -449,8 +521,32 @@ describe("hosted eval turn engine options", () => {
     ]);
   });
 
+  it("does not infer a native checkpoint from a consumed prompt ordinal", async () => {
+    const options = await engineOptions({
+      promptIndex: 1,
+      harness: "claude-code",
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: {
+        sandboxRowId: "sandbox-row-1",
+        sandboxId: "sandbox-1",
+      },
+    });
+
+    expect(options).toMatchObject({ evalRequireResume: false });
+  });
+
   it("preserves two prompt-step deltas and the complete Eval transcript", async () => {
-    const input = params({ harness: "claude-code" });
+    const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
+    const executeTool = vi
+      .spyOn(mcpClientManager, "executeTool")
+      .mockResolvedValue({
+        content: [{ type: "text", text: "opaque receipt" }],
+      });
+    const input = params({ harness: "claude-code", mcpClientManager });
     const firstMessages = [
       { role: "user" as const, content: "first prompt" },
       { role: "assistant" as const, content: "first evidence" },
@@ -462,19 +558,23 @@ describe("hosted eval turn engine options", () => {
     runAssistantTurnMock
       .mockResolvedValueOnce({
         messages: firstMessages,
-        newMessages: [firstMessages[1]!],
+        newMessages: firstMessages,
         usage: {},
+        finishReason: "stop",
+        turnResult: { state: "finished", dispatch: "not-started" },
         turnTrace: { promptIndex: 0, spans: [] },
       })
       .mockResolvedValueOnce({
         messages: secondMessages,
-        newMessages: [secondMessages[1]!],
+        newMessages: secondMessages,
         usage: {},
+        finishReason: "stop",
+        turnResult: { state: "finished", dispatch: "not-started" },
         turnTrace: { promptIndex: 0, spans: [] },
       });
     const handlers = buildHostedStepHandlers({
       ...input,
-      resolvePinnedServerKey: () => undefined,
+      resolvePinnedServerKey: () => "srv-1",
       pinnedToolErrors: [],
     });
 
@@ -483,26 +583,108 @@ describe("hosted eval turn engine options", () => {
       stepIndex: 0,
       turnOrdinal: 0,
     });
-    input.acc.messageHistory.push({ role: "tool", content: "pinned result" });
-    const second = await handlers.onPrompt({
-      step: { id: "second", kind: "prompt", prompt: "second prompt" },
+    const pinned = await handlers.onToolCall({
+      step: {
+        id: "pinned",
+        kind: "toolCall",
+        serverName: "Weather",
+        toolName: "show_map",
+        arguments: { city: "SF" },
+      } satisfies ToolCallStep,
       stepIndex: 1,
       turnOrdinal: 1,
     });
+    const second = await handlers.onPrompt({
+      step: { id: "second", kind: "prompt", prompt: "second prompt" },
+      stepIndex: 2,
+      turnOrdinal: 2,
+    });
 
     expect(first.messages).toEqual(firstMessages);
+    expect(first.iterationError).toBeUndefined();
     expect(second.messages).toEqual(secondMessages);
+    expect(second.iterationError).toBeUndefined();
+    expect(pinned.messages).toEqual([
+      { role: "user", content: 'Pinned tool call: show_map on "Weather"' },
+      expect.objectContaining({
+        role: "assistant",
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            type: "tool-call",
+            toolName: "show_map",
+            input: { city: "SF" },
+          }),
+        ]),
+      }),
+      expect.objectContaining({
+        role: "tool",
+        content: [
+          expect.objectContaining({
+            type: "tool-result",
+            output: { type: "text", value: expect.stringContaining("opaque receipt") },
+          }),
+        ],
+      }),
+    ]);
     expect(input.acc.messageHistory).toEqual([
       ...firstMessages,
-      { role: "tool", content: "pinned result" },
+      ...pinned.messages,
       ...secondMessages,
     ]);
+    expect(executeTool).toHaveBeenCalledOnce();
     expect(
       runAssistantTurnMock.mock.calls.map(([options]) => options.messages),
-    ).toEqual([
-      [{ role: "user", content: "first prompt" }],
-      [{ role: "user", content: "second prompt" }],
+    ).toHaveLength(2);
+    expect(runAssistantTurnMock.mock.calls[0]![0].messages).toEqual([
+      { role: "user", content: "first prompt" },
     ]);
+    expect(runAssistantTurnMock.mock.calls[1]![0].messages).toEqual([
+      { role: "user", content: "second prompt" },
+    ]);
+  });
+
+  it("stops later prompt steps after a native setup failure", async () => {
+    const input = params({ harness: "claude-code" });
+    const setupFailure = {
+      message: "Provider rate limit",
+      rawText: "Provider rate limit details",
+      promptIndex: 0,
+      phase: "setup" as const,
+      httpStatus: 429,
+    } satisfies Parameters<
+      NonNullable<RunAssistantTurnOptions["onEngineError"]>
+    >[0];
+    runAssistantTurnMock.mockImplementationOnce(
+      async (options: RunAssistantTurnOptions) => {
+        options.onEngineError?.(setupFailure);
+        return {
+          messages: [],
+          newMessages: [],
+          usage: {},
+          turnTrace: { promptIndex: 0, spans: [] },
+        };
+      },
+    );
+    const handlers = buildHostedStepHandlers({
+      ...input,
+      resolvePinnedServerKey: () => "srv-1",
+      pinnedToolErrors: [],
+    });
+    const steps: TestStep[] = [
+      { id: "first", kind: "prompt", prompt: "first prompt" },
+      { id: "second", kind: "prompt", prompt: "second prompt" },
+    ];
+    const state = createStepExecutionState();
+    const result = await executeSteps({
+      steps,
+      state,
+      browser: input.browser,
+      handlers,
+    });
+
+    expect(runAssistantTurnMock).toHaveBeenCalledOnce();
+    expect(result.iterationError).toContain("Provider rate limit");
+    expect(state.skippedSteps).toMatchObject([{ stepId: "second" }]);
   });
 
   it("preserves setup 429 reason when no checkpoint was returned", async () => {

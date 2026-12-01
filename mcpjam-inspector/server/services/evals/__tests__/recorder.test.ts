@@ -747,6 +747,87 @@ describe("startSuiteRunWithRecorder", () => {
 });
 
 describe("createSuiteRunRecorder", () => {
+  it("awaits runtime-start acknowledgement before returning a native iteration", async () => {
+    const startError = new Error("runtime start rejected");
+    const query = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:getTestSuiteRun") return { status: "running" };
+      if (ref === "testSuites:getTestSuiteRunDetails") {
+        return {
+          iterations: [
+            {
+              _id: "iter1",
+              testCaseId: "tc1",
+              iterationNumber: 1,
+              hostConfigId: "case-host-config",
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected query ${ref}`);
+    });
+    const mutation = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:recordEvalIterationRuntimeStart") {
+        throw startError;
+      }
+      return undefined;
+    });
+    const recorder = createSuiteRunRecorder({
+      convexClient: { query, mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    await recorder.beginExecutionAttempt?.({
+      caseCount: 1,
+      repetitionCount: 1,
+      renderConcurrencyLimit: 2,
+      modelIdentifiers: [],
+    });
+
+    await expect(
+      recorder.startIteration({
+        testCaseId: "tc1",
+        iterationNumber: 1,
+        startedAt: Date.now(),
+        requireRuntimeStartAck: true,
+      }),
+    ).rejects.toBe(startError);
+    expect(recorder.executionAttemptIdFor?.("iter1")).toBeUndefined();
+  });
+
+  it("returns the host config id materialized on the iteration record", async () => {
+    const query = vi.fn(async (ref: string) => {
+      if (ref === "testSuites:getTestSuiteRunDetails") {
+        return {
+          iterations: [
+            {
+              _id: "iter1",
+              testCaseId: "tc1",
+              iterationNumber: 1,
+              hostConfigId: "case-host-config",
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected query ${ref}`);
+    });
+    const mutation = vi.fn(async () => undefined);
+    const recorder = createSuiteRunRecorder({
+      convexClient: { query, mutation } as any,
+      suiteId: "suite-1",
+      runId: "run-1",
+    });
+
+    const iterationId = await recorder.startIteration({
+      testCaseId: "tc1",
+      iterationNumber: 1,
+      startedAt: Date.now(),
+    });
+
+    expect(iterationId).toBe("iter1");
+    expect(recorder.hostConfigIdFor?.("iter1")).toBe("case-host-config");
+  });
+
   it("does not delay result persistence when runtime timing writes hang", async () => {
     vi.useFakeTimers();
     try {
