@@ -2409,6 +2409,7 @@ export function useChatSession(
   const receiptTurnIdentityRef = useRef<{
     chatSessionId: string;
     turnId: string;
+    requestId: string | null;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -3146,7 +3147,7 @@ export function useChatSession(
           const accept = (receipt: PersistReceiptData) => {
             const expectedTurn = receiptTurnIdentityRef.current;
             if (receipt.chatSessionId !== chatSessionIdRef.current ||
-                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId)) return false;
+                (receipt.turnId && expectedTurn?.turnId && receipt.turnId !== expectedTurn.turnId && receipt.turnId !== expectedTurn.requestId)) return false;
             const prior = persistReceiptRef.current;
             if (receipt.outcome === "failed" && prior?.chatSessionId === receipt.chatSessionId &&
                 prior.turnId === receipt.turnId && (prior.outcome === "saved" || prior.outcome === "duplicate")) return false;
@@ -3240,6 +3241,7 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
+          requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
         persistReceiptGenerationRef.current++;
@@ -3287,7 +3289,7 @@ export function useChatSession(
     // sync its version baseline — or detach it — on the wrong conversation.
     if (receipt && (receipt.chatSessionId !== chatSessionIdRef.current ||
         (receipt.turnId && receiptTurnIdentityRef.current?.turnId &&
-         receipt.turnId !== receiptTurnIdentityRef.current.turnId))) {
+         receipt.turnId !== receiptTurnIdentityRef.current.turnId && receipt.turnId !== receiptTurnIdentityRef.current.requestId))) {
       return null;
     }
     return receipt;
@@ -3830,7 +3832,7 @@ export function useChatSession(
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
   const directHarnessOwner = isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
     ? { projectId: hostedProjectId, harnessId, chatSessionId } : null;
-  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef } =
+  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef, waitForOwner } =
     useStoppedTurnSendBlock(directHarnessOwner, isMemberActor);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
@@ -6399,7 +6401,7 @@ export function useChatSession(
       // that window, the live id is either still the original or some third
       // session an interloper installed — sending into either corrupts a row
       // that has nothing to do with this branch. Refuse instead.
-      if (chatSessionIdRef.current !== branchSessionId) {
+      if (!(await waitForOwner.current()) || chatSessionIdRef.current !== branchSessionId) {
         return null;
       }
 
@@ -6451,7 +6453,7 @@ export function useChatSession(
 
       return { previousChatSessionId };
     },
-    [startChatWithMessages],
+    [startChatWithMessages, waitForOwner],
   );
 
   const rewindToMessage = useCallback(

@@ -22,19 +22,40 @@ const cancelActiveMutation = makeFunctionReference<
 /** A retained lease can outlast a page reload. Keep the transcript readable
  * while the subscription resolves, including when a Stop races setup cleanup. */
 export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | undefined) {
+  const convex = useConvex();
+  const check = useMemo(() => ({ blocked: undefined as boolean | undefined }),
+    [owner?.projectId, owner?.harnessId, owner?.chatSessionId, member]);
   const { data, error } = useSoftQuery<boolean>(
-    "harnessApprovalCancellation:stoppedTurnBlocksSend",
-    owner && member ? owner : "skip",
+    "harnessApprovalCancellation:stoppedTurnBlocksSend", owner && member ? owner : "skip",
   );
-  let reason: string | null = null;
-  if (owner && member !== false) {
-    if (error) reason = "Couldn't check whether this chat can continue. Refresh the page to try again.";
-    else if (data === undefined) reason = "Checking whether this chat can continue.";
-    else if (data) reason = "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat.";
-  }
+  const status = () => {
+    if (!owner || member === false) return null;
+    if (error) return "Couldn't check whether this chat can continue. Refresh the page to try again.";
+    const blocked = data ?? check.blocked;
+    if (blocked === undefined) return "Checking whether this chat can continue.";
+    return blocked ? "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat." : null;
+  };
+  const reason = status();
   const currentReason = useRef(reason);
   currentReason.current = reason;
-  return { reason, currentReason };
+  const latestCheck = useRef(check);
+  latestCheck.current = check;
+  const waitForOwner = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
+  waitForOwner.current = async () => {
+    if (!owner || !member || data !== undefined || error) return true;
+    try {
+      check.blocked = await convex.query(makeFunctionReference<"query", Owner, boolean>(
+        "harnessApprovalCancellation:stoppedTurnBlocksSend"), owner);
+    } catch (failure) {
+      reportCaught(failure, { source: "harness_branch_owner_check" });
+      toast.error("Couldn't check whether this chat can continue. Refresh the page to try again.");
+      return false;
+    }
+    if (latestCheck.current !== check) return false;
+    if (currentReason.current === "Checking whether this chat can continue.") currentReason.current = status();
+    return true;
+  };
+  return { reason, currentReason, waitForOwner };
 }
 
 export function pendingHarnessApprovalIds(messages: UIMessage[]): string[] {

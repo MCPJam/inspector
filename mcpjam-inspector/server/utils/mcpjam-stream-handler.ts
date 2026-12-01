@@ -6081,6 +6081,7 @@ export async function runChatEngineLoop(
       if (isAbortError(error) || abortSignal?.aborted) {
         aborted = true;
       } else {
+        stepFailed = true;
         const failAbs = Date.now();
         const errorText =
           error instanceof Error ? error.message : String(error);

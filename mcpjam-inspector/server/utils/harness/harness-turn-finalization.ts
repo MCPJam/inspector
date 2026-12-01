@@ -1,37 +1,8 @@
-import { commitHarnessSessionState } from "./harness-session-state.js";
-import type { HarnessOwnerRef } from "./harness-session-state.js";
+import { commitHarnessSessionState, type HarnessOwnerRef } from "./harness-session-state.js";
 import type {
   HarnessFinalizationEvidence,
   HarnessTurnEvidenceCollector,
 } from "../turn-result.js";
-
-export async function commitSuspendedHarnessState(input: {
-  continuation: { owner: HarnessOwnerRef; leaseId: string; stateVersion: number };
-  harnessSessionId: string;
-  resumeState: unknown;
-  computerId: string;
-  runtimeFingerprint: string;
-  awaitingApproval: boolean;
-  guardedApprovalIds?: string[];
-  bearer: string;
-  signal: AbortSignal;
-}): Promise<boolean> {
-  return commitHarnessSessionState({
-    owner: input.continuation.owner,
-    leaseId: input.continuation.leaseId,
-    expectedStateVersion: input.continuation.stateVersion,
-    harnessSessionId: input.harnessSessionId,
-    resumeState: input.resumeState,
-    computerId: input.computerId,
-    runtimeFingerprint: input.runtimeFingerprint,
-    awaitingApproval: input.awaitingApproval,
-    ...(input.guardedApprovalIds
-      ? { guardedApprovalIds: input.guardedApprovalIds }
-      : {}),
-    bearer: input.bearer,
-    signal: input.signal,
-  });
-}
 
 export function createHarnessTurnFinalizer(input: {
   evidence: HarnessTurnEvidenceCollector;
@@ -58,8 +29,10 @@ export function createHarnessTurnFinalizer(input: {
     awaitingApproval: boolean,
     guardedApprovalIds?: string[],
   ) => {
-    const committed = await commitSuspendedHarnessState({
-      continuation,
+    const committed = await commitHarnessSessionState({
+      owner: continuation.owner,
+      leaseId: continuation.leaseId,
+      expectedStateVersion: continuation.stateVersion,
       harnessSessionId: input.harnessSessionId(),
       resumeState,
       computerId: input.computerId,
