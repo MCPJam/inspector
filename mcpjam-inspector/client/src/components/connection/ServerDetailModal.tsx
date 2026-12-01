@@ -368,9 +368,17 @@ function ProjectServerDetailModal({
                 </TabsContent>
               )}
 
-              <TabsContent value="tools-metadata" className={overlayTabClass}>
-                <div className="pl-1 pr-6">
-                  <ServerToolsTabBody controller={controller} />
+              <TabsContent
+                value="tools-metadata"
+                className="mt-0 flex-none absolute inset-0 overflow-hidden bg-background"
+              >
+                <div
+                  className="h-full min-h-0 max-h-[60vh] overflow-hidden pl-1 pr-6 max-[639px]:overflow-y-auto"
+                >
+                  <ServerToolsTabBody
+                    controller={controller}
+                    presentation="table-inspector"
+                  />
                 </div>
               </TabsContent>
 
