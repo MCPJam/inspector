@@ -10,7 +10,7 @@
  * gateway's own name as is). Title and compaction agents use that same model
  * so the broker never needs to admit a second model.
  */
-import { REQUIRED_OPENCODE_SESSION, withOpenCodeResumeGuard } from "./opencode-resume.js";
+import { OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION, withOpenCodeResumeGuard } from "./opencode-resume.js";
 import type { HarnessV1 } from "@ai-sdk/harness";
 import { createOpenCode } from "@ai-sdk/harness-opencode";
 import type { HarnessCreateArgs } from "./registry.js";
@@ -32,7 +32,7 @@ const OWN_SKILLS_ONLY = { OPENCODE_DISABLE_EXTERNAL_SKILLS: "1" };
 export function createOpenCodeHarness(
   args: Pick<
     HarnessCreateArgs,
-    "modelId" | "auth" | "upstream" | "startupTimeoutMs" | "requiredOpenCodeSessionId"
+    "modelId" | "auth" | "upstream" | "startupTimeoutMs" | "openCodeEval"
   >,
 ) {
   const nativeModel = toOpenCodeNativeModel(args.modelId, args.upstream);
@@ -54,18 +54,18 @@ export function createOpenCodeHarness(
         : {}),
     },
   });
-  return withOwnSkillsOnly(withOpenCodeResumeGuard(harness), args.requiredOpenCodeSessionId);
+  return withOwnSkillsOnly(withOpenCodeResumeGuard(harness), args.openCodeEval);
 }
 
 /** Every process the adapter spawns starts with {@link OWN_SKILLS_ONLY}: the
  *  bridge, which passes its environment on to the OpenCode server it starts. */
-function withOwnSkillsOnly<T extends HarnessV1>(harness: T, requiredSessionId?: string): T {
+function withOwnSkillsOnly<T extends HarnessV1>(harness: T, evalSession?: HarnessCreateArgs["openCodeEval"]): T {
   return {
     ...harness,
     doStart(options) {
       return harness.doStart({
         ...options,
-        sandboxSession: withSpawnEnv(options.sandboxSession, requiredSessionId),
+        sandboxSession: withSpawnEnv(options.sandboxSession, evalSession),
       });
     },
   };
@@ -83,17 +83,22 @@ function withOwnSkillsOnly<T extends HarnessV1>(harness: T, requiredSessionId?: 
  * its keys or checks its prototype, and the proxy would answer each of those
  * as an empty object. Re-check this when the adapter version changes.
  */
-function withSpawnEnv<S extends object>(session: S, requiredSessionId?: string): S {
+function withSpawnEnv<S extends object>(session: S, evalSession?: HarnessCreateArgs["openCodeEval"]): S {
   return new Proxy(Object.create(null) as S, {
     get(_, key) {
       const value = Reflect.get(session, key);
       if (key === "restricted" && typeof value === "function")
-        return () => withSpawnEnv(value.call(session), requiredSessionId);
+        return () => withSpawnEnv(value.call(session), evalSession);
       if (key === "spawn" && typeof value === "function")
         return (request: { env?: Record<string, string> }) =>
           value.call(session, {
             ...request,
-            env: { ...request.env, ...OWN_SKILLS_ONLY, [REQUIRED_OPENCODE_SESSION]: requiredSessionId ?? "" },
+            env: {
+              ...request.env,
+              ...OWN_SKILLS_ONLY,
+              [OPENCODE_EVAL_BRIDGE]: evalSession ? "1" : "0",
+              [REQUIRED_OPENCODE_SESSION]: evalSession?.resumeSessionId ?? "",
+            },
           });
       return typeof value === "function" ? value.bind(session) : value;
     },
