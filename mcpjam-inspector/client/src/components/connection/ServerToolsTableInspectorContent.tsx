@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
-import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import {
   Tabs,
   TabsContent,
@@ -150,11 +149,15 @@ export function ServerToolsTableInspectorContent({
           </div>
         </div>
 
-        <ScrollArea
+        <div
           data-testid="tool-catalog-scroll"
-          className="min-h-0 flex-1"
+          className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
         >
-          <div role="listbox" aria-label="Tools" className="space-y-1 pr-2">
+          <div
+            role="listbox"
+            aria-label="Tools"
+            className="min-w-0 space-y-1 pr-2"
+          >
             {tools.length === 0 ? (
               <p className="px-2 py-3 text-sm text-muted-foreground">
                 No tools available
@@ -201,7 +204,7 @@ export function ServerToolsTableInspectorContent({
               })
             )}
           </div>
-        </ScrollArea>
+        </div>
       </section>
 
       <section className="flex min-h-0 min-w-0 flex-col">
