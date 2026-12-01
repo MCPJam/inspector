@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bundledHostCompatCatalog,
   getCatalogHosts,
+  getCatalogTemplate,
   type HostCompatCatalog,
 } from "@mcpjam/sdk/host-compat";
 import {
@@ -13,10 +14,36 @@ import {
   remapShadowedSelection,
   resolveCompareHostStyle,
 } from "../host-compare-presets";
+import { getCaniuseCapabilityBySlug } from "../caniuse-capability-catalog";
+import { capabilityCoverage } from "../caniuse-coverage";
+import { getCapabilityCaveats } from "../support-level";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 describe("host-compare-presets", () => {
+  it("reports interactive CLI skills without adding them to the Agent SDK config", () => {
+    const catalog = bundledHostCompatCatalog();
+    const { subjects } = buildPresetCompareEntries(catalog);
+    const capability = getCaniuseCapabilityBySlug("skills-extension");
+    if (!capability) throw new Error("Missing Skills over MCP capability");
+    const config = subjects[`${PRESET_HOST_ID_PREFIX}claude-code`].config;
+    const coverage = capabilityCoverage(capability.field, Object.values(subjects));
+    expect(coverage.rows).toContainEqual({
+      subject: subjects[`${PRESET_HOST_ID_PREFIX}claude-code`],
+      status: "partial",
+    });
+    expect(getCapabilityCaveats(capability.field, config)).toEqual([
+      "Beta in interactive terminal sessions on v2.1.331 and later with supported models.",
+    ]);
+    expect(getCatalogTemplate(catalog, "claude-code")?.clientCapabilities).toEqual({
+      roots: { listChanged: true },
+      elicitation: { form: {} },
+    });
+    expect(getCatalogTemplate(catalog, "claude-code")).not.toHaveProperty(
+      "mcpSkillsInteractiveSince",
+    );
+  });
+
   it("builds one preset host + subject per catalog host, in catalog order", () => {
     const catalog = bundledHostCompatCatalog();
     const catalogHosts = getCatalogHosts(catalog);

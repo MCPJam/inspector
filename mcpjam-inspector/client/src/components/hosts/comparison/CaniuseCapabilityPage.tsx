@@ -382,7 +382,14 @@ export function CaniuseCapabilityPage({
                     use only the clients we tested.
                   </p>
                 )}
-                <ClientMap coverage={coverage} />
+                <ClientMap
+                  coverage={coverage}
+                  caveatField={
+                    capability.field.id === "capabilities.skillsExtension"
+                      ? capability.field
+                      : undefined
+                  }
+                />
               </section>
             </>
           ) : (

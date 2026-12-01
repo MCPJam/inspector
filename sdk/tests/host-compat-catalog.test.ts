@@ -102,6 +102,13 @@ describe("bundledHostCompatCatalog", () => {
     });
   });
 
+  it("preserves interactive CLI skills support when parsing the live catalog", () => {
+    const catalog = hostCompatCatalogSchema.parse(clone(bundledHostCompatCatalog()));
+    expect(getCatalogHost(catalog, "claude-code")?.mcpSkillsInteractiveSince).toBe(
+      "2.1.331"
+    );
+  });
+
   it("preserves Copilot vendor-doc evidence without leaking it into host config", () => {
     const catalog = bundledHostCompatCatalog();
     const copilot = getCatalogHost(catalog, "copilot");
@@ -141,6 +148,7 @@ describe("bundledHostCompatCatalog", () => {
       "provenance",
       "rendersMcpApps",
       "supportedProtocolVersions",
+      "mcpSkillsInteractiveSince",
       "verifiedAt",
       "imageSupport",
       "compatibilityEvidence",

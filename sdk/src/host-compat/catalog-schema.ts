@@ -180,6 +180,7 @@ const hostCatalogMetadataSchema = z.object({
     .catch("assumed"),
   rendersMcpApps: z.boolean(),
   supportedProtocolVersions: z.array(z.string()).optional(),
+  mcpSkillsInteractiveSince: z.string().min(1).optional(),
   verifiedAt: z.number().optional(),
   imageSupport: hostImageSupportSchema.optional(),
   compatibilityEvidence: hostCompatibilityEvidenceSchema.optional(),
