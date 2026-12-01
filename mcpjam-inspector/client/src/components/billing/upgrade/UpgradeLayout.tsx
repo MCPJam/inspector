@@ -7,7 +7,7 @@ import {
 } from "framer-motion";
 import { cn } from "@mcpjam/design-system/cn";
 
-const GLIDE = { duration: 1.4, ease: [0.22, 1, 0.36, 1] } as const;
+const GLIDE = { duration: 1.1, ease: [0.22, 1, 0.36, 1] } as const;
 
 function Logo() {
   return (

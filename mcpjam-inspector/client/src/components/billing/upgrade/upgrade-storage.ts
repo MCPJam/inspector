@@ -4,7 +4,8 @@ import type { UpgradeTier } from "./upgrade-params";
 // Stripe keeps a Checkout Session open for 24 hours; reuse it well before then.
 const SESSION_MAX_AGE_MS = 30 * 60 * 1000;
 const TICKET_MAX_AGE_MS = 60 * 60 * 1000;
-const TICKET_KEY = "mcpjam:upgrade-return";
+// Per user: sessionStorage is per tab, and another account can sign in to it.
+const ticketKey = (userId: string) => `mcpjam:upgrade-return:${userId}`;
 
 type Stored<T> = T & { savedAt: number };
 
@@ -14,7 +15,7 @@ function read<T>(key: string, maxAgeMs: number): T | null {
     if (!raw) return null;
     const value = JSON.parse(raw) as Stored<T>;
     if (Date.now() - value.savedAt > maxAgeMs) {
-      window.sessionStorage.removeItem(key);
+      remove(key);
       return null;
     }
     return value;
@@ -30,6 +31,15 @@ function write(key: string, value: object): boolean {
       key,
       JSON.stringify({ ...value, savedAt: Date.now() }),
     );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function remove(key: string): boolean {
+  try {
+    window.sessionStorage.removeItem(key);
     return true;
   } catch {
     return false;
@@ -68,28 +78,29 @@ export function saveCheckoutSession(
 }
 
 export function clearCheckoutSession(key: CheckoutSessionKey) {
-  window.sessionStorage.removeItem(sessionKey(key));
+  remove(sessionKey(key));
 }
 
 export type UpgradeReturnTicket = {
+  userId: string;
   organizationId: string;
   tier: UpgradeTier;
   /** The plan the org had when the owner pressed pay. */
   fromPlan: string;
   fromInterval: BillingInterval | null;
-  /** Stripe's formatted total and tax at the moment of paying, for the receipt. */
-  paid?: { total: string; tax: string | null };
+  /** Stripe's total and tax at the moment of paying, for the receipt. */
+  paid?: { total: string; tax: string | null; taxMinor: number | null };
 };
 
 /** Written just before payment so `done=1` alone can't claim a purchase. */
 export function saveUpgradeReturnTicket(ticket: UpgradeReturnTicket) {
-  write(TICKET_KEY, ticket);
+  write(ticketKey(ticket.userId), ticket);
 }
 
-export function readUpgradeReturnTicket() {
-  return read<UpgradeReturnTicket>(TICKET_KEY, TICKET_MAX_AGE_MS);
+export function readUpgradeReturnTicket(userId: string) {
+  return read<UpgradeReturnTicket>(ticketKey(userId), TICKET_MAX_AGE_MS);
 }
 
-export function clearUpgradeReturnTicket() {
-  window.sessionStorage.removeItem(TICKET_KEY);
+export function clearUpgradeReturnTicket(userId: string) {
+  remove(ticketKey(userId));
 }

@@ -33,6 +33,7 @@ function totalsOf(preview: PlanChangePreview): StripeTotals {
   return {
     total: formatMinorAmount(preview.amountDueCents, preview.currency),
     tax: formatMinorAmount(preview.taxCents, preview.currency),
+    taxMinor: preview.taxCents,
   };
 }
 

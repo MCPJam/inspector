@@ -10,6 +10,10 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { id: "user-1" } }),
+}));
+
 let routeContext: Record<string, unknown>;
 vi.mock("@/lib/app-route-context", () => ({
   useAppRouteContext: () => routeContext,
@@ -23,15 +27,30 @@ vi.mock("@/hooks/useOrganizations", () => ({
   useOrganizationQueries: () => organizations,
 }));
 
+const paidTicket = {
+  userId: "user-1",
+  organizationId: "org-1",
+  tier: "pro" as const,
+  fromPlan: "free",
+  paid: { total: "$288.00", tax: null, taxMinor: null },
+};
+
 vi.mock("../NewSubscriptionCheckout", () => ({
   NewSubscriptionCheckout: (props: {
     interval: string;
     dueToday: string;
-    onPaid: () => void;
+    resumed?: boolean;
+    onPaid: (ticket: typeof paidTicket) => void;
+    onResumed?: (outcome: "complete" | "retry") => void;
   }) => (
     <div data-testid="new-subscription-checkout">
       {props.interval} {props.dueToday}
-      <button onClick={props.onPaid}>Paid in place</button>
+      {props.resumed ? "resumed" : ""}
+      <button onClick={() => props.onPaid(paidTicket)}>Paid in place</button>
+      <button onClick={() => props.onResumed?.("complete")}>
+        Session complete
+      </button>
+      <button onClick={() => props.onResumed?.("retry")}>Session open</button>
     </div>
   ),
 }));
@@ -184,15 +203,22 @@ describe("UpgradePage", () => {
     expect(screen.queryByTestId("paid-plan-change")).toBeNull();
   });
 
-  it("waits for the webhook after Stripe returns, then confirms the plan", () => {
+  it("waits for the webhook after Stripe returns, then confirms the plan", async () => {
     saveUpgradeReturnTicket({
+      userId: "user-1",
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
       fromInterval: null,
-      paid: { total: "$288.00", tax: "$0.00" },
+      paid: { total: "$288.00", tax: "$0.00", taxMinor: 0 },
     });
     const view = renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.getByTestId("new-subscription-checkout")).toHaveTextContent(
+      "resumed",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Session complete" }),
+    );
     expect(screen.getByTestId("upgrade-processing")).toHaveTextContent(
       "Processing payment…",
     );
@@ -236,14 +262,31 @@ describe("UpgradePage", () => {
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
   });
 
+  it("shows the form again when a redirected payment didn't finish", async () => {
+    saveUpgradeReturnTicket(paidTicket);
+    renderPage("?plan=pro&interval=annual&done=1");
+    await userEvent.click(screen.getByRole("button", { name: "Session open" }));
+
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("new-subscription-checkout"),
+    ).not.toHaveTextContent("resumed");
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("ignores a return ticket saved by another user in this tab", () => {
+    saveUpgradeReturnTicket({ ...paidTicket, userId: "user-2" });
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    renderPage("?plan=pro&interval=annual&done=1");
+    expect(screen.queryByText("Welcome to Pro")).not.toBeInTheDocument();
+  });
+
   it("keeps the form busy after an in-place payment until the plan switches", async () => {
     const view = renderPage("?plan=pro&interval=annual");
-    saveUpgradeReturnTicket({
-      organizationId: "org-1",
-      tier: "pro",
-      fromPlan: "free",
-      paid: { total: "$288.00", tax: null },
-    });
+    // The ticket comes from the submit, even when storage couldn't keep it.
     await userEvent.click(
       screen.getByRole("button", { name: "Paid in place" }),
     );
@@ -264,10 +307,11 @@ describe("UpgradePage", () => {
 
   it("notes tax on the renewal when the purchase was taxed", () => {
     saveUpgradeReturnTicket({
+      userId: "user-1",
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
-      paid: { total: "$311.04", tax: "$23.04" },
+      paid: { total: "$311.04", tax: "$23.04", taxMinor: 2_304 },
     });
     billing = {
       ...billing,

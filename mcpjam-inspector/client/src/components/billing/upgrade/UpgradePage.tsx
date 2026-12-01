@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { useAuth } from "@workos-inc/authkit-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -14,8 +15,8 @@ import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import {
   clearUpgradeReturnTicket,
   readUpgradeReturnTicket,
-  type UpgradeReturnTicket,
   saveUpgradeReturnTicket,
+  type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import {
   UpgradeChecklist,
@@ -80,20 +81,29 @@ export function UpgradePage() {
     !organizationId ||
     isLoadingOrganizations ||
     sortedOrganizations.some((org) => org._id === organizationId);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   // `done=1` only counts when this tab started the payment for this org/plan.
   // A card paid in place keeps its form up, busy, until the plan switches.
   const [paidHere, setPaidHere] = useState(false);
-  // Kept after the success view clears storage, so later renders stay on it.
-  const [spentTicket, setSpentTicket] = useState<UpgradeReturnTicket | null>(
-    null,
+  // Read once the signed-in user is known; undefined until this tab replaces it.
+  const [ticketOverride, setTicket] = useState<
+    UpgradeReturnTicket | null | undefined
+  >(undefined);
+  const storedTicket = useMemo(
+    () => (returned && userId ? readUpgradeReturnTicket(userId) : null),
+    [returned, userId],
   );
-  const stored =
-    returned || paidHere ? (readUpgradeReturnTicket() ?? spentTicket) : null;
+  const held = ticketOverride === undefined ? storedTicket : ticketOverride;
   const ticket =
-    stored && stored.organizationId === organizationId && stored.tier === tier
-      ? stored
+    held && held.organizationId === organizationId && held.tier === tier
+      ? held
       : null;
   const [totals, setTotals] = useState<StripeTotals | null>(null);
+  // After a redirect, the checkout reads Stripe's session before showing a form.
+  const [redirectOutcome, setRedirectOutcome] = useState<
+    "checking" | "complete" | "retry"
+  >("checking");
 
   const entry = planCatalog?.plans[tier];
   const paidFrom =
@@ -156,14 +166,19 @@ export function UpgradePage() {
 
   const markPaid = useCallback(() => {
     setPaidHere(true);
-    if (organizationId && billingStatus)
-      saveUpgradeReturnTicket({
+    if (organizationId && billingStatus && userId) {
+      const paid: UpgradeReturnTicket = {
+        userId,
         organizationId,
         tier,
         fromPlan: billingStatus.plan,
         fromInterval: billingStatus.billingInterval ?? null,
         paid: totals ?? undefined,
-      });
+      };
+      setTicket(paid);
+      // A reload before the webhook lands shows processing, not a second charge.
+      saveUpgradeReturnTicket(paid);
+    }
     const nextSearch = new URLSearchParams(
       buildUpgradeSearch({ tier, interval, source, returned: true }),
     );
@@ -177,6 +192,7 @@ export function UpgradePage() {
     source,
     tier,
     totals,
+    userId,
   ]);
 
   const currency = planCatalog?.currency ?? "usd";
@@ -282,7 +298,7 @@ export function UpgradePage() {
                 price: formatMinorAmount(price, currency),
                 paid: ticket.paid.total,
                 tax: ticket.paid.tax,
-                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${/[1-9]/.test(ticket.paid.tax ?? "") ? " plus tax" : ""}. Manage it anytime in Billing.`,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid.taxMinor ?? 0) > 0 ? " plus tax" : ""}. Manage it anytime in Billing.`,
               }
             : undefined
         }
@@ -291,14 +307,19 @@ export function UpgradePage() {
         <TrackImpression
           onShow={() => {
             completedRef.current = true;
-            setSpentTicket(ticket);
-            clearUpgradeReturnTicket();
+            // Kept in state so later renders stay on the success view.
+            setTicket(ticket);
+            if (userId) clearUpgradeReturnTicket(userId);
             track("upgrade_completed");
           }}
         />
       </UpgradeSuccess>
     );
-  } else if (ticket && !paidHere) {
+  } else if (
+    ticket &&
+    !paidHere &&
+    (isPaid || redirectOutcome === "complete")
+  ) {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
@@ -357,20 +378,34 @@ export function UpgradePage() {
         action={backToApp}
       />
     );
+  } else if (!userId) {
+    payment = <LoadingColumn />;
   } else {
+    const resumed = ticket !== null && !paidHere;
     payment = (
       <NewSubscriptionCheckout
         key={`${tier}:${interval}`}
+        userId={userId}
         organizationId={organizationId}
         tier={tier}
         interval={interval}
         source={source}
         dueToday={dueToday}
+        resumed={resumed && redirectOutcome === "checking"}
+        onResumed={(outcome) => {
+          setRedirectOutcome(outcome);
+          if (outcome === "complete") return;
+          clearUpgradeReturnTicket(userId);
+          setTicket(null);
+        }}
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
         onBusyChange={setPaying}
-        onPaid={() => setPaidHere(true)}
+        onPaid={(paid) => {
+          setPaidHere(true);
+          setTicket(paid);
+        }}
       />
     );
   }

@@ -101,8 +101,7 @@ export function ProcessingPayment(props: { action: React.ReactNode }) {
         <ProcessingLabel />
       </Button>
       <p className="text-xs text-foreground/80">
-        This usually takes a few seconds. Bank payments can take a few days;
-        we'll email you when your plan changes.
+        This usually takes a few seconds. Bank payments can take a few days.
       </p>
       {props.action}
     </section>

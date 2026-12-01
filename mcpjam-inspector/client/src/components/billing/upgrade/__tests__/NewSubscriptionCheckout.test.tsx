@@ -12,6 +12,7 @@ vi.mock("convex/react", () => ({
 const mountTargets: string[] = [];
 const mockConfirm = vi.fn();
 const mockInitCheckout = vi.fn();
+let sessionStatus: "open" | "complete" = "open";
 
 function element(name: string) {
   return {
@@ -31,9 +32,10 @@ function stubStripe() {
       actions: {
         confirm: mockConfirm,
         getSession: () => ({
+          status: { type: sessionStatus },
           total: {
             total: { amount: "$288.00" },
-            taxExclusive: { amount: "$0.00" },
+            taxExclusive: { amount: "$0.00", minorUnitsAmount: 0 },
           },
         }),
       },
@@ -49,6 +51,7 @@ function renderCheckout(
   overrides: Partial<Parameters<typeof NewSubscriptionCheckout>[0]> = {},
 ) {
   const props = {
+    userId: "user-1",
     organizationId: "org-1",
     tier: "pro" as const,
     interval: "annual" as const,
@@ -67,6 +70,7 @@ function renderCheckout(
 describe("NewSubscriptionCheckout", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    sessionStatus = "open";
     mountTargets.length = 0;
     mockCreate.mockReset();
     mockConfirm.mockReset();
@@ -94,6 +98,7 @@ describe("NewSubscriptionCheckout", () => {
     expect(props.onTotals).toHaveBeenCalledWith({
       total: "$288.00",
       tax: "$0.00",
+      taxMinor: 0,
     });
   });
 
@@ -127,12 +132,14 @@ describe("NewSubscriptionCheckout", () => {
     );
     await userEvent.click(screen.getByTestId("upgrade-submit"));
     expect(mockConfirm).toHaveBeenCalledWith({ redirect: "if_required" });
-    expect(props.onPaid).toHaveBeenCalledTimes(1);
+    expect(props.onPaid).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-1", fromPlan: "free" }),
+    );
     expect(screen.getByTestId("upgrade-submit")).toHaveTextContent(
       "Processing payment…",
     );
     expect(props.track).toHaveBeenCalledWith("upgrade_payment_submitted");
-    expect(readUpgradeReturnTicket()).toMatchObject({
+    expect(readUpgradeReturnTicket("user-1")).toMatchObject({
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
@@ -155,6 +162,49 @@ describe("NewSubscriptionCheckout", () => {
     expect(props.track).toHaveBeenCalledWith("upgrade_payment_failed", {
       reason: "confirm_error",
     });
+    expect(readUpgradeReturnTicket("user-1")).toBeNull();
+  });
+
+  // A first visit stores the open session under the key a redirect reuses.
+  const storedSession = async () => {
+    const first = renderCheckout();
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
+    );
+    first.unmount();
+    mockCreate.mockClear();
+  };
+
+  it("after a redirect, waits when Stripe's session is complete", async () => {
+    sessionStatus = "complete";
+    await storedSession();
+    const onResumed = vi.fn();
+    renderCheckout({ resumed: true, onResumed });
+    await waitFor(() => expect(onResumed).toHaveBeenCalledWith("complete"));
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("after a redirect, offers a retry when the session is still open", async () => {
+    await storedSession();
+    const onResumed = vi.fn();
+    const { props } = renderCheckout({ resumed: true, onResumed });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your payment didn't go through.",
+    );
+    expect(onResumed).toHaveBeenCalledWith("retry");
+    expect(props.track).toHaveBeenCalledWith("upgrade_payment_failed", {
+      reason: "redirect_incomplete",
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
+    );
+  });
+
+  it("after a redirect without a stored session, keeps waiting", async () => {
+    const onResumed = vi.fn();
+    renderCheckout({ resumed: true, onResumed });
+    await waitFor(() => expect(onResumed).toHaveBeenCalledWith("complete"));
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it("shows an error when the session can't be created", async () => {

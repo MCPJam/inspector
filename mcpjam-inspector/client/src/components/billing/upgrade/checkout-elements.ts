@@ -6,10 +6,13 @@ type CheckoutElement = {
 };
 
 /** The parts of Stripe's live session state the summary reads. */
+type CheckoutAmount = { amount?: string; minorUnitsAmount?: number };
+
 export type CheckoutSessionState = {
+  status?: { type?: "open" | "expired" | "complete" };
   total?: {
-    total?: { amount?: string };
-    taxExclusive?: { amount?: string };
+    total?: CheckoutAmount;
+    taxExclusive?: CheckoutAmount;
   };
 };
 
