@@ -4495,7 +4495,7 @@ export async function streamEvalTestCaseWithManager(
       start(controller) {
         controller.enqueue(
           sseEncode(
-            isTerminalIteration(replay.iteration)
+            replay.iteration
               ? {
                   type: "complete",
                   iterationId: replay.iterationId,
@@ -4503,12 +4503,7 @@ export async function streamEvalTestCaseWithManager(
                 }
               : {
                   type: "error",
-                  message:
-                    "This quick run is already running in another request.",
-                  details: JSON.stringify({
-                    reason: "QUICK_RUN_ALREADY_STARTED",
-                    iterationId: replay.iterationId,
-                  }),
+                  message: quickRunResponse(null).message,
                 },
           ),
         );
@@ -4674,18 +4669,8 @@ export async function streamEvalTestCaseWithManager(
           },
         });
 
-        // Retrieve the finalized iteration to attach to the `complete` event.
-        // The iteration is pre-created as `running` and finalized to a terminal
-        // status (`completed`/`failed`/`cancelled`) by `finalizeEvalIteration`
-        // right before the stream loop returns. An immediate read can race that
-        // write and return either `null` (write not yet visible) or the still
-        // `running` row (mid-finalize). Both are toxic to the client: a `null`
-        // or non-terminal `iteration` on `complete` makes a fully-graded run
-        // look like a failure — the Preview row vanishes and the user sees
-        // "Compare run failed for all selected models" (telemetry: rare
-        // `result=unknown` / `pending` compare_model_completed events). Poll
-        // briefly for the terminal row before emitting.
-        // An environment run reports ITS committed row — never another run's.
+        // Finalization may race the first read. Wait briefly for this attempt's
+        // terminal row, then report its actual status when the stream closes.
         const expectedIterationId =
           committed?.iterationIds[0] ??
           outcomes[0]?.iterationId;
