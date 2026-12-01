@@ -84,9 +84,9 @@ export const PROTOCOL_CHECK_CATALOG = {
       "Server answers an unrecognized method name with the JSON-RPC Method not found error (-32601), and with HTTP 404 on 2026-07-28.",
   },
   "localhost-host-rebinding-rejected": {
-    title: "Reject Evil Host Header",
+    title: "Reject Invalid Origin",
     description:
-      "Local servers reject initialize requests with a non-localhost Host/Origin header.",
+      "Local servers reject an untrusted Origin while accepting the same request without Origin.",
   },
   "server-sse-polling-session": {
     title: "SSE Polling Session",

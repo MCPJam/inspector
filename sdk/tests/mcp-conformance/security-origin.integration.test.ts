@@ -16,20 +16,13 @@ import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js"
 import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
-async function serveStatus(status: number) {
+async function serveStatus(status: number, denyAll = false) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
     requests.push({ method: req.method, host, origin });
-    // Keyed on the ORIGIN as well as the Host: the requirement under test is
-    // about a present-and-invalid `Origin`, so a fixture that rejected on Host
-    // alone would stay green even if the probe stopped sending Origin at all.
-    if (
-      status !== 200 &&
-      host.includes("evil.example.com") &&
-      origin === "http://evil.example.com"
-    ) {
+    if (status !== 200 && (denyAll || origin === "http://evil.example.com")) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "rejected" }));
       return;
@@ -68,6 +61,33 @@ async function serveStatus(status: number) {
 const SELECTED = new Set<MCPCheckId>(["localhost-host-rebinding-rejected"]);
 
 describe("Origin rejection status by protocol version", () => {
+  it.each([401, 403])(
+    "reports a blanket %i as inconclusive",
+    async (status) => {
+      const server = await serveStatus(status, true);
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: server.url,
+          protocolVersion: "2025-11-25",
+        });
+        const results = await runSecurityChecks(
+          { config, serverUrl: server.url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(results[0]).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+        });
+        expect(server.requests.map(({ origin }) => origin)).toEqual([
+          "http://evil.example.com",
+          "",
+        ]);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
   it("accepts any 4xx under a 2025-06-18 pin", async () => {
     const server = await serveStatus(400);
     try {
@@ -102,7 +122,7 @@ describe("Origin rejection status by protocol version", () => {
       expect(server.requests).toEqual([
         {
           method: "POST",
-          host: "evil.example.com",
+          host: new URL(server.url).host,
           origin: "http://evil.example.com",
         },
       ]);

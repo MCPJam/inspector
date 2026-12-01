@@ -81,7 +81,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // On the legacy era it sends its own initialize first, which opens a session
   // it never closes.
   "protocol-invalid-method-error": "side-effecting",
-  // Sends initialize with a forged Host and Origin.
+  // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams
   // and ends them with DELETE.
