@@ -2029,7 +2029,6 @@ export function NewSwarmCreateFlow({
         onStepSelect={goToStep}
         isStepSelectable={canReturnToStep}
         ariaLabel="New swarm progress"
-        className="max-sm:gap-1.5 max-sm:[&>li[aria-hidden]]:min-w-0"
         testId="new-swarm-progress"
       />
     </>

@@ -89,6 +89,12 @@ for (const theme of ["light", "dark"] as const) {
           animations: "disabled",
           path: testInfo.outputPath(`${screen}-mobile-${theme}.png`),
         });
+        await page.setViewportSize({ width: 320, height: 720 });
+        await expect
+          .poll(() =>
+            progress.evaluate((node) => node.scrollWidth <= node.clientWidth),
+          )
+          .toBe(true);
         expect(failures).toEqual([]);
       }
     });
