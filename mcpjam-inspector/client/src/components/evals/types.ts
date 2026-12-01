@@ -1,4 +1,4 @@
-import type { JudgeRubric } from "@mcpjam/sdk/contract";
+import type { InputAnswer, JudgeRubric, ToolApproval } from "@mcpjam/sdk/contract";
 import type {
   ModelCostRollup,
   RequestedModelSelection,
@@ -539,6 +539,10 @@ export type EvalCase = {
    * threshold (see backend `convex/lib/judgeConfig.ts` for rationale).
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
+  /** What the run answers when a server asks, at whichever step it asks. */
+  inputAnswers?: InputAnswer[];
+  /** How the run decides a tool call that needs approval. */
+  toolApprovals?: ToolApproval[];
   /** Case kind; absent ⇒ prompt case. */
   caseType?: import("@/shared/probe-config").TestCaseType;
   /** Pinned tool call for widget_probe cases. */

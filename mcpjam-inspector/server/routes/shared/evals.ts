@@ -20,6 +20,7 @@ import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
+  evalRunModeSchema,
   evalSuiteFileToolPolicySchema,
   inputAnswersSchema,
   toolApprovalsSchema,
@@ -631,6 +632,13 @@ export const RunEvalsRequestSchema = z.object({
    */
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
+  /**
+   * `frozen` replays each prompt's recorded tool calls with no model; `live`
+   * asks the model. Stored on the run. Absent is live, except on a snapshot
+   * replay, which keeps its source run's mode; the run executes in the mode
+   * the backend returns.
+   */
+  mode: evalRunModeSchema.optional(),
   /**
    * Per-run approval of `approximated` imported cases, by HOSTED test-case id.
    *
@@ -2561,6 +2569,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    mode,
     ephemeralEnvironment,
     toolPolicy,
     importApprovals,
@@ -2854,6 +2863,9 @@ export async function prepareEvalRun(
     pluginVersions: runEnvironmentPluginVersions = [],
     gradingEngine: runGradingEngine,
     toolDescriptionOverride: runToolDescriptionOverride,
+    // What the run row records, which a mode-less replay inherits from its
+    // source: execute this, not the request's `mode`.
+    mode: runMode,
   } = await startSuiteRunWithRecorder({
     convexClient,
     suiteId: resolvedSuiteId,
@@ -2895,6 +2907,9 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    // A replay that names no mode keeps its source run's, so a named `live`
+    // must reach the backend there. Elsewhere absent already means live.
+    ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),
     ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
     // Named explicitly, like every other field in this call: `startSuiteRun-
     // WithRecorder` reconstructs the mutation args from its own parameters,
@@ -3338,6 +3353,7 @@ export async function prepareEvalRun(
     await runEvalSuiteWithAiSdk({
       suiteId: resolvedSuiteId,
       runId,
+      ...(runMode === "frozen" ? { mode: runMode } : {}),
       // The budgets the LAUNCH froze. Omitted when the backend predates the
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.

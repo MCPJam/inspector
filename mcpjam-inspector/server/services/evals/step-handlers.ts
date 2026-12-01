@@ -29,6 +29,7 @@ import {
 import { buildPinnedTurnAccounting, runPinnedTurn } from "./pinned-turn";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse";
 import type { StepEngineOutcome, StepExecutorHandlers } from "./step-executor";
+import { hostedAgentStepModel, localAgentStepModel } from "./agent-step/model";
 
 /**
  * Everything `driveLocalEvalTurn` needs except the per-step `promptIndex`/
@@ -209,6 +210,7 @@ export function buildLocalStepHandlers(
         { id: `followup-${turnOrdinal}`, prompt: text, expectedToolCalls: [] },
         turnOrdinal,
       ),
+    onAgentModel: localAgentStepModel(ctx),
   };
 }
 
@@ -470,5 +472,6 @@ export function buildHostedStepHandlers(
     onPrompt: ({ step, turnOrdinal }) => drivePrompt(step.prompt, turnOrdinal),
     onToolCall: ({ step, turnOrdinal }) => drivePinned(step, turnOrdinal),
     onFollowUp: ({ text, turnOrdinal }) => driveTurn(text, turnOrdinal),
+    onAgentModel: hostedAgentStepModel(ctx),
   };
 }
