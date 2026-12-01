@@ -108,7 +108,7 @@ export async function startRequestRunBearer(
   const listeners = new Set<(token: string) => void>();
 
   const schedule = (delayMs: number) => {
-    if (stopped) return;
+    if (stopped || refusal) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void renew(), Math.max(1, delayMs));
     timer.unref?.();
@@ -138,6 +138,7 @@ export async function startRequestRunBearer(
     try {
       authorization = await getAuthorization();
     } catch (error) {
+      if (stopped || refusal) return;
       const reason = refusalOf(error);
       if (reason) {
         refuse(reason, error);
@@ -151,7 +152,7 @@ export async function startRequestRunBearer(
       schedule(Math.min(MAX_RETRY_DELAY_MS, Math.max(MIN_RETRY_DELAY_MS, remaining / 2)));
       return;
     }
-    if (stopped) return;
+    if (stopped || refusal) return;
 
     let nextToken: string;
     let nextExpiration: number;

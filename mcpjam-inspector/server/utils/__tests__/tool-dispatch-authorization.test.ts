@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from "vitest";
+import { createToolDispatchGate } from "../tool-dispatch-authorization.js";
+
+describe("tool dispatch authorization gate", () => {
+  it("allows independent authorized tools to overlap", async () => {
+    const authorize = vi.fn(async () => undefined);
+    const gate = createToolDispatchGate(authorize)!;
+    let startedCount = 0;
+    let resolveBothStarted!: () => void;
+    const bothStarted = new Promise<void>((resolve) => {
+      resolveBothStarted = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const dispatch = vi.fn(async () => {
+      startedCount += 1;
+      if (startedCount === 2) resolveBothStarted();
+      await held;
+    });
+
+    const first = gate.run(dispatch);
+    const second = gate.run(dispatch);
+    await bothStarted;
+
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    release();
+    await Promise.all([first, second]);
+  });
+
+  it("blocks a sequential dispatch begun after revocation during a held tool", async () => {
+    let revoked = false;
+    const authorize = vi.fn(async () => {
+      if (revoked) throw new Error("revoked");
+    });
+    const gate = createToolDispatchGate(authorize)!;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const firstDispatch = vi.fn(async () => {
+      signalStarted();
+      await held;
+    });
+    const secondDispatch = vi.fn();
+
+    const first = gate.run(firstDispatch);
+    await started;
+    revoked = true;
+    release();
+    await first;
+
+    await expect(gate.run(secondDispatch)).rejects.toThrow("revoked");
+    expect(firstDispatch).toHaveBeenCalledOnce();
+    expect(secondDispatch).not.toHaveBeenCalled();
+  });
+});

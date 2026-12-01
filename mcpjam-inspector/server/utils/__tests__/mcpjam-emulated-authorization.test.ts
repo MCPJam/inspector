@@ -127,7 +127,7 @@ it.each([
   expect(execute).not.toHaveBeenCalled();
 });
 
-it("rechecks authority between sibling tool calls after a held dispatch", async () => {
+it("keeps authorized sibling tools concurrent and blocks the next model dispatch after revocation", async () => {
   let revoked = false;
   const getAuthorization = vi.fn(async () => {
     if (revoked) throw Object.assign(new Error("revoked"), { code: "SESSION_REVOKED" });
@@ -164,13 +164,14 @@ it("rechecks authority between sibling tool calls after a held dispatch", async 
   });
 
   await firstStarted;
-  expect(getAuthorization).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(secondExecute).toHaveBeenCalledOnce());
+  expect(getAuthorization).toHaveBeenCalledTimes(3);
   revoked = true;
   releaseFirst();
   const response = await responsePromise;
   await response.text();
 
   expect(firstExecute).toHaveBeenCalledOnce();
-  expect(secondExecute).not.toHaveBeenCalled();
+  expect(secondExecute).toHaveBeenCalledOnce();
   expect(fetchModel).toHaveBeenCalledOnce();
 });

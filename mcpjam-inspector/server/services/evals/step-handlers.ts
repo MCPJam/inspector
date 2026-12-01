@@ -401,6 +401,12 @@ export function buildHostedStepHandlers(
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,
         promptIndex: turnOrdinal,
+        ...(ctx.evalAuthContext.turnAuthorization
+          ? {
+              authorizeBeforeExecute: () =>
+                ctx.evalAuthContext.turnAuthorization!.getAuthorization(),
+            }
+          : {}),
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
       });

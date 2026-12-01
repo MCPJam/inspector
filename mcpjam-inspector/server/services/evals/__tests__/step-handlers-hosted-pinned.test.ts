@@ -130,6 +130,33 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     ]);
   });
 
+  it("rechecks authority after mint and blocks the regular manager dispatch when revoked", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce("Bearer previously-issued")
+      .mockRejectedValueOnce(Object.assign(new Error("revoked"), { code: "SESSION_REVOKED" }));
+    await getAuthorization();
+    const ctx = makeCtx(acc, browser, {
+      evalAuthContext: {
+        kind: "user_bearer",
+        token: "Bearer previously-issued",
+        turnAuthorization: { getAuthorization },
+      },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    const outcome = await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    expect(ctx.mcpClientManager.executeTool).not.toHaveBeenCalled();
+    expect(outcome.iterationError).toContain("revoked");
+  });
+
   it("records a content-error into the iteration-level sink without failing the run", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();

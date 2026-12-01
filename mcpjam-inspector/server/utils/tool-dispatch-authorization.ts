@@ -9,14 +9,13 @@ export function createToolDispatchGate(
 ): ToolDispatchGate | undefined {
   if (!authorize) return undefined;
 
-  let tail: Promise<unknown> = Promise.resolve();
   let refused = false;
   let refusal: unknown;
 
   return {
     run<T>(dispatch: () => T | PromiseLike<T>): Promise<T> {
-      const operation = tail.then(async () => {
-        if (refused) throw refusal;
+      if (refused) return Promise.reject(refusal);
+      return (async () => {
         try {
           await authorize();
         } catch (error) {
@@ -24,10 +23,9 @@ export function createToolDispatchGate(
           refusal = error;
           throw error;
         }
+        if (refused) throw refusal;
         return dispatch();
-      });
-      tail = operation.then(() => undefined, () => undefined);
-      return operation;
+      })();
     },
   };
 }

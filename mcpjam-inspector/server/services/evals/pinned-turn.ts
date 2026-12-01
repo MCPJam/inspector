@@ -64,6 +64,8 @@ export interface RunPinnedTurnParams {
   browser: Pick<BrowserSessionContext, "renderPinnedToolResult">;
   /** Turn index, used to build a unique synthetic toolCallId. */
   promptIndex: number;
+  /** Revalidate the original caller immediately before manager dispatch. */
+  authorizeBeforeExecute?: () => Promise<unknown>;
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
 }
@@ -248,6 +250,7 @@ export async function runPinnedTurn(
       };
     }
   }
+  await params.authorizeBeforeExecute?.();
   const questionReplies: Array<number | undefined> = [];
   try {
     rawResult = await withToolCallScope(
