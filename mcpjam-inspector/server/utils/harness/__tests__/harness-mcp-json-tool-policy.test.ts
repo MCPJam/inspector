@@ -72,6 +72,44 @@ beforeEach(() => {
 });
 
 describe("policied harness .mcp.json assembly", () => {
+  it("keeps the bounded suite verifier out of the sandbox's configured MCP credentials", async () => {
+    const { fetchHarnessProxyTokens } =
+      await import("../harness-proxy-token-client.js");
+    vi.mocked(fetchHarnessProxyTokens).mockResolvedValueOnce({
+      ok: true,
+      tokens: {},
+      boundedToolPolicy: true,
+      harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+      boundedForwarding: {
+        hostId: "host",
+        serverId: "srv-a",
+        token: "private-verifier",
+      },
+    });
+    const config = await buildHarnessProxyMcpJsonFromManager({
+      manager,
+      selectedServerIds: ["srv-a"],
+      authHeader: "Bearer test",
+      projectId: "proj-1",
+      strategy: hosted,
+      scopeStepUpCorrelationId: "turn",
+      evidenceScope: { iterationId: "case", turnId: "turn" },
+      evalToolBinding: {
+        attemptId: "attempt",
+        leaseId: "lease",
+        turnId: "turn",
+        sandboxId: "provider",
+        sandboxRowId: "box",
+      },
+    });
+    expect(config).toMatchObject({
+      mcpJson: { mcpServers: {} },
+      keyToServerId: {},
+      boundedForwarding: { hostId: "host", serverId: "srv-a", handleInput: expect.any(Function) },
+      verifyToolReceipts: expect.any(Function),
+    });
+    expect(JSON.stringify(config)).not.toContain("private-verifier");
+  });
   it("does not mint or deliver a refused plugin server even with a cached config", async () => {
     const { fetchHarnessProxyTokens } = await import("../harness-proxy-token-client.js");
     vi.mocked(fetchHarnessProxyTokens).mockClear();

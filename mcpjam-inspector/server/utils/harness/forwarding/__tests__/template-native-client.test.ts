@@ -86,7 +86,11 @@ afterEach(async () => {
 /** A hosted chat turn's connection, with the live elicitation handler a
  * Playground turn registers whenever its client declares elicitation: the SDK
  * advertises elicitation only then. */
-async function gapsFor(profile: Profile, harness: HarnessId) {
+async function gapsFor(
+  profile: Profile,
+  harness: HarnessId,
+  suite?: { boundedInput: boolean },
+) {
   const fixture = await serveLegacy();
   cleanups.push(fixture.close);
   const pins = buildHostConnectionPins(profile, WEB_STREAM_TIMEOUT_MS);
@@ -100,7 +104,7 @@ async function gapsFor(profile: Profile, harness: HarnessId) {
   );
   const manager = new MCPClientManager();
   cleanups.push(() => manager.disconnectAllServers());
-  manager.setElicitationCallback(async () => ({ action: "decline" }));
+  if (!suite) manager.setElicitationCallback(async () => ({ action: "decline" }));
   await manager.connectToServer("server", config);
   expect(manager.getInitializationInfo("server")).toMatchObject({
     transport: "streamable-http",
@@ -115,10 +119,19 @@ async function gapsFor(profile: Profile, harness: HarnessId) {
       profile,
       HOSTED_APP_HANDLERS,
     ),
-    elicitationRuntimeVersion: adapter.pinnedRuntimeVersion,
+    elicitationRuntimeVersion: !suite || suite.boundedInput ? adapter.pinnedRuntimeVersion : undefined,
+    boundedSuiteInput: suite?.boundedInput,
     nativeClient: qualifiedForwardingRuntime(adapter)?.nativeClient,
   });
 }
+
+it("admits the simple saved Claude suite only with its bounded live form refusal", async () => {
+  const profile = { ...seedHostTemplate("claude-code"), respectToolVisibility: false };
+  expect(await gapsFor(profile, "claude-code", { boundedInput: true })).toEqual([]);
+  expect(await gapsFor(profile, "claude-code", { boundedInput: false })).toContain("client-capabilities");
+  const different = { ...profile, clientCapabilities: { roots: { listChanged: true } } };
+  expect(await gapsFor(different, "claude-code", { boundedInput: true })).toContain("client-capabilities");
+});
 
 /**
  * Each harness CLI template, its runtime, and the gaps its own settings still

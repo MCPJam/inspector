@@ -944,8 +944,12 @@ export const startSuiteRunWithRecorder = async ({
       ...(ciMetadata ? { ciMetadata } : {}),
       runnerCapabilities: [
         ...runnerCapabilities(),
-        ...(runtimeVenue === "hosted" ? ["bounded-eval-tools-v1"] : []),
-        ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
+        ...(runtimeVenue === "hosted"
+          ? ["bounded-eval-tools-v1", "bounded-native-eval-forwarding-v1"]
+          : []),
+        ...(runtimeVenue === "local"
+          ? localHarnessCapabilities(localHarnessIds)
+          : []),
       ],
     };
     const start = (args: Record<string, unknown>) =>
