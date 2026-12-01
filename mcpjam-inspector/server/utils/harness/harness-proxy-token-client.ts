@@ -37,6 +37,7 @@ export type HarnessProxyTokensResult =
       tokens: Record<string, string>;
       harnessEvidence?: HarnessEvidenceDecision;
       boundedToolPolicy?: true;
+      boundedForwarding?: { hostId: string; serverId: string; token: string };
     }
   | { ok: false; status: number; error: string };
 
@@ -152,6 +153,28 @@ export async function fetchHarnessProxyTokens(args: {
     ? readHarnessEvidenceDecision(payload?.harnessEvidence)
     : undefined;
 
+  const forwarding = payload?.boundedForwarding;
+  if (
+    forwarding !== undefined &&
+    (!args.evalToolBinding ||
+      !args.evalScope ||
+      payload.boundedToolPolicy !== true ||
+      !harnessEvidence?.captureEnabled ||
+      harnessEvidence.gradingSource !== "evidence" ||
+      typeof forwarding?.hostId !== "string" ||
+      !forwarding.hostId ||
+      args.serverIds.length !== 1 ||
+      args.serverIds[0] !== forwarding.serverId ||
+      typeof forwarding.token !== "string" ||
+      !forwarding.token ||
+      Object.keys(tokens).length)
+  ) {
+    return {
+      ok: false,
+      status: 502,
+      error: "The approved suite forwarding route could not be verified.",
+    };
+  }
   return {
     ok: true,
     tokens: tokens as Record<string, string>,
@@ -159,6 +182,15 @@ export async function fetchHarnessProxyTokens(args: {
       ? { boundedToolPolicy: true as const }
       : {}),
     ...(harnessEvidence ? { harnessEvidence } : {}),
+    ...(forwarding
+      ? {
+          boundedForwarding: {
+            hostId: forwarding.hostId,
+            serverId: forwarding.serverId,
+            token: forwarding.token,
+          },
+        }
+      : {}),
   };
 }
 

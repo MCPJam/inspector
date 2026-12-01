@@ -58,6 +58,8 @@ export type HarnessMcpPlanFacts = {
   hostId?: string;
   scenarioId?: string;
   evalIterationId?: string;
+  /** The backend froze a forwarding rule for this exact hosted suite attempt. */
+  boundedSuiteForwarding?: boolean;
   journeyRunId?: string;
   localExecution: boolean;
   /**
@@ -135,7 +137,10 @@ export function resolveHarnessMcpPlan(
   refuse(facts.forwardingRuntime === undefined, "runtime contract unqualified");
   refuse(facts.plane !== "web-authorized", "plane is not web-authorized");
   refuse(!!facts.scenarioId, "scenario turn");
-  refuse(!!facts.evalIterationId, "eval iteration");
+  refuse(
+    !!facts.evalIterationId && !facts.boundedSuiteForwarding,
+    "eval iteration",
+  );
   refuse(!!facts.journeyRunId, "journey run");
   refuse(facts.localExecution, "local execution target");
   refuse(!facts.hostId, "no host id");

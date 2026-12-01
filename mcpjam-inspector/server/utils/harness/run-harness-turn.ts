@@ -11,7 +11,7 @@ import { harnessAppTools } from "./app-tools";
 import { harnessStartupPart } from "@/shared/harness-startup";
 import { withRetainedResourceSource } from "@/shared/retained-app-resources";
 import { retainedResourceExecutor, type RetainedResourcePresentation } from "./forwarding/retained-resources";
-import { nativeForwardingSelection, prepareNativeForwarding, hasForwardingOrganization,
+import { boundedSuiteSelection, nativeForwardingSelection, prepareNativeForwarding, hasForwardingOrganization,
   nativeToolMetadata,
 } from "./forwarding/native-turn.js";
 import { forwardingAdmission } from "./forwarding/enhanced-admission.js";
@@ -469,6 +469,16 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       );
     }
     mintedHarnessEvidence = minted.harnessEvidence;
+    if (minted.boundedForwarding) {
+      const { serverId, hostId, token } = minted.boundedForwarding;
+      return {
+        mcpJson: buildHarnessProxyMcpJson([]),
+        keyToServerId: harnessServerKeyToName([]),
+        boundedForwarding: { serverId, hostId },
+        harnessEvidence: minted.harnessEvidence,
+        verifyToolReceipts: boundedTurnVerification(token, serverId),
+      };
+    }
     // Every admitted server needs a token. Refused servers were removed before
     // minting; a partial mint response is an unexpected authorization failure.
     for (const id of configured) {
@@ -1784,11 +1794,21 @@ export async function runHarnessTurn(
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);
+      const evalProxy =
+        nativeMcpDelivery &&
+        !harnessExecutionTarget &&
+        evalLeaseId &&
+        evalIterationId &&
+        harnessMcpProxy?.plane === "web-authorized"
+          ? await buildNativeProxyConfig()
+          : undefined;
+      const suiteForwarding = evalProxy?.boundedForwarding;
       const mcpPlan = resolveHarnessMcpPlan({
         dispatch, forwardingRuntime, forwardingEnabled: nativeForwardingEnabled(),
         forwardingOrganization: hasForwardingOrganization(mcpClientManager), accountRouting: hasAccountRouting(accountGroups),
         plane: harnessMcpProxy?.plane, selectedServerCount: selectedServers?.length ?? 0,
-        hostId, scenarioId, evalIterationId, journeyRunId, localExecution: !!harnessExecutionTarget,
+        hostId: suiteForwarding?.hostId ?? hostId, boundedSuiteForwarding: !!suiteForwarding,
+        scenarioId, evalIterationId, journeyRunId, localExecution: !!harnessExecutionTarget,
         admit: () => forwardingAdmission({ manager: mcpClientManager, hostCapabilities: options.harnessHostCapabilities, serverIds: selectedServers ?? [], respectToolVisibility, modelVisibleMcpToolResults, hasClientTools: options.harnessUnavailableAppTools || !!options.harnessAppTools?.length, hasTasks: tasks !== undefined,
           elicitationRuntimeVersion: onHarnessElicitation ? harnessAdapter.pinnedRuntimeVersion : undefined,
           nativeClient: forwardingRuntime?.nativeClient,
@@ -1797,6 +1817,22 @@ export async function runHarnessTurn(
         }),
       });
       turnMcpPlan = mcpPlan;
+      const suiteSelection =
+        suiteForwarding &&
+        boundedSuiteSelection({
+          rule: suiteForwarding,
+          forwardingKind: mcpPlan.forwardingKind,
+          harnessId: harnessAdapter.id,
+          nativeClient: dispatch.mcpClient === "harness",
+          hostId,
+          serverIds: selectedServers,
+          requiresApproval: requireToolApproval === true,
+          accountRouting: hasAccountRouting(accountGroups),
+          iterationId: evalIterationId,
+          attemptId: options.evalExecutionAttemptId,
+          leaseId: evalLeaseId,
+          sandboxRowId: harnessSandboxBinding?.sandboxRowId,
+        });
       const approvalRefusal = harnessToolApprovalRefusalReason({
         adapter: harnessAdapter,
         mcpClient: mcpPlan.delivery === "host-tools" ? "mcpjam" : "harness",
@@ -1829,9 +1865,9 @@ export async function runHarnessTurn(
       // an eval turn has no lane to keep.
       const deferSessionConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !evalIterationId &&
         harnessMcpProxy?.plane === "web-authorized";
-      const proxyConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !deferSessionConfig
+      const proxyConfig = evalProxy ?? (nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !deferSessionConfig
         ? await buildNativeProxyConfig()
-        : { mcpJson: { mcpServers: {} }, keyToServerId: {} };
+        : { mcpJson: { mcpServers: {} }, keyToServerId: {} });
       let { mcpJson, keyToServerId } = proxyConfig;
 
       // Report the run's frozen decision as the mint saw it. The driver reads
@@ -2700,7 +2736,7 @@ export async function runHarnessTurn(
       // Brokered turns acquire their exclusive box lease before any sandbox
       // bootstrap. External-account runtimes have no broker lease, so their
       // separate reservation must protect preparation and the full turn.
-      const turnRunId = crypto.randomUUID();
+      const turnRunId = suiteForwarding ? turnId : crypto.randomUUID();
 
       if (box !== null && externalAccountAuth) {
         await org.reserve({
@@ -2847,11 +2883,12 @@ export async function runHarnessTurn(
           | undefined,
         expiresAt: number,
       ) => {
-        const lane = harnessAdapter.fingerprintsMcpConfig === true || sessionGrantOrigin !== undefined
+        const lane = !suiteForwarding && (harnessAdapter.fingerprintsMcpConfig === true || sessionGrantOrigin !== undefined)
           ? continuity : undefined;
         if (!confirmed || !harnessMcpProxy || (harnessAdapter.fingerprintsMcpConfig && !lane?.laneId))
           throw new Error("Native forwarding was not confirmed.");
         nativeForwarding = await prepareNativeForwarding({ ...confirmed, expiresAt, turnId: turnRunId, promptIndex, strategy: harnessMcpProxy, authHeader, policies: harnessToolPolicy, writer,
+          ...(suiteForwarding ? { delivery: "native" as const } : {}),
           correlationKey: forwardingRuntime?.correlationKey, tasks, attributeToolCall: harnessAdapter.attributeToolCall,
           ...(lane ? { session: { owner: lane.owner, leaseId: lane.leaseId, turnId } } : {}),
           ...(lane && !harnessAdapter.fingerprintsMcpConfig
@@ -2906,6 +2943,10 @@ export async function runHarnessTurn(
         // stays true and the turn's own teardown releases it.
         auth = externalAccountAuth;
         if (useNativeForwarding) {
+          if (suiteForwarding)
+            throw new Error(
+              "This suite requires the hosted model broker for native forwarding.",
+            );
           brokerRunId = turnRunId;
           const grant = await startHarnessForwardingGrant({ box: box!, harnessId: harnessAdapter.id, modelId, runId: turnRunId,
             nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }),
@@ -2936,7 +2977,7 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
-          ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
+          ...(useNativeForwarding ? { nativeForwarding: suiteSelection ?? nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }
             : {}),

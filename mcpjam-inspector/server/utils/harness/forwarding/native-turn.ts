@@ -65,11 +65,64 @@ export function nativeToolMetadata(
   );
 }
 
-export type NativeForwardingSelection = {
-  harnessSessionId: string;
-  hostId: string;
-  servers: Array<{ serverId: string; connectionId?: string }>;
-};
+export type NativeForwardingSelection =
+  | {
+      harnessSessionId: string;
+      hostId: string;
+      servers: Array<{ serverId: string; connectionId?: string }>;
+    }
+  | {
+      kind: "bounded-suite";
+      hostId: string;
+      iterationId: string;
+      attemptId: string;
+      leaseId: string;
+      sandboxRowId: string;
+      servers: [{ serverId: string }];
+    };
+
+export function boundedSuiteSelection(args: {
+  rule: { hostId: string; serverId: string };
+  forwardingKind?: string;
+  harnessId: string;
+  nativeClient: boolean;
+  hostId?: string;
+  serverIds?: readonly string[];
+  requiresApproval: boolean;
+  accountRouting: boolean;
+  iterationId?: string;
+  attemptId?: string;
+  leaseId?: string;
+  sandboxRowId?: string;
+}): Extract<NativeForwardingSelection, { kind: "bounded-suite" }> {
+  if (
+    args.forwardingKind !== "pass-through" ||
+    args.harnessId !== "claude-code" ||
+    !args.nativeClient ||
+    args.requiresApproval ||
+    args.accountRouting ||
+    (args.hostId && args.hostId !== args.rule.hostId) ||
+    args.serverIds?.length !== 1 ||
+    args.serverIds[0] !== args.rule.serverId ||
+    !args.iterationId ||
+    !args.attemptId ||
+    !args.leaseId ||
+    !args.sandboxRowId
+  ) {
+    throw new Error(
+      "This suite requires native forwarding. Check the saved client, server and forwarding settings before rerunning it.",
+    );
+  }
+  return {
+    kind: "bounded-suite",
+    hostId: args.rule.hostId,
+    servers: [{ serverId: args.rule.serverId }],
+    iterationId: args.iterationId,
+    attemptId: args.attemptId,
+    leaseId: args.leaseId,
+    sandboxRowId: args.sandboxRowId,
+  };
+}
 
 export function nativeForwardingSelection(args: {
   manager: MCPClientManager;
@@ -363,10 +416,17 @@ export function readNativeForwardingResult(
     !selected.servers.every((server) =>
       owners.data.some(
         (owner) =>
-          owner.kind === "chat" &&
-          owner.harnessSessionId === selected.harnessSessionId &&
           owner.serverId === server.serverId &&
-          owner.connectionId === server.connectionId,
+          ("kind" in selected
+            ? owner.kind === "run" &&
+              owner.owner.kind === "eval" &&
+              owner.owner.iterationId === selected.iterationId &&
+              owner.sandboxRowId === selected.sandboxRowId &&
+              owner.connectionId === undefined
+            : owner.kind === "chat" &&
+              owner.harnessSessionId === selected.harnessSessionId &&
+              owner.connectionId ===
+                ("connectionId" in server ? server.connectionId : undefined)),
       ),
     )
   )

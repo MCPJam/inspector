@@ -79,6 +79,49 @@ describe("claimless mints", () => {
 });
 
 describe("claim-bearing mints", () => {
+  test("separates the hosted suite verifier from sandbox credentials and requires the saved server and capture decision", async () => {
+    const args = {
+      ...baseArgs,
+      evalScope: { iterationId: "case" },
+      evalToolBinding: {
+        leaseId: "lease",
+        attemptId: "attempt",
+        sandboxRowId: "box",
+        sandboxId: "provider",
+        turnId: "turn",
+      },
+    };
+    const admitted = {
+      ok: true,
+      tokens: {},
+      boundedToolPolicy: true,
+      boundedForwarding: {
+        serverId: "server-1",
+        hostId: "host",
+        token: "host-verifier",
+      },
+      harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+    };
+    fetchMock.mockResolvedValue(jsonResponse(200, admitted));
+    expect(await fetchHarnessProxyTokens(args)).toEqual(admitted);
+    for (const change of [
+      { tokens: { "server-1": "configured" } },
+      {
+        boundedForwarding: { ...admitted.boundedForwarding, serverId: "other" },
+      },
+      {
+        harnessEvidence: { captureEnabled: false, gradingSource: "narration" },
+      },
+    ]) {
+      fetchMock.mockResolvedValue(
+        jsonResponse(200, { ...admitted, ...change }),
+      );
+      expect(await fetchHarnessProxyTokens(args)).toMatchObject({
+        ok: false,
+        status: 502,
+      });
+    }
+  });
   test("send the iteration and surface the run's frozen decision", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {

@@ -8,6 +8,7 @@ import { sessionPolicyDigest } from "../../session-mcp-config";
 import { sessionForwardingContext } from "../session-forwarding";
 import {
   hasForwardingOrganization,
+  boundedSuiteSelection,
   nativeForwardingSelection,
   prepareNativeForwarding,
   readNativeForwardingResult,
@@ -179,6 +180,62 @@ it("rejects incomplete, substituted or mismatched broker ownership", () => {
     }),
   ).toBeNull();
   expect(readNativeForwardingResult(payload)).toBeUndefined();
+});
+
+it("requires the bounded suite owner to match the admitted iteration and physical computer", () => {
+  const input = {
+    rule: { hostId: "host", serverId: "server" },
+    forwardingKind: "pass-through",
+    harnessId: "claude-code",
+    nativeClient: true,
+    hostId: "host",
+    serverIds: ["server"],
+    requiresApproval: false,
+    accountRouting: false,
+    iterationId: "case",
+    attemptId: "attempt",
+    leaseId: "lease",
+    sandboxRowId: "box",
+  };
+  const selected = boundedSuiteSelection(input);
+  for (const other of [
+    { forwardingKind: "profiled" },
+    { hostId: "other" },
+    { serverIds: ["other"] },
+    { accountRouting: true },
+    { requiresApproval: true },
+    { nativeClient: false },
+    { leaseId: undefined },
+    { harnessId: "codex" },
+  ]) {
+    expect(() => boundedSuiteSelection({ ...input, ...other })).toThrow(
+      "requires native forwarding",
+    );
+  }
+  const runOwner = {
+    kind: "run" as const,
+    userId: "user",
+    serverId: "server",
+    sandboxRowId: "box",
+    owner: { kind: "eval" as const, iterationId: "case" },
+  };
+  const check = (candidate: unknown) =>
+    readNativeForwardingResult(
+      {
+        forwardingOwners: [candidate],
+        forwardingOrigin: "https://forward.example",
+      },
+      selected,
+    );
+  expect(check(runOwner)?.owners).toEqual([runOwner]);
+  for (const other of [
+    owner,
+    { ...runOwner, sandboxRowId: "other" },
+    { ...runOwner, owner: { kind: "eval", iterationId: "other" } },
+    { ...runOwner, connectionId: "account" },
+  ]) {
+    expect(check(other)).toBeNull();
+  }
 });
 
 it("seals the adapter correlation key and refuses to reuse its policy digest for a different key", async () => {
