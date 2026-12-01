@@ -135,7 +135,7 @@ Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not 
     - `mcpjam cloud sessions send`: Send one message to a project's MCP servers and print the reply plus the raw tool calls, latency and token usage. SPENDS model credits. Omit --session to start a conversation; pass the sessionId it returns to continue one.
     - `mcpjam cloud sessions show`: Print a session's metadata and a window of its raw messages. Message indices are ABSOLUTE transcript positions — the same ones `sessions trace` spans reference.
     - `mcpjam cloud sessions trace`: Print a session's per-turn execution spans: per-tool-call latency, token usage, and indices into the transcript. A turn an MCP event started also prints its event. Returns the LATEST turn by default — page older turns with --after-turn, or use --no-spans for cheap summaries.
-    - `mcpjam cloud sessions compile-app-case`: Compile recorded persona clicks into a model-free eval case
+    - `mcpjam cloud sessions propose-case`: Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at the calls the recording let run, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`.
     - `mcpjam cloud sessions summarize-app-actions`: Count persona app clicks and recording coverage across goal-run sessions
   - `mcpjam cloud tunnel [target...]`: Expose a local MCP server through an MCPJam tunnel and register it as a server in your project
   - `mcpjam cloud eval`: Author and run eval suites in your hosted MCPJam projects
