@@ -317,6 +317,9 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function localOptions(overrides: Partial<MCPJamHandlerOptions> = {}): MCPJamHandlerOptions {
+  return { ...baseOptions(), ...overrides } as MCPJamHandlerOptions;
+}
 
 describe("runHarnessTurn local continuity", () => {
   it.each(["claude-code", "codex"] as const)("runs the local %s loop with MCPJam tool delivery", async (agentLoop) => {
@@ -864,6 +867,39 @@ describe("runHarnessTurn local continuity", () => {
     expect(harnessState.streamStarted).toHaveBeenCalledOnce();
   });
 
+  it("saves the stopped local request and unresolved call while retaining its lane", async () => {
+    const stop = new AbortController();
+    const messages: ModelMessage[] = [
+      { role: "user", content: "First request" },
+      { role: "assistant", content: "First answer" },
+      { role: "user", content: "Write a note" },
+    ];
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-note", toolName: "Write", input: { name: "notes" } },
+      { type: "tool-result", toolCallId: "write-note", toolName: "Write", output: "later" },
+    ];
+    const onConversationComplete = vi.fn();
+    const onToolCall = vi.fn(() => stop.abort());
+    const result = await runHarnessTurn(localOptions({
+      messages, abortSignal: stop.signal, harnessStartupRequestId: "local-request-1",
+      onToolCall, onConversationComplete,
+    }), "ui");
+    await result.response!.text();
+    expect(onToolCall).toHaveBeenCalledOnce();
+    expect(onConversationComplete).toHaveBeenCalledOnce();
+    expect(onConversationComplete).toHaveBeenCalledWith(
+      [...messages, { role: "assistant", content: [
+        expect.objectContaining({ type: "tool-call", toolCallId: "write-note" }),
+      ] }],
+      expect.objectContaining({ turnId: "local-request-1", finishReason: "interrupted" }),
+      undefined,
+      { state: "cancelled", dispatch: "unknown" },
+    );
+    expect(harnessState.teardown).toHaveBeenCalledOnce();
+    expect(commitHarnessSessionState).not.toHaveBeenCalled();
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+  });
+
   it("does not relabel a user Stop when lease loss arrives during teardown", async () => {
     vi.useFakeTimers();
     harnessState.exitOnAbort = "throw";
@@ -1355,13 +1391,11 @@ describe("runHarnessTurn local continuity", () => {
     const orgOptions = (
       overrides: Partial<MCPJamHandlerOptions> = {},
     ): MCPJamHandlerOptions =>
-      ({
-        ...baseOptions({
-          modelId: "claude-sonnet-4-6",
-          modelSelection: ORG_SELECTION,
-        }),
+      localOptions({
+        modelId: "claude-sonnet-4-6",
+        modelSelection: ORG_SELECTION,
         ...overrides,
-      }) as MCPJamHandlerOptions;
+      });
     const runOwnedTarget = () => ({
       ...orgOptions().harnessExecutionTarget!,
       localSessionId: "local-session",

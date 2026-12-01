@@ -1290,7 +1290,7 @@ export async function runHarnessTurn(
   // A Stop can arrive before the current assistant/tool segment has been flushed.
   let flushInterruptedSegment: (() => void) | undefined;
   const interruptedRequestId =
-    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId && !harnessExecutionTarget
+    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
       ? options.harnessStartupRequestId
       : undefined;
   // The route decided after servers connect, recorded on the turn trace.
