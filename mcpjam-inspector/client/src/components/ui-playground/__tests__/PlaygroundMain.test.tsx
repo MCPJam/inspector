@@ -5519,7 +5519,7 @@ describe("PlaygroundMain", () => {
 
     it("keeps the saved thread visible beside the warning for a stopped action", () => {
       mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
-      const warning = "The last action may have completed. Check its result before trying it again in a new chat.";
+      const warning = "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat.";
       mockUseChatSession.stoppedTurnSendBlock = warning;
       mockUseChatSession.submitBlocked = true;
       render(<PlaygroundMain {...defaultProps} />);

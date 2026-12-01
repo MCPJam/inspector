@@ -306,7 +306,6 @@ import {
 } from "./harness-session-state.js";
 import {
   createHarnessTurnFinalizer,
-  persistSuspendedHarnessTurn,
 } from "./harness-turn-finalization.js";
 import { sessionSnapshotSaver } from "./session-snapshot/save-session-snapshot.js";
 import {
@@ -496,6 +495,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
           turn: args.proxyTurn,
+          scopeTurn: scopeStepUpCorrelationId,
                 token,
                 serverId: id,
                 policy,
@@ -1158,14 +1158,15 @@ export async function runHarnessTurn(
   let localMcpPlane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
   let retainLocalState = false;
   let localStateCommitted = false;
-  const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
+  const observedHarnessToolCalls: Array<ObservedHarnessToolCall & { syntheticId?: true }> = [];
   let resumedActions: ReturnType<typeof approvedContinuationCalls> = { callIds: [], unbound: false };
   const observedActionIds = () => [
     ...observedHarnessToolCalls.map((call) => call.toolCallId),
     ...resumedActions.callIds,
   ];
+  let failedSuspensionUncommitted = false;
   let managedHandoffUncommitted = false;
-  const mustRetainHarnessLease = () => managedHandoffUncommitted ||
+  const mustRetainHarnessLease = () => failedSuspensionUncommitted || managedHandoffUncommitted ||
     (!localStateCommitted && harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds()));
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
@@ -1355,6 +1356,9 @@ export async function runHarnessTurn(
     const hostExecutedRawResults = new Map<string, unknown>();
     const retainedResourceSources = new Map<string, RetainedResourcePresentation>();
     const retainedResourceRefusals = new Set<string>();
+    const drainOpenToolCalls = new Set<string>();
+    const outstandingScopeCalls = () => observedHarnessToolCalls.filter(call => !call.syntheticId && drainOpenToolCalls.has(call.toolCallId));
+    let pendingConfiguredChallenge = false;
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
     const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId && !executionScope;
@@ -1371,11 +1375,9 @@ export async function runHarnessTurn(
         return;
       }
       const challenge = pendingScopeChallenge;
-      // `toolCallId` first, tuple only when the publisher had no id to give —
-      // see `matchHarnessScopeStepUpToolCall`. Two identical calls in one turn
-      // otherwise resume the FIRST one, whichever raised the challenge.
       const matchingCall = matchHarnessScopeStepUpToolCall({
-        observed: observedHarnessToolCalls,
+        observed: pendingConfiguredChallenge ? outstandingScopeCalls() : observedHarnessToolCalls,
+        requireTuple: pendingConfiguredChallenge,
         challenge,
       });
       if (!matchingCall) return;
@@ -1427,10 +1429,11 @@ export async function runHarnessTurn(
      * against the tool-call observation is handled by `tryCreate…` being called
      * from both sides — whichever lands second completes the correlation.
      */
-    const receiveScopeStepUpChallenge = (info: HarnessScopeStepUpEvent) => {
+    const receiveScopeStepUpChallenge = (info: HarnessScopeStepUpEvent, configured = false) => {
       if (!harnessScopeStepUpServerMatches(selectedServers, info.serverId)) {
         return;
       }
+      pendingConfiguredChallenge = configured;
       pendingScopeChallenge = info;
       if (!info.toolName || !createHarnessScopeStepUpContinuation) {
         emitInsufficientScopeChunk(writer, undefined, info);
@@ -1441,8 +1444,18 @@ export async function runHarnessTurn(
     const stopScopeStepUpBridge = harnessMcpProxy
       ? subscribeHarnessScopeStepUp(
           turnId,
-          receiveScopeStepUpChallenge,
+          (info) => {
+            // Older proxy replicas published the JSON-RPC id in toolCallId.
+            // Bind only at receipt, while exactly one matching vendor call is open.
+            const challenge = { ...info, toolCallId: harnessAdapter.id === "claude-code" ? info.claudeToolUseId : undefined };
+            const callId = challenge.toolCallId ?? matchHarnessScopeStepUpToolCall({
+              observed: outstandingScopeCalls(), challenge,
+            })?.toolCallId;
+            if (callId) receiveScopeStepUpChallenge({ ...challenge, toolCallId: callId }, true);
+            else if (!managedScopeStepUp) emitInsufficientScopeChunk(writer, undefined, info);
+          },
           selectedServers,
+          managedScopeStepUp,
         )
       : () => {};
 
@@ -1498,7 +1511,6 @@ export async function runHarnessTurn(
     //    that carries the turn total.
     let splitNextText = false;
     let backgroundDrainActive = false;
-    const drainOpenToolCalls = new Set<string>();
     let drainStepUsage:
       | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
       | undefined;
@@ -3527,6 +3539,9 @@ export async function runHarnessTurn(
       let session: Awaited<ReturnType<typeof agent.createSession>>;
       let suspendedState: HarnessSuspendedState | undefined;
       let suspensionStarted = false;
+      let abandonedBeforeDispatch = false;
+      let nativeStreamClosed = false;
+      let lastPartWasStop = false;
       const turnFinalizer = createHarnessTurnFinalizer({
         evidence: harnessTurnEvidence,
         captureContext: () => ({
@@ -3534,7 +3549,7 @@ export async function runHarnessTurn(
           unboundApprovedAction: resumedActions.unbound,
           ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
           pendingScopeChallenge: Boolean(pendingScopeChallenge),
-          sdkHasUnfinishedTurn: session.hasUnfinishedTurn?.() ?? false,
+          sdkHasUnfinishedTurn: !abandonedBeforeDispatch && (session.hasUnfinishedTurn?.() ?? false),
           localStateCommitted,
         }),
         onEvidence: (evidence) => { capturedHarnessFinalizationEvidence = evidence; },
@@ -3649,7 +3664,6 @@ export async function runHarnessTurn(
         if (resumeFromApproval && pausedCalls) await nativeForwarding?.approvals.record(pausedCalls);
         tDispatch = turnEvent.mark("dispatch");
         logger.info(`[harness][dispatch] setup=${tDispatch - tStart}ms session=${tDispatch - tConnect}ms`, { harnessId: harnessAdapter.id, turnId });
-        modelInvoked = true;
         const images = await promptImages;
         releaseHarnessAttachmentDecodes(promptAttachments.attachments);
         if (resumeFromApproval) {
@@ -3658,6 +3672,7 @@ export async function runHarnessTurn(
           effectiveAbortSignal.throwIfAborted();
           resumedActions = approvedContinuationCalls(resumable?.resumeState, approvalContinuations);
         }
+        modelInvoked = true;
         const res = resumeFromApproval
           ? await agent.continueStream({
               session,
@@ -3911,6 +3926,7 @@ export async function runHarnessTurn(
             if (pausedForScopeStepUp) break;
           }
           const type = part.type;
+          lastPartWasStop = type === "finish" && part.finishReason === "stop";
           if (typeof type === "string") seenHarnessPartTypes.add(type);
           if (
             type === "reasoning-start" ||
@@ -4096,6 +4112,7 @@ export async function runHarnessTurn(
                 : {}),
             });
             observedHarnessToolCalls.push({
+              ...(typeof (part as { toolCallId?: unknown }).toolCallId === "string" && toolCallId ? {} : { syntheticId: true }),
               toolCallId,
               ...(serverId ? { serverId } : {}),
               toolName,
@@ -4606,6 +4623,7 @@ export async function runHarnessTurn(
             }
           }
         }
+        nativeStreamClosed = lastPartWasStop;
         // Close any open text block first so BOTH the cancelled and normal
         // paths leave a balanced UI stream.
         closeReasoning();
@@ -4969,12 +4987,25 @@ export async function runHarnessTurn(
             }
           } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
-            await persistSuspendedHarnessTurn({
-              suspend: () => session.suspendTurn(),
-              capture: (state) => { suspendedState = state; captureFinalizationEvidence(state); },
-              commit: (state) => commitSuspendedState(continuity, state, org.commitState(state), false),
-              destroy: async () => { await destroySuspension(); suspendedState = undefined; },
-            });
+            failedSuspensionUncommitted = true;
+            suspendedState = await session.suspendTurn();
+            captureFinalizationEvidence(suspendedState);
+            const evidence = capturedHarnessFinalizationEvidence;
+            // Losing a stream before its final frame cannot exclude an unseen call.
+            const beforeDispatch = (!modelInvoked || nativeStreamClosed) && !resumeFromApproval &&
+              evidence && !evidence.pendingApprovals.length && !evidence.pendingApprovalBindings.length &&
+              !evidence.suspendedScopeToolCallId && !harnessTurnHasUncommittedAction(evidence, observedActionIds());
+            if (!beforeDispatch) {
+              failedSuspensionUncommitted = !await commitSuspendedState(continuity, suspendedState, org.commitState(suspendedState), false);
+            }
+            await destroySuspension();
+            suspendedState = undefined;
+            if (beforeDispatch) {
+              abandonedBeforeDispatch = true;
+              failedSuspensionUncommitted = false;
+              captureFinalizationEvidence();
+              if (!localPrepared) await releaseHarnessLease?.();
+            }
           } else if (!managedHandoffUncommitted && runSucceeded && !aborted && continuity) {
             captureFinalizationEvidence();
             const resumeState = await session.detach();
