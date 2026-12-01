@@ -7,8 +7,9 @@ import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connectio
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
 import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@mcpjam/sdk";
-import { readTasksPolicy } from "@mcpjam/sdk";
+import { parseResumeSelection, readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
   evalSuiteFileToolPolicySchema,
@@ -2422,6 +2423,13 @@ async function keyedLaunchAlreadyStarted(
   }
 }
 
+/** The part of a run read that a resume's launch cap needs. */
+const sourceRunSelectionQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  { resumeSelection?: unknown } | null
+>("testSuites:getTestSuiteRun");
+
 /**
  * Prepare phase of a suite run: validate, upsert suite + cases, create the
  * run record (status 'running'), store replay configs, and resolve model
@@ -2514,15 +2522,26 @@ export async function prepareEvalRun(
       "testSuites:listTestCases" as any,
       { suiteId },
     )) as Parameters<typeof buildCapEntriesFromPersistedCases>[0] | null;
+    // A resume runs only the source run's unfinished cases, and the backend
+    // refuses caseIds beside it, so the cap counts the source run's own
+    // selection, read with the caller's token. Without one (an older backend)
+    // the whole suite is still counted.
+    const resumeCaseIds = resumeFromRunId
+      ? parseResumeSelection(
+          (await capClient.query(sourceRunSelectionQuery, {
+            runId: resumeFromRunId,
+          }))?.resumeSelection,
+        )?.caseIds
+      : undefined;
+    const capCaseIds = caseIds?.length ? caseIds : resumeCaseIds;
     // Single-case runs narrow cap-math (and the runnable check) to the chosen
     // case(s) so a one-case run of a large suite isn't rejected by the suite's
     // total cap. Mirrors the backend snapshot filter; same caseIds.
-    const persistedCases =
-      caseIds && caseIds.length
-        ? ((allPersistedCases ?? []).filter((c: any) =>
-            caseIds.includes(String(c._id)),
-          ) as typeof allPersistedCases)
-        : allPersistedCases;
+    const persistedCases = capCaseIds
+      ? ((allPersistedCases ?? []).filter((c: any) =>
+          capCaseIds.includes(String(c._id)),
+        ) as typeof allPersistedCases)
+      : allPersistedCases;
     if (caseIds && caseIds.length && (persistedCases?.length ?? 0) === 0) {
       throw new WebRouteError(
         404,

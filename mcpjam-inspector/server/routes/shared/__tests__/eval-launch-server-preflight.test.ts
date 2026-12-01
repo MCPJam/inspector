@@ -5,6 +5,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -227,6 +228,53 @@ describe("eval launch server preflight", () => {
     });
     expect(mocks.mutation).not.toHaveBeenCalled();
     expect(mocks.action).not.toHaveBeenCalled();
+  });
+
+  describe("a resume's launch cap", () => {
+    // 31 cases × 10 iterations is 310 LLM calls, over the cap; the stopped
+    // run left one of them unfinished, which is all the resume runs.
+    const tenCallCase = (id: string) => ({
+      _id: id,
+      title: id,
+      runs: 10,
+      models: [{ model: "gpt-4o", provider: "openai" }],
+      steps: [{ id: "p", kind: "prompt", prompt: "hi" }],
+    });
+
+    beforeEach(() => {
+      mocks.query.mockImplementation(async (ref: unknown) => {
+        const name = typeof ref === "string" ? ref : getFunctionName(ref as never);
+        if (name === "testSuites:listTestCases") {
+          return Array.from({ length: 31 }, (_, i) => tenCallCase(`case-${i}`));
+        }
+        if (name === "testSuites:getTestSuiteRun") {
+          return { resumeSelection: { caseIds: ["case-3"], totalCaseCount: 31 } };
+        }
+        if (name === "testSuites:getTestSuite") {
+          return { projectId: "project-1", environment: { servers: ["s1"] } };
+        }
+        return null;
+      });
+    });
+
+    it("counts only the source run's unfinished cases", async () => {
+      const failure = await launch(disconnected(), {
+        resumeFromRunId: "run-stopped",
+      }).catch((error) => error);
+
+      // Past the cap, and refused by the next gate instead.
+      expect(failure).toMatchObject({ code: "SERVER_UNREACHABLE" });
+      expect(mocks.query).toHaveBeenCalledWith(expect.anything(), {
+        runId: "run-stopped",
+      });
+    });
+
+    it("still counts the whole suite for a launch that is not a resume", async () => {
+      await expect(launch(disconnected())).rejects.toMatchObject({
+        status: 400,
+        code: "VALIDATION_ERROR",
+      });
+    });
   });
 
   it("still launches a benchmark cell against a disconnected target", async () => {
