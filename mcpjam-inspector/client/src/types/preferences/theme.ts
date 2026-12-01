@@ -66,6 +66,30 @@ export const THEME_PRESET_OPTIONS = [
       dark: "oklch(0.7669 0.1422 38.819)",
     },
   },
+  {
+    label: "Warm Ash",
+    value: "warm-ash",
+    primary: {
+      light: "oklch(0.6832 0.1382 38.744)",
+      dark: "oklch(0.6724 0.1308 38.7559)",
+    },
+  },
+  {
+    label: "Midnight",
+    value: "midnight",
+    primary: {
+      light: "oklch(0.6832 0.1382 38.744)",
+      dark: "oklch(0.6724 0.1308 38.7559)",
+    },
+  },
+  {
+    label: "Moss",
+    value: "moss",
+    primary: {
+      light: "oklch(0.6832 0.1382 38.744)",
+      dark: "oklch(0.6724 0.1308 38.7559)",
+    },
+  },
 ] as const;
 
 export const THEME_PRESET_VALUES = THEME_PRESET_OPTIONS.map((p) => p.value);

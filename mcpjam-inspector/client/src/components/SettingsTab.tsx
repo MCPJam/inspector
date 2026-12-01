@@ -48,7 +48,7 @@ function DeveloperThemePreset() {
         id="developer-theme-preset-description"
         className="text-sm text-muted-foreground"
       >
-        Graphite and High Contrast apply in dark mode.
+        Choose Dark to preview every preset.
       </p>
       <Select
         value={preset}

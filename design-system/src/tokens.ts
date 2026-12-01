@@ -337,75 +337,67 @@ export const tokensCss: string = `@theme {
   --shadow-chrome-tab: 0 -2px 6px hsl(0 0% 0% / 0.07);
 }
 
-.dark:root[data-theme-preset="graphite"],
-.app-theme-scope.dark[data-theme-preset="graphite"] {
-  --background: #24272d;
-  --foreground: #f7f7f8;
+:is(.dark:root, .app-theme-scope.dark):is(
+    [data-theme-preset="graphite"],
+    [data-theme-preset="high-contrast"],
+    [data-theme-preset="warm-ash"],
+    [data-theme-preset="midnight"],
+    [data-theme-preset="moss"]
+  ) {
   --card: var(--background);
   --card-foreground: var(--foreground);
-  --popover: #2f3239;
   --popover-foreground: var(--foreground);
   --primary-foreground: #21130f;
   --secondary: var(--popover);
   --secondary-foreground: var(--foreground);
-  --muted: #181a1e;
-  --muted-foreground: #c5c8cf;
-  --accent: #383d46;
   --accent-foreground: var(--foreground);
-  --border: #454953;
   --divider: var(--border);
-  --input: #626875;
   --chrome-control: var(--popover);
   --chrome-control-border: var(--border);
   --chrome-hover: var(--accent);
   --chrome-control-hover: var(--accent);
   --chrome-button: var(--background);
   --chrome-button-hover: var(--popover);
-  --sidebar: #0f1114;
-  --sidebar-foreground: #e7e9ed;
-  --sidebar-accent: #262930;
   --sidebar-accent-foreground: var(--sidebar-foreground);
   --sidebar-border: var(--border);
   --code-bg: var(--muted);
   --code-text: var(--foreground);
 }
 
+.dark:root[data-theme-preset="graphite"],
+.app-theme-scope.dark[data-theme-preset="graphite"] {
+  --background: #24272d;
+  --foreground: #f7f7f8;
+  --popover: #2f3239;
+  --muted: #181a1e;
+  --muted-foreground: #c5c8cf;
+  --accent: #383d46;
+  --border: #454953;
+  --input: #626875;
+  --sidebar: #0f1114;
+  --sidebar-foreground: #e7e9ed;
+  --sidebar-accent: #262930;
+}
+
 .dark:root[data-theme-preset="high-contrast"],
 .app-theme-scope.dark[data-theme-preset="high-contrast"] {
   --background: #1c1c1c;
   --foreground: #ffffff;
-  --card: var(--background);
-  --card-foreground: var(--foreground);
   --popover: #232323;
-  --popover-foreground: var(--foreground);
-  --secondary: var(--popover);
-  --secondary-foreground: var(--foreground);
   --muted: #151515;
   --muted-foreground: #dedede;
   --accent: #363636;
-  --accent-foreground: var(--foreground);
   --border: #777777;
-  --divider: var(--border);
   --input: #929292;
   --ring: #ffd293;
   --primary: oklch(0.7669 0.1422 38.819);
   --primary-foreground: #24130e;
   --primary-strong: var(--primary);
   --primary-strong-foreground: var(--primary-foreground);
-  --chrome-control: var(--popover);
-  --chrome-control-border: var(--border);
-  --chrome-hover: var(--accent);
-  --chrome-control-hover: var(--accent);
-  --chrome-button: var(--background);
-  --chrome-button-hover: var(--popover);
   --sidebar: #050505;
   --sidebar-foreground: var(--foreground);
   --sidebar-accent: var(--accent);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-  --code-bg: var(--muted);
-  --code-text: var(--foreground);
   --json-null: var(--muted-foreground);
   --json-punctuation: var(--muted-foreground);
   --code-comment: var(--muted-foreground);
@@ -415,5 +407,54 @@ export const tokensCss: string = `@theme {
   --chart-3: #79dbb4;
   --chart-4: #94cfff;
   --chart-5: #ffd293;
+}
+
+.dark:root[data-theme-preset="warm-ash"],
+.app-theme-scope.dark[data-theme-preset="warm-ash"] {
+  --background: #22211f;
+  --foreground: #fff7ea;
+  --popover: #302d29;
+  --muted: #191815;
+  --muted-foreground: #d1c6b6;
+  --accent: #443d33;
+  --border: #63584b;
+  --input: #84766a;
+  --sidebar: #3b3731;
+  --sidebar-foreground: #faefdf;
+  --sidebar-accent: #504a40;
+}
+
+.dark:root[data-theme-preset="midnight"],
+.app-theme-scope.dark[data-theme-preset="midnight"] {
+  --background: #1e2738;
+  --foreground: #edf4ff;
+  --popover: #28344a;
+  --muted: #151c2b;
+  --muted-foreground: #c6d5e9;
+  --accent: #344461;
+  --border: #505e77;
+  --input: #74839f;
+  --ring: #a9c8ff;
+  --sidebar: #0b111e;
+  --sidebar-foreground: #e4edfc;
+  --sidebar-accent: #233552;
+  --sidebar-ring: var(--ring);
+}
+
+.dark:root[data-theme-preset="moss"],
+.app-theme-scope.dark[data-theme-preset="moss"] {
+  --background: #1e2520;
+  --foreground: #f0f7ec;
+  --popover: #2a342d;
+  --muted: #181f1a;
+  --muted-foreground: #c9d5c6;
+  --accent: #36453a;
+  --border: #56685a;
+  --input: #758d7b;
+  --ring: #bddda9;
+  --sidebar: #2e3a30;
+  --sidebar-foreground: #edf5e9;
+  --sidebar-accent: #425547;
+  --sidebar-ring: var(--ring);
 }
 `;

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { getInitialThemePreset } from "@/lib/theme-utils";
+import type { ThemePreset } from "@/types/preferences/theme";
 import {
   PreferencesStoreProvider,
   usePreferencesStore,
@@ -18,15 +19,10 @@ function TolerantThemeReader() {
   return <span data-testid="theme">{themeMode}</span>;
 }
 
-function ThemePresetControls() {
+function ThemePresetControl({ preset }: { preset: ThemePreset }) {
   const setThemePreset = usePreferencesStore((state) => state.setThemePreset);
   return (
-    <>
-      <button onClick={() => setThemePreset("graphite")}>Graphite</button>
-      <button onClick={() => setThemePreset("high-contrast")}>
-        High Contrast
-      </button>
-    </>
+    <button onClick={() => setThemePreset(preset)}>Apply preset</button>
   );
 }
 
@@ -46,29 +42,28 @@ describe("usePreferencesStore", () => {
     expect(screen.getByTestId("theme").textContent).toBe("dark");
   });
 
-  it("applies and persists both dark theme presets independently of the mode", () => {
-    const root = document.documentElement;
-    render(
-      <PreferencesStoreProvider themeMode="dark" themePreset="default">
-        <StrictThemeReader />
-        <ThemePresetControls />
-      </PreferencesStoreProvider>,
-    );
+  it.each(["graphite", "high-contrast", "warm-ash", "midnight", "moss"] as const)(
+    "applies and persists %s independently of the mode",
+    (preset) => {
+      const root = document.documentElement;
+      render(
+        <PreferencesStoreProvider themeMode="dark" themePreset="default">
+          <StrictThemeReader />
+          <ThemePresetControl preset={preset} />
+        </PreferencesStoreProvider>,
+      );
 
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "Graphite" }));
-      expect(root).toHaveAttribute("data-theme-preset", "graphite");
-      expect(getInitialThemePreset()).toBe("graphite");
-
-      fireEvent.click(screen.getByRole("button", { name: "High Contrast" }));
-      expect(root).toHaveAttribute("data-theme-preset", "high-contrast");
-      expect(getInitialThemePreset()).toBe("high-contrast");
-      expect(screen.getByTestId("theme").textContent).toBe("dark");
-    } finally {
-      root.removeAttribute("data-theme-preset");
-      localStorage.removeItem(THEME_PRESET_KEY);
-    }
-  });
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Apply preset" }));
+        expect(root).toHaveAttribute("data-theme-preset", preset);
+        expect(getInitialThemePreset()).toBe(preset);
+        expect(screen.getByTestId("theme").textContent).toBe("dark");
+      } finally {
+        root.removeAttribute("data-theme-preset");
+        localStorage.removeItem(THEME_PRESET_KEY);
+      }
+    },
+  );
 });
 
 describe("usePreferencesStoreWithDefaults", () => {

@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Preview Graphite and High Contrast dark themes in Settings → Appearance in local development builds.
+Preview Graphite, High Contrast, Warm Ash, Midnight, and Moss in Settings → Appearance in local development builds.
