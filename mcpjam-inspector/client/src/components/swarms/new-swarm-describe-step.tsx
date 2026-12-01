@@ -14,7 +14,7 @@ import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 
 export function NewSwarmDescribeStep({
   header,
-  targets,
+  environment,
   children,
   description,
   onDescriptionChange,
@@ -27,7 +27,7 @@ export function NewSwarmDescribeStep({
   onAttach,
 }: {
   header: ReactNode;
-  targets: ReactNode;
+  environment: ReactNode;
   children: ReactNode;
   description: string;
   onDescriptionChange: (description: string) => void;
@@ -46,7 +46,7 @@ export function NewSwarmDescribeStep({
 
   return (
     <div
-      className="@container mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8"
+      className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8"
       data-testid="new-swarm-describe-step"
     >
       {header}
@@ -59,7 +59,8 @@ export function NewSwarmDescribeStep({
         </p>
       </div>
 
-      <div className="grid items-start gap-6 @min-[44rem]:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
+      <div className="space-y-6">
+        {environment}
         <section
           aria-labelledby="new-swarm-users-heading"
           className="min-w-0 space-y-3"
@@ -221,9 +222,6 @@ export function NewSwarmDescribeStep({
             </ul>
           ) : null}
         </section>
-        <div className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-4 text-card-foreground">
-          {targets}
-        </div>
       </div>
       {children}
     </div>

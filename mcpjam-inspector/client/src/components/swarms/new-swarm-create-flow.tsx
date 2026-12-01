@@ -2206,19 +2206,18 @@ export function NewSwarmCreateFlow({
             attachDisabled={attachDisabled}
             attachError={attachError}
             onAttach={attachFile}
-            targets={
-              <>
-                <SwarmTargetComposer
-                  projectId={projectId}
-                  environments={envList}
-                  environmentsLoading={environments === undefined}
-                  value={targetState}
-                  onChange={setTargetState}
-                  draftNameHint={swarmName.trim() || undefined}
-                  disabled={generating || materializing}
-                  serverBlock={serverBlock}
-                  required
-                />
+            environment={
+              <SwarmTargetComposer
+                projectId={projectId}
+                environments={envList}
+                environmentsLoading={environments === undefined}
+                value={targetState}
+                onChange={setTargetState}
+                draftNameHint={swarmName.trim() || undefined}
+                disabled={generating || materializing}
+                serverBlock={serverBlock}
+                required
+              >
                 {groundingEnvironmentId ? (
                   <ErrorBoundary fallback={null}>
                     <EnvironmentGroundingHint
@@ -2227,7 +2226,7 @@ export function NewSwarmCreateFlow({
                     />
                   </ErrorBoundary>
                 ) : null}
-              </>
+              </SwarmTargetComposer>
             }
           >
             {/* `errorMessage` is a bare string from a dozen call sites, most of

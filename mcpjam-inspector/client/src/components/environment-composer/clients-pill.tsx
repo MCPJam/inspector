@@ -51,7 +51,7 @@ export function ClientsPill({
   budget?: TargetBudgetContext;
   /** Table surfaces use the same picker as an explicit add-row action. */
   actionLabel?: string;
-  /** Give each picked client its own visible name and icon in a stacked row. */
+  /** Give each picked client its own visible name and icon. */
   showSelection?: boolean;
   /**
    * Render the popover INLINE rather than portalled, for callers inside a Radix

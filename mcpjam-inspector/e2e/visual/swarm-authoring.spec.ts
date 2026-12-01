@@ -59,6 +59,37 @@ for (const theme of ["light", "dark"] as const) {
         ).toBeVisible();
       }
       await captureApp(page, testInfo, screen, theme, failures);
+
+      if (screen === "swarm-create") {
+        const environment = page.getByRole("region", { name: /^Environment/ });
+        const users = page.getByRole("region", {
+          name: /^How do you want to add users/,
+        });
+        const controls = environment.getByTestId("new-swarm-lego-strip");
+        await expect(controls).toHaveCSS(
+          "grid-template-columns",
+          /^\S+ \S+ \S+ \S+$/,
+        );
+        expect((await environment.boundingBox())!.y).toBeLessThan(
+          (await users.boundingBox())!.y,
+        );
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(controls).toHaveCSS("grid-template-columns", /^\S+$/);
+        await expect
+          .poll(() =>
+            environment.evaluate((node) => node.scrollWidth <= node.clientWidth),
+          )
+          .toBe(true);
+        expect((await environment.boundingBox())!.y).toBeLessThan(
+          (await users.boundingBox())!.y,
+        );
+        await page.screenshot({
+          animations: "disabled",
+          path: testInfo.outputPath(`${screen}-mobile-${theme}.png`),
+        });
+        expect(failures).toEqual([]);
+      }
     });
   }
 }

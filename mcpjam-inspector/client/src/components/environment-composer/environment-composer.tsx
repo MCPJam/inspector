@@ -92,8 +92,8 @@ const STRIP_ORDER: ComposerSlot[] = [
   "computers",
 ];
 
-const STACKED_SLOT_LABELS: Record<ComposerSlot, string> = {
-  environments: "Saved targets",
+const GRID_SLOT_LABELS: Record<ComposerSlot, string> = {
+  environments: "Saved environments",
   servers: "Server",
   skills: "Skills",
   clients: "Clients",
@@ -161,15 +161,12 @@ export function EnvironmentComposer({
    * left.
    */
   lockedSlots?: Partial<Record<"clients" | "servers" | "environments", string>>;
-  /**
-   * Evaluate calls the saved-target picker Clients. Other surfaces keep
-   * Environments so Swarms and the Environments page stay unchanged.
-   */
-  environmentsVocabulary?: "environment" | "client" | "target";
+  /** Evaluate calls the saved-environment picker Clients. */
+  environmentsVocabulary?: "environment" | "client";
   /** A caller rendering its own execution plan can hide the inline count. */
   showTargetCount?: boolean;
-  /** Stacked rows render in the order supplied by `slots`. */
-  layout?: "strip" | "stacked";
+  /** Labeled grid fields render in the order supplied by `slots`. */
+  layout?: "strip" | "grid";
   /**
    * Prefix for this surface's test ids. The suffixes are historical (Swarms was
    * the first surface, hence "target"/"lego") — they are not composer concepts.
@@ -455,35 +452,25 @@ export function EnvironmentComposer({
                 ? maxTargets === 1
                   ? "Select a client"
                   : "No clients · pick some"
-                : environmentsVocabulary === "target"
-                  ? "Select saved targets"
-                  : maxTargets === 1
-                    ? "Select an environment"
-                    : "No environments · pick some"
+                : maxTargets === 1
+                  ? "Select an environment"
+                  : "No environments · pick some"
             }
             headingLabel={
               environmentsVocabulary === "client"
                 ? maxTargets > 1
                   ? "Clients · run order"
                   : "Clients"
-                : environmentsVocabulary === "target"
-                  ? "Saved targets"
-                  : undefined
+                : undefined
             }
             emptyProjectLabel={
               environmentsVocabulary === "client"
                 ? "No clients in this project yet."
-                : environmentsVocabulary === "target"
-                  ? "No saved targets in this project."
-                  : undefined
+                : undefined
             }
             triggerTestId={testId("environments-picker")}
             triggerAriaLabel={
-              environmentsVocabulary === "client"
-                ? "Clients"
-                : environmentsVocabulary === "target"
-                  ? "Saved targets"
-                  : "Environments"
+              environmentsVocabulary === "client" ? "Clients" : "Environments"
             }
             inModal={inModal}
             footerSlot={environmentPickerFooter}
@@ -500,7 +487,7 @@ export function EnvironmentComposer({
             max={maxTargets}
             disabled={slotsDisabled || Boolean(lockedSlots?.clients)}
             testId={testId("clients-picker")}
-            showSelection={layout === "stacked"}
+            showSelection={layout === "grid"}
             inModal={inModal}
             budget={budget}
           />,
@@ -520,7 +507,7 @@ export function EnvironmentComposer({
         mode="multiple"
         disabled={slotsDisabled}
         testId={testId("models-picker")}
-        variant={layout === "stacked" ? "workspace" : "pill"}
+        variant={layout === "grid" ? "workspace" : "pill"}
         inModal={inModal}
         budget={budget}
         clientDefaultLabel={inheritedClientDefaultLabel}
@@ -573,25 +560,22 @@ export function EnvironmentComposer({
   };
 
   return (
-    <div className={cn("space-y-3", className)}>
+    <div className={cn("space-y-3", layout === "grid" && "@container", className)}>
       <div
         className={
-          layout === "stacked"
-            ? "divide-y divide-border"
+          layout === "grid"
+            ? "grid min-w-0 gap-3 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-4"
             : "flex min-w-0 flex-wrap items-center gap-2"
         }
         data-testid={testId("lego-strip")}
       >
-        {(layout === "stacked" ? slots : STRIP_ORDER).map((slot) => {
+        {(layout === "grid" ? slots : STRIP_ORDER).map((slot) => {
           const control = slotControls[slot];
           if (!control) return null;
-          return layout === "stacked" ? (
-            <div
-              key={slot}
-              className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 py-2 first:pt-0 last:pb-0"
-            >
-              <span className="text-xs font-medium text-muted-foreground">
-                {STACKED_SLOT_LABELS[slot]}
+          return layout === "grid" ? (
+            <div key={slot} className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">
+                {GRID_SLOT_LABELS[slot]}
               </span>
               <div className="min-w-0 [&_button]:max-w-full">{control}</div>
             </div>

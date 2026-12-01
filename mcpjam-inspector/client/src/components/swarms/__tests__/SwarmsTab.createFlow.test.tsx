@@ -1205,19 +1205,21 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
   });
 
-  it("puts users before targets in reading order", () => {
+  it("puts the environment and its server picker before the user setup", () => {
     openDescribe();
     expect(
-      screen.getByRole("heading", { name: /^targets/i }),
+      screen.getByRole("heading", { name: /^environment/i }),
     ).toBeVisible();
-    const step = screen.getByTestId("new-swarm-describe-step");
+    const environment = screen.getByRole("region", { name: /^environment/i });
     expect(
-      Array.from(
-        step.querySelectorAll(
-          "[data-testid='new-swarm-target-composer'],[data-testid='new-swarm-describe-input']",
-        ),
-      ).map((node) => node.getAttribute("data-testid")),
-    ).toEqual(["new-swarm-describe-input", "new-swarm-target-composer"]);
+      within(environment).getByTestId("new-swarm-servers-picker"),
+    ).toBeVisible();
+    const users = screen.getByRole("region", {
+      name: /^how do you want to add users/i,
+    });
+    expect(environment.compareDocumentPosition(users)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("shows the grounding hint for the auto-seeded environment", () => {

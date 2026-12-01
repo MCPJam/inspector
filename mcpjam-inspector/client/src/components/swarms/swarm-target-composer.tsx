@@ -1,11 +1,11 @@
 /**
  * Swarm's clients-and-servers section on Describe.
  *
- * The two picker rows are the shared {@link EnvironmentComposer}; this wrapper
+ * The pickers come from the shared {@link EnvironmentComposer}; this wrapper
  * owns only what is swarm's: the section copy, the cloud-execution framing, the
  * empty states, and the draft action.
  */
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { RequiredMark } from "@/components/shared/required-mark";
 import { CloudRunBadge } from "@/components/computer/CloudRunBadge";
@@ -41,6 +41,7 @@ export function SwarmTargetComposer({
   disabled = false,
   serverBlock = null,
   required = false,
+  children,
 }: {
   projectId: string;
   environments: ProjectEnvironmentView[];
@@ -59,6 +60,7 @@ export function SwarmTargetComposer({
   serverBlock?: CloudServerBlockCopy | null;
   /** Renders the required marker beside the label. The caller still owns gating. */
   required?: boolean;
+  children?: ReactNode;
 }) {
   const skillsEnabled = useSkillsEnabled();
   const computersEnabled = useComputersEnabled();
@@ -105,10 +107,17 @@ export function SwarmTargetComposer({
   const blockAction = serverBlock?.action;
 
   return (
-    <div className="space-y-3" data-testid="new-swarm-target-composer">
+    <section
+      aria-labelledby="new-swarm-environment-heading"
+      className="min-w-0 space-y-3"
+      data-testid="new-swarm-target-composer"
+    >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-foreground">
-          Targets
+        <h3
+          id="new-swarm-environment-heading"
+          className="text-sm font-semibold text-foreground"
+        >
+          Environment
           {required ? <RequiredMark /> : null}
         </h3>
         {computersEnabled ? (
@@ -119,89 +128,91 @@ export function SwarmTargetComposer({
         ) : null}
       </div>
 
-      {sandboxCloudUnreachable ? (
-        <CloudUnreachableNotice
-          data-testid="new-swarm-cloud-unreachable"
-          message="Swarm computer commands need an MCPJam cloud sandbox, which this inspector can't run."
-          detail="Runs without a computer can continue; sandbox-backed sessions would fail. Picking a new sandbox image is disabled — clear an existing one with Computer · default."
+      <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-card-foreground">
+        <EnvironmentComposer
+          slots={SWARM_COMPOSER_SLOTS}
+          layout="grid"
+          showTargetCount={false}
+          emptyServerLabel="Pick a server or group"
+          serverOptional={false}
+          projectId={projectId}
+          environments={environments}
+          value={value}
+          onChange={onChange}
+          maxTargets={MAX_ENVIRONMENTS_PER_JOURNEY}
+          disabled={disabled}
+          testIdPrefix="new-swarm"
         />
-      ) : null}
 
-      {serverBlock ? (
-        <CloudUnreachableNotice
-          data-testid="new-swarm-server-unreachable"
-          message={serverBlock.message}
-          detail={serverBlock.detail}
-          // The copy module grades the tone and decides whether there is a way
-          // out; this layer only knows how to get there.
-          tone={serverBlock.tone}
-          {...(blockAction
-            ? {
-                action: {
-                  label: blockAction.label,
-                  onClick: () => navigateApp(routePaths[blockAction.route]),
-                },
-              }
-            : {})}
-        />
-      ) : null}
+        {sandboxCloudUnreachable ? (
+          <CloudUnreachableNotice
+            data-testid="new-swarm-cloud-unreachable"
+            message="Swarm computer commands need an MCPJam cloud sandbox, which this inspector can't run."
+            detail="Runs without a computer can continue; sandbox-backed sessions would fail. Picking a new sandbox image is disabled — clear an existing one with Computer · default."
+          />
+        ) : null}
 
-      <SwarmProductionNotice data-testid="new-swarm-production-notice" />
+        {serverBlock ? (
+          <CloudUnreachableNotice
+            data-testid="new-swarm-server-unreachable"
+            message={serverBlock.message}
+            detail={serverBlock.detail}
+            // The copy module grades the tone and decides whether there is a way
+            // out; this layer only knows how to get there.
+            tone={serverBlock.tone}
+            {...(blockAction
+              ? {
+                  action: {
+                    label: blockAction.label,
+                    onClick: () => navigateApp(routePaths[blockAction.route]),
+                  },
+                }
+              : {})}
+          />
+        ) : null}
 
-      <EnvironmentComposer
-        slots={SWARM_COMPOSER_SLOTS}
-        layout="stacked"
-        environmentsVocabulary="target"
-        showTargetCount={false}
-        emptyServerLabel="Pick a server or group"
-        serverOptional={false}
-        projectId={projectId}
-        environments={environments}
-        value={value}
-        onChange={onChange}
-        maxTargets={MAX_ENVIRONMENTS_PER_JOURNEY}
-        disabled={disabled}
-        testIdPrefix="new-swarm"
-      />
+        <SwarmProductionNotice data-testid="new-swarm-production-notice" />
 
-      {environmentsEnabled && composeMode ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            data-testid="new-swarm-save-draft"
-            onClick={handleSaveDraft}
-          >
-            Save draft
-          </Button>
-        </div>
-      ) : null}
+        {environmentsEnabled && composeMode ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              data-testid="new-swarm-save-draft"
+              onClick={handleSaveDraft}
+            >
+              Save draft
+            </Button>
+          </div>
+        ) : null}
 
-      {environmentsEnabled && environmentsLoading ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Loading saved targets…
-        </p>
-      ) : environmentsEnabled &&
-        !hasLiveEnvironments &&
-        value.stack.hostIds.length === 0 ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Pick clients to set up a target, or{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2 hover:text-foreground"
-            onClick={() => navigateApp(routePaths.environments)}
-          >
-            open Environments
-          </button>
-          .
-        </p>
-      ) : !environmentsEnabled && value.stack.hostIds.length === 0 ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Pick clients above to choose where this swarm runs.
-        </p>
-      ) : null}
-    </div>
+        {environmentsEnabled && environmentsLoading ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Loading saved environments…
+          </p>
+        ) : environmentsEnabled &&
+          !hasLiveEnvironments &&
+          value.stack.hostIds.length === 0 ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Pick clients to set up this environment, or{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => navigateApp(routePaths.environments)}
+            >
+              open Environments
+            </button>
+            .
+          </p>
+        ) : !environmentsEnabled && value.stack.hostIds.length === 0 ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Pick clients above to choose where this swarm runs.
+          </p>
+        ) : null}
+        {children}
+      </div>
+    </section>
   );
 }
