@@ -2968,6 +2968,7 @@ async function markIterationTimedOut(args: {
   convexClient: ConvexHttpClient;
   runId: string | null;
   precreatedIterationId?: string;
+  attemptIdForIteration?: (iterationId: string) => string | undefined;
   test: EvalTestCase;
   runIndex: number;
   /** The budget that expired, so the message names the real number. */
@@ -2980,10 +2981,12 @@ async function markIterationTimedOut(args: {
     return;
   }
 
+  const attemptId = args.attemptIdForIteration?.(iterationId);
   const message = `Iteration timed out after ${formatBudget(args.budgetMs)}`;
   try {
     await args.convexClient.action("testSuites:updateTestIteration" as any, {
       iterationId,
+      ...(attemptId ? { attemptId } : {}),
       status: "timed_out",
       result: "timed_out",
       actualToolCalls: [],
@@ -3043,6 +3046,7 @@ async function markIterationTimedOut(args: {
 async function markIterationStopped(args: {
   convexClient: ConvexHttpClient;
   iterationId: string | undefined;
+  attemptId?: string;
   abortSignal?: AbortSignal;
 }): Promise<void> {
   if (!args.iterationId) return;
@@ -3058,6 +3062,7 @@ async function markIterationStopped(args: {
   try {
     await args.convexClient.action("testSuites:updateTestIteration" as any, {
       iterationId: args.iterationId,
+      ...(args.attemptId ? { attemptId: args.attemptId } : {}),
       status: terminal,
       result: terminal,
       actualToolCalls: [],
@@ -3370,6 +3375,9 @@ const executeTestCase = async (params: {
       await markIterationStopped({
         convexClient,
         iterationId: startedIterationId,
+        attemptId: startedIterationId
+          ? params.recorder?.executionAttemptIdFor?.(startedIterationId)
+          : undefined,
         abortSignal,
       });
 
@@ -3418,6 +3426,8 @@ const executeTestCase = async (params: {
               convexClient,
               runId,
               precreatedIterationId,
+              attemptIdForIteration: (resolvedIterationId) =>
+                params.recorder?.executionAttemptIdFor?.(resolvedIterationId),
               test: timeoutTest,
               runIndex,
               budgetMs: budgets.unitTimeoutMs,
@@ -3450,6 +3460,8 @@ const executeTestCase = async (params: {
             convexClient,
             runId,
             precreatedIterationId,
+            attemptIdForIteration: (resolvedIterationId) =>
+              params.recorder?.executionAttemptIdFor?.(resolvedIterationId),
             test: timeoutTest,
             runIndex,
             budgetMs: budgets.unitTimeoutMs,
@@ -3833,6 +3845,9 @@ const executeTestCase = async (params: {
       if (iterationId) {
         await convexClient.action("testSuites:updateTestIteration" as any, {
           iterationId,
+          ...(recorder?.executionAttemptIdFor?.(iterationId)
+            ? { attemptId: recorder.executionAttemptIdFor(iterationId) }
+            : {}),
           status: "skipped",
           result: "failed",
           actualToolCalls: [],
@@ -4112,6 +4127,7 @@ async function executeCommittedTestCase(
         await markIterationStopped({
           convexClient: params.convexClient,
           iterationId,
+          attemptId: params.recorder?.executionAttemptIdFor?.(iterationId),
           abortSignal: params.abortSignal,
         });
       }
@@ -5687,7 +5703,14 @@ const runLocalIteration = async ({
     const localIsAborted = () => abortSignal?.aborted === true;
     const returnLocalCancelled = async () => {
       await finishLocalIterationPhases(phases, { notRun: "Not run: the iteration was stopped.", releaseAgentBox: releaseLocalEvalBox }, iterationMetadataBase);
-      await markIterationStopped({ convexClient, iterationId, abortSignal });
+      await markIterationStopped({
+        convexClient,
+        iterationId,
+        attemptId: iterationId
+          ? recorder?.executionAttemptIdFor?.(iterationId)
+          : undefined,
+        abortSignal,
+      });
       return {
         // Aborted mid-iteration — never score as passed (a pinned-only case would
         // otherwise short-circuit to passed:true).
@@ -6310,7 +6333,14 @@ const runLocalIteration = async ({
       (error instanceof Error && error.name === "AbortError")
     ) {
       logger.debug("[evals] streaming iteration aborted due to cancellation");
-      await markIterationStopped({ convexClient, iterationId, abortSignal });
+      await markIterationStopped({
+        convexClient,
+        iterationId,
+        attemptId: iterationId
+          ? recorder?.executionAttemptIdFor?.(iterationId)
+          : undefined,
+        abortSignal,
+      });
       // Force passed:false (see the non-stream runner) so an all-pinned case
       // can't score a pass on abort.
       return {
@@ -7583,7 +7613,14 @@ const runHostedIterationWithBrowser = async (
   const isAborted = () => abortSignal?.aborted === true;
   const returnCancelled = async () => {
     await runIterationCleanupInto(phases, iterationMetadataBase);
-    await markIterationStopped({ convexClient, iterationId, abortSignal });
+    await markIterationStopped({
+      convexClient,
+      iterationId,
+      attemptId: iterationId
+        ? recorder?.executionAttemptIdFor?.(iterationId)
+        : undefined,
+      abortSignal,
+    });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
       // otherwise short-circuit to passed:true). Same guard the local driver
