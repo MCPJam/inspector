@@ -34,6 +34,7 @@ const CLOUD_COMMAND_FILES = [
   "projects.ts",
   "registry.ts",
   "readiness-lazy-auth.ts",
+  "readiness-publishing-pack.ts",
   "readiness-reviewer.ts",
   "readiness-submission-handoff.ts",
   "readiness-submission-evals.ts",

@@ -4149,6 +4149,37 @@ describe("MCPAppsRenderer tool input streaming", () => {
     });
   });
 
+  it("hands a recorded click to the host with the clicked element's text", async () => {
+    const onRecorderStep = vi.fn();
+    render(
+      <HostedRenderer
+        {...baseProps}
+        recordMode
+        onRecorderStep={onRecorderStep}
+      />,
+    );
+
+    await vi.waitFor(() => {
+      expect(sandboxedIframePropsRef.current?.onMessage).toBeTypeOf("function");
+    });
+
+    const step = { kind: "click", target: { testId: "fare-row" } };
+    act(() => {
+      sandboxedIframePropsRef.current.onMessage({
+        data: { type: "recorder:step", step, elementText: "LA2045 · $412" },
+      } as MessageEvent);
+      // The app's iframe sent this message, so a malformed text is dropped.
+      sandboxedIframePropsRef.current.onMessage({
+        data: { type: "recorder:step", step, elementText: { html: "<b>" } },
+      } as MessageEvent);
+    });
+
+    expect(onRecorderStep.mock.calls).toEqual([
+      [step, "LA2045 · $412"],
+      [step, undefined],
+    ]);
+  });
+
   it("shows a closed channel when an opaque view reloads itself", async () => {
     render(<HostedRenderer {...baseProps} cachedWidgetHtmlUrl="blob:cached" />);
 

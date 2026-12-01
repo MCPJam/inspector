@@ -19,10 +19,16 @@ const pendingKind = {
 type SessionPorts = Pick<ClientSession, "view" | "subscribe"> & {
   execute: (intent: ClientIntent) => Promise<IntentReceipt>;
   now?: () => number;
+  /**
+   * Called once for each decision the owner executed, never for one that was
+   * refused, stale or repeated. Recording reads decisions here so a decision
+   * the runtime never saw can't become part of a test case.
+   */
+  onDecided?: (decision: ClientIntent & ClientDecision) => void;
 };
 
 /** Runtime owners still enforce authorization and validate through their own protocols. */
-export function createClientSession({ view, subscribe, execute, now = Date.now }: SessionPorts): ClientSession {
+export function createClientSession({ view, subscribe, execute, now = Date.now, onDecided }: SessionPorts): ClientSession {
   const applied = new Map<string, Promise<IntentReceipt>>();
   const consumed = new Set<string>();
 
@@ -72,8 +78,17 @@ export function createClientSession({ view, subscribe, execute, now = Date.now }
       return execute(intent);
     }).catch((): IntentReceipt => ({ ok: false, reason: "lost" }));
     applied.set(key, receipt);
+    if (onDecided && isDecision(intent)) {
+      void receipt.then((result) => {
+        if (result.ok) onDecided(intent);
+      });
+    }
     return receipt;
   }
 
   return { view, subscribe, dispatch };
+}
+
+function isDecision(intent: ClientIntent): intent is ClientIntent & ClientDecision {
+  return "request" in intent;
 }
