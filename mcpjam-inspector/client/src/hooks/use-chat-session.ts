@@ -4538,6 +4538,7 @@ export function useChatSession(
     });
   }, [
     savedClientSendGuard,
+    stoppedTurnBlockRef,
     options.savedClientConfig,
     selectedModel,
     requestChoice,
@@ -4976,7 +4977,7 @@ export function useChatSession(
       }
       return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
 
   useEffect(() => {
     if (
@@ -6081,6 +6082,7 @@ export function useChatSession(
       canStartTurn,
       setMessages,
       savedClientSendGuard,
+      stoppedTurnBlockRef,
       sendPreparationGuard,
       hostedEnsureServerIds,
       hostedSelectedServerIds,
