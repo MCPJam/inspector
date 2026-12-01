@@ -9,8 +9,16 @@ import { AboutSettings } from "./settings/AboutSettings";
 import { EmptyState } from "./ui/empty-state";
 
 import { Button } from "@mcpjam/design-system/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@mcpjam/design-system/select";
 import { Switch } from "@mcpjam/design-system/switch";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+import { THEME_PRESET_OPTIONS } from "@/types/preferences/theme";
 
 import { track } from "@/lib/analytics";
 import { Info, KeyRound, Sun, Moon, Monitor } from "lucide-react";
@@ -22,6 +30,52 @@ import { LocalModelRates } from "./model-rates/local-model-rates";
 interface SettingsTabProps {
   activeOrganizationId?: string;
   onNavigate?: (section: string) => void;
+}
+
+function DeveloperThemePreset() {
+  const preset = usePreferencesStore((state) => state.themePreset);
+  const setPreset = usePreferencesStore((state) => state.setThemePreset);
+
+  return (
+    <div className="space-y-2">
+      <label
+        className="block text-sm font-medium"
+        htmlFor="developer-theme-preset"
+      >
+        Theme preset
+      </label>
+      <p
+        id="developer-theme-preset-description"
+        className="text-sm text-muted-foreground"
+      >
+        Graphite and High Contrast apply in dark mode.
+      </p>
+      <Select
+        value={preset}
+        onValueChange={(value) => {
+          const option = THEME_PRESET_OPTIONS.find(
+            (preset) => preset.value === value,
+          );
+          if (option) setPreset(option.value);
+        }}
+      >
+        <SelectTrigger
+          id="developer-theme-preset"
+          aria-describedby="developer-theme-preset-description"
+          className="min-w-40"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {THEME_PRESET_OPTIONS.map(({ value, label }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 }
 
 export function SettingsTab({
@@ -115,6 +169,7 @@ export function SettingsTab({
                   </label>
                 ))}
               </div>
+              {import.meta.env.DEV && <DeveloperThemePreset />}
             </fieldset>
             <fieldset className="space-y-4">
               <legend className="text-base font-semibold">Sidebar</legend>

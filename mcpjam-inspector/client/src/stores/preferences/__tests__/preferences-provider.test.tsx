@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { getInitialThemePreset } from "@/lib/theme-utils";
 import {
   PreferencesStoreProvider,
   usePreferencesStore,
   usePreferencesStoreWithDefaults,
 } from "../preferences-provider";
+import { THEME_PRESET_KEY } from "../preferences-store";
 
 function StrictThemeReader() {
   const themeMode = usePreferencesStore((s) => s.themeMode);
@@ -14,6 +16,18 @@ function StrictThemeReader() {
 function TolerantThemeReader() {
   const themeMode = usePreferencesStoreWithDefaults((s) => s.themeMode);
   return <span data-testid="theme">{themeMode}</span>;
+}
+
+function ThemePresetControls() {
+  const setThemePreset = usePreferencesStore((state) => state.setThemePreset);
+  return (
+    <>
+      <button onClick={() => setThemePreset("graphite")}>Graphite</button>
+      <button onClick={() => setThemePreset("high-contrast")}>
+        High Contrast
+      </button>
+    </>
+  );
 }
 
 describe("usePreferencesStore", () => {
@@ -30,6 +44,30 @@ describe("usePreferencesStore", () => {
       </PreferencesStoreProvider>,
     );
     expect(screen.getByTestId("theme").textContent).toBe("dark");
+  });
+
+  it("applies and persists both dark theme presets independently of the mode", () => {
+    const root = document.documentElement;
+    render(
+      <PreferencesStoreProvider themeMode="dark" themePreset="default">
+        <StrictThemeReader />
+        <ThemePresetControls />
+      </PreferencesStoreProvider>,
+    );
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Graphite" }));
+      expect(root).toHaveAttribute("data-theme-preset", "graphite");
+      expect(getInitialThemePreset()).toBe("graphite");
+
+      fireEvent.click(screen.getByRole("button", { name: "High Contrast" }));
+      expect(root).toHaveAttribute("data-theme-preset", "high-contrast");
+      expect(getInitialThemePreset()).toBe("high-contrast");
+      expect(screen.getByTestId("theme").textContent).toBe("dark");
+    } finally {
+      root.removeAttribute("data-theme-preset");
+      localStorage.removeItem(THEME_PRESET_KEY);
+    }
   });
 });
 

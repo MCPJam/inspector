@@ -336,4 +336,84 @@ export const tokensCss: string = `@theme {
      from the chrome behind it, it does not lift a pane off the app. */
   --shadow-chrome-tab: 0 -2px 6px hsl(0 0% 0% / 0.07);
 }
+
+.dark:root[data-theme-preset="graphite"],
+.app-theme-scope.dark[data-theme-preset="graphite"] {
+  --background: #1e2024;
+  --foreground: #f7f7f8;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: #292c32;
+  --popover-foreground: var(--foreground);
+  --primary-foreground: #21130f;
+  --secondary: var(--popover);
+  --secondary-foreground: var(--foreground);
+  --muted: #181a1e;
+  --muted-foreground: #c5c8cf;
+  --accent: #30333a;
+  --accent-foreground: var(--foreground);
+  --border: #454953;
+  --divider: var(--border);
+  --input: #626875;
+  --chrome-control: var(--popover);
+  --chrome-control-border: var(--border);
+  --chrome-hover: var(--accent);
+  --chrome-control-hover: var(--accent);
+  --chrome-button: var(--background);
+  --chrome-button-hover: var(--popover);
+  --sidebar: #0f1114;
+  --sidebar-foreground: #e7e9ed;
+  --sidebar-accent: #262930;
+  --sidebar-accent-foreground: var(--sidebar-foreground);
+  --sidebar-border: var(--border);
+  --code-bg: var(--muted);
+  --code-text: var(--foreground);
+}
+
+.dark:root[data-theme-preset="high-contrast"],
+.app-theme-scope.dark[data-theme-preset="high-contrast"] {
+  --background: #121212;
+  --foreground: #ffffff;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: #232323;
+  --popover-foreground: var(--foreground);
+  --secondary: var(--popover);
+  --secondary-foreground: var(--foreground);
+  --muted: #1b1b1b;
+  --muted-foreground: #dedede;
+  --accent: #363636;
+  --accent-foreground: var(--foreground);
+  --border: #777777;
+  --divider: var(--border);
+  --input: #929292;
+  --ring: #ffd293;
+  --primary: oklch(0.7669 0.1422 38.819);
+  --primary-foreground: #24130e;
+  --primary-strong: var(--primary);
+  --primary-strong-foreground: var(--primary-foreground);
+  --chrome-control: var(--popover);
+  --chrome-control-border: var(--border);
+  --chrome-hover: var(--accent);
+  --chrome-control-hover: var(--accent);
+  --chrome-button: var(--background);
+  --chrome-button-hover: var(--popover);
+  --sidebar: #080808;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --code-bg: var(--muted);
+  --code-text: var(--foreground);
+  --json-null: var(--muted-foreground);
+  --json-punctuation: var(--muted-foreground);
+  --code-comment: var(--muted-foreground);
+  --code-punctuation: var(--muted-foreground);
+  --chart-1: #ff916d;
+  --chart-2: #c2a7ff;
+  --chart-3: #79dbb4;
+  --chart-4: #94cfff;
+  --chart-5: #ffd293;
+}
 `;

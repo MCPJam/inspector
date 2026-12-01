@@ -50,6 +50,22 @@ export const THEME_PRESET_OPTIONS = [
       dark: "oklch(0.64 0.17 36.44)",
     },
   },
+  {
+    label: "Graphite",
+    value: "graphite",
+    primary: {
+      light: "oklch(0.6832 0.1382 38.744)",
+      dark: "oklch(0.6724 0.1308 38.7559)",
+    },
+  },
+  {
+    label: "High Contrast",
+    value: "high-contrast",
+    primary: {
+      light: "oklch(0.6832 0.1382 38.744)",
+      dark: "oklch(0.7669 0.1422 38.819)",
+    },
+  },
 ] as const;
 
 export const THEME_PRESET_VALUES = THEME_PRESET_OPTIONS.map((p) => p.value);
