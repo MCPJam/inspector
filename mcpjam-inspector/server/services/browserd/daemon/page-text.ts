@@ -186,6 +186,19 @@ export const PAGE_TEXT_FN = `() => {
  */
 export const DEFAULT_PAGE_TEXT_MAX_BYTES = 16_000;
 
+/**
+ * The most one text observation may ask for: what the page script collects
+ * (`MAX_CHARS` above), for a caller that parses the text rather than feeding
+ * it to a model, such as a web client reading a vendor's JSON.
+ */
+export const PAGE_TEXT_MAX_BYTES_CEILING = 400_000;
+
+/** The budget for one read: the daemon's own, or more up to the ceiling. */
+export function pageTextBudget(own: number, requested?: number): number {
+  if (requested === undefined || !Number.isFinite(requested)) return own;
+  return Math.min(Math.max(own, Math.floor(requested)), PAGE_TEXT_MAX_BYTES_CEILING);
+}
+
 /** What the truncation marker tells the model to do about the rest. */
 export const PAGE_TEXT_RETRIEVAL_HINT =
   'narrow with observe {mode:"a11y", rootSelector} or scroll and re-read';
