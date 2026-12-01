@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
+import { ProtocolError, SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { isMethodUnavailableError } from "../src/mcp-client-manager/error-utils";
 describe("method absence classification", () => {
   it("does not hide malformed or unhandled modern results as an empty catalog", () => {
@@ -55,5 +55,17 @@ describe("method absence by JSON-RPC code", () => {
       code: -32603,
     });
     expect(isMethodUnavailableError(internal, "resources/list")).toBe(false);
+  });
+});
+
+describe("a JSON-RPC answer is decided by its code", () => {
+  it("does not read -32603 as an absent method, even when it says unsupported", () => {
+    const error = new ProtocolError(-32603, "Unsupported database version");
+    expect(isMethodUnavailableError(error, "resources/list")).toBe(false);
+  });
+
+  it("reads a -32601 ProtocolError as an absent method", () => {
+    const error = new ProtocolError(-32601, "No such method");
+    expect(isMethodUnavailableError(error, "resources/list")).toBe(true);
   });
 });

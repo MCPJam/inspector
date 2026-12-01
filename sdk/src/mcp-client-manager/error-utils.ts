@@ -1,7 +1,7 @@
 /**
  * Error handling utilities for MCPClientManager
  */
-import { SdkErrorCode } from "@modelcontextprotocol/client";
+import { ProtocolError, SdkErrorCode } from "@modelcontextprotocol/client";
 
 const METHOD_NOT_FOUND = -32601;
 
@@ -32,7 +32,10 @@ export function isMethodUnavailableError(
   )
     return false;
 
-  // JSON-RPC -32601 is "Method not found" whatever words the server chose.
+  // A JSON-RPC answer is decided by its code, not its words: -32601 is
+  // "Method not found" whatever the message says, and any other code is not,
+  // even when its message reads "unsupported" or "not implemented".
+  if (error instanceof ProtocolError) return error.code === METHOD_NOT_FOUND;
   if ("code" in error && error.code === METHOD_NOT_FOUND) return true;
 
   // Build set of tokens from the method name

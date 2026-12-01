@@ -56,14 +56,19 @@ describe("ui-listed-resources-valid when resources/list is refused", () => {
     }
   );
 
-  it("could not run when the server answers an internal error", async () => {
-    const result = await runApps({
-      "resources/list": { code: -32603, message: "Internal error" },
-    });
-    const listed = check(result, "ui-listed-resources-valid");
-    expect([listed?.status, listed?.skipReason]).toEqual([
-      "skipped",
-      "could-not-run",
-    ]);
-  });
+  it.each(["Internal error", "Unsupported database version"])(
+    "could not run when the server answers -32603 (%s)",
+    async (message) => {
+      // The code decides: -32603 is an internal error even when its message
+      // contains a word such as "unsupported".
+      const result = await runApps({
+        "resources/list": { code: -32603, message },
+      });
+      const listed = check(result, "ui-listed-resources-valid");
+      expect([listed?.status, listed?.skipReason]).toEqual([
+        "skipped",
+        "could-not-run",
+      ]);
+    }
+  );
 });
