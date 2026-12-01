@@ -399,6 +399,19 @@ describe("ShareUsageThreadDetail", () => {
     await waitFor(() => expect(mockTraceViewer).toHaveBeenCalled());
   });
 
+  it("shows a chat that saved no host configuration in the fallback host style", async () => {
+    mockHostConfigState.config = null;
+    const { unmount } = render(<ShareUsageThreadDetail threadId="thread-1" />);
+    expect(await screen.findByText("Could not load this session's host configuration.")).toBeInTheDocument();
+    unmount();
+    render(<ShareUsageThreadDetail threadId="thread-1" fallbackHostStyle="mcpjam" />);
+    await waitFor(() =>
+      expect(mockTraceViewer).toHaveBeenCalledWith(
+        expect.objectContaining({ hostSnapshot: { hostStyle: "mcpjam" } }),
+      ),
+    );
+  });
+
   it("offers Analyze now in the header of a User Testing session still waiting on its pass", async () => {
     mockThreadState.analysisPhase = "owed";
     const { rerender } = render(

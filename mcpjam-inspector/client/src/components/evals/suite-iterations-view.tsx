@@ -2312,6 +2312,7 @@ export function SuiteIterationsView({
                   projectId={projectId}
                   readOnly={editingDisabled}
                   projectServers={projectServers}
+                  ensureServersReady={ensureServersReady}
                   launchReview={{
                     projectId,
                     suite,

@@ -63,7 +63,6 @@ const CLOSED_WORLD_OPERATIONS: ReadonlySet<string> = new Set([
   "list_export_destinations",
   "get_export_destination",
   "delete_export_destination",
-  "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   "propose_eval_case",
   "list_goals",

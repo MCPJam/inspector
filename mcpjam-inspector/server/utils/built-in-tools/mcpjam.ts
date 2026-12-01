@@ -567,8 +567,6 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
   get_export_destination:
     "Paired with the list above: bucket configuration for an admin.",
-  compile_recorded_app_case:
-    "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
   summarize_recorded_app_actions:
     "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
   propose_eval_case:
