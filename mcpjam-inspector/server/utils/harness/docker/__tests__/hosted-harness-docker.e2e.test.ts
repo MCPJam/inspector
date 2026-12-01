@@ -43,7 +43,16 @@
  * The goldens are not recipe-identity-sensitive; a stream-mapping change or a
  * runtime bump that changes what the vendor CLI emits is what moves them.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -222,6 +231,39 @@ function docker(args: string[], options: { allowFail?: boolean } = {}): string {
     throw error;
   }
 }
+
+const portListenerOwnerScript = `import glob
+import json
+import os
+import sys
+
+port = int(sys.argv[1])
+inodes = set()
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    with open(table) as source:
+        next(source)
+        for line in source:
+            fields = line.split()
+            if int(fields[1].rsplit(":", 1)[1], 16) == port and fields[3] == "0A":
+                inodes.add(fields[9])
+
+owners = set()
+for fd in glob.glob("/proc/[0-9]*/fd/*"):
+    try:
+        target = os.readlink(fd)
+        if not target.startswith("socket:[") or target[8:-1] not in inodes:
+            continue
+        pid = fd.split("/")[2]
+        with open(f"/proc/{pid}/comm") as source:
+            comm = source.read().strip()
+        owners.add((pid, comm))
+    except FileNotFoundError:
+        continue
+
+print(json.dumps({"port": port, "listening": bool(inodes), "owners": [
+    {"pid": pid, "comm": comm}
+    for pid, comm in sorted(owners)
+]}, separators=(",", ":")))`;
 
 async function startMockUpstream(
   script: string,
@@ -471,6 +513,9 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           mcp = await startProbeMcp(spec.mcpToolName);
           mocks.mcpUrl = mcp.url;
         }
+      }, 120_000);
+
+      beforeEach(() => {
         docker(["rm", "-f", container], { allowFail: true });
         // `--network host`: the box reaches the mock upstream and the MCP
         // endpoint on loopback, and this process reaches the bridge the same way.
@@ -488,6 +533,10 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
           IMAGE,
         ]);
       }, 120_000);
+
+      afterEach(() => {
+        docker(["rm", "-f", container], { allowFail: true });
+      });
 
       afterAll(async () => {
         docker(["rm", "-f", container], { allowFail: true });
@@ -661,6 +710,18 @@ describe.skipIf(!ENABLED)("hosted harness on a baked Docker box", () => {
             "ls -a /home/user/.ai-sdk-harness/.harness-bootstrap/*/ | grep -c '^.bootstrap-.*\\.ok$'",
           ]).trim();
           const { chunks } = await turn("COUNT");
+          const port = 39271;
+          const listener = docker([
+            "exec",
+            container,
+            "python3",
+            "-c",
+            portListenerOwnerScript,
+            String(port),
+          ]).trim();
+          process.stdout.write(
+            `[hosted-harness-docker] first-count harness=${harness} port=${port} listener=${listener}\n`,
+          );
           expect(terminalParts(chunks)).toEqual([
             expect.objectContaining({ type: "finish" }),
           ]);

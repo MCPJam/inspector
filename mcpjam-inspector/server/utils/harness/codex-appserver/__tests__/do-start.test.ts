@@ -54,6 +54,14 @@ async function fakeBridge(): Promise<{
   return { port: (wss.address() as { port: number }).port, received };
 }
 
+function getBoundTcpPort(server: WebSocketServer): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("Expected a bound TCP port.");
+  }
+  return address.port;
+}
+
 function fakeSession(opts: { port: number; ports?: number[] }) {
   const runs: Array<{ command: string; workingDirectory?: string }> = [];
   const spawns: Spawned[] = [];
@@ -234,7 +242,7 @@ describe("codex app-server doStart", () => {
   ] as const)("refuses a %s native thread reference after bridge loss", async (_kind, data) => {
     const probe = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     await new Promise((resolve) => probe.once("listening", resolve));
-    const deadPort = (probe.address() as { port: number }).port;
+    const deadPort = getBoundTcpPort(probe);
     await new Promise((resolve) => probe.close(() => resolve(undefined)));
 
     const bridge = await fakeBridge();
@@ -254,7 +262,7 @@ describe("codex app-server doStart", () => {
     } satisfies Parameters<typeof harness.doStart>[0];
 
     await expect(harness.doStart(startOptions)).rejects.toThrow(
-      /saved history is incomplete/i,
+      /review the saved results/i,
     );
     expect(box.spawns).toHaveLength(0);
   });
@@ -262,7 +270,7 @@ describe("codex app-server doStart", () => {
   it("respawns with a valid native thread ID", async () => {
     const probe = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     await new Promise((resolve) => probe.once("listening", resolve));
-    const deadPort = (probe.address() as { port: number }).port;
+    const deadPort = getBoundTcpPort(probe);
     await new Promise((resolve) => probe.close(() => resolve(undefined)));
 
     const bridge = await fakeBridge();
@@ -287,17 +295,22 @@ describe("codex app-server doStart", () => {
 
     try {
       expect(box.spawns).toHaveLength(1);
+      const abortController = new AbortController();
       const promptOptions = {
         prompt: "continue",
         tools: [],
         skills: [],
+        abortSignal: abortController.signal,
         emit: () => {},
       } satisfies Parameters<typeof session.doPromptTurn>[0];
       const control = await session.doPromptTurn(promptOptions);
-      void control.done.catch(() => {});
       await expect
         .poll(() => bridge.received.find((message) => message.type === "start"))
         .toMatchObject({ resumeThreadId: "thread-1" });
+      const abortReason = new Error("Test cancellation");
+      abortReason.name = "AbortError";
+      abortController.abort(abortReason);
+      await expect(control.done).rejects.toBe(abortReason);
     } finally {
       await session.doDestroy();
     }

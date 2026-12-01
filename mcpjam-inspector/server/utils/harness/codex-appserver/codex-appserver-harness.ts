@@ -466,7 +466,7 @@ export function createRetainedBridgeHarness<T extends NonNullable<HarnessV1["bui
         !parsed.threadId
       ) {
         throw new Error(
-          "This Codex conversation cannot be resumed because its saved history is incomplete. Start a new chat.",
+          "Couldn't resume this Codex conversation because its saved history is incomplete. Review the saved results before starting a new chat or Eval run.",
         );
       }
 
