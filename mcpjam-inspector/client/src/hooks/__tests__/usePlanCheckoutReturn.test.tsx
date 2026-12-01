@@ -32,6 +32,19 @@ describe("usePlanCheckoutReturn", () => {
     expect(window.location.search).toBe("?tab=plans");
   });
 
+  it("keeps the router's history entry and the hash when clearing the marker", () => {
+    const routerState = { usr: { from: "evals" }, key: "abc123", idx: 4 };
+    window.history.replaceState(
+      routerState,
+      "",
+      "/organizations/org_1/plans?plan_checkout=success&tab=plans#billing",
+    );
+    renderHook(() => usePlanCheckoutReturn());
+    expect(window.history.state).toEqual(routerState);
+    expect(window.location.search).toBe("?tab=plans");
+    expect(window.location.hash).toBe("#billing");
+  });
+
   it("says nothing on a return without the success marker", () => {
     visit("?tab=plans");
     renderHook(() => usePlanCheckoutReturn());
