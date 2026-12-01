@@ -56,6 +56,7 @@ describe("ServerToolsTabBody", () => {
       screen.getByRole("searchbox", { name: "Search tools" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Summary" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
   });
 
   it("retains disconnected, loading, and error gates", () => {

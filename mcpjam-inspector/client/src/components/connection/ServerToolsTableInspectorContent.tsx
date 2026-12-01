@@ -117,7 +117,7 @@ export function ServerToolsTableInspectorContent({
   return (
     <div
       data-testid="server-tools-table-inspector"
-      className="grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[minmax(8rem,0.72fr)_minmax(0,1fr)] gap-4 min-[640px]:grid-cols-[240px_minmax(0,1fr)] min-[640px]:grid-rows-1"
+      className="grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[minmax(8rem,0.72fr)_minmax(0,1fr)] gap-4 min-[640px]:grid-cols-[240px_minmax(0,1fr)] min-[640px]:grid-rows-1 max-[639px]:h-auto max-[639px]:grid-rows-[minmax(12rem,auto)_minmax(16rem,auto)]"
     >
       <section className="flex min-h-0 min-w-0 flex-col border-b border-border/70 pb-3 min-[640px]:border-b-0 min-[640px]:border-r min-[640px]:pb-0 min-[640px]:pr-4">
         <div className="shrink-0 space-y-2 pb-2">
@@ -193,7 +193,7 @@ export function ServerToolsTableInspectorContent({
                     <span className="block truncate text-sm font-medium">
                       {tool.name}
                     </span>
-                    <span className="mt-1 line-clamp-2 block break-words text-xs text-muted-foreground">
+                    <span className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
                       {description || "No description provided."}
                     </span>
                   </button>
@@ -229,20 +229,22 @@ export function ServerToolsTableInspectorContent({
               }}
               className="flex min-h-0 flex-1 flex-col gap-2 pt-2"
             >
-              <TabsList
-                aria-label="Tool detail views"
-                className="grid h-8 w-full shrink-0 grid-cols-4 p-0.5"
-              >
-                {DETAIL_VIEWS.map((view) => (
-                  <TabsTrigger
-                    key={view.value}
-                    value={view.value}
-                    className="min-w-0 px-1 text-xs"
-                  >
-                    {view.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+              <div className="min-w-0 w-full shrink-0 overflow-x-auto">
+                <TabsList
+                  aria-label="Tool detail views"
+                  className="grid h-8 w-full shrink-0 grid-cols-4 p-0.5 max-[639px]:flex max-[639px]:w-max max-[639px]:min-w-full"
+                >
+                  {DETAIL_VIEWS.map((view) => (
+                    <TabsTrigger
+                      key={view.value}
+                      value={view.value}
+                      className="min-w-0 px-1 text-xs max-[639px]:min-w-max max-[639px]:flex-none max-[639px]:px-2"
+                    >
+                      {view.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
 
               <TabsContent
                 value="summary"
