@@ -4,6 +4,8 @@
  * check; they only keep a person's window from looking automated.
  */
 import { spawn as nodeSpawn } from "node:child_process";
+import { readlink } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "playwright";
 
 /**
@@ -50,14 +52,59 @@ function cookieStoreArgs(platform: NodeJS.Platform): string[] {
   return [];
 }
 
-type Spawn = (command: string, args: string[], options: { stdio: "ignore" }) => {
+type BrowserProcess = {
+  once(event: "spawn", listener: () => void): unknown;
   once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   once(event: "error", listener: (error: Error) => void): unknown;
+  kill(signal?: NodeJS.Signals): unknown;
 };
+
+type Spawn = (command: string, args: string[], options: { stdio: "ignore" }) => BrowserProcess;
+
+/** The process that started the browser; the browser stops when it is stopped. */
+type ParentProcess = {
+  pid: number;
+  once(event: NodeJS.Signals, listener: () => void): unknown;
+  off(event: NodeJS.Signals, listener: () => void): unknown;
+  kill(pid: number, signal: NodeJS.Signals): unknown;
+};
+
+const STOP_SIGNALS: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+export const PROFILE_IN_USE_MESSAGE =
+  "Another browser is using this profile. Close that window, then run sign-in again.";
+
+/**
+ * Whether a running Chromium holds the profile. Chromium on macOS and Linux
+ * links SingletonLock to "<host>-<pid>"; a second launch hands its URL to that
+ * process and exits at once, so it would look like a finished sign-in.
+ */
+export async function isProfileInUse(profileDir: string): Promise<boolean> {
+  let target: string;
+  try {
+    target = await readlink(join(profileDir, "SingletonLock"));
+  } catch (error) {
+    if (errorCode(error) === "ENOENT" || errorCode(error) === "EINVAL") return false;
+    throw error;
+  }
+  const pid = Number(target.slice(target.lastIndexOf("-") + 1));
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) === "EPERM";
+  }
+}
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
 
 /**
  * Opens Playwright's Chromium as a plain browser, with no automation or
- * remote control, and resolves when the person closes it.
+ * remote control. Resolves once the browser has started; `closed` settles
+ * when the person closes it. Stopping this process stops the browser too.
  */
 export async function openSignInWindow(options: {
   profileDir: string;
@@ -65,19 +112,45 @@ export async function openSignInWindow(options: {
   executablePath?: string;
   platform?: NodeJS.Platform;
   spawn?: Spawn;
-}): Promise<void> {
+  parent?: ParentProcess;
+}): Promise<{ closed: Promise<void> }> {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32" && (await isProfileInUse(options.profileDir))) {
+    throw new Error(PROFILE_IN_USE_MESSAGE);
+  }
   const executablePath = options.executablePath ?? (await import("playwright")).chromium.executablePath();
   const spawn: Spawn = options.spawn ?? nodeSpawn;
-  const child = spawn(
-    executablePath,
-    signInBrowserArgs(options.profileDir, options.url, options.platform ?? process.platform),
-    { stdio: "ignore" },
-  );
-  await new Promise<void>((done, reject) => {
+  const parent: ParentProcess = options.parent ?? process;
+  const child = spawn(executablePath, signInBrowserArgs(options.profileDir, options.url, platform), {
+    stdio: "ignore",
+  });
+
+  const stopHandlers = STOP_SIGNALS.map((signal) => {
+    const handler = () => {
+      detach();
+      child.kill(signal);
+      parent.kill(parent.pid, signal);
+    };
+    parent.once(signal, handler);
+    return { signal, handler };
+  });
+  function detach() {
+    for (const { signal, handler } of stopHandlers) parent.off(signal, handler);
+  }
+
+  const closed = new Promise<void>((done, reject) => {
     child.once("exit", (code, signal) => {
+      detach();
       if (code === 0) done();
       else reject(new Error(`Sign-in browser exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
     });
-    child.once("error", reject);
   });
+  await new Promise<void>((started, failed) => {
+    child.once("spawn", started);
+    child.once("error", (error) => {
+      detach();
+      failed(error);
+    });
+  });
+  return { closed };
 }

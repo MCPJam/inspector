@@ -61,9 +61,13 @@ async function main() {
     // A person signs in by hand in a plain browser: no automation flags or
     // remote control, which a site's human check would refuse.
     const { openSignInWindow } = await import("../server/services/web-clients/local-browser-launch");
-    const signedIn = openSignInWindow({ profileDir: profile, url: SIGN_IN[vendor].url });
-    process.stdout.write(`Sign in to ${SIGN_IN[vendor].site} in the window that opened, then close the window.\n`);
-    await signedIn;
+    try {
+      const window = await openSignInWindow({ profileDir: profile, url: SIGN_IN[vendor].url });
+      process.stdout.write(`Sign in to ${SIGN_IN[vendor].site} in the window that opened, then close the window.\n`);
+      await window.closed;
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
     process.exit(0);
   }
   const tunnel = values["tunnel-url"];

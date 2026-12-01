@@ -1,9 +1,14 @@
 /**
  * The sign-in window is a plain browser with no automation switches, and a
  * turn's Playwright launch drops the automation flag.
- * Evidence: fixture (spawn and Playwright are mocked; no browser starts).
+ * Evidence: fixture (spawn, the parent process and Playwright are mocked; no
+ * browser starts). The profile-lock checks use a real temporary directory.
  */
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const launchPersistentContext = vi.fn();
@@ -11,7 +16,13 @@ vi.mock("playwright", () => ({
   chromium: { launchPersistentContext, executablePath: () => "/pw/chromium" },
 }));
 
-import { launchTurnBrowser, openSignInWindow, signInBrowserArgs } from "../local-browser-launch";
+import {
+  PROFILE_IN_USE_MESSAGE,
+  isProfileInUse,
+  launchTurnBrowser,
+  openSignInWindow,
+  signInBrowserArgs,
+} from "../local-browser-launch";
 
 describe("signInBrowserArgs", () => {
   it("uses Playwright's mock keychain on macOS and opens the sign-in page", () => {
@@ -38,17 +49,41 @@ describe("signInBrowserArgs", () => {
   });
 });
 
+function fakeBrowser() {
+  return Object.assign(new EventEmitter(), { kill: vi.fn() });
+}
+
+function fakeParent() {
+  return Object.assign(new EventEmitter(), { pid: 4242, kill: vi.fn() });
+}
+
+const base = { profileDir: "/p", url: "https://x", executablePath: "/c", platform: "linux" as const };
+
+/** Starts a sign-in and waits until the launcher has spawned the browser. */
+async function startSignIn() {
+  const child = fakeBrowser();
+  const parent = fakeParent();
+  const spawn = vi.fn(() => child);
+  const opened = openSignInWindow({ ...base, spawn, parent });
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+  return { child, parent, opened };
+}
+
 describe("openSignInWindow", () => {
-  it("spawns Playwright's Chromium directly and resolves when it exits", async () => {
-    const child = new EventEmitter();
+  it("spawns Playwright's Chromium directly, resolves once it starts, and closes when it exits", async () => {
+    const child = fakeBrowser();
     const spawn = vi.fn(() => child);
-    let closed = false;
+    let started = false;
     const opened = openSignInWindow({
       profileDir: "/home/p",
       url: "https://claude.ai/login",
       platform: "darwin",
       spawn,
-    }).then(() => (closed = true));
+      parent: fakeParent(),
+    }).then((window) => {
+      started = true;
+      return window;
+    });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
     expect(spawn).toHaveBeenCalledWith(
       "/pw/chromium",
@@ -56,29 +91,84 @@ describe("openSignInWindow", () => {
       { stdio: "ignore" },
     );
     expect(launchPersistentContext).not.toHaveBeenCalled();
+    expect(started).toBe(false);
+    child.emit("spawn");
+    const window = await opened;
+    let closed = false;
+    const done = window.closed.then(() => (closed = true));
+    await Promise.resolve();
     expect(closed).toBe(false);
     child.emit("exit", 0, null);
-    await opened;
+    await done;
     expect(closed).toBe(true);
   });
 
-  it("rejects when the browser exits with an error code or signal", async () => {
-    const failed = new EventEmitter();
-    const byCode = openSignInWindow({ profileDir: "/p", url: "https://x", executablePath: "/c", spawn: () => failed });
+  it("rejects closed when the browser exits with an error code or signal", async () => {
+    const { child: failed, opened: byCode } = await startSignIn();
+    failed.emit("spawn");
+    const codeWindow = await byCode;
     failed.emit("exit", 1, null);
-    await expect(byCode).rejects.toThrow("code 1");
+    await expect(codeWindow.closed).rejects.toThrow("code 1");
 
-    const killed = new EventEmitter();
-    const bySignal = openSignInWindow({ profileDir: "/p", url: "https://x", executablePath: "/c", spawn: () => killed });
+    const { child: killed, opened: bySignal } = await startSignIn();
+    killed.emit("spawn");
+    const signalWindow = await bySignal;
     killed.emit("exit", null, "SIGKILL");
-    await expect(bySignal).rejects.toThrow("signal SIGKILL");
+    await expect(signalWindow.closed).rejects.toThrow("signal SIGKILL");
   });
 
-  it("rejects when the browser can't start", async () => {
-    const child = new EventEmitter();
-    const opened = openSignInWindow({ profileDir: "/p", url: "https://x", executablePath: "/c", spawn: () => child });
+  it("rejects before reporting a window when the browser can't start", async () => {
+    const { child, parent, opened } = await startSignIn();
     child.emit("error", new Error("ENOENT"));
     await expect(opened).rejects.toThrow("ENOENT");
+    expect(parent.listenerCount("SIGTERM")).toBe(0);
+  });
+
+  it("stops the browser when this process is stopped, then stops itself", async () => {
+    const { child, parent, opened } = await startSignIn();
+    child.emit("spawn");
+    await opened;
+    parent.emit("SIGTERM");
+    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(parent.kill).toHaveBeenCalledWith(4242, "SIGTERM");
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) expect(parent.listenerCount(signal)).toBe(0);
+  });
+
+  it("stops watching this process's signals after the window closes", async () => {
+    const { child, parent, opened } = await startSignIn();
+    child.emit("spawn");
+    const window = await opened;
+    child.emit("exit", 0, null);
+    await window.closed;
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) expect(parent.listenerCount(signal)).toBe(0);
+  });
+
+  it("refuses a profile another running browser holds, without starting a browser", async () => {
+    const profileDir = await mkdtemp(join(tmpdir(), "sign-in-profile-"));
+    try {
+      await symlink(`${hostname()}-${process.pid}`, join(profileDir, "SingletonLock"));
+      const spawn = vi.fn(fakeBrowser);
+      await expect(openSignInWindow({ ...base, profileDir, spawn, parent: fakeParent() })).rejects.toThrow(
+        PROFILE_IN_USE_MESSAGE,
+      );
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      await rm(profileDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("isProfileInUse", () => {
+  it("ignores a missing lock and a lock left by a browser that has exited", async () => {
+    const profileDir = await mkdtemp(join(tmpdir(), "sign-in-profile-"));
+    try {
+      expect(await isProfileInUse(profileDir)).toBe(false);
+      const { pid: exitedPid } = spawnSync(process.execPath, ["-e", ""]);
+      await symlink(`${hostname()}-${exitedPid}`, join(profileDir, "SingletonLock"));
+      expect(await isProfileInUse(profileDir)).toBe(false);
+    } finally {
+      await rm(profileDir, { recursive: true, force: true });
+    }
   });
 });
 
