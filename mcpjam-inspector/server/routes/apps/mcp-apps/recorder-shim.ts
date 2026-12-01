@@ -73,9 +73,9 @@ export function generateLocator(
     }
   };
 
-  // 1) testId — most stable.
+  // 1) testId — most stable, unless it would carry a secret out (`avoid`).
   const testId = el.getAttribute("data-testid");
-  if (testId) {
+  if (testId && !avoid?.(testId)) {
     const matches = el.ownerDocument.querySelectorAll(
       `[data-testid="${esc(testId)}"]`
     );
@@ -137,9 +137,10 @@ export function generateLocator(
     if (roundTripsTo(candidate)) return candidate;
   }
 
-  // 4) CSS path fallback (id → nth-of-type chain), with nth if non-unique.
+  // 4) CSS path fallback (id → nth-of-type chain), with nth if non-unique. An
+  // id that would carry a secret out is left for the structural path.
   const cssPath = (node: Element): string => {
-    if (node.id) return `#${esc(node.id)}`;
+    if (node.id && !avoid?.(node.id)) return `#${esc(node.id)}`;
     const parts: string[] = [];
     let cur: Element | null = node;
     while (cur && cur.nodeType === 1 && parts.length < 5) {
@@ -171,6 +172,31 @@ export function generateLocator(
 }
 
 /**
+ * Whether `text` holds a value this recording kept back as a secret. Spacing
+ * is compared collapsed, as the text the recorder reads is. A value of four
+ * characters or more counts anywhere in the text; a shorter one only as a
+ * whole token, so a three-digit PIN still matches "Confirm 739" without every
+ * label holding a "7" counting. Self-contained for `.toString()` serialization.
+ */
+export function holdsWithheld(
+  text: string,
+  keptBack: readonly string[]
+): boolean {
+  const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
+  const haystack = norm(text);
+  if (!haystack) return false;
+  return keptBack.some((raw) => {
+    const value = norm(raw);
+    if (!value) return false;
+    if (value.length >= 4) return haystack.includes(value);
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "u").test(
+      haystack
+    );
+  });
+}
+
+/**
  * Map a DOM event to a scripted step, or null if it's not a recordable action.
  *
  * Typing becomes `{{secret:?}}` when the field is a password, or the value is
@@ -181,11 +207,12 @@ export function generateLocator(
  * names. The check runs here, in the app's iframe, so the value itself is
  * never posted out.
  *
- * A locator never carries a secret either: a role name or visible text shaped
- * like one, or holding a value this recording already kept back (`keptBack`,
- * which the caller keeps for the whole recording and which never leaves the
- * iframe), falls back to the element's CSS path. That covers a field
- * pre-filled with a key and an app that shows a typed value on a button.
+ * A locator never carries a secret either: a test id, role name, visible text
+ * or id shaped like one, or holding a value this recording already kept back
+ * (`keptBack`, which the caller keeps for the whole recording and which never
+ * leaves the iframe; see `holdsWithheld`), is skipped for the element's
+ * structural CSS path. That covers a field pre-filled with a key and an app
+ * that shows a typed value on a button or in its attributes.
  */
 export function eventToStep(
   event: Event,
@@ -198,9 +225,7 @@ export function eventToStep(
     (secrets?.valueShapes ?? []).some(({ source, flags }) =>
       new RegExp(source, flags).test(s)
     );
-  // Short values are left out: a one-digit answer would match most text.
-  const avoid = (s: string): boolean =>
-    shaped(s) || keptBack.some((value) => value.length >= 4 && s.includes(value));
+  const avoid = (s: string): boolean => shaped(s) || holdsWithheld(s, keptBack);
   if (event.type === "click") {
     return { kind: "click", target: generateLocator(target, avoid) };
   }
@@ -244,7 +269,9 @@ export function eventToStep(
       readsAsSecretKey(target.getAttribute(attr) || "")
     ) ||
     labels.some(readsAsSecretKey) ||
-    shaped(value);
+    shaped(value) ||
+    // The same secret typed again into an ordinary field stays kept back.
+    holdsWithheld(value, keptBack);
   if (secret && value) keptBack.push(value);
   return {
     kind: "type",
@@ -624,6 +651,7 @@ export const RECORDER_SHIM_JS: string = [
   // Function.toString() output. The helper exists in the server module scope,
   // but not in the browser guest iframe where this IIFE runs.
   "var __name = function(target) { return target; };",
+  holdsWithheld.toString(),
   generateLocator.toString(),
   eventToStep.toString(),
   resolveLocator.toString(),

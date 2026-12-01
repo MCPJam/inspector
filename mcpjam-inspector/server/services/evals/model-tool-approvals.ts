@@ -52,7 +52,9 @@ export class InvalidModelToolApprovalsError extends Error {
  * case's `toolApprovals`, for one iteration: the first rule that fits the
  * call's tool, server and arguments decides it, until its `times` cap is used
  * up. A call no rule fits, or past the cap, is denied and marked as leaving
- * the recording. A case without the field keeps today's behaviour.
+ * the recording. A case without the field keeps today's behaviour, unless an
+ * agent step of its can approve on the card: its rules are then none, so the
+ * calls the step is asked about reach it.
  */
 export function withModelToolApprovals<T>(options: {
   rules: unknown;
@@ -68,9 +70,13 @@ export function withModelToolApprovals<T>(options: {
   browser: Pick<BrowserSessionContext, "performClientAction"> | undefined;
   onDecision?: (span: EvalTraceSpan) => void;
   decisions?: ClientDecisionLog;
+  /** The case has an agent step with `canApprove`, which decides a call no rule fits. */
+  agentCanApprove?: boolean;
 }, run: () => T): T {
-  if (options.rules === undefined) return run();
-  const parsed = toolApprovalsSchema.safeParse(options.rules);
+  // The agent decides on the card, so without one there is nothing to install.
+  const agentDecides = options.agentCanApprove === true && options.browser !== undefined;
+  if (options.rules === undefined && !agentDecides) return run();
+  const parsed = toolApprovalsSchema.safeParse(options.rules ?? []);
   if (!parsed.success) throw new InvalidModelToolApprovalsError();
   const ledger = createToolApprovalLedger(parsed.data);
   const requests = new Set<string>();
@@ -132,8 +138,11 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
-      // The agent step deciding is part of the case, so it doesn't leave the recording.
-      const offRecording = !byAgent && "reason" in decision ? decision.reason : undefined;
+      // Only a decision taken leaves the recording. A card that never showed
+      // is the client failing, which stays a failure the gates count, as an
+      // Interact target that never appeared does. The agent step deciding is
+      // part of the case, so it doesn't leave the recording either.
+      const offRecording = !byAgent && decided && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
         name: byAgent

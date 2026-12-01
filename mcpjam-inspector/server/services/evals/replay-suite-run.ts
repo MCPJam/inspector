@@ -206,6 +206,8 @@ export async function prepareSuiteReplayFromRun(
       pluginVersions: runPluginVersions = [],
       deduped,
       status,
+      // A replay names no mode; the backend keeps the source run's.
+      mode: runMode,
     } = await startSuiteRunWithRecorder({
       convexClient,
       suiteId: replayMetadata.suiteId,
@@ -342,6 +344,9 @@ export async function prepareSuiteReplayFromRun(
         await runEvalSuiteWithAiSdk({
           suiteId: replayMetadata.suiteId,
           runId,
+          // Run as the row records, or a replay of a frozen run would run live
+          // and join the frozen baseline chain.
+          ...(runMode === "frozen" ? { mode: runMode } : {}),
           config: runConfig,
           modelApiKeys: resolvedModelApiKeys ?? undefined,
           orgModelConfig: resolvedOrgModelConfig,
