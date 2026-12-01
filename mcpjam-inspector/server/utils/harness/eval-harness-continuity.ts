@@ -108,6 +108,30 @@ export function assertEvalResumeCheckpoint(
   }
 }
 
+/** These adapters accept a generic checkpoint even when the native conversation id is missing. */
+export function requiredEvalNativeSessionId(
+  required: boolean,
+  harnessId: HarnessOwnerRef["harnessId"],
+  state: HarnessResumePayload | null | undefined,
+): string | undefined {
+  if (!required) return undefined;
+  const keys: Partial<Record<HarnessOwnerRef["harnessId"], string>> = {
+    "claude-code": "claudeSessionId",
+    "copilot-cli": "threadId",
+    opencode: "openCodeSessionId",
+  };
+  const key = keys[harnessId];
+  if (!key) return undefined;
+  const snapshot = state?.resumeState;
+  if (snapshot && typeof snapshot === "object" &&
+      "harnessId" in snapshot && snapshot.harnessId === harnessId &&
+      "data" in snapshot && snapshot.data && typeof snapshot.data === "object") {
+    const id: unknown = Reflect.get(snapshot.data, key);
+    if (typeof id === "string" && id.trim() && !/[\0\r\n]/.test(id)) return id;
+  }
+  throw new Error("Eval follow-up cannot restore its native harness checkpoint.");
+}
+
 export function assertEvalHarnessClaimIdentity(args: {
   sourceType?: string;
   evalIterationId?: string;

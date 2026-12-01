@@ -604,7 +604,11 @@ describe("environment quick runs", () => {
     expect(failed.every((row) => row.status === "setup_failed")).toBe(true);
   });
 
-  it("a replayed commit is never executed again", async () => {
+  it.each(["completed", "running", "setup_failed"])("a replayed %s iteration reports its saved state without executing again", async (status) => {
+    const query = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation((name, ...args) =>
+      name === "testSuites:getTestIteration" ? { _id: "iter-1", status } : query(name, ...args),
+    );
     actionMock.mockImplementation(async (name: string) =>
       name === "testSuites:startQuickRunIterations"
         ? commitResponse({ replayed: true })
@@ -618,6 +622,7 @@ describe("environment quick runs", () => {
     expect(streamTestCaseMock).not.toHaveBeenCalled();
     expect(text).toContain('"type":"complete"');
     expect(text).toContain('"iterationId":"iter-1"');
+    expect(text).toContain(`"status":"${status}"`);
     expect(
       (
         actionCalls("testSuites:startQuickRunIterations")[0]![1] as {

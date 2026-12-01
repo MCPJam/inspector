@@ -962,8 +962,8 @@ describe("runHarnessTurn local continuity", () => {
   });
 
   it("discards state after a one-shot run without a continuity lane", async () => {
-    vi.mocked(prepareLocalHarnessTurn).mockResolvedValueOnce({ ok: true, prepared: { plan: { runtime: { runtimeId: "runtime-1" } }, permissionMode: "allow-edits", sandbox: {}, auth: {}, teardown: harnessState.teardown, discardState: harnessState.discardState } } as any);
     await runHarnessTurn(baseOptions({ chatSessionId: undefined }) as any, "none");
+    expect(claimHarnessSessionState).not.toHaveBeenCalled();
     expect(harnessState.session.destroy).toHaveBeenCalledOnce();
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(harnessState.discardState).toHaveBeenCalledOnce();
