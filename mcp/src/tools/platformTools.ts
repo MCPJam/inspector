@@ -115,7 +115,6 @@ import {
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   proposeEvalCaseOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
@@ -516,7 +515,6 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   getExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
 

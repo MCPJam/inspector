@@ -460,6 +460,7 @@ export type {
   AgentStep,
   AssertStep,
   ElementLocator,
+  EvalRunMode,
   InteractAction,
   InteractStep,
   PromptStep,
@@ -473,6 +474,7 @@ export type {
 export {
   DEFAULT_AGENT_STEP_MAX_ACTIONS,
   DEFAULT_AGENT_STEP_TIMEOUT_MS,
+  EVAL_RUN_MODES,
   MAX_AGENT_STEP_ACTIONS,
   MAX_AGENT_STEP_INSTRUCTION_CHARS,
   MAX_AGENT_STEP_TIMEOUT_MS,
@@ -486,6 +488,7 @@ export {
   agentStepSchema,
   assertStepSchema,
   elementLocatorSchema,
+  evalRunModeSchema,
   interactActionSchema,
   interactStepSchema,
   isAgentStep,

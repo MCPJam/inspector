@@ -9,6 +9,7 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
 import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
+import { activeAgentStepDecider } from "./agent-step/decisions";
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
@@ -51,7 +52,9 @@ export class InvalidModelToolApprovalsError extends Error {
  * case's `toolApprovals`, for one iteration: the first rule that fits the
  * call's tool, server and arguments decides it, until its `times` cap is used
  * up. A call no rule fits, or past the cap, is denied and marked as leaving
- * the recording. A case without the field keeps today's behaviour.
+ * the recording. A case without the field keeps today's behaviour, unless an
+ * agent step of its can approve on the card: its rules are then none, so the
+ * calls the step is asked about reach it.
  */
 export function withModelToolApprovals<T>(options: {
   rules: unknown;
@@ -67,9 +70,13 @@ export function withModelToolApprovals<T>(options: {
   browser: Pick<BrowserSessionContext, "performClientAction"> | undefined;
   onDecision?: (span: EvalTraceSpan) => void;
   decisions?: ClientDecisionLog;
+  /** The case has an agent step with `canApprove`, which decides a call no rule fits. */
+  agentCanApprove?: boolean;
 }, run: () => T): T {
-  if (options.rules === undefined) return run();
-  const parsed = toolApprovalsSchema.safeParse(options.rules);
+  // The agent decides on the card, so without one there is nothing to install.
+  const agentDecides = options.agentCanApprove === true && options.browser !== undefined;
+  if (options.rules === undefined && !agentDecides) return run();
+  const parsed = toolApprovalsSchema.safeParse(options.rules ?? []);
   if (!parsed.success) throw new InvalidModelToolApprovalsError();
   const ledger = createToolApprovalLedger(parsed.data);
   const requests = new Set<string>();
@@ -92,6 +99,13 @@ export function withModelToolApprovals<T>(options: {
         tool: toolName,
         arguments: input,
       });
+      // A call no rule fits (not one past its rule's limit) goes to the
+      // running agent step, which decides it only with `canApprove`.
+      const agent = "reason" in decision && decision.reason === "no-rule"
+        ? activeAgentStepDecider()
+        : undefined;
+      // The agent decides on the card, so only where there is one.
+      const byAgent = options.browser && agent?.canApprove ? agent : undefined;
 
       const askedAt = Date.now();
       const ms = askedAt - started;
@@ -109,7 +123,9 @@ export function withModelToolApprovals<T>(options: {
         approved = decision.action === "approve";
       } else if (inspectable) {
         try {
-          const expected = decision.action === "approve";
+          const expected = byAgent
+            ? await byAgent.approve({ serverId, toolName, invocationId, input: inspection.data, signal })
+            : decision.action === "approve";
           await options.browser.performClientAction({
             control: { kind: "approval", requestId: id, toolName, input: inspection.data },
             expected,
@@ -124,15 +140,18 @@ export function withModelToolApprovals<T>(options: {
       }
       // Only a decision taken leaves the recording. A card that never showed
       // is the client failing, which stays a failure the gates count, as an
-      // Interact target that never appeared does.
-      const offRecording = decided && "reason" in decision ? decision.reason : undefined;
+      // Interact target that never appeared does. The agent step deciding is
+      // part of the case, so it doesn't leave the recording either.
+      const offRecording = !byAgent && decided && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
-        name: approved
-          ? "Saved client approval granted"
-          : offRecording
-            ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
-            : "Saved client approval denied",
+        name: byAgent
+          ? `Agent step ${approved ? "approved" : "denied"} the call`
+          : approved
+            ? "Saved client approval granted"
+            : offRecording
+              ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
+              : "Saved client approval denied",
         category: "step",
         promptIndex,
         serverId,
@@ -147,9 +166,11 @@ export function withModelToolApprovals<T>(options: {
         ...(offRecording && { offRecording }),
       }, Date.now() - askedAt);
       if (approved) return "approved";
-      // A deny card that never showed is not the person's denial replayed:
-      // the client failed, so the call fails as it would for an approval.
-      return decided && decision.action === "deny" && !("reason" in decision) ? "denied" : "refused";
+      // A deny rule's denial, or the agent step's, is the case's own decision.
+      // A deny card that never showed is not: the client failed, so the call
+      // fails as it would for an approval.
+      const caseDenied = byAgent !== undefined || (decision.action === "deny" && !("reason" in decision));
+      return decided && caseDenied ? "denied" : "refused";
     },
   };
   return driverScope.run(driver, run);

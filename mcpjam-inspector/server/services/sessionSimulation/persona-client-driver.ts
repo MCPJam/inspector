@@ -299,6 +299,7 @@ export function createPersonaClientDriver(options: {
 
   return {
     withInvocation,
+    answer,
     elicitationCallback,
     taskHandlers,
     collectorFor(serverId: string): MrtrInputCollector {
