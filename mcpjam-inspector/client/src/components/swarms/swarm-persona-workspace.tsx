@@ -9,7 +9,6 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import {
@@ -172,7 +171,6 @@ export function SwarmPersonaWorkspace({
               <DropdownMenuItem onSelect={onGenerate}>
                 <Sparkles /> Generate persona
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => setConfirmDelete(true)}
@@ -318,7 +316,7 @@ function PersonaConfiguration({
         <div className="grid gap-4 sm:grid-cols-2">
           {(["name", "role"] as const).map((field) => (
             <div className="space-y-1.5" key={field}>
-              <Label className="capitalize" htmlFor={`${formId}-${field}`}>
+              <Label htmlFor={`${formId}-${field}`}>
                 {field === "name" ? "Name" : "Role"}
               </Label>
               <Input

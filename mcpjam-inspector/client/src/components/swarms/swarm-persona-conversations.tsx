@@ -239,7 +239,6 @@ export function SwarmPersonaConversations({
             </SheetHeader>
             <div className="min-h-0 flex-1">
               <ShareUsageThreadDetail
-                key={selected.row.id}
                 threadId={selected.row.id}
                 sessionLink={
                   selected.row.journeyRunId && selected.row.hostId

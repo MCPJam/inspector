@@ -385,7 +385,6 @@ export function SwarmsTab({
     [personas, selectedPersonaId],
   );
 
-
   // Always land on someone — pick the first list entry when none is selected or
   // the current id no longer exists (deleted / stale deep link).
   //
@@ -995,7 +994,7 @@ export function SwarmsTab({
                   const index = personas.indexOf(selectedPersona);
                   const next = personas[index + 1] ?? personas[index - 1];
                   await deletePersona({ personaRefId: selectedPersona._id });
-                  setSelectedPersonaId(next?._id ?? null);
+                  setSelectedPersonaId((id) => id === selectedPersona._id ? (next?._id ?? null) : id);
                 }}
                 goals={
                   <section>
