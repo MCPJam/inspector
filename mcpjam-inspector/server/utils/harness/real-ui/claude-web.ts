@@ -74,6 +74,27 @@ async function onSite(driver: PageDriver): Promise<URL> {
 const waitVisible = (driver: PageDriver, selector: string, ctx: StepContext, what: string, step: RealUiStep) =>
   waitVisibleUnlessBlocked(driver, selector, ctx, { what, step, challengeSelectors: [CHALLENGE] });
 
+/**
+ * Waits for `done` while adding a connector. An account handoff (a consent
+ * page, a password or code prompt, a human check) is read first, so a dialog
+ * that closes onto one, or holds one, stops the turn as `needs_sign_in`.
+ */
+async function waitConnectorUnlessBlocked(
+  driver: PageDriver,
+  done: () => Promise<boolean>,
+  ctx: StepContext,
+  what: string,
+): Promise<void> {
+  await driver.waitFor(
+    async () => {
+      const blocked = await commonBlocker(driver, { challengeSelectors: [CHALLENGE], step: "connector" });
+      if (blocked) throw new RealUiError(blocked);
+      return done();
+    },
+    { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what },
+  );
+}
+
 /** The organization the account's chats are kept in: the first that can chat. */
 async function chatOrganization(driver: PageDriver): Promise<Record<string, unknown>> {
   const orgs = list(await readVendorJson(driver, `${ORIGIN}/api/organizations`)).map(record);
@@ -178,12 +199,14 @@ async function addConnector(
   // A connector that needs no sign-in is added on Continue: the dialog
   // closes with no second step (/plugins/yours).
   let secondStep = false;
-  await driver.waitFor(
+  await waitConnectorUnlessBlocked(
+    driver,
     async () => {
       secondStep = (await driver.readText(`${dialog} >> text=Step 2 of 2`)) !== undefined;
       return secondStep || (await driver.readText(dialog)) === undefined;
     },
-    { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector's second step" },
+    ctx,
+    "the connector's second step",
   );
   if (!secondStep) return;
   if ((await driver.readText(`${dialog} >> ${role("button", "Add")}`)) === undefined) {
@@ -192,11 +215,12 @@ async function addConnector(
   }
   await driver.click(`${dialog} >> ${role("button", "Add")}`);
   // Leaving before the dialog closes can drop the add (/plugins/yours).
-  await driver.waitFor(async () => (await driver.readText(dialog)) === undefined, {
-    timeoutMs: ctx.timeoutMs,
-    signal: ctx.signal,
-    what: "claude.ai to add the connector",
-  });
+  await waitConnectorUnlessBlocked(
+    driver,
+    async () => (await driver.readText(dialog)) === undefined,
+    ctx,
+    "claude.ai to add the connector",
+  );
 }
 
 /** The connector page shows `url`, directly or in its details. */
@@ -300,18 +324,17 @@ export const claudeWebPageModule: RealUiPageModule = {
     // /plugins/yours adds a connector "Not connected"; its Connect button
     // connects one that needs no sign-in.
     const notConnected = `${PANE} >> text="Not connected"`;
-    await driver.waitFor(
+    await waitConnectorUnlessBlocked(
+      driver,
       async () => (await connectorConnected(driver)) || (await driver.readText(notConnected)) !== undefined,
-      { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector's status" },
+      ctx,
+      "the connector's status",
     );
     if (!(await connectorConnected(driver))) {
       await driver.click(`${PANE} >> role=button[name="Connect"s] >> nth=-1`);
     }
-    await driver.waitFor(() => connectorConnected(driver), {
-      timeoutMs: ctx.timeoutMs,
-      signal: ctx.signal,
-      what: "the connector to connect",
-    });
+    // Connect can open a consent page or a password prompt instead.
+    await waitConnectorUnlessBlocked(driver, () => connectorConnected(driver), ctx, "the connector to connect");
     if (!(await pointsAt(driver, connector.url))) {
       throw new RealUiError({
         kind: "connector_failed",

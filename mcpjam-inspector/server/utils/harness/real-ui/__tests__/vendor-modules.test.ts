@@ -80,13 +80,23 @@ const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
  * it was read. With `steps: 1`, Continue adds the connector and closes the
  * dialog; otherwise its second step's Add does, `closeDelay` reads later.
  * Leaving the page before the dialog closes drops the add. Every added
- * connector starts "Not connected".
+ * connector starts "Not connected". With `handoff`, Continue (or Connect,
+ * with `handoffAt: "connect"`) hands the account to a person instead: a
+ * consent redirect off the page, or a password form in the dialog.
  */
 function claudeConnectors(
   rows: ConnectorRow[],
   dialog: (rows: ConnectorRow[], reads: number) => string | undefined,
-  options: { listDelay?: number; steps?: 1 | 2; closeDelay?: number } = {},
+  options: {
+    listDelay?: number;
+    steps?: 1 | 2;
+    closeDelay?: number;
+    handoff?: "consent" | "password";
+    handoffAt?: "continue" | "connect";
+  } = {},
 ): PageDriver {
+  let url = "https://claude.ai/new";
+  let password = false;
   let page: "list" | "connector" | "other" = "other";
   let listReads = 0;
   let open: ConnectorRow | undefined;
@@ -117,10 +127,15 @@ function claudeConnectors(
     return dialog(rows, dialogReads++) ?? (dialogState === "form" ? undefined : "Add custom connector");
   };
   return {
-    ...cannedDriver({ url: "https://claude.ai/new" }),
-    navigate: vi.fn(async (url: string) => {
+    ...cannedDriver({ url }),
+    async url() {
+      return url;
+    },
+    navigate: vi.fn(async (next: string) => {
+      url = next;
+      password = false;
       // The old address redirects to /plugins/yours.
-      page = /^https:\/\/claude\.ai\/(plugins|customize\/connectors)\/yours$/.test(url) ? "list" : "other";
+      page = /^https:\/\/claude\.ai\/(plugins|customize\/connectors)\/yours$/.test(next) ? "list" : "other";
       listReads = 0;
       open = undefined;
       dialogState = "closed";
@@ -138,6 +153,8 @@ function claudeConnectors(
           return open && !open.connected ? "Not connected" : undefined;
         case "role=dialog":
           return dialogShown();
+        case 'input[type="password"]':
+          return password ? "" : undefined;
         case "role=dialog >> text=Step 2 of 2":
         case 'role=dialog >> role=button[name="Add"]':
           return dialogState === "step2" ? "Step 2 of 2" : undefined;
@@ -150,6 +167,20 @@ function claudeConnectors(
       if (selector.endsWith('[placeholder="MCP server URL"]')) form.url = value;
     }),
     click: vi.fn(async (selector: string) => {
+      const handsOff =
+        options.handoff !== undefined &&
+        selector === ((options.handoffAt ?? "continue") === "continue" ? 'role=dialog >> role=button[name="Continue"]' : CONNECT);
+      if (handsOff && options.handoff === "consent") {
+        url = "https://claude.ai/oauth/authorize?client_id=connector";
+        page = "other";
+        open = undefined;
+        dialogState = "closed";
+        return;
+      }
+      if (handsOff) {
+        password = true;
+        return;
+      }
       const viewed = rowFor(selector, "View");
       if (viewed) {
         open = viewed;
@@ -438,7 +469,8 @@ describe("claude.ai", () => {
     it("waits for the connector list, so it keeps a connector already there", async () => {
       const rows = [{ ...connector, connected: true }];
       const driver = claudeConnectors(rows, () => ADD_FORM, { listDelay: 2 });
-      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      // Three list reads at the poll's backoff take longer than `ctx` allows.
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
       expect(rows).toEqual([{ ...connector, connected: true }]);
       expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("Add"));
     });
@@ -464,6 +496,20 @@ describe("claude.ai", () => {
       await claudeWebPageModule.ensureConnector(driver, connector, ctx);
       expect(driver.click).not.toHaveBeenCalledWith('role=dialog >> role=button[name="Add"]');
       expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
+      for (const [handoffAt, steps] of [["continue", 2], ["continue", 1], ["connect", 1]] as const) {
+        for (const handoff of ["consent", "password"] as const) {
+          const rows: ConnectorRow[] = [];
+          const driver = claudeConnectors(rows, () => ADD_FORM, { steps, handoff, handoffAt });
+          await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+            failure: { kind: "needs_sign_in", reason: handoff, step: "connector" },
+          });
+          // It stays on the consent page or password prompt for the person.
+          expect(driver.navigate).toHaveBeenCalledTimes(handoffAt === "connect" ? 2 : 1);
+        }
+      }
     });
   });
 });
