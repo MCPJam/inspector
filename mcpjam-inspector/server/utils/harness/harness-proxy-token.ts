@@ -119,7 +119,7 @@ export function verifyHarnessProxyToken(
   if (!payload) return null;
   const bounded =
     opts.configuredEval === true &&
-    payload.purpose === "harness-mcp-eval-bounded-v1";
+    payload.purpose === "harness-mcp-eval-bounded-v2";
   if (payload.iss !== ISSUER || (!bounded && payload.purpose !== PURPOSE))
     return null;
   const grant = payload.evalToolGrant;

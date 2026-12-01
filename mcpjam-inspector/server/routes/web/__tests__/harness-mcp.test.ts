@@ -121,6 +121,45 @@ describe("/api/web/harness-mcp", () => {
     });
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
   });
+  it("installs only the operation-bound collector for a bounded grant, even with an ordinary matching case reply", async () => {
+    const grant = {
+      runId: "run",
+      iterationId: "it",
+      revisionId: "rule",
+      attemptId: "try",
+      sandboxRowId: "box",
+      sandboxId: "physical",
+      turnId: "turn",
+      leaseId: "lease",
+    };
+
+    const scoped = signTestProxyToken({
+      serverId: "srv-a",
+      evalToolGrant: grant,
+    });
+    await loadPinned.withImplementation(
+      async () => [
+        { tool: "echo", action: "accept", content: { seat: "window" } },
+      ],
+      async () => {
+        expect(
+          (await post("srv-a", { "X-MCPJam-Proxy-Token": scoped })).status,
+        ).toBe(200);
+      },
+    );
+    const options = vi.mocked(createAuthorizedManager).mock.lastCall?.[7];
+    expect(options).toHaveProperty("mrtrInputCollectorForServer");
+    expect(options).not.toHaveProperty("inputAnswers");
+    expect(options).not.toHaveProperty("elicitationCallback");
+    const stale = signTestProxyToken(
+      { serverId: "srv-a", evalToolGrant: grant },
+      { staleBounded: true },
+    );
+    expect(
+      (await post("srv-a", { "X-MCPJam-Proxy-Token": stale })).status,
+    ).toBe(401);
+  });
+
   it.each([
     { unavailable: false, expected: "arguments_too_large" },
     { unavailable: true, expected: "rule_unavailable" },

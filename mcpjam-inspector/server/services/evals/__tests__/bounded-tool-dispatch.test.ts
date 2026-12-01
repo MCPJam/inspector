@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   boundedNativeInput,
+  refuseBoundedForm,
   boundedToolDispatch,
   boundedToolError,
   boundedToolLeg,
@@ -114,6 +115,50 @@ describe("bounded configured Eval tool dispatch", () => {
     ]);
   });
 
+  it("refuses an ordinary saved reply without a frozen form and sends no answer", async () => {
+    const next = vi.fn();
+    const pending = {
+      method: "elicitation/create" as const,
+      params: {
+        message: "Which seat?",
+        requestedSchema: {
+          type: "object" as const,
+          properties: { seat: { type: "string" as const } },
+        },
+      },
+    };
+    const operation = boundedToolDispatch({
+      token,
+      serverId,
+      manager,
+      call,
+      send: async () => {
+        await refuseBoundedForm({
+          state: {
+            opId: "original",
+            method: "tools/call",
+            originalParams: call.params,
+            round: 0,
+            maxRounds: 4,
+            pendingInputRequests: { q: pending },
+          },
+          inputRequests: { q: pending },
+        });
+        return next();
+      },
+    });
+    await expect(operation).rejects.toMatchObject({
+      reason: "form_fixture_unmatched",
+    });
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        action: "refuse",
+        reason: "form_fixture_unmatched",
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("checks each input round against the original dispatch before sending it", async () => {
     const checkRound = async (_url: URL, init: RequestInit) => {
       const payload = JSON.parse(String(init.body));
@@ -129,7 +174,12 @@ describe("bounded configured Eval tool dispatch", () => {
     const request = { method: "tools/call" as const, params: call.params };
     const send = async () => {
       await boundedToolLeg({ operationId, round: 0, request, send: wire });
-      return boundedToolLeg({ operationId, round: 1, request, send: nextRound });
+      return boundedToolLeg({
+        operationId,
+        round: 1,
+        request,
+        send: nextRound,
+      });
     };
     await expect(
       boundedToolDispatch({ token, serverId, manager, call, send }),

@@ -18,7 +18,13 @@
  * `application/json`; the optional GET returns a minimal server-stream the
  * client probes then closes; no `Mcp-Session-Id` (stateless).
  */
-import { boundedToolControl, boundedToolDispatch, boundedToolError, boundedToolLeg } from "../../services/evals/bounded-tool-dispatch.js";
+import {
+  refuseBoundedForm,
+  boundedToolControl,
+  boundedToolDispatch,
+  boundedToolError,
+  boundedToolLeg,
+} from "../../services/evals/bounded-tool-dispatch.js";
 import {
   createInputAnswerResolver,
   loadPinnedInputAnswers,
@@ -398,12 +404,11 @@ async function handle(c: any) {
   try {
     // An eval's iteration may have replies for a server that asks; they are
     // read here, before the connection that declares the capability.
-    const inputScope = claims.boundedEvalTools ?? claims;
     const pinnedReplies =
-      inputScope.runId && inputScope.iterationId
+      !claims.boundedEvalTools && claims.runId && claims.iterationId
         ? await loadPinnedInputAnswers({
-            runId: inputScope.runId,
-            iterationId: inputScope.iterationId,
+            runId: claims.runId,
+            iterationId: claims.iterationId,
             proxyToken: sealed?.token ?? presentedToken,
             serverId,
           })
@@ -423,10 +428,14 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
-          ...(inputAnswers && claims.boundedEvalTools ? {
-            mrtrInputCollectorForServer: (id: string) => inputAnswers.collectorFor(id),
-            mrtrInputOptionsForServer: () => ({ aroundLeg: boundedToolLeg }),
-          } : {}),
+          ...(claims.boundedEvalTools
+            ? {
+                mrtrInputCollectorForServer: () => refuseBoundedForm,
+                mrtrInputOptionsForServer: () => ({
+                  aroundLeg: boundedToolLeg,
+                }),
+              }
+            : {}),
           // Per-server XAA works on the harness proxy (configured servers
           // mint instead of 500ing). KNOWN LIMITATION: the host's
           // enterprise-managed POLICY is NOT enforced here — the harness
