@@ -758,6 +758,22 @@ describe("a reply that names a project secret", () => {
     expect(JSON.stringify({ exchanges: asking.exchanges, decisions: decisions.decisions, presented: presented.mock.calls })).not.toContain(PIN);
   });
 
+  it("scrubs a legacy question no one call can be tied to, outside any call's async chain", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    // Two calls on the same server, so the question can't be attributed to either.
+    const calls = withReplySecrets(new Map([["PIN", PIN]]), () =>
+      withInputAnswerResolverScope(resolver, () => Promise.all(["a", "b"].map((tool) =>
+        withToolCallScope({ tool, serverId: "srv1" }, () => running)))),
+    );
+    await resolver.elicitationCallback({ requestId: "r1", message: `Confirm ${PIN}?`, schema: {}, serverId: "srv1" });
+    finish();
+    await calls;
+    expect(resolver.exchanges[0]).toMatchObject({ message: "Confirm {{secret:PIN}}?" });
+    expect(JSON.stringify(resolver.exchanges)).not.toContain(PIN);
+  });
+
   it.each([
     ["a secret this run didn't read, as on the harness proxy", "{{secret:PIN}}", undefined],
     ["a {{secret:?}} nobody named", "{{secret:?}}", new Map([["PIN", PIN]])],
