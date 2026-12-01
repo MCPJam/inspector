@@ -61,7 +61,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     Add any other `@ai-sdk/*` provider your project uses at its AI SDK 7 release.
 
     <Check>
-      `npm ls ai` prints a single `ai@7.x`.
+      `npm ls ai --depth=0` prints `ai@7.x`. Nested copies of `ai@6` go away when you update the companion packages below.
     </Check>
   </Step>
   <Step title="Read tool images with readModelOutputImage" id="read-tool-images">
@@ -101,7 +101,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     Skip this step if you use neither. Older releases depend on SDK 8, so npm would keep a second copy of the SDK. Update them to the releases that depend on `@mcpjam/sdk@^9.0.0`:
 
     ```bash
-    npm install -D --save-exact @mcpjam/vitest@0.2.1
+    npm install -D --save-exact @mcpjam/vitest@0.2.2
     npm install --save-exact @mcpjam/widget-react@0.1.14
     ```
 

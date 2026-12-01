@@ -13,7 +13,8 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 - Node.js 22 or later (`node --version`). SDK 10 has the same requirement as SDK 9.
 - An MCPJam account in the organization whose project the runs belong to.
 - For CI, an organization API key (`sk_…`). Create one in MCPJam under **Settings → API keys**, or ask an organization admin.
-- If you use `@mcpjam/cli` or `@mcpjam/vitest`, plan to upgrade them too: SDK 10 ships with CLI 6 and `@mcpjam/vitest` 0.3.
+- If you use `@mcpjam/cli`, `@mcpjam/vitest` or `@mcpjam/widget-react`, plan to upgrade them too: SDK 10 ships with CLI 6, `@mcpjam/vitest` 0.3 and `@mcpjam/widget-react` 0.3.
+- To finish on SDK 12 with CLI 7, Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1`. CLI 7 needs a narrower range than the SDK.
 
 ## What changes
 
@@ -32,22 +33,23 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     npm install @mcpjam/sdk@^10
     ```
 
-    If you use them, pin the CLI and the Vitest integration to the releases built on SDK 10, wherever CI installs them. Later releases run on SDK 11 or 12, so a version range would test a newer SDK than the one you're upgrading to. Commit the updated lockfile.
+    If you use them, pin the CLI, the Vitest integration and `@mcpjam/widget-react` to the releases built on SDK 10, wherever CI installs them. Later releases run on SDK 11 or 12, so a version range would test a newer SDK than the one you're upgrading to. Commit the updated lockfile.
 
     ```bash
     npm install -g @mcpjam/cli@6.0.0
     npm install -D --save-exact @mcpjam/vitest@0.3.0
+    npm install --save-exact @mcpjam/widget-react@0.3.0
     ```
 
     <Check>
-      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@10.x`.
+      `npm ls @mcpjam/sdk` shows only `10.x`.
     </Check>
   </Step>
   <Step title="Give the SDK a credential" id="give-the-sdk-a-credential">
-    On your own machine, sign in once with the CLI. The SDK reads the saved login:
+    On your own machine, sign in once with the CLI. The SDK reads the saved login. If you didn't install the CLI in the previous step, run it through `npx`:
 
     ```bash
-    mcpjam cloud login
+    npx -y @mcpjam/cli@6.0.0 cloud login
     ```
 
     In CI, store the key as a secret and expose it as `MCPJAM_API_KEY` in the job that runs evals. In GitHub Actions:
@@ -72,7 +74,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     </Warning>
 
     <Check>
-      With the CLI login, `mcpjam cloud login` finished without an error. With the environment variable, `test -n "$MCPJAM_API_KEY"` succeeds in the eval job. For every method, including a credential passed in code, [Run one test](#run-one-test) confirms access.
+      With the CLI login, the login command finished without an error. With the environment variable, `test -n "$MCPJAM_API_KEY"` succeeds in the eval job. For every method, including a credential passed in code, [Run one test](#run-one-test) confirms access.
     </Check>
   </Step>
   <Step title="Declare tests that send more than one prompt" id="declare-billable-steps">
@@ -98,10 +100,11 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     </Check>
   </Step>
   <Step title="Run one test" id="run-one-test">
-    Take one test and the executor (`HostRunner` or `HostRuntime`) your suite already uses, and run it with one iteration to confirm the run starts and is paid:
+    Take one test and the executor (`HostRunner` or `HostRuntime`) your suite already uses, and run it with one iteration to confirm the run starts and is paid. Pass the run options your suite already uses and change only `iterations`, so settings such as `mcpjam: { enabled: false }` still apply:
 
     ```typescript
-    const result = await test.run(executor, { iterations: 1 });
+    const runOptions = { /* the options your suite passes to run() */ };
+    const result = await test.run(executor, { ...runOptions, iterations: 1 });
     console.log(result.iterations, result.successes);
     ```
 
@@ -123,12 +126,13 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     npm install @mcpjam/sdk@^12
     npm install -g @mcpjam/cli@7.0.0
     npm install -D --save-exact @mcpjam/vitest@0.3.2
+    npm install --save-exact @mcpjam/widget-react@0.4.2
     ```
 
-    CLI 7 requires Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1`, a narrower range than the SDK's. Commit the updated lockfile.
+    Install only the packages you use. CLI 7 requires Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1`; check `node --version` first. Commit the updated lockfile.
 
     <Check>
-      `npm ls @mcpjam/sdk` prints `@mcpjam/sdk@12.x`, and your suite still passes.
+      `npm ls @mcpjam/sdk` shows only `12.x`, and your suite still passes.
     </Check>
   </Step>
 </Steps>
@@ -139,7 +143,9 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
 | --- | --- | --- |
 | "Eval runs require an MCPJam login or API key…" | No credential was found. | Run `mcpjam cloud login`, or set `MCPJAM_API_KEY`. |
 | "This MCPJam API key is invalid or retired…" | The key doesn't start with `sk_`, usually an older project key. | Create an `sk_` key in **Settings → API keys**. |
-| "Your MCPJam credential is invalid or revoked…" | The key or login was rejected. | Create a new `sk_` key, or run `mcpjam cloud login` again. |
+| "Your MCPJam credential is invalid or revoked…" | The key or login was rejected. | Replace a rejected key passed in code or in `MCPJAM_API_KEY` with a new `sk_` key. Removing it also works, because the SDK then falls back to the saved login. If the saved login was rejected, run `mcpjam cloud login` again. |
+| "Your MCPJam login could not be refreshed…" | The saved CLI login expired. | Run `mcpjam cloud login` again. |
+| "Choose one MCPJam credential: apiKey or mcpjamAuth." | Both run options were passed. | Remove one of them. |
 | "Your MCPJam API key has expired…" | The key is past its expiry. | Create a new key in **Settings → API keys**. |
 | "Your MCPJam account or key cannot access this project…" | The credential lacks access to the selected project. | Use a credential with access to that project, or choose a project in your organization. |
 | "Could not reach MCPJam to start the eval…" | MCPJam didn't answer. The SDK retries briefly, then stops before running anything. | Check your network and try again. There is no offline mode. |
