@@ -64,6 +64,7 @@ import {
   requiredEvalNativeSessionId,
   evalHarnessCommitOwner,
   evalHarnessOwnerForTurn,
+  deferCursorEvalContinuity,
 } from "./eval-harness-continuity.js";
 export { toToolResultOutput } from "./tool-result-output.js";
 import {
@@ -1796,6 +1797,10 @@ export async function runHarnessTurn(
       }
       const enhancedApps = mcpPlan.forwardingKind === "profiled";
       const useNativeForwarding = mcpPlan.forwardingKind !== undefined;
+      const cursorEvalContinuityDeferred = deferCursorEvalContinuity(
+        sourceType,
+        harnessAdapter.id,
+      );
       assertHarnessMcpDiscoveryGate({
         required: options.requireNativeToolDiscovery, plan: mcpPlan, harnessId: harnessAdapter.id,
         pinnedRuntimeVersion: harnessAdapter.pinnedRuntimeVersion, adapterVersion: forwardingRuntime?.configurationVersion,
@@ -1812,17 +1817,9 @@ export async function runHarnessTurn(
           `[harness] retaining configured bridge (${mcpPlan.gaps.join(", ")})`, { gaps: mcpPlan.gaps },
         );
       if (!useNativeForwarding) onHarnessMcpReady?.();
-      // A hosted chat turn gets its lane's session handles once the lane is
-      // claimed, so its configuration is the same on every turn of the lane;
-      // Native Eval turns use their attempt-scoped owner lane.
-      const fingerprintedEvalSessionConfig =
-        nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding &&
-        sourceType === "eval" && !!evalIterationId && !!options.evalExecutionAttemptId &&
-        harnessAdapter.fingerprintsMcpConfig === true &&
-        harnessMcpProxy?.plane === "web-authorized" && harnessMcpProxy.mode === "direct";
       const deferSessionConfig =
         (nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !evalIterationId &&
-          harnessMcpProxy?.plane === "web-authorized") || fingerprintedEvalSessionConfig;
+          harnessMcpProxy?.plane === "web-authorized");
       const proxyConfig = nativeMcpDelivery && !harnessExecutionTarget && !useNativeForwarding && !deferSessionConfig
         ? await buildNativeProxyConfig()
         : { mcpJson: { mcpServers: {} }, keyToServerId: {} };
@@ -2187,12 +2184,14 @@ export async function runHarnessTurn(
       const runtimeFingerprint = warmAgentPilot
         ? warmHarnessRuntimeFingerprint(sessionConfiguration)
         : approvalConfiguration;
-      const evalOwner = evalHarnessOwnerForTurn(
-        sourceType,
-        options,
-        harnessAdapter.id,
-        modelId,
-      );
+      const evalOwner = cursorEvalContinuityDeferred
+        ? undefined
+        : evalHarnessOwnerForTurn(
+            sourceType,
+            options,
+            harnessAdapter.id,
+            modelId,
+          );
       const ownerType: HarnessOwnerRef["ownerType"] | undefined =
         sourceType === "scenario"
           ? "scenario-chat"
@@ -2238,13 +2237,15 @@ export async function runHarnessTurn(
           }
         | undefined;
       let decided: DecidedCall[] | undefined;
-      assertEvalHarnessClaimIdentity({
-        sourceType,
-        evalIterationId,
-        projectId,
-        authHeader,
-        owner: evalOwner,
-      });
+      if (!cursorEvalContinuityDeferred) {
+        assertEvalHarnessClaimIdentity({
+          sourceType,
+          evalIterationId,
+          projectId,
+          authHeader,
+          owner: evalOwner,
+        });
+      }
       const hasOwnerIdentity =
         ownerType === "eval-case" ? !!evalOwner : !!chatSessionId;
       if (
@@ -2363,7 +2364,9 @@ export async function runHarnessTurn(
             });
               });
           assertEvalResumeCheckpoint(
-            ownerType === "eval-case" && options.evalRequireResume === true,
+            !cursorEvalContinuityDeferred &&
+              ownerType === "eval-case" &&
+              options.evalRequireResume === true,
             continuity.state,
           );
           if (warmAgentPilot && !claim.supportsApprovalFence) {
@@ -2412,17 +2415,11 @@ export async function runHarnessTurn(
       let earlyMcpConfig: EarlyStart<Awaited<ReturnType<typeof perTurnProxyConfig>>> | undefined;
       if (deferSessionConfig && !externalAccountAuth) {
         const lane = continuity?.laneId && publicBaseUrl ? continuity : undefined;
-        if (fingerprintedEvalSessionConfig && !lane) {
-          throw new Error("The Eval session is unavailable. Send the run again.");
-        }
         if (lane && publicBaseUrl && (selectedServers?.length ?? 0) > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         earlyMcpConfig = startEarly(() => lane
           ? buildNativeProxyConfig(undefined, { owner: lane.owner, leaseId: lane.leaseId, turnId })
           : perTurnProxyConfig());
       } else if (deferSessionConfig) {
-        if (fingerprintedEvalSessionConfig && (!continuity?.laneId || !publicBaseUrl)) {
-          throw new Error("The Eval session is unavailable. Send the run again.");
-        }
         if (continuity?.laneId && publicBaseUrl) {
           const sessionConfig = await buildNativeProxyConfig(undefined, { owner: continuity.owner, leaseId: continuity.leaseId, turnId });
           ({ mcpJson, keyToServerId } = sessionConfig);
@@ -3049,7 +3046,9 @@ export async function runHarnessTurn(
       // Hosted boxes start the CLI without its non-essential traffic; a local
       // run keeps the person's own CLI settings.
       const nativeResumeId = requiredEvalNativeSessionId(
-        sourceType === "eval" && options.evalRequireResume === true,
+        !cursorEvalContinuityDeferred &&
+          sourceType === "eval" &&
+          options.evalRequireResume === true,
         harnessAdapter.id,
         continuity?.state,
       );
@@ -3515,7 +3514,9 @@ export async function runHarnessTurn(
         ? continuity?.state ?? undefined
         : undefined;
       assertEvalResumeCheckpoint(
-        sourceType === "eval" && options.evalRequireResume === true,
+        !cursorEvalContinuityDeferred &&
+          sourceType === "eval" &&
+          options.evalRequireResume === true,
         resumable,
       );
       // Categorical reason to surface to the client (never a raw sandbox id).
@@ -3584,7 +3585,9 @@ export async function runHarnessTurn(
       } else if (resumable) {
         try {
           const retainEvalBridge =
-            sourceType === "eval" && options.evalRequireResume === true &&
+            !cursorEvalContinuityDeferred &&
+            sourceType === "eval" &&
+            options.evalRequireResume === true &&
             !localPrepared;
           session = await agent.createSession({
             sessionId: resumable.harnessSessionId,
@@ -3603,8 +3606,8 @@ export async function runHarnessTurn(
           // Preparation has already bound the local gateway and state directory
           // to this identity. Never fall back to an unrelated SDK-generated id.
           assertEvalNativeResumeFailure(
-            sourceType,
-            options.evalRequireResume,
+            cursorEvalContinuityDeferred ? undefined : sourceType,
+            cursorEvalContinuityDeferred ? false : options.evalRequireResume,
           );
           if (localPrepared || externalAccountAuth) throw resumeErr;
           logger.warn("[harness] resume failed; starting fresh", {

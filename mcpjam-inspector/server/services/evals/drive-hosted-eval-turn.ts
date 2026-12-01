@@ -66,6 +66,7 @@ import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
 import {
   commitEvalHarnessTurnCheckpoint,
   createEvalHarnessOwnerRef,
+  deferCursorEvalContinuity,
 } from "../../utils/harness/eval-harness-continuity.js";
 import {
   getHarnessAdapter,
@@ -966,6 +967,7 @@ export async function driveHostedEvalTurn(
                       : {}),
                     evalRequireResume:
                       nativeSdkHarness &&
+                      !deferCursorEvalContinuity("eval", params.harness) &&
                       params.evalExecutionAttemptId !== undefined &&
                       params.acc.committedNativeCheckpointAttemptId ===
                         params.evalExecutionAttemptId,
@@ -1260,7 +1262,12 @@ export async function driveHostedEvalTurn(
     );
   }
 
-  if (nativeSdkHarness && params.evalIterationId && params.harness) {
+  if (
+    nativeSdkHarness &&
+    params.evalIterationId &&
+    params.harness &&
+    !deferCursorEvalContinuity("eval", params.harness)
+  ) {
     try {
       const expectedOwner = createEvalHarnessOwnerRef({
         projectId: params.projectId,
