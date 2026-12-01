@@ -164,6 +164,11 @@
       "count": 1
     }
   },
+  "src/platform/browser-agent-contract.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
   "src/server-features/catalog/__tests__/catalog-guard.test.ts": {
     "no-useless-escape": {
       "count": 1
