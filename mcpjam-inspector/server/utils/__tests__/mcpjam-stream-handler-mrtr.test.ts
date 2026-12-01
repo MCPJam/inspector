@@ -3,6 +3,7 @@ import {
   executeToolCallsFromMessages,
   hasUnresolvedToolCalls,
 } from "@/shared/http-tool-calls";
+import { z } from "zod";
 import { SCOPE_STEP_UP_SUSPEND_CODE } from "@/shared/scope-step-up";
 import { ScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
 import { handleMCPJamFreeChatModel, runChatEngineLoop } from "../mcpjam-stream-handler";
@@ -150,7 +151,7 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
       const onConversationComplete = vi.fn();
       const { turnResult } = await runChatEngineLoop({
         messages: [{ role: "user", content: "do it" }], modelId: "openai/gpt-5-mini",
-        systemPrompt: "sys", tools: { do_thing: { description: "Do the thing", execute: vi.fn() } },
+        systemPrompt: "sys", tools: { do_thing: { inputSchema: z.object({ x: z.number() }), execute: vi.fn() } },
         mcpClientManager: managerStub(), onConversationComplete, onStreamComplete,
       }, "none");
       expect(turnResult).toEqual({
