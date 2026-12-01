@@ -146,6 +146,31 @@ export function caughtErrorResult(
   );
 }
 
+/**
+ * A list call the server answered with a JSON-RPC error. On 2026-07-28 a
+ * declared list MUST respond ("Servers that declare the `tools` capability
+ * MUST respond to `tools/list` requests"), so it fails. The 2025 revisions
+ * state no such rule, so there the list simply could not be inspected. A
+ * client-side refusal (a string code, such as a malformed result) is not a
+ * server error answer and is graded as before.
+ */
+export function listErrorResult(
+  check: CheckMetadata,
+  startedAt: number,
+  error: unknown,
+  options: { era: MCPCheckEra; method: string; timeoutMs: number },
+): MCPCheckResult {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (options.era === "legacy" && typeof code === "number") {
+    return couldNotRunResult(
+      check,
+      `The server answered ${options.method} with JSON-RPC error ${code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
+      { jsonRpcCode: code },
+    );
+  }
+  return caughtErrorResult(check, startedAt, error, options.timeoutMs);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

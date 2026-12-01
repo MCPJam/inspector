@@ -4,6 +4,7 @@ import {
   couldNotRunResult,
   failedResult,
   passedResult,
+  listErrorResult,
 } from "./helpers.js";
 import { checkToolInputSchema } from "./tool-input-schema.js";
 
@@ -41,12 +42,11 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
           toolNames: (result.tools ?? []).map((tool) => tool.name),
         });
       } catch (error) {
-        return caughtErrorResult(
-          this,
-          startedAt,
-          error,
-          ctx.config.checkTimeout
-        );
+        return listErrorResult(this, startedAt, error, {
+          era: ctx.config.era,
+          method: "tools/list",
+          timeoutMs: ctx.config.checkTimeout,
+        });
       }
     },
   },

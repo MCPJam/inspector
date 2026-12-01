@@ -1,5 +1,5 @@
 import type { MCPClientCheckDefinition } from "../types.js";
-import { caughtErrorResult, failedResult, passedResult } from "./helpers.js";
+import { failedResult, listErrorResult, passedResult } from "./helpers.js";
 
 export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
@@ -35,12 +35,11 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
           promptNames: (result.prompts ?? []).map((prompt) => prompt.name),
         });
       } catch (error) {
-        return caughtErrorResult(
-          this,
-          startedAt,
-          error,
-          ctx.config.checkTimeout
-        );
+        return listErrorResult(this, startedAt, error, {
+          era: ctx.config.era,
+          method: "prompts/list",
+          timeoutMs: ctx.config.checkTimeout,
+        });
       }
     },
   },
