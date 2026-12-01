@@ -118,9 +118,9 @@ describe("the review dialog", () => {
         { scripts: { runSetup: "b", runCleanup: "c" } },
       ),
     ).toEqual({
-      label: "Setup and cleanup",
-      before: "Before the run",
-      after: "Before the run (edited), After the run",
+      label: "Setup and cleanup scripts",
+      before: "Prepare the run",
+      after: "Prepare the run (edited), Clean up after the run",
     });
     expect(
       describeCodeGradingChange("scripts", { scripts: { runSetup: "a" } }, {}),
