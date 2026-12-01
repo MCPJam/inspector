@@ -659,7 +659,8 @@ describe("a reply that names a project secret", () => {
       expect(result.iterationError).toBeUndefined();
       expect(pinnedTurns[0]).toMatchObject({ toolResult: { content: [{ text: "signed in: accept" }] } });
       expect(sent.some((body) => body.includes(PIN))).toBe(true);
-      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }]);
+      // A reply can send it at any point, so the session keeps no image from the start.
+      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }], true);
       // The dialog shown, the decision and the exchange all keep the placeholder.
       expect(presented).toHaveBeenCalledOnce();
       expect(decisions.decisions).toHaveLength(1);

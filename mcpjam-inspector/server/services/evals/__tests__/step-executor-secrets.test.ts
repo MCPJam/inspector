@@ -51,7 +51,8 @@ describe("a case's project secrets", () => {
 
     expect(result.iterationError).toBeUndefined();
     expect(projectSecrets).toHaveBeenCalledExactlyOnceWith(["PIN"]);
-    expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }]);
+    // Typed, it is protected but images are kept until it is.
+    expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }], undefined);
     expect(browser.replayInteractStep).toHaveBeenCalledExactlyOnceWith(
       "sign_in",
       { kind: "type", target: pinField, text: PIN },

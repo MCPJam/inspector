@@ -586,7 +586,9 @@ export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutor
   });
   if ("failure" in secrets) return notRun(args, secrets.failure);
   if (!secrets.values.size) return runSteps(args, secrets.values);
-  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })));
+  // A saved reply sends its value whenever its question comes, and the app can show it.
+  const sent = args.inputAnswers?.some((answer) => JSON.stringify(answer.content ?? {}).includes("{{secret:"));
+  args.browser.protectSecrets([...secrets.values].map(([name, value]) => ({ name, value })), sent);
   return withReplySecrets(secrets.values, () => runSteps(args, secrets.values));
 }
 
