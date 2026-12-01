@@ -66,7 +66,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type ConnectorRow = { name: string; url: string; connected: boolean };
+/** `unreachable`: its page says "Can't connect" rather than "Not connected". */
+type ConnectorRow = { name: string; url: string; connected: boolean; unreachable?: boolean };
 
 const PANE = ".dframe-pane-primary";
 const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
@@ -150,7 +151,9 @@ function claudeConnectors(
         case `${PANE} >> text="Connected"`:
           return open?.connected ? "Connected" : undefined;
         case `${PANE} >> text="Not connected"`:
-          return open && !open.connected ? "Not connected" : undefined;
+          return open && !open.connected && !open.unreachable ? "Not connected" : undefined;
+        case `${PANE} >> text=/^Can.t connect$/`:
+          return open?.unreachable ? "Can’t connect" : undefined;
         case "role=dialog":
           return dialogShown();
         case 'input[type="password"]':
@@ -445,6 +448,19 @@ describe("claude.ai", () => {
       expect([...rows, ...taken]).toHaveLength(3);
       expect(full.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
       expect(same.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
+    });
+
+    it("replaces the run's connector when its server doesn't respond, and keeps one at another address", async () => {
+      const own = [{ ...connector, url: "https://inspector.example/mcp/connector-1", connected: false, unreachable: true }];
+      await claudeWebPageModule.ensureConnector(claudeConnectors(own, () => ADD_FORM), connector, ctx);
+      expect(own).toEqual([{ ...connector, connected: true }]);
+      // Another tunnel's connector under the run's name is not MCPJam's to remove here.
+      const other = [{ ...connector, url: "https://old-tunnel.example/mcp/connector-1", connected: false, unreachable: true }];
+      await expect(
+        claudeWebPageModule.ensureConnector(claudeConnectors(other, () => ADD_FORM), connector, ctx),
+      ).rejects.toMatchObject({
+        failure: { kind: "connector_failed", step: "connector", message: expect.stringContaining("Remove it in claude.ai") },
+      });
     });
 
     it("makes room by removing one MCPJam added on this run's endpoint, then adds the run's", async () => {

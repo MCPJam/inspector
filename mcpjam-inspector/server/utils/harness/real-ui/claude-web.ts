@@ -125,12 +125,17 @@ async function openConnectorList(driver: PageDriver, ctx: StepContext): Promise<
   await driver.press("Escape");
 }
 
+/** A connector whose server doesn't answer: "Can't connect" on /plugins/yours. */
+const UNREACHABLE = `${PANE} >> text=/^Can.t connect$/`;
+
 /** Opens connector `name`'s page and waits for its details to render. */
 async function openConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void> {
   await driver.click(`${PANE} >> ${role("button", `View ${name}`)}`);
   await driver.waitFor(
     async () =>
-      (await connectorConnected(driver)) || (await driver.readText(`${PANE} >> text="Not connected"`)) !== undefined,
+      (await connectorConnected(driver)) ||
+      (await driver.readText(`${PANE} >> text="Not connected"`)) !== undefined ||
+      (await driver.readText(UNREACHABLE)) !== undefined,
     { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector's page" },
   );
 }
