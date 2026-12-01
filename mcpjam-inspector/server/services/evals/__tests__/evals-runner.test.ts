@@ -4958,6 +4958,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         result: "cancelled",
         metadata: { stopReason: "user_cancelled" },
       });
+      expect(cancelWrite?.[1]).not.toHaveProperty("attemptId");
       // The reason the person will read, carried from the abort itself.
       expect((cancelWrite?.[1] as any).error).toBe(
         "Eval stream aborted by the client",
