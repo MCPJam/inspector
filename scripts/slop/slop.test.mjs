@@ -192,6 +192,7 @@ describe("rules", () => {
       'const cls = cn("text-[#fff]");',
       'const termBg = dark ? "#1a1916" : null;',
       'const TONES = { slate: { dark: "#22262b" } };',
+      'theme.color = "#fff";',
     ]) {
       assert.equal(colors(line), 1, line);
     }
@@ -201,6 +202,7 @@ describe("rules", () => {
       '<p title={"Order: #4521"}>Order #4521</p>;',
       'const color = "#12345";',
       'navigate({ to: "#add" });',
+      'const theme = { href: "#feed" };',
     ]) {
       assert.equal(colors(line), 0, line);
     }
@@ -213,10 +215,12 @@ describe("rules", () => {
       'const roles = "bg-destructive/10 text-muted-foreground border-border";',
       'const scale = "text-2xl bg-white my-red-500 text-red-500x";',
       "// Was text-zinc-400.",
+      'const open = "/*", cls = "bg-red-500", close = "*/";',
+      "const example = <code>bg-red-500</code>;",
     ].join("\n");
     assert.equal(
       count(text, "mcpjam-inspector/client/src/a.tsx")["client-palette-class"],
-      6,
+      7,
     );
     assert.equal(
       count(text, "mcpjam-inspector/server/a.ts")["client-palette-class"],

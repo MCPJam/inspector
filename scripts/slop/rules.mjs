@@ -133,17 +133,6 @@ const FILLER =
 const VAGUE_ERROR =
   /^(?:oops|whoops|uh[- ]oh|something went wrong|an? (?:unexpected |unknown )?error (?:has )?occurred|unknown error|error occurred)\b/i;
 
-/**
- * Comments blanked out, line breaks kept. Comments cite issues (`#5104`) and
- * describe colors without rendering them. A `//` after a `:` or a quote is
- * left alone so URLs in strings survive.
- */
-function stripComments(text) {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
-    .replace(/(^|[^:"'`])\/\/[^\n]*/gm, "$1");
-}
-
 const HEX = "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\\w-])";
 
 /**
@@ -203,12 +192,13 @@ const isClientColorCode = (path) =>
   CLIENT_PATH.test(path) && !HOST_PALETTE_PATH.test(path);
 
 /**
- * The lower-case words of the names a string is assigned to (`termBg` gives
- * `term`, `bg`), from the nearest name out to its statement.
+ * Whether the names a string is assigned to say it holds a color
+ * (`"color"`) or a link, id or label (`"not-color"`). The nearest name with
+ * a role word decides, so `href` inside a `theme` object is a link. The
+ * words of a name split on case (`termBg` gives `term`, `bg`).
  */
-function roleWords(node) {
+function nameRole(node) {
   const ts = typescript();
-  const words = [];
   for (let at = node.parent; at && !ts.isStatement(at); at = at.parent) {
     if (ts.isFunctionLike(at) || ts.isSourceFile(at)) break;
     const name =
@@ -223,9 +213,11 @@ function roleWords(node) {
           : undefined;
     if (!name) continue;
     const spaced = name.getText().replace(/([a-z\d])([A-Z])/g, "$1 $2");
-    words.push(...spaced.toLowerCase().split(/[^a-z\d]+/).filter(Boolean));
+    const words = spaced.toLowerCase().split(/[^a-z\d]+/);
+    if (words.some((word) => COLOR_WORDS.has(word))) return "color";
+    if (words.some((word) => NOT_COLOR_WORDS.has(word))) return "not-color";
   }
-  return words;
+  return undefined;
 }
 
 /**
@@ -243,13 +235,28 @@ function countColorLiterals(path, text) {
       return;
     }
     const value = node.text;
-    const words = roleWords(node);
-    if (words.some((word) => COLOR_WORDS.has(word))) {
+    const role = nameRole(node);
+    if (role === "color") {
       count += countMatches(value, HEX_VALUE);
     } else if (HEX_ONLY.test(value)) {
-      if (!words.some((word) => NOT_COLOR_WORDS.has(word))) count += 1;
+      if (role !== "not-color") count += 1;
     } else count += countMatches(value, HEX_IN_CSS);
     count += countMatches(value, COLOR_FUNCTION);
+  });
+  return count;
+}
+
+/**
+ * Palette classes in the strings and template text of a JS/TS/JSX/TSX file.
+ * Comments and JSX text describe classes without applying them.
+ */
+function countPaletteClasses(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+      count += countMatches(node.text, PALETTE_CLASS);
+    }
   });
   return count;
 }
@@ -338,7 +345,7 @@ export const RULES = [
       "raw Tailwind palette classes (`bg-red-500`) in the inspector client",
     appliesTo: isClientColorCode,
     fix: "Use the role class instead: `bg-destructive/10 text-destructive` for errors, `text-success`, `text-warning`, `text-info`, `bg-muted text-muted-foreground` for neutral grays. Roles carry their dark-mode value, so no `dark:` twin is needed.",
-    count: (text) => countMatches(stripComments(text), PALETTE_CLASS),
+    count: (text, path) => countPaletteClasses(path, text),
   },
   {
     id: "eslint-disable",
