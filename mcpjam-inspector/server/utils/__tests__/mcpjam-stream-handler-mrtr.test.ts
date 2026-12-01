@@ -167,10 +167,11 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     global.fetch = vi.fn().mockResolvedValue(new Response("Unavailable", { status: 503 }));
     const onConversationComplete = vi.fn();
     const onStreamComplete = vi.fn();
-    const { turnResult } = await runChatEngineLoop({
+    const { turnResult, turnTrace } = await runChatEngineLoop({
       messages: [{ role: "user", content: "hello" }], modelId: "openai/gpt-5-mini",
       systemPrompt: "sys", tools: {}, mcpClientManager: managerStub(), onConversationComplete, onStreamComplete,
     }, "none");
+    expect(turnTrace?.finishReason).toBe("error");
     expect(turnResult).toEqual({ state: "failed", dispatch: "not-started" });
     expect(onStreamComplete).toHaveBeenCalledWith(turnResult);
     expect(onConversationComplete.mock.calls[0]?.[3]).toEqual(turnResult);

@@ -1948,7 +1948,7 @@ function writeStepLimitNote(
 function createClientFinishChunk(
   finishChunk: UIMessageChunk | null,
   traceTurn: LiveTraceTurnContext | null,
-  fallbackReason: "length" | "stop",
+  fallbackReason: "length" | "stop" | "error",
 ): UIMessageChunk {
   type FinishUIMessageChunk = Extract<UIMessageChunk, { type: "finish" }>;
   const source = finishChunk as Partial<FinishUIMessageChunk> | null;
@@ -5499,7 +5499,7 @@ export async function runChatEngineLoop(
     traceTurn.promptMessageStartIndex,
   );
   let steps = 0;
-  let runSucceeded = false;
+  let loopSettled = false;
   let aborted = false;
   let stepFailed = false;
   let initialScopeToolCallId: string | undefined;
@@ -5512,7 +5512,7 @@ export async function runChatEngineLoop(
   // Engine `execute` closure. Factored so it can be invoked either via
   // `createUIMessageStream` (streamSink: "ui") or directly with a no-op
   // writer (streamSink: "none"). Captures the engine's shared state
-  // (`messageHistory`, `traceTurn`, `steps`, `runSucceeded`, `aborted`)
+  // (`messageHistory`, `traceTurn`, `steps`, `loopSettled`, `aborted`)
   // via closure exactly as before.
   const executeEngine = async ({
     writer,
@@ -6017,7 +6017,7 @@ export async function runChatEngineLoop(
       // Silent cancellation gate: an abort that fired between steps
       // exits the loop above via `if (aborted) break`, but the rest of
       // the success epilogue (high-step log, synthetic finish,
-      // turn_finish, runSucceeded=true) would still run. Bail here so
+      // turn_finish, loopSettled=true) would still run. Bail here so
       // the writer sees no terminal chunk and `onFinish` keeps the
       // turn out of persistence. `onStreamComplete` still runs via the
       // `finally` below.
@@ -6053,13 +6053,14 @@ export async function runChatEngineLoop(
         (hitStepCap() && !stepEndedTurn) ||
         endingModelFinishReason === "length";
 
+      const finishReason = stepFailed ? "error" : turnEndedByLength ? "length" : "stop";
       // Safety: ensure we always emit a finish event
       if (!finishEmitted) {
         safeWriter.write(
           createClientFinishChunk(
             null,
             traceTurn,
-            turnEndedByLength ? "length" : "stop",
+            finishReason,
           ),
         );
         finishEmitted = true;
@@ -6068,10 +6069,10 @@ export async function runChatEngineLoop(
       // Shared ritual: turn_finish + success flag (finish chunk already
       // emitted by the step or the safety block above).
       driver.usage = traceTurn.turnUsage;
-      driver.finishReason = turnEndedByLength ? "length" : "stop";
+      driver.finishReason = finishReason;
       driver.finishTurn(safeWriter, { alreadyEmittedFinish: true });
 
-      runSucceeded = true;
+      loopSettled = true;
     } catch (error) {
       // Abort is the cooperative cancellation signal — silent path:
       // no error chunk, no synthetic finish, no turn_finish, no
@@ -6192,7 +6193,7 @@ export async function runChatEngineLoop(
       const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory,
         new Set([...approvalToolCallIds, ...(scopeStepUpResumable && scopeToolCallId ? [scopeToolCallId] : [])]));
       capturedTurnResult = classifyStreamTurnResult({
-        completed: runSucceeded && !stepFailed,
+        completed: loopSettled && !stepFailed,
         failed: stepFailed,
         cancelled: aborted,
         awaitingApproval: approvalToolCallIds.length > 0,
@@ -6202,10 +6203,9 @@ export async function runChatEngineLoop(
         unresolvedToolCalls,
         hasToolResult: currentTurnHasToolResult,
       });
-      // Persist only successful, non-aborted turns. An aborted turn is
-      // partial by definition — recording it as a completed conversation
-      // would corrupt history and reverse the cost-safety win.
-      if (runSucceeded && !aborted) {
+      // A handled failure has a settled trace and a failed disposition. An
+      // aborted stream has partial history and follows its cancellation path.
+      if (loopSettled && !aborted) {
         const trace: PersistedTurnTrace = {
           ...driver.buildPersistedTrace(),
           ...inspectorDiscoveryRunMetadata(progressivePlan?.runUnloadedToolCalls),
