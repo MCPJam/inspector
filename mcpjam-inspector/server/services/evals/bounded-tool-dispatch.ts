@@ -7,6 +7,7 @@ import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { MCPClientManager, MrtrLegMiddleware } from "@mcpjam/sdk";
 import { isCallToolResultError, isInputRequiredResult } from "@mcpjam/sdk";
+import { bridgeRequestMetadata } from "../bridge-request-metadata.js";
 import { serviceCredentialHeaders } from "../service-credential.js";
 import { resolveBridgeToolCallTarget } from "../mcp-tool-call-target.js";
 import { approvalArgsDigest } from "../../utils/harness/forwarding/approval-bindings.js";
@@ -201,7 +202,7 @@ export async function boundedToolDispatch<T>(args: {
     ) &&
     (params._meta === undefined ||
       (record(params._meta) &&
-        Object.keys(params._meta).every((key) =>
+        Object.keys(bridgeRequestMetadata(params._meta) ?? {}).every((key) =>
           ["progressToken", "claudecode/toolUseId"].includes(key),
         ))) &&
     (typeof rpcId === "string" || typeof rpcId === "number");
