@@ -94,7 +94,7 @@ describe("describeSwarmAttemptFailure", () => {
           "Your provider",
         ),
       ).toMatchObject({
-        title: "Couldn't complete the session",
+        title: "Session incomplete",
         oneLine: message,
         nextSteps: [],
         rawMessage: message,
@@ -137,7 +137,7 @@ describe("describeSwarmAttemptFailure", () => {
       "Your provider",
     );
     expect(error).toMatchObject({
-      title: "Couldn't complete the session",
+      title: "Session incomplete",
       oneLine: "Try running the session again.",
       rawMessage: "Runner stopped.",
       rawCode: "execution_failed",
@@ -173,7 +173,7 @@ describe("describeSwarmAttemptFailure", () => {
     expect(
       describeSwarmAttemptFailure(null, null, "Your provider"),
     ).toMatchObject({
-      title: "Couldn't complete the session",
+      title: "Session incomplete",
       rawMessage: "",
     });
   });

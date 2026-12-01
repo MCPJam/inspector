@@ -1307,7 +1307,7 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
     ).toHaveTextContent("This session didn't run");
     expect(
       screen.getByTestId("swarm-session-not-run-reason"),
-    ).toHaveTextContent("Couldn't complete the session");
+    ).toHaveTextContent("Session incomplete");
     expect(screen.queryByText("May not have run.")).not.toBeInTheDocument();
     // There is no conversation to promote, so the promote refusal has
     // nothing to explain.

@@ -1064,16 +1064,16 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
 
   "swarm/attempt_failed": entry(
     "swarm/attempt_failed",
-    "Couldn't complete the session",
+    "Session incomplete",
     "Try running the session again.",
-    ["The session stopped before it could finish."],
+    ["Unexpected session stop"],
     ["If the session keeps failing, share the error details with support."],
     "unknown-error",
   ),
 
   "swarm/app_view_replaced": entry(
     "swarm/app_view_replaced",
-    "Couldn't use the app view",
+    "App view unavailable",
     "The app view changed during the session. Try running the session again.",
     ["The session tried to use tools from a view that closed or was replaced."],
     ["If the error keeps happening, share the error details with support."],
@@ -1081,18 +1081,18 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   ),
   "swarm/spend_budget_reached": entry(
     "swarm/spend_budget_reached",
-    "Couldn't run within the organization budget",
+    "Organization spend budget",
     "The organization's spend budget blocked this session. Ask an owner or admin to raise it.",
     ["The session would exceed the spend budget set by the organization."],
-    ["An owner or admin can raise the spend budget through the MCPJam API."],
+    ["If you're an owner or admin, use the MCPJam API to raise the spend budget."],
     "unknown-error",
     "warning",
   ),
   "swarm/native_harness_trial_exhausted": entry(
     "swarm/native_harness_trial_exhausted",
-    "Couldn't use the native harness",
-    "This organization has used its free native harness turns. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
-    ["The organization has used every turn included in its native harness trial."],
+    "Native harness trial limit",
+    "This organization has used up its free native harness trial. Switch to MCPJam Harness or ask an owner to upgrade the plan.",
+    ["Everyone in the organization shares the trial allowance."],
     ["Choose MCPJam Harness for the client to keep testing on the current plan."],
     "unknown-error",
     "warning",
