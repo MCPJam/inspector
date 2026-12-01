@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ViewActionQueue } from "../action-queue.js";
+import { ViewActionQueue, ViewReplacedError } from "../action-queue.js";
 
 describe("view action queue", () => {
   afterEach(() => {
@@ -98,8 +98,18 @@ describe("view action queue", () => {
       throw new Error("must not run");
     });
     await Promise.resolve();
+    queue.invalidate(new ViewReplacedError());
+    await expect(active).rejects.toBeInstanceOf(ViewReplacedError);
+    await expect(queued).rejects.toBeInstanceOf(ViewReplacedError);
+  });
+  it("keeps closure invalidation distinct from replacement", async () => {
+    const queue = new ViewActionQueue();
+    const active = queue.run(() => new Promise<void>(() => {}));
+    const outcome = active.catch((error: unknown) => error);
+    await Promise.resolve();
     queue.invalidate();
-    await expect(active).rejects.toThrow("replaced");
-    await expect(queued).rejects.toThrow("replaced");
+    const error = await outcome;
+    expect(error).toMatchObject({ message: "View closed or replaced" });
+    expect(error).not.toBeInstanceOf(ViewReplacedError);
   });
 });

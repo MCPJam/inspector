@@ -20,13 +20,13 @@
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "4ffece006f2eed00",
+      "identity": "a63b57b5c4525ede",
       "runtimeVersion": "0.163.0"
     },
     {
       "harnessId": "codex",
       "bootstrapDir": ".harness-bootstrap/codex-appserver",
-      "identity": "b544e21c6979bcb7",
+      "identity": "b4fbba2d7ae71808",
       "runtimeVersion": "0.163.0"
     },
     {
@@ -50,7 +50,7 @@
     {
       "harnessId": "opencode",
       "bootstrapDir": ".harness-bootstrap/opencode",
-      "identity": "1f2a417a8903bda9",
+      "identity": "44d8d2b829afd7e9",
       "runtimeVersion": "1.18.34"
     }
   ]
