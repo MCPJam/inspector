@@ -24,9 +24,18 @@ interface CopyableValueProps {
 function renderSearchMatches(segment: string, offset: number, matches: ReadonlyArray<JsonSearchMatch> = EMPTY_SEARCH_MATCHES) {
   const parts: React.ReactNode[] = [];
   let cursor = 0;
-  for (const match of matches) {
+  let low = 0;
+  let high = matches.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (matches[middle]!.end <= offset) low = middle + 1;
+    else high = middle;
+  }
+  for (let index = low; index < matches.length; index++) {
+    const match = matches[index]!;
     const start = Math.max(match.start, offset);
     const end = Math.min(match.end, offset + segment.length);
+    if (match.start >= offset + segment.length) break;
     if (start >= end) continue;
     if (start > offset + cursor) parts.push(segment.slice(cursor, start - offset));
     parts.push(
