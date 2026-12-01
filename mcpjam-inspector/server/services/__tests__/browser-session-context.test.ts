@@ -10,6 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginWorkspaceRecorder } from "../../utils/plugin-workspace-recorder.js";
+import { ViewReplacedError } from "../../utils/webmcp-view/action-queue.js";
 
 const renderMcpAppToolResult = vi.fn();
 const isRenderableMcpAppTool = vi.fn();
@@ -1560,9 +1561,9 @@ describe("view tool carry", () => {
     harness.viewTools.list.mockReset()
       .mockImplementationOnce(async () => {
         harness.getMountedWidgetId.mockReturnValue("view-b");
-        throw new Error("View replaced; list view tools again");
+        throw new ViewReplacedError();
       })
-      .mockRejectedValueOnce(new Error("View replaced; list view tools again"))
+      .mockRejectedValueOnce(new ViewReplacedError())
       .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "continue" }] });
 
     await expect(ctx.dismissCarriedWidget()).resolves.toBeUndefined();
@@ -1601,10 +1602,16 @@ describe("view tool carry", () => {
       context: undefined,
     });
     const harness = harnessInstances[0]!;
-    harness.getMountedWidgetId.mockReturnValue("view-a");
-    harness.viewTools.list.mockRejectedValueOnce(new Error("browser bridge failed"));
+    harness.getMountedWidgetId
+      .mockReturnValueOnce("view-a")
+      .mockReturnValue("view-b");
+    harness.viewTools.list.mockImplementationOnce(async () => {
+      harness.getMountedWidgetId.mockReturnValue("view-b");
+      throw new Error("browser bridge failed");
+    });
 
     await expect(ctx.dismissCarriedWidget()).rejects.toThrow("browser bridge failed");
+    expect(harness.getMountedWidgetId()).toBe("view-b");
     expect(harness.dismissWidget).not.toHaveBeenCalled();
     await ctx.dispose();
   });

@@ -9,6 +9,7 @@ import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
 import { createSessionSecrets } from "./browser-session-secrets";
 import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
+import { ViewReplacedError } from "../utils/webmcp-view/action-queue.js";
 import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
@@ -1412,14 +1413,7 @@ export async function createBrowserSessionContext(
           if ((await widgetHarnessRef.current!.viewTools.list())?.tools.length)
             return;
         } catch (error) {
-          if (
-            typeof error !== "object" ||
-            error === null ||
-            !("message" in error) ||
-            error.message !== "View replaced; list view tools again"
-          ) {
-            throw error;
-          }
+          if (!(error instanceof ViewReplacedError)) throw error;
           logger.debug(
             `[${scope}] deferred carried widget cleanup after view replacement`,
           );
