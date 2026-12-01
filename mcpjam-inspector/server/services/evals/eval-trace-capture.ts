@@ -1,3 +1,12 @@
+import { withToolNotifications } from "../chat-turn/tool-notifications.js";
+import type { ToolNotification } from "../../../shared/tool-notification.js";
+import {
+  mockAnswerSpan,
+  withMockAnswerSink,
+} from "../mock/answer-marks.js";
+import type { MockCallMark } from "../../../shared/mock-answer-span.js";
+import { withToolCallScope } from "./input-answers.js";
+import { exchangeSpan } from "../../../shared/eval-input-exchange.js";
 import { toolOrigin } from "@/shared/tool-origin";
 import { toolConnectionAttribution } from "@/shared/mcp-tool-origin-metadata";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
@@ -10,6 +19,7 @@ import {
 } from "@/shared/eval-trace";
 import type { ModelMessage } from "ai";
 import { isToolPolicyBlockResult } from "./tool-policy-gate.js";
+import { clientDenialOf } from "@/shared/tool-approval";
 import {
   annotateToolAuthChallenge,
   classifyToolAuthChallenge,
@@ -87,6 +97,8 @@ export type AiSdkEvalTraceContext = {
   prepareStepEverCalled: boolean;
   lastStepClosedEndAt: number;
   recordedResponseMessageCount: number;
+  /** Where the progress and logs a server sends during a tool call go (the chat stream); absent for evals. */
+  onToolNotification?: (notification: ToolNotification) => void;
 };
 
 type BackendStepToolPhase = {
@@ -284,13 +296,50 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           promptIndex: resolvedPromptIndex,
         });
         let success = true;
-        let policyBlocked = false;
+        // A call a policy gate blocked, or the case's saved decision denied,
+        // never reached its server, so it is no tool span. A call the person
+        // denies in the Playground never runs either.
+        let notRun = false;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        // What a mock did with this call, read off the connection's responses.
+        const mockMarks: MockCallMark[] = [];
+        let asked = 0;
         try {
-          const result = await origExecute(input, options);
-          policyBlocked = isToolPolicyBlockResult(result);
-          if (policyBlocked) return result;
+          const result = await withMockAnswerSink(
+            (marks) => mockMarks.push(...marks),
+            () => withToolCallScope(
+              {
+                tool: name,
+                serverId,
+                record: (exchange) => {
+                  const at = Date.now();
+                  ctx.recordedSpans.push(
+                    exchangeSpan(exchange, {
+                      id: `ask-${toolCallId}-${asked++}`,
+                      parentId: `tool-${toolCallId}`,
+                      promptIndex: resolvedPromptIndex,
+                      stepIndex: stepNumber,
+                      serverId,
+                      ...createOffsetInterval(ctx.runStartedAt, at, at),
+                    }),
+                  );
+                },
+              },
+              () => {
+                const emit = ctx.onToolNotification;
+                return emit
+                  ? withToolNotifications({ toolCallId, serverId, emit }, () =>
+                      origExecute(input, options),
+                    )
+                  : origExecute(input, options);
+              },
+            ),
+          );
+          notRun =
+            isToolPolicyBlockResult(result) ||
+            clientDenialOf(result) === "denied";
+          if (notRun) return result;
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -316,7 +365,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
             input,
             toolCallId,
           )?.connectionId;
-          if (!policyBlocked) {
+          if (!notRun) {
             const toolSpan: EvalTraceSpan = {
               id: `tool-${toolCallId}`,
               name,
@@ -348,6 +397,19 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
               });
             }
             ctx.recordedSpans.push(toolSpan);
+            if (mockMarks.length > 0) {
+              ctx.recordedSpans.push(
+                mockAnswerSpan(mockMarks, {
+                  id: `mock-${toolCallId}`,
+                  parentId: toolSpan.id,
+                  promptIndex: resolvedPromptIndex,
+                  stepIndex: stepNumber,
+                  serverId,
+                  startMs: toolSpan.startMs,
+                  endMs: toolSpan.endMs,
+                }),
+              );
+            }
             if (!success) {
               ctx.recordedSpans.push({
                 id: `tool-err-${toolCallId}`,
@@ -876,8 +938,13 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
         let success = true;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
+        // What a mock did with this call, read off the connection's responses.
+        const mockMarks: MockCallMark[] = [];
         try {
-          const result = await origExecute(input, options);
+          const result = await withMockAnswerSink(
+            (marks) => mockMarks.push(...marks),
+            () => origExecute(input, options),
+          );
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -934,6 +1001,19 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
             });
           }
           params.spans.push(toolSpan);
+          if (mockMarks.length > 0) {
+            params.spans.push(
+              mockAnswerSpan(mockMarks, {
+                id: `mock-${toolCallId}`,
+                parentId: toolSpan.id,
+                promptIndex: params.promptIndex,
+                stepIndex: params.stepIndex,
+                ...(raw._serverId ? { serverId: raw._serverId } : {}),
+                startMs: toolSpan.startMs,
+                endMs: toolSpan.endMs,
+              }),
+            );
+          }
           if (!success) {
             params.spans.push({
               id: `backend-tool-err-${toolCallId}`,

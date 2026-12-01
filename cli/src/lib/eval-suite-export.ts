@@ -922,6 +922,15 @@ export function buildSuiteFileFromPlatform(
               evalCase.suppressedSuiteStandardCheckIds,
           }
         : {}),
+      // Exporting without them would hand back a file whose re-sync clears
+      // the hosted replies.
+      ...(evalCase.inputAnswers?.length
+        ? { inputAnswers: evalCase.inputAnswers }
+        : {}),
+      // Likewise the approval rules, which a re-sync would otherwise clear.
+      ...(evalCase.toolApprovals !== undefined
+        ? { toolApprovals: evalCase.toolApprovals }
+        : {}),
     })),
   };
 

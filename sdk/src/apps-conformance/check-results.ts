@@ -25,26 +25,12 @@ export const APPS_CHECK_METADATA: Record<
   MCPAppsCheckId,
   Pick<MCPAppsCheckResult, "id" | "category" | "title" | "description">
 > = {
-  "ui-tools-present": {
-    id: "ui-tools-present",
-    category: "tools",
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     id: "ui-tool-metadata-valid",
     category: "tools",
     title: "UI Tool Metadata Valid",
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
-  },
-  "ui-tool-input-schema-valid": {
-    id: "ui-tool-input-schema-valid",
-    category: "tools",
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
   },
   "ui-listed-resources-valid": {
     id: "ui-listed-resources-valid",
@@ -60,12 +46,19 @@ export const APPS_CHECK_METADATA: Record<
     description:
       "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
   },
+  "ui-resource-mime-type-valid": {
+    id: "ui-resource-mime-type-valid",
+    category: "resources",
+    title: "UI Resource MIME Type Valid",
+    description:
+      "The content resources/read returns for a UI resource uses the text/html;profile=mcp-app MIME type.",
+  },
   "ui-resource-contents-valid": {
     id: "ui-resource-contents-valid",
     category: "resources",
     title: "UI Resource Contents Valid",
     description:
-      "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+      "Each UI resource read returns exactly one content entry for its URI, carrying a valid HTML5 document as text or as a base64 blob.",
   },
   "ui-resource-meta-valid": {
     id: "ui-resource-meta-valid",

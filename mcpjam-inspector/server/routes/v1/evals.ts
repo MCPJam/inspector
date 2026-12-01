@@ -149,7 +149,10 @@ import {
   evalStageAnalyticsSchema,
   evalSuiteFileCaseImportSchema,
   evalExecutionBudgetsSchema,
+  evalRunModeSchema,
   IMPORT_MAPPING_STATUSES,
+  inputAnswersSchema,
+  toolApprovalsSchema,
   isEvalVerdictPolicyV2,
   opaqueIdSchema,
   parseSuiteGatePolicyForAuthoring,
@@ -164,7 +167,9 @@ import type {
   SuiteGatePolicyV1,
   SuiteGateReportV1,
 } from "@mcpjam/sdk/contract";
-import { checkEvalHarnessStaticAdmission } from "../../services/evals/harness-admission.js";
+import { checkEvalHarnessStaticAdmission, harnessOfHostConfig } from "../../services/evals/harness-admission.js";
+import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
+import { shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
 import {
@@ -455,6 +460,7 @@ function withImplicitRenderAssertForSingleToolCall(
     return normalized;
   }
   const call = normalized[0]!;
+  if (call.approval === "deny") return normalized;
   return [
     call,
     {
@@ -803,6 +809,8 @@ const createEvalSuiteSchema = z.strictObject({
           // query; `toolCalledWith` asserts are the expected tool calls; a
           // single model-free `toolCall` step is a render-check.
           steps: stepsSchema.min(1),
+          inputAnswers: inputAnswersSchema.optional(),
+          toolApprovals: toolApprovalsSchema.optional(),
           runs: z.number().int().min(1).max(10).optional(),
           model: z.string().optional(),
           provider: z.string().optional(),
@@ -978,6 +986,8 @@ function normalizeCreateTestsToRunTests(
       runs,
       model,
       provider,
+      ...(test.inputAnswers !== undefined ? { inputAnswers: test.inputAnswers } : {}),
+      ...(test.toolApprovals !== undefined ? { toolApprovals: test.toolApprovals } : {}),
       expectedToolCalls: derived.expectedToolCalls ?? [],
       ...(test.expectedOutput !== undefined
         ? { expectedOutput: test.expectedOutput }
@@ -2417,6 +2427,12 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
       : {}),
     ...(testCase.source ? { source: testCase.source } : {}),
     ...(importClaim ? { import: importClaim } : {}),
+    ...(Array.isArray(testCase.inputAnswers)
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
+    ...(Array.isArray(testCase.toolApprovals)
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -3088,6 +3104,14 @@ const publicCaseBodyShape = {
     })
     .nullable()
     .optional(),
+  /**
+   * What the run answers when a server asks a question mid-run. The SDK's own
+   * schema, so a suite file and this route accept the same replies. `null`
+   * clears them on PATCH; omitted leaves them; create ignores `null`.
+   */
+  inputAnswers: inputAnswersSchema.nullable().optional(),
+  /** What the run decides when the model calls a tool that needs approval. Same null rules as `inputAnswers`. */
+  toolApprovals: toolApprovalsSchema.nullable().optional(),
 } as const;
 
 /**
@@ -3930,6 +3954,17 @@ function buildCaseMutationArgs(
           : mergeMatchOptions(opts.existingMatchOptions, body.matchOptions);
   if (body.suppressedSuiteStandardCheckIds !== undefined)
     args.suppressedSuiteStandardCheckIds = body.suppressedSuiteStandardCheckIds;
+  // The backend's create item takes the list or nothing; only update clears.
+  if (
+    body.inputAnswers !== undefined &&
+    !(opts.forCreate && body.inputAnswers === null)
+  )
+    args.inputAnswers = body.inputAnswers;
+  if (
+    body.toolApprovals !== undefined &&
+    !(opts.forCreate && body.toolApprovals === null)
+  )
+    args.toolApprovals = body.toolApprovals;
   if (body.checks !== undefined && !(opts.forCreate && body.checks === null))
     args.predicates =
       body.checks === null
@@ -4920,6 +4955,8 @@ const createEvalRunGroupSchema = z
     passCriteria: passCriteriaSchema.optional(),
     idempotencyKey: z.string().min(1).max(256).optional(),
     ephemeralEnvironment: z.boolean().optional(),
+    /** Every target runs in this mode; see `POST /eval-runs`. */
+    mode: evalRunModeSchema.optional(),
     /**
      * Per-run approval of `approximated` imported cases, by hosted case id.
      *
@@ -5126,6 +5163,8 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     servers: Awaited<ReturnType<typeof resolveLaunchServers>>;
     hostConfig: Record<string, unknown>;
   }> = [];
+  // Whether each distinct harness runs on this machine, asked once per group.
+  const localVenues = new Map<string, Promise<boolean>>();
   for (const target of targets) {
     const servers = await resolveLaunchServers({
       convexAuthToken,
@@ -5161,17 +5200,25 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     // (and refuse one whose override fixes a host the harness can't run).
     const environmentModelOverride =
       servers.environmentLaunch?.modelId?.trim() || undefined;
+    // Judged in the venue this target's own launch will pick, so a harness
+    // that runs on this machine isn't refused as if it needed the cloud.
+    const harness = harnessOfHostConfig(hostConfig);
+    if (harness && !localVenues.has(harness)) {
+      localVenues.set(harness, shouldUseLocalHarness(harness, convexAuthToken, projectId, { scope: "unattended" }));
+    }
     const admission = checkEvalHarnessStaticAdmission({
       hostConfig: environmentModelOverride
         ? { ...hostConfig, modelId: environmentModelOverride }
         : hostConfig,
       serverIds: servers.serverIds,
+      localExecution: harness ? await localVenues.get(harness) : false,
     });
     if (!admission.ok) {
+      const reason = await explainEvalHarnessRefusal({ admission, bearer: convexAuthToken, projectId });
       throw new WebRouteError(
         400,
         ErrorCode.VALIDATION_ERROR,
-        `${describeRunGroupTarget(target)}: ${admission.reason}`,
+        `${describeRunGroupTarget(target)}: ${reason}`,
         { reason: "HARNESS_UNAVAILABLE", harness: admission.harness },
       );
     }
@@ -5252,6 +5299,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
           ...(body.importApprovals
             ? { importApprovals: body.importApprovals }
             : {}),
+          ...(body.mode ? { mode: body.mode } : {}),
           // PER-TARGET run key derived from the group key. This is what makes a
           // replay after a crash mid-launch safe: each target dedupes at the
           // RUN level against the run the first attempt created, instead of

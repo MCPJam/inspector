@@ -111,6 +111,7 @@ export * from "./directory-readiness/test-plan/index.js";
 /** The handoff summary and export pack builders: pure, over the same flows. */
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
 
 export {
   CLAUDE_OBSERVATION_IDS,
@@ -584,6 +585,7 @@ export {
   OAuthRedactedCredentialError,
 } from "./oauth/state-machines/factory.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,

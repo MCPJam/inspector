@@ -399,19 +399,24 @@ describe("OAuthConformanceTest", () => {
     ]);
   });
 
-  it("marks PKCE and authorization steps as skipped for client_credentials", async () => {
+  it.each(["legacy", "modern", "unavailable"])("verifies a client_credentials grant with %s wire negotiation", async (negotiation) => {
+    const negotiateModern = negotiation === "modern";
     const serverUrl = "https://mcp.example.com/mcp";
     const resourceMetadataUrl =
       "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
     const authServerUrl = "https://auth.example.com";
-    const initializeRequests: Array<Record<string, any>> = [];
+    const mcpRequests: Array<Record<string, any>> = [];
+    const resolveAuthenticatedVersion = jest.fn(async () => {
+      if (negotiation === "unavailable") throw new Error("version request failed");
+      return "2026-07-28" as const;
+    });
 
     const fetchFn: typeof fetch = jest.fn(async (input, init) => {
       const url = String(input);
       const headers = new Headers(init?.headers);
 
       if (url === serverUrl && init?.body) {
-        initializeRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
+        mcpRequests.push(JSON.parse(String(init.body)) as Record<string, any>);
       }
 
       if (url === serverUrl && !headers.get("Authorization")) {
@@ -464,6 +469,11 @@ describe("OAuthConformanceTest", () => {
         url === serverUrl &&
         headers.get("Authorization") === "Bearer client-credentials-token"
       ) {
+        if (negotiateModern) {
+          expect(headers.get("mcp-protocol-version")).toBe("2026-07-28");
+          expect(JSON.parse(String(init?.body)).method).toBe("tools/list");
+          return jsonResponse({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
+        }
         return createMcpInitializeResponse("2024-11-05");
       }
 
@@ -480,11 +490,11 @@ describe("OAuthConformanceTest", () => {
         clientSecret: "unused-client-secret",
       },
       fetchFn,
-    });
+    }, negotiation === "legacy" ? {} : { resolveAuthenticatedVersion });
 
     const result = await test.run();
 
-    expect(result.passed).toBe(true);
+    expect(result.outcome).toBe(negotiation === "unavailable" ? "incomplete" : "passed");
     expect(
       result.steps.find((step) => step.step === "generate_pkce_parameters")
         ?.status,
@@ -500,11 +510,26 @@ describe("OAuthConformanceTest", () => {
     expect(
       result.steps.find((step) => step.step === "token_request")?.httpAttempts,
     ).toHaveLength(1);
-    // Three, not two: the runner now opens with a tokenless `initialize` to
-    // decide whether this server requires authorization at all. It carries the
-    // same client_credentials capability as the rest, asserted below.
-    expect(initializeRequests).toHaveLength(3);
-    for (const requestBody of initializeRequests) {
+    if (negotiation === "unavailable") {
+      expect(result.passed).toBe(false);
+      expect(result.steps.find((step) => step.step === "authenticated_mcp_request")).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(result.summary).toContain("version was not confirmed");
+      expect(result.credentials?.accessToken).toBe("client-credentials-token");
+      expect(result.steps.find((step) => step.step === "received_access_token")?.warnings)
+        .toContain("Could not negotiate the authenticated MCP version. Continuing verification with 2025-06-18.");
+    }
+    // Two tokenless probes precede the authenticated verification.
+    expect(mcpRequests).toHaveLength(3);
+    if (negotiateModern) {
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledTimes(1);
+      expect(resolveAuthenticatedVersion).toHaveBeenCalledWith("client-credentials-token");
+      expect(mcpRequests.at(-1)?.method).toBe("tools/list");
+    }
+    const legacyRequests = negotiateModern ? mcpRequests.slice(0, -1) : mcpRequests;
+    for (const requestBody of legacyRequests) {
       expect(requestBody).toMatchObject({
         method: "initialize",
         params: {

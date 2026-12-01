@@ -149,6 +149,13 @@ describe("protocol checks that run out of time", () => {
       serveManager({
         getManagedClient: vi.fn().mockReturnValue({
           setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
+          // Capabilities Consistent asks for the listings this server did not
+          // declare; it has none of them, so each is Method not found.
+          requestWithSchema: vi
+            .fn()
+            .mockRejectedValue(
+              Object.assign(new Error("Method not found"), { code: -32601 })
+            ),
         }),
         getInitializationInfo: vi.fn().mockReturnValue({
           protocolVersion: "2025-11-25",
@@ -211,6 +218,36 @@ describe("protocol checks that run out of time", () => {
     ]);
     expect(listTools).toHaveBeenCalledTimes(2);
     expect(listResources).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets the timeout count when the server refuses completion", async () => {
+    const listPrompts = vi.fn().mockResolvedValue({ prompts: [] });
+    serveManager({
+      getManagedClient: vi.fn().mockReturnValue({
+        setLoggingLevel: vi.fn().mockRejectedValue(requestTimeout),
+        complete: vi.fn().mockRejectedValue(
+          Object.assign(new Error("Missing context"), { code: -32602 })
+        ),
+      }),
+      getInitializationInfo: vi.fn().mockReturnValue({
+        protocolVersion: "2025-11-25",
+        serverCapabilities: { logging: {}, completions: {}, resources: {} },
+      }),
+      listResourceTemplates: vi.fn().mockResolvedValue({
+        resourceTemplates: [{ uriTemplate: "users://{id}" }],
+      }),
+      listTools: vi.fn().mockRejectedValue(requestTimeout),
+      listPrompts,
+    });
+
+    const result = await run([
+      "logging-set-level", "completion-complete", "tools-list", "prompts-list",
+    ]);
+
+    expect(result.checks.map(isTimedOutCheck)).toEqual([true, false, true, false]);
+    expect(result.checks[1]?.skipReason).toBe("could-not-run");
+    expect(result.checks[3]?.status).toBe("passed");
+    expect(listPrompts).toHaveBeenCalledOnce();
   });
 
   it("keeps counting across a check that skipped without asking the server", async () => {

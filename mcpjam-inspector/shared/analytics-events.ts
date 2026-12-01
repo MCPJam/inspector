@@ -112,6 +112,9 @@ export const ANALYTICS_EVENTS = {
    * The SERVER URL IS NEVER SENT — it names somebody's private endpoint, and
    * no launch question needs it.
    */
+  directory_publishing_pack_generated_server: { source: "server" },
+  directory_publishing_pack_rehearsed_server: { source: "server" },
+  directory_publishing_pack_exported_server: { source: "server" },
   directory_readiness_run_started_server: { source: "server" },
   /**
    * A hosted readiness run reached a terminal state. Fired from the detached
@@ -548,6 +551,13 @@ export const ANALYTICS_EVENTS = {
   reconnect_server_clicked: { source: "client" },
   refresh_tools_clicked: { source: "client" },
   remove_server_clicked: { source: "client" },
+  // A hosted guest back on a new calendar day (`client/src/lib/returning-guest.ts`).
+  // visit_number, days_since_last_visit. The prompt events add prompt
+  // ("dialog"), copy_variant and page; sign-up clicks reuse
+  // `sign_up_button_clicked` with location "returning_guest_dialog".
+  returning_guest_detected: { source: "client" },
+  returning_guest_prompt_dismissed: { source: "client" },
+  returning_guest_prompt_shown: { source: "client" },
   run_all_cases_button_clicked: { source: "client" },
   run_selected_case_button_clicked: { source: "client" },
   save_api_key: { source: "client" },

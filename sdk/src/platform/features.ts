@@ -5,127 +5,118 @@
  * refuses a gated operation for an organization outside its beta (a `403`
  * whose `details.code` is `FEATURE_UNAVAILABLE`; see `isFeatureUnavailable`).
  * This table is the other half: it lets a surface (the hosted MCP server, the
- * CLI, an agent) advertise only what the caller can use, given the feature
- * availability the platform reports for them.
+ * CLI, the in-app chat tools) list only what the caller can use, given the
+ * report `GET /v1/me/features` returns (`featureAvailabilityFromReport`).
  *
  * Every operation is listed, the deprecated aliases too, so a new operation
  * cannot ship without someone deciding which feature it belongs to
  * (`tests/platform/features.test.ts` fails until it is listed).
  *
- * One rule overrides the obvious tag. What the backend deliberately leaves
- * open for an organization that lost a feature, so it can still stop, take
- * down or clean up what it started or authored, is never hidden, and neither
- * are the reads needed to find it. Hiding it would leave that organization no
- * advertised way to do so.
+ * A gated feature is hidden whole: its reads and its cleanup (delete, cancel,
+ * pause, archive) map to its key too, even where the backend leaves them open
+ * so an organization that lost the feature can still clean up. Those stay
+ * reachable through REST and the SDK. Hiding is cosmetic; the backend refuses
+ * each call on its own.
+ *
+ * An operation that works without a feature, where only some inputs need one
+ * (choosing a harness, adding a code evaluator, pinning a sandbox image), is
+ * `null`: the backend refuses just those inputs.
  */
 
 /**
- * Feature keys. The backend's gated feature keys (`GatedFeatureKey` in
- * mcpjam-backend `convex/lib/featureGates.ts`), copied by hand, plus the
- * features the platform reports without a server-side gate of that name:
- * `github-checks` and `scheduled-evals`. No operation is hidden by
- * `scheduled-evals`: its one write, `set_eval_suite_schedule`, must stay
- * available so a schedule can always be turned off.
+ * Feature keys: the backend's gated feature keys (`GATED_FEATURE_KEYS` in
+ * mcpjam-backend `convex/lib/featureGates.ts`), copied by hand, plus
+ * `scheduled-evals`. The features report returns only these keys.
+ *
+ * `scheduled-evals` is held for everyone: it has no per-organization rollout,
+ * so the report never returns it and its operation stays hidden until it
+ * ships. Delete a key when its feature ships to everyone, and set its
+ * operations to `null`.
  */
 export const PLATFORM_FEATURE_KEYS = [
-  "multi-account-connections",
-  "local-browser",
-  "sandboxes",
-  "computers",
+  "eval-account-selection",
   "plugin-extensions",
   "plugins",
   "sandbox-images",
-  "browser",
   "hosted-browser",
   "skills",
   "environments",
+  "client-agent-loop",
+  "copilot-cli-harness",
   "claude-code-harness",
   "codex-harness",
   "cursor-harness",
+  "opencode-harness",
+  "harness-box-preparation",
   "org-registry",
   "shared-slack-channel",
   "automatic-paid-slack",
   "trace-destinations",
   "description-experiments",
-  "conformance",
   "directory-readiness",
   "unified-sessions",
   "unified-share-evals",
+  "production-traffic",
+  "web-clients",
+  "eval-code-evaluators",
+  "eval-setup-cleanup-scripts",
+  "mock-servers",
   "github-checks",
   "scheduled-evals",
-  "web-clients",
+  "export-destinations",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
 
 /** A short human name for each feature, for help text and messages. */
 export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
-  "multi-account-connections": "Multiple accounts for one server",
-  "local-browser": "Local Browser",
-  sandboxes: "Swarms and studies",
-  computers: "Computers",
+  "eval-account-selection": "Choosing eval accounts",
   "plugin-extensions": "Plugin extensions",
   plugins: "Agent Plugins",
   "sandbox-images": "Sandbox images",
-  browser: "Browser",
   "hosted-browser": "Hosted Browser",
   skills: "Cloud Skills",
   environments: "Environments",
+  "client-agent-loop": "The client agent runtime",
+  "copilot-cli-harness": "The GitHub Copilot CLI client",
   "claude-code-harness": "The Claude Code client",
   "codex-harness": "The Codex client",
   "cursor-harness": "The Cursor CLI client",
+  "opencode-harness": "The OpenCode client",
+  "harness-box-preparation": "Preparing computers before a message",
   "org-registry": "The registry directory",
   "shared-slack-channel": "Shared Slack channels",
   "automatic-paid-slack": "Automatic Slack onboarding",
   "trace-destinations": "Trace destinations",
   "description-experiments": "Description experiments",
-  conformance: "Conformance",
   "directory-readiness": "Directory readiness",
   "unified-sessions": "The unified sessions feed",
   "unified-share-evals": "Eval run sharing",
+  "production-traffic": "Production traffic",
+  "web-clients": "Claude web and ChatGPT web",
+  "eval-code-evaluators": "Code evaluators",
+  "eval-setup-cleanup-scripts": "Setup and cleanup scripts",
+  "mock-servers": "Mock servers",
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
-  "web-clients": "Claude web and ChatGPT web",
+  "export-destinations": "Export destinations",
 };
 
 /**
- * The feature an operation belongs to:
- *
- * - `null`: released, available to everyone the operation's own permissions
- *   admit.
- * - a key: available when that feature is.
- * - a list: available when ANY of them is. Only for an operation that serves
- *   several resource types each behind its own feature; the backend still
- *   checks the resource type on each call.
+ * The feature an operation belongs to: `null` when it is released, available
+ * to everyone the operation's own permissions admit, or the key of the feature
+ * it needs.
  */
-export type OperationFeature =
-  PlatformFeatureKey | readonly PlatformFeatureKey[] | null;
-
-// A conformance run shares under `conformance`, the feature of its tab.
-const SHARE_FAMILY: readonly PlatformFeatureKey[] = [
-  "unified-share-evals",
-  "conformance",
-  "sandboxes",
-];
+export type OperationFeature = PlatformFeatureKey | null;
 
 /** Every operation name, deprecated aliases included, to its feature. */
 export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
-  // Conformance and directory readiness.
-  start_claude_readiness_run: "conformance",
-  start_openai_readiness_run: "conformance",
-  start_muse_readiness_run: "conformance",
-  get_readiness_report: "conformance",
-  start_conformance_run: "conformance",
-  get_conformance_run: "conformance",
-  list_conformance_runs: "conformance",
-  get_conformance_report: "conformance",
-  get_conformance_check: "conformance",
-  // Directory submissions. Only the writes and a run started from a
-  // submission are gated; the readiness starts above keep `conformance`.
+  // Directory submissions and reviewer sign-ins. Readiness runs for a server
+  // (`start_*_readiness_run`, `*_readiness_run*`) are released; only a run
+  // started from a submission is gated, and the backend checks that per call.
   create_directory_submission: "directory-readiness",
   update_directory_submission: "directory-readiness",
   start_directory_submission_run: "directory-readiness",
-  // A reviewer sign-in starts a run, as a submission's run does.
   create_reviewer_attempt: "directory-readiness",
   create_reviewer_handoff: "directory-readiness",
   resume_reviewer_attempt: "directory-readiness",
@@ -135,10 +126,33 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   save_directory_submission_test_plan: "directory-readiness",
   set_directory_submission_evals: "directory-readiness",
   import_directory_submission_test_cases: "directory-readiness",
-  // Resuming runs a run again under the gate it started under: `conformance`
-  // for a server's run, `directory-readiness` for a submission's. The backend
-  // checks which one the run needs.
-  resume_readiness_run: ["conformance", "directory-readiness"],
+  list_directory_flows: "directory-readiness",
+  get_directory_flow: "directory-readiness",
+  list_directory_submissions: "directory-readiness",
+  get_publishing_pack: "directory-readiness",
+  generate_publishing_pack: "directory-readiness",
+  update_publishing_pack: "directory-readiness",
+  verify_publishing_pack_video: "directory-readiness",
+  save_publishing_pack_revision: "directory-readiness",
+  list_publishing_pack_revisions: "directory-readiness",
+  compare_publishing_pack: "directory-readiness",
+  download_publishing_pack: "directory-readiness",
+  get_directory_submission: "directory-readiness",
+  get_directory_submission_results: "directory-readiness",
+  get_directory_submission_test_plan: "directory-readiness",
+  draft_directory_submission_test_plan: "directory-readiness",
+  get_directory_submission_tool_tests: "directory-readiness",
+  get_directory_submission_evals: "directory-readiness",
+  export_directory_submission_test_cases: "directory-readiness",
+  delete_directory_submission: "directory-readiness",
+  list_reviewer_attempts: "directory-readiness",
+  get_reviewer_attempt: "directory-readiness",
+  cancel_reviewer_attempt: "directory-readiness",
+  get_directory_submission_handoff: "directory-readiness",
+  list_directory_submission_findings: "directory-readiness",
+  get_directory_submission_finding: "directory-readiness",
+  export_directory_submission: "directory-readiness",
+  list_directory_submission_events: "directory-readiness",
   // The unified sessions feed. `list_chat_sessions` reads chat sessions,
   // which are released.
   search_sessions: "unified-sessions",
@@ -154,8 +168,8 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   // Cloud Skills. A server's own skills (`*_server_skill*`) are released.
   list_project_skills: "skills",
   get_project_skill: "skills",
-  // Custom sandbox images: authoring, building, promoting and pinning one.
-  // Pinning also needs `computers` when the caller has no computer yet.
+  // Custom sandbox images. `reset_computer` is gated on the same key unless
+  // the computer is a desktop browser, which no operation selects.
   create_sandbox_image: "sandbox-images",
   update_sandbox_image: "sandbox-images",
   validate_sandbox_image_blueprint: "sandbox-images",
@@ -163,14 +177,18 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_sandbox_image_builds: "sandbox-images",
   promote_sandbox_image: "sandbox-images",
   use_sandbox_image: "sandbox-images",
-  // The personal computer itself.
-  reset_computer: "computers",
-  // Named environments. Reading one, and the ad-hoc compose path
-  // (`ensure_adhoc_environment`), are released.
+  reset_computer: "sandbox-images",
+  list_sandbox_images: "sandbox-images",
+  get_sandbox_image: "sandbox-images",
+  delete_sandbox_image: "sandbox-images",
+  // Named environments. Reading one and the ad-hoc path
+  // (`ensure_adhoc_environment`) are released: suites and runs use them.
   create_project_environment: "environments",
   name_environment: "environments",
   update_project_environment: "environments",
   restore_project_environment: "environments",
+  archive_project_environment: "environments",
+  list_project_environments: "environments",
   // Trace destinations.
   create_trace_destination: "trace-destinations",
   update_trace_destination: "trace-destinations",
@@ -178,8 +196,12 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   resume_trace_destination: "trace-destinations",
   backfill_trace_destination: "trace-destinations",
   list_trace_destination_backfills: "trace-destinations",
-  // Agent Plugins. Running a plugin's extensions (`plugin-extensions`)
-  // happens in chat, not through an operation.
+  list_trace_destinations: "trace-destinations",
+  get_trace_destination: "trace-destinations",
+  pause_trace_destination: "trace-destinations",
+  delete_trace_destination: "trace-destinations",
+  // Agent Plugins. Running a plugin's extensions (`plugin-extensions`) happens
+  // in chat, not through an operation.
   list_project_plugins: "plugins",
   get_plugin_version: "plugins",
   // GitHub checks for eval suites.
@@ -191,61 +213,73 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   propose_eval_description_rewrite: "description-experiments",
   start_eval_description_experiment: "description-experiments",
   get_eval_description_experiment: "description-experiments",
-  // Swarms, goals, personas and studies.
-  create_persona: "sandboxes",
-  update_persona: "sandboxes",
-  generate_personas: "sandboxes",
-  create_goal: "sandboxes",
-  update_goal: "sandboxes",
-  generate_goals: "sandboxes",
-  list_goal_run_sessions: "sandboxes",
-  launch_goal_run: "sandboxes",
-  get_goal_run_scorecard: "sandboxes",
-  create_swarm: "sandboxes",
-  update_swarm: "sandboxes",
-  get_swarms_overview: "sandboxes",
-  list_swarm_findings: "sandboxes",
-  dismiss_swarm_finding: "sandboxes",
-  undismiss_swarm_finding: "sandboxes",
-  get_swarm_run_insights: "sandboxes",
-  request_swarm_run_insights: "sandboxes",
-  publish_study: "sandboxes",
-  list_study_sessions: "sandboxes",
-  get_study_session: "sandboxes",
-  get_study_metrics: "sandboxes",
-  get_study_usage: "sandboxes",
-  list_study_findings: "sandboxes",
-  get_study_insights: "sandboxes",
-  request_study_insights: "sandboxes",
-  dismiss_study_finding: "sandboxes",
-  undismiss_study_finding: "sandboxes",
-  upsert_study_member: "sandboxes",
-  rebind_study: "sandboxes",
-  // Minting a new share link, for several resource types: available when any
-  // of them is. The backend checks the resource type (study shares follow
-  // `sandboxes`, eval runs their own share beta, conformance runs
-  // `conformance`).
-  rotate_share_link: SHARE_FAMILY,
-  // Kept available whatever the feature reports: what the backend leaves
-  // open on purpose so an organization that lost a feature can still stop,
-  // take down or clean up what it started or authored (a schedule, trace
-  // egress, a running readiness or goal run or insights job, a public study
-  // or share, an authored persona, goal, swarm, image or environment). Hiding
-  // it would strand that organization with no advertised way to do so. The
-  // reads needed to find what to stop stay with it. Starting, widening and
-  // resuming are still refused server-side.
-  set_eval_suite_schedule: null,
-  list_trace_destinations: null,
-  get_trace_destination: null,
-  pause_trace_destination: null,
-  delete_trace_destination: null,
+  // Scheduled suite runs, held for everyone (see `PLATFORM_FEATURE_KEYS`).
+  set_eval_suite_schedule: "scheduled-evals",
+  // Mock servers.
+  create_mock_server: "mock-servers",
+  update_mock_server: "mock-servers",
+  get_mock_server: "mock-servers",
+  patch_mock_server: "mock-servers",
+  refresh_mock_server: "mock-servers",
+  open_mock_run: "mock-servers",
+  reset_mock_run: "mock-servers",
+  close_mock_run: "mock-servers",
+  get_mock_forwarding_policy: "mock-servers",
+  set_mock_forwarding_policy: "mock-servers",
+  // Released: no feature, or only some inputs need one (see the comment at
+  // the top). Swarms, studies, conformance and readiness runs have no rollout
+  // gate.
+  start_claude_readiness_run: null,
+  start_openai_readiness_run: null,
+  start_muse_readiness_run: null,
+  get_readiness_report: null,
+  start_conformance_run: null,
+  get_conformance_run: null,
+  list_conformance_runs: null,
+  get_conformance_report: null,
+  get_conformance_check: null,
+  resume_readiness_run: null,
+  create_persona: null,
+  update_persona: null,
+  generate_personas: null,
+  create_goal: null,
+  update_goal: null,
+  generate_goals: null,
+  list_goal_run_sessions: null,
+  launch_goal_run: null,
+  get_goal_run_scorecard: null,
+  create_swarm: null,
+  update_swarm: null,
+  get_swarms_overview: null,
+  list_swarm_findings: null,
+  dismiss_swarm_finding: null,
+  undismiss_swarm_finding: null,
+  get_swarm_run_insights: null,
+  request_swarm_run_insights: null,
+  get_swarm_run: null,
+  list_swarm_run_sessions: null,
+  plan_swarm_run: null,
+  launch_swarm_run: null,
+  resume_swarm_run: null,
+  publish_study: null,
+  list_study_sessions: null,
+  get_study_session: null,
+  get_study_metrics: null,
+  get_study_usage: null,
+  list_study_findings: null,
+  get_study_insights: null,
+  request_study_insights: null,
+  dismiss_study_finding: null,
+  undismiss_study_finding: null,
+  upsert_study_member: null,
+  rebind_study: null,
+  rotate_share_link: null,
   list_goal_runs: null,
   get_goal_run: null,
   cancel_goal_run: null,
+  stop_swarm_run: null,
   list_studies: null,
   get_study: null,
-  // Renames a study or sets who may open its link. The backend does not gate
-  // it at all, so it narrows access after the feature is gone.
   update_study: null,
   unpublish_study: null,
   remove_study_member: null,
@@ -256,28 +290,6 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_readiness_runs: null,
   get_readiness_run: null,
   cancel_readiness_run: null,
-  // The flows are product data, and the backend leaves submission reads and
-  // the delete open, so an organization can still find and remove its own.
-  list_directory_flows: null,
-  get_directory_flow: null,
-  list_directory_submissions: null,
-  get_directory_submission: null,
-  get_directory_submission_results: null,
-  get_directory_submission_test_plan: null,
-  draft_directory_submission_test_plan: null,
-  get_directory_submission_tool_tests: null,
-  get_directory_submission_evals: null,
-  export_directory_submission_test_cases: null,
-  delete_directory_submission: null,
-  // Reading and stopping a reviewer sign-in stay open, as on the backend.
-  list_reviewer_attempts: null,
-  get_reviewer_attempt: null,
-  cancel_reviewer_attempt: null,
-  get_directory_submission_handoff: null,
-  list_directory_submission_findings: null,
-  get_directory_submission_finding: null,
-  export_directory_submission: null,
-  list_directory_submission_events: null,
   list_personas: null,
   get_persona: null,
   delete_persona: null,
@@ -289,14 +301,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   archive_swarm: null,
   cancel_swarm_run_insights: null,
   cancel_study_insights: null,
-  // The only read that names the window `cancel_study_insights` takes. The
-  // backend does not gate it.
   get_study_signals: null,
-  list_sandbox_images: null,
-  get_sandbox_image: null,
-  delete_sandbox_image: null,
-  archive_project_environment: null,
-  // Released: no feature.
   get_me: null,
   list_models: null,
   list_organizations: null,
@@ -335,8 +340,6 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_server_revisions: null,
   get_server_revision: null,
   diff_server_revisions: null,
-  // Not hidden by `multi-account-connections`: a first account needs no
-  // feature, and the backend refuses a second one where the feature is off.
   list_server_accounts: null,
   get_server_account: null,
   upload_server_account_tokens: null,
@@ -378,6 +381,20 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_chat_message: null,
   get_chat_session: null,
   get_chat_session_trace: null,
+  request_session_export: null,
+  get_session_export: null,
+  // The backend checks the feature when a destination is written to or tested.
+  // Everything a caller lists, reads or removes here goes with the feature, as
+  // the other betas do. `update` stays open: switching a destination off must
+  // keep working for an organization that loses the feature.
+  create_export_destination: "export-destinations",
+  test_export_destination: "export-destinations",
+  list_export_destinations: "export-destinations",
+  get_export_destination: "export-destinations",
+  update_export_destination: null,
+  delete_export_destination: "export-destinations",
+  propose_eval_case: null,
+  summarize_recorded_app_actions: null,
   list_clients: null,
   get_client: null,
   create_client: null,
@@ -385,7 +402,6 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   delete_client: null,
   set_client_servers: null,
   duplicate_client: null,
-  list_project_environments: null,
   get_project_environment_capabilities: null,
   get_project_environment: null,
   resolve_project_environment: null,
@@ -407,27 +423,26 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   send_feedback: null,
   // Deprecated aliases, absent from `ALL_OPERATIONS`: the same feature as
   // the operation that replaced them.
-  create_journey: "sandboxes",
-  dismiss_user_testing_finding: "sandboxes",
-  generate_journeys: "sandboxes",
-  get_journey_run_scorecard: "sandboxes",
-  get_user_testing_insights: "sandboxes",
-  get_user_testing_metrics: "sandboxes",
-  get_user_testing_session: "sandboxes",
-  get_user_testing_usage: "sandboxes",
-  get_wave_insights: "sandboxes",
-  launch_journey_run: "sandboxes",
-  list_journey_run_sessions: "sandboxes",
-  list_user_testing_findings: "sandboxes",
-  list_user_testing_sessions: "sandboxes",
-  publish_scenario: "sandboxes",
-  rebind_user_testing_scenario: "sandboxes",
-  request_user_testing_insights: "sandboxes",
-  request_wave_insights: "sandboxes",
-  undismiss_user_testing_finding: "sandboxes",
-  update_journey: "sandboxes",
-  upsert_user_testing_member: "sandboxes",
-  // The deprecated aliases of the operations kept available above.
+  create_journey: null,
+  dismiss_user_testing_finding: null,
+  generate_journeys: null,
+  get_journey_run_scorecard: null,
+  get_user_testing_insights: null,
+  get_user_testing_metrics: null,
+  get_user_testing_session: null,
+  get_user_testing_usage: null,
+  get_wave_insights: null,
+  launch_journey_run: null,
+  list_journey_run_sessions: null,
+  list_user_testing_findings: null,
+  list_user_testing_sessions: null,
+  publish_scenario: null,
+  rebind_user_testing_scenario: null,
+  request_user_testing_insights: null,
+  request_wave_insights: null,
+  undismiss_user_testing_finding: null,
+  update_journey: null,
+  upsert_user_testing_member: null,
   archive_journey: null,
   get_journey: null,
   list_journeys: null,
@@ -478,6 +493,32 @@ function featureOn(features: FeatureAvailability, key: PlatformFeatureKey) {
 }
 
 /**
+ * What `GET /v1/me/features` returns: the gated features on for the caller in
+ * each organization they belong to, and `enabled`, the union of those lists.
+ * Only keys that are on appear. An organization-scoped API key sees only its
+ * own organization.
+ */
+export interface PlatformFeatureReport {
+  enabled: string[];
+  organizations: Array<{ organizationId: string; enabled: string[] }>;
+}
+
+/**
+ * The report as `FeatureAvailability`, for `isOperationAvailable`: a feature
+ * on in any of the caller's organizations is on. Keys this SDK doesn't know
+ * are dropped, so a newer backend can't turn on something this table never
+ * mapped.
+ */
+export function featureAvailabilityFromReport(
+  report: Pick<PlatformFeatureReport, "enabled">
+): FeatureAvailability {
+  const known: ReadonlySet<string> = new Set(PLATFORM_FEATURE_KEYS);
+  return Object.fromEntries(
+    report.enabled.filter((key) => known.has(key)).map((key) => [key, true])
+  );
+}
+
+/**
  * Whether the caller can use operation `name`, given `features`. An operation
  * this SDK does not know is not available.
  */
@@ -487,10 +528,7 @@ export function isOperationAvailable(
 ): boolean {
   const feature = operationFeature(name);
   if (feature === undefined) return false;
-  if (feature === null) return true;
-  return typeof feature === "string"
-    ? featureOn(features, feature)
-    : feature.some((key) => featureOn(features, key));
+  return feature === null || featureOn(features, feature);
 }
 
 /** The operations `features` leaves unavailable, in table order. */

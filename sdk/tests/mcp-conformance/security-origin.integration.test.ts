@@ -7,8 +7,7 @@
  * with HTTP 403 Forbidden." The same 400-rejecting server therefore passes
  * under a 2025-06-18 pin and fails under a 2025-11-25 pin.
  *
- * A real listener is required: the security probes forge the Host header via
- * `node:http`, which `fetch` forbids, so there is no fetchFn to stub.
+ * A local HTTP listener checks the Host and Origin received on the wire.
  */
 
 import http from "node:http";
@@ -16,22 +15,36 @@ import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js"
 import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
-async function serveStatus(
-  status: number,
-): Promise<{ url: string; stop: () => Promise<void> }> {
+async function serveStatus(status: number, denyAll = false) {
+  const requests: { method?: string; host?: string; origin?: string }[] = [];
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
-    // Keyed on the ORIGIN as well as the Host: the requirement under test is
-    // about a present-and-invalid `Origin`, so a fixture that rejected on Host
-    // alone would stay green even if the probe stopped sending Origin at all.
-    if (host.includes("evil.example.com") && origin === "http://evil.example.com") {
+    requests.push({ method: req.method, host, origin });
+    if (host !== `127.0.0.1:${req.socket.localPort}`) {
+      res.writeHead(421).end();
+      return;
+    }
+    if (status !== 200 && (denyAll || origin === "http://evil.example.com")) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "rejected" }));
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Mcp-Session-Id": "origin-test-session",
+    });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          serverInfo: { name: "origin-test", version: "1" },
+        },
+      })
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -39,10 +52,11 @@ async function serveStatus(
     throw new Error("Server did not bind to a port");
   }
   return {
+    requests,
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
+        server.close((error) => (error ? reject(error) : resolve()))
       ),
   };
 }
@@ -50,20 +64,81 @@ async function serveStatus(
 const SELECTED = new Set<MCPCheckId>(["localhost-host-rebinding-rejected"]);
 
 describe("Origin rejection status by protocol version", () => {
-  it("accepts any 4xx under a 2025-06-18 pin", async () => {
-    const server = await serveStatus(400);
+  it.each([401, 403])(
+    "reports a blanket %i as inconclusive",
+    async (status) => {
+      const server = await serveStatus(status, true);
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: server.url,
+          protocolVersion: "2025-11-25",
+        });
+        const results = await runSecurityChecks(
+          { config, serverUrl: server.url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(results[0]).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+        });
+        expect(server.requests.map(({ origin }) => origin)).toEqual([
+          "http://evil.example.com",
+          "",
+        ]);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
+  it.each([
+    ["2025-03-26", 200, "failed"],
+    ["2025-03-26", 400, "passed"],
+    ["2025-03-26", 403, "passed"],
+    ["2025-06-18", 200, "failed"],
+    ["2025-06-18", 400, "passed"],
+    ["2025-06-18", 403, "passed"],
+  ] as const)("%s with HTTP %i is %s", async (protocolVersion, status, verdict) => {
+    const server = await serveStatus(status);
     try {
       const config = normalizeMCPConformanceConfig({
         serverUrl: server.url,
-        protocolVersion: "2025-06-18",
+        protocolVersion,
         checkTimeout: 3_000,
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
-      expect(results[0].status).toBe("passed");
+      expect(results[0]).toMatchObject({
+        status: verdict,
+        details: { statusCode: status },
+      });
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("fails an accepted untrusted request without sending a follow-up", async () => {
+    const server = await serveStatus(200);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion: "2025-11-25",
+      });
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED
+      );
+      expect(results[0].status).toBe("failed");
+      expect(server.requests).toEqual([
+        {
+          method: "POST",
+          host: new URL(server.url).host,
+          origin: "http://evil.example.com",
+        },
+      ]);
     } finally {
       await server.stop();
     }
@@ -79,7 +154,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("failed");
@@ -103,7 +178,7 @@ describe("Origin rejection status by protocol version", () => {
       expect(config.protocolVersion).toBeUndefined();
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
@@ -122,7 +197,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
