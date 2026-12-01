@@ -134,6 +134,7 @@ export {
 export type {
   FailureCategory,
   ImportMappingStatus,
+  IterationEffort,
   IterationStatus,
   StageState,
   UserValueStage,
@@ -146,6 +147,7 @@ export {
   USER_VALUE_STAGES,
   failureCategorySchema,
   importMappingStatusSchema,
+  iterationEffortSchema,
   iterationStatusSchema,
   stageStateSchema,
   userValueStageSchema,
@@ -455,11 +457,13 @@ export {
 
 // ── the authored step union ──────────────────────────────────────────────────
 export type {
+  AgentStep,
   AssertStep,
   ElementLocator,
   InteractAction,
   InteractStep,
   PromptStep,
+  RecordedToolCall,
   StepAssertionPayload,
   TestStep,
   TestStepKind,
@@ -467,22 +471,31 @@ export type {
   WidgetAssertion,
 } from "./steps.js";
 export {
+  DEFAULT_AGENT_STEP_MAX_ACTIONS,
+  DEFAULT_AGENT_STEP_TIMEOUT_MS,
+  MAX_AGENT_STEP_ACTIONS,
+  MAX_AGENT_STEP_INSTRUCTION_CHARS,
+  MAX_AGENT_STEP_TIMEOUT_MS,
   MAX_PROBE_ARGS_CHARS,
   MAX_PROBE_RENDER_TIMEOUT_MS,
+  MAX_RECORDED_TOOL_CALLS,
   MAX_SCRIPTED_STEP_TEXT_CHARS,
   MAX_SCRIPTED_WAIT_MS,
   MAX_TEST_STEPS,
   TEST_STEP_KINDS,
+  agentStepSchema,
   assertStepSchema,
   elementLocatorSchema,
   interactActionSchema,
   interactStepSchema,
+  isAgentStep,
   isAssertStep,
   isInteractStep,
   isPromptStep,
   isToolCallStep,
   isWidgetAssertion,
   promptStepSchema,
+  recordedToolCallSchema,
   stepAssertionPayloadSchema,
   stepsSchema,
   testStepSchema,
@@ -1220,3 +1233,4 @@ export * from "./eval-lifecycle.js";
 export * from "./recorded-app-case.js";
 export * from "./recorded-app-trace.js";
 export * from "./input-answers.js";
+export * from "./tool-approvals.js";
