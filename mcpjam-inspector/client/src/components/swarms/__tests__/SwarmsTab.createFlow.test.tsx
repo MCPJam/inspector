@@ -1212,7 +1212,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     ).toBeVisible();
     const environment = screen.getByRole("region", { name: /^environment/i });
     expect(
-      within(environment).getByTestId("new-swarm-servers-picker"),
+      within(environment).getByTestId("server-group-picker"),
     ).toBeVisible();
     const users = screen.getByRole("region", {
       name: /^how do you want to add users/i,

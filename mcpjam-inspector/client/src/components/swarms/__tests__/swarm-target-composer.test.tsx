@@ -505,7 +505,7 @@ describe("SwarmTargetComposer — the block's way out", () => {
 });
 
 describe("SwarmTargetComposer — BB-234's production notice", () => {
-  it("stands on the page, unprompted, above the pickers", () => {
+  it("shows the production notice below the pickers without opening them", () => {
     // The point of the move: it is visible when the section loads, with no
     // dropdown opened. Previously it only existed inside the popover.
     render(<Harness />);
@@ -522,9 +522,9 @@ describe("SwarmTargetComposer — BB-234's production notice", () => {
     );
 
     // Document order, since "near the server dropdown" was the ask.
-    const composer = screen.getByTestId("new-swarm-clients-picker");
+    const composer = screen.getByTestId("new-swarm-lego-strip");
     expect(
-      notice.compareDocumentPosition(composer) &
+      composer.compareDocumentPosition(notice) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
