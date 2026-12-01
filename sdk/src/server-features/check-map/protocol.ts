@@ -32,7 +32,6 @@ export const PROTOCOL_CHECK_FEATURES = {
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "localhost-host-valid-accepted": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
-  "server-accepts-multiple-post-streams": ["transport.streamable-http"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
   // A 405 passes too, so a pass shows a compliant endpoint, not a GET stream.
@@ -68,7 +67,6 @@ export const PROTOCOL_CHECK_FEATURES = {
     "lifecycle.missing-client-capability-error",
     "mrtr.declared-capabilities-only",
   ],
-  "modern-no-session-id": ["transport-behavior.stateless-sessions"],
   // A pass means several removed methods are gone; no single row owns that,
   // and mapping it to a removed feature would mark the feature supported.
   "modern-removed-methods-not-found": "excluded",
@@ -77,18 +75,15 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-tool-output-schema-conformant": [
     "tool-results.output-schema-conformance",
   ],
-  // Fails on logs without a requested level and needs the supplied tool to log
-  // when asked, so a pass shows both the messages and the per-request level.
-  "modern-logs-require-log-level": [
-    "request-control.log-messages",
-    "request-control.per-request-log-level",
-  ],
+  // Fails only on logs without a requested level. A server that never logs
+  // passes too (sending logs is a MAY), so a pass shows neither the messages
+  // nor the per-request level.
+  "modern-logs-require-log-level": "excluded",
   "modern-subscription-ack-precedes-notifications": [
     "subscriptions.listen",
     "subscriptions.acknowledged",
   ],
   "modern-subscription-filter-and-tagging": ["subscriptions.subscription-id"],
-  "modern-subscription-graceful-close": ["subscriptions.stream-end"],
   // Grades every message the run saw against the revision's schema; a failure
   // can come from any method, so it is not evidence for one feature.
   "wire-schema-valid": "excluded",

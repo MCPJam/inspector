@@ -13,14 +13,16 @@
 import { parse, typescript, walk } from "./parse.mjs";
 import { extractUiStrings, isUiFile } from "./ui-strings.mjs";
 
-const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const SOURCE_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 
 const EXCLUDED_PATH =
   /(?:^|\/)(?:node_modules|dist|build|coverage|\.next|__tests__|__mocks__|__fixtures__|fixtures|e2e|tests?)\//;
 
 // `scripts/slop/` is excluded because it spells out the patterns it counts.
+// Python can't import a dotted module name, so generated Python lives in a
+// `_generated/` package instead of `*.generated.py` files.
 const EXCLUDED_FILE =
-  /\.(?:test|spec|stories|bundled|generated)\.[^/]+$|\.d\.ts$|(?:^|\/)vendor\/|^scripts\/slop\//;
+  /\.(?:test|spec|stories|bundled|generated)\.[^/]+$|\.d\.ts$|(?:^|\/)vendor\/|^scripts\/slop\/|(?:^|\/)_generated\/[^/]+\.py$/;
 
 /** Hand-written, non-test source. Tests are measured separately, not here. */
 export function isMeasuredFile(path) {
@@ -265,6 +267,18 @@ export const RULES = [
     label: "`@ts-ignore` / `@ts-nocheck` / `@ts-expect-error`",
     count: (text) =>
       countMatches(text, /@ts-(?:ignore|nocheck|expect-error)\b/g),
+  },
+  {
+    // The TypeScript rules can't see Python's suppressions. A `# noqa` that
+    // names its codes (`# noqa: BLE001 - why`) is allowed; a bare one is not.
+    id: "py-suppression",
+    label: "`# type: ignore` / `# pyright: ignore` / bare `# noqa` in Python",
+    appliesTo: (path) => path.endsWith(".py"),
+    count: (text) =>
+      countMatches(
+        text,
+        /#\s*(?:type|pyright):\s*ignore\b|#\s*noqa\b(?!\s*:)/g,
+      ),
   },
   {
     id: "swallowed-catch-callback",

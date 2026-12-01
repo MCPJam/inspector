@@ -163,6 +163,9 @@ import {
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -354,6 +357,9 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   listGoalRunsOperation,
   getGoalRunOperation,
   listGoalRunSessionsOperation,
+  getSwarmRunOperation,
+  listSwarmRunSessionsOperation,
+  planSwarmRunOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -417,6 +423,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Launching spends model credits across a whole fan-out. The Swarms tab puts the journey, its targets and its session count in front of you first; a chat tool would start all of it from an id.",
   cancel_goal_run:
     "The Swarms tab has a Stop control with the run in front of you; a chat tool would cancel by id with none of that context.",
+  launch_swarm_run:
+    "Launching spends model credits on every goal of a swarm run. The swarm run page's Run again starts it with the run in front of you; a chat tool would start every goal from an id.",
+  stop_swarm_run:
+    "The swarm run page's Stop control shows the run being stopped; a chat tool would stop every goal run by id with none of that context.",
+  resume_swarm_run:
+    "Resuming spends model credits on the goals a stopped launch did not start; a chat tool would start them from an id with none of the run in view.",
   // Swarms authoring writes that REMOVE or SPEND. The reversible half of
   // authoring (create/update persona, journey, swarm) is advertised above —
   // you can see the result in the tab and undo it. These cannot be undone by
@@ -519,6 +531,30 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Reads back a session this toolset cannot create; the Sessions tab renders the transcript with its context.",
   get_chat_session_trace:
     "Paired with the read above; the Sessions tab renders the same spans in the trace viewer.",
+  // Session exports follow the transcript reads out, for the same privacy
+  // reason, and a ready export's bearer links would sit in this chat.
+  request_session_export:
+    "Exports whole conversations, and this toolset already keeps transcript reads out for privacy. A ready export's bearer download links would also sit in this chat's transcript. Available on REST/SDK/CLI/MCP.",
+  get_session_export:
+    "Paired with the request above: its answer carries bearer links to whole transcripts, which would sit in this chat's transcript.",
+  // Export destinations: bucket credentials and control of where an
+  // organization's transcripts land do not belong in a chat.
+  create_export_destination:
+    "The bucket credentials are arguments, so they would reach model context and this chat's transcript before anything could approve them. Available on REST/SDK/CLI.",
+  update_export_destination:
+    "Same as create_export_destination: replacing credentials carries them as arguments, and switching a destination decides where exports can go.",
+  delete_export_destination:
+    "Removes an organization's bucket configuration and its stored credentials, an admin's decision.",
+  test_export_destination:
+    "Writes into the organization's own bucket on its credentials; bucket control is an admin task.",
+  list_export_destinations:
+    "Organization bucket configuration is an admin surface, not a chat concern. Available on REST/SDK/CLI.",
+  get_export_destination:
+    "Paired with the list above: bucket configuration for an admin.",
+  compile_recorded_app_case:
+    "Uses stored goal-run transcripts. Available through the SDK, CLI and platform MCP.",
+  summarize_recorded_app_actions:
+    "Reads evidence from goal-run sessions outside this chat. Available through the SDK, CLI and platform MCP.",
   // Scenarios (user testing).
   publish_study:
     "The User Testing tab owns publishing, with the share link and access mode shown inline — a chat tool would hand back a link with none of that context.",
@@ -670,6 +706,31 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
     "Skill IDs are load-bearing on the agent catalog, not in in-app chat: the /skills surface lists the same rows with each one's pinnability inline, which is the half of the answer an id alone leaves out. Available on REST/CLI/MCP.",
   get_project_skill:
     "Paired with the list above; /skills renders the SKILL.md body next to the aggregateHash that says which version it is, and the body is mutable so that pairing is the point.",
+
+  open_mock_run:
+    "Starts a test run of a mock and returns its URL for a test harness. Runs belong to the harness that opens and closes them, not to a chat turn.",
+  reset_mock_run:
+    "Discards a run's records so a harness can start over. The harness that holds the run calls it; a chat turn does not own one.",
+  close_mock_run:
+    "Ends a test run and releases its records. Run lifecycle belongs to whoever opened the run.",
+
+  patch_mock_server:
+    "Changes one path of a mock and saves a version. It is an agent-surface edit that reports binding errors by path; chat has no place to show them.",
+  refresh_mock_server:
+    "Re-reads the real server and proposes changes to a mock. It dials the real server and returns a change list, which an agent surface reviews before saving.",
+
+  // Mock servers: authoring and the forwarding policy belong to the API, CLI and
+  // MCP agent surfaces, which hold the tier and the flag. Chat gets no mock tool.
+  create_mock_server:
+    "Authors a saved server that answers for a real one. The API, CLI and MCP agent surfaces carry it behind the backend's tier and flag check; chat would add a second door onto the same write.",
+  update_mock_server:
+    "Saves a new version of a mock from a full definition. Authoring goes through the agent surfaces, where a failed save reports the exact paths that were refused.",
+  get_mock_server:
+    "Reads a mock in bounded pages: a summary, then names and entries a page at a time, because a mock can hold hundreds of tools. Agents page through it on the API, CLI and MCP; a chat turn would spend its context on the pages.",
+  get_mock_forwarding_policy:
+    "The forwarding policy is read with the set call below on the agent surfaces; chat does not offer the pair.",
+  set_mock_forwarding_policy:
+    "Decides whether every mock in a workspace may call its real server, so who can reach those servers. It is gated on the agent catalog behind a person's approval, which chat does not have for this call.",
 };
 
 const OPERATIONS_BY_ID = new Map(
