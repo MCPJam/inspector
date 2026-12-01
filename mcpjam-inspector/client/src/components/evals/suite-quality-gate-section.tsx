@@ -22,7 +22,7 @@ import { normalizeDraftGatePolicy } from "./suite-settings-draft";
 import { ROLE_LEGEND } from "./suite-scorer-table-model";
 
 export const QUALITY_GATE_ROLE_LEGEND =
-  `${ROLE_LEGEND.required.label}: ${ROLE_LEGEND.required.meaning} ${ROLE_LEGEND.advisory.label}: ${ROLE_LEGEND.advisory.meaning}`;
+  `${ROLE_LEGEND.required.label} evaluators can fail an iteration. ${ROLE_LEGEND.advisory.label} evaluators leave its verdict unchanged.`;
 
 export const QUALITY_GATE_CLI_ENFORCEMENT =
   "Applied by mcpjam cloud eval gate.";
