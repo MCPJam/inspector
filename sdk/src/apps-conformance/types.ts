@@ -16,13 +16,18 @@ export const MCP_APPS_CHECK_CATEGORIES = ["tools", "resources"] as const;
 export type MCPAppsCheckCategory = (typeof MCP_APPS_CHECK_CATEGORIES)[number];
 
 export const MCP_APPS_CHECK_IDS = [
-  "ui-tools-present",
   "ui-tool-metadata-valid",
   "ui-listed-resources-valid",
   "ui-resources-readable",
   "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
+] as const;
+
+/** Saved selections can still name the retired presence check. */
+export const MCP_APPS_SELECTABLE_CHECK_IDS = [
+  ...MCP_APPS_CHECK_IDS,
+  "ui-tools-present",
 ] as const;
 
 export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
@@ -86,7 +91,7 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  checkIds?: MCPAppsCheckId[];
+  checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
 };
 
 export type MCPAppsConformanceSuiteDefaults = Partial<
