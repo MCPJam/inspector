@@ -111,7 +111,7 @@ function OverviewFindings({
   projectId: string;
   personas: readonly FindingsPersonaDoc[];
 }) {
-  const waveGroupId = row.wave.anchor.swarmRunGroupId;
+  const waveGroupId = row.wave.anchor?.swarmRunGroupId;
   const signals = useQuery(
     waveSignalsQuery,
     waveGroupId ? { projectId, swarmRunGroupId: waveGroupId } : "skip",
@@ -129,7 +129,7 @@ function OverviewFindings({
   const envelope = useInsightsEnvelope({
     kind: "journey_run",
     projectId,
-    runId: row.wave.anchor.runId,
+    runId: row.wave.anchor?.runId,
   });
   return (
     <SwarmFindingsTab
@@ -161,11 +161,12 @@ function OverviewSessionFlow({ row, projectId }: { row: OverviewWave; projectId:
   if (breakdown === null) {
     return <p className="text-sm text-muted-foreground">No session flow yet.</p>;
   }
+  // The report scrolls around the chart, so the chart uses its content height.
   return (
     <SessionFlowSankey
       hideTitle
       goalGroupsByJourney
-      scrollLayout
+      scrollLayout="content"
       breakdown={breakdown}
       selection={selection}
       onSelectNode={selectFlow}
