@@ -1,3 +1,10 @@
+/**
+ * How long a queued action may run, from when it begins, before it is cut off
+ * and its app dismissed; and, apart from that, how long it may wait for the
+ * action ahead of it.
+ */
+export const VIEW_ACTION_TIMEOUT_MS = 30_000;
+
 /** Serializes actions without letting cancelled work hold the next caller open. */
 export class ViewActionQueue {
   private tail: Promise<void> = Promise.resolve();
@@ -26,10 +33,9 @@ export class ViewActionQueue {
       );
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted) abort();
-    const timer = setTimeout(
-      () => controller.abort(new Error("View action timed out")),
-      options.timeoutMs ?? 30000,
-    );
+    const timeoutMs = options.timeoutMs ?? VIEW_ACTION_TIMEOUT_MS;
+    const timeOut = () => controller.abort(new Error("View action timed out"));
+    let timer = setTimeout(timeOut, timeoutMs);
     let release!: () => void;
     const previous = this.tail;
     this.tail = new Promise<void>((resolve) => {
@@ -48,6 +54,11 @@ export class ViewActionQueue {
       if (generation !== this.generation)
         throw new Error("View closed or replaced");
       controller.signal.throwIfAborted();
+      // The action's own time starts now. The app-call wait it is given counts
+      // from its start too, so time spent queued must not cut that wait short
+      // and dismiss its app.
+      clearTimeout(timer);
+      timer = setTimeout(timeOut, timeoutMs);
       began = true;
       return await Promise.race([operation(controller.signal), stopped]);
     } finally {

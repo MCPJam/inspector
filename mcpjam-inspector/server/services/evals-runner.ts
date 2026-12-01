@@ -1,4 +1,5 @@
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
+import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { recordingOutcome } from "./evals/recording-outcome";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
@@ -261,6 +262,7 @@ import type {
 } from "@/shared/eval-trace";
 import {
   deriveLegacyPromptFields,
+  isAgentStep,
   isPinnedOnly,
   isPinnedTurn,
   turnsNeedModel,
@@ -2408,10 +2410,11 @@ type RunIterationBaseParams = {
    * doc id, and NOT to be confused with either neighbour: `environment` above
    * is the servers snapshot, and `computerEnvironmentId` is a sandbox IMAGE.
    *
-   * Carried for the HARNESS path only, where it is the grant boundary for the
-   * run's project secrets: an external-account credential delivered by a
-   * BROKERED secret is only composed onto this iteration's box when THIS
-   * environment selects it, so the check has to be scoped to it.
+   * The grant boundary for the run's project secrets: the ones an agent step
+   * or a case's `{{secret:NAME}}` reads, on every path, and on the HARNESS
+   * path an external-account credential delivered by a BROKERED secret, which
+   * is only composed onto this iteration's box when THIS environment selects
+   * it, so the check has to be scoped to it.
    *
    * Absent on a legacy (non-environment) suite run, which grants no secrets.
    */
@@ -2586,6 +2589,11 @@ function hasExplicitModelApiKeys(
   modelApiKeys: Record<string, string> | undefined,
 ): boolean {
   return Boolean(modelApiKeys && Object.keys(modelApiKeys).length > 0);
+}
+
+/** The replies the iteration's connection answers with, or the case's own. */
+function caseInputAnswers(test: EvalTestCase, manager: MCPClientManager): readonly InputAnswer[] | undefined {
+  return inputAnswerResolverOf(manager)?.answers ?? test.inputAnswers;
 }
 
 function resolveOrgTargetForEval(
@@ -2924,6 +2932,7 @@ async function findIterationIdForTimeout(args: {
     const caseNeedsModel = Boolean(args.test.frozenRun) || turnsNeedModel({
       caseType: args.test.caseType,
       promptTurns: resolvedTest.promptTurns,
+      steps: args.test.steps,
     });
     const matching = findPrecreatedIterationByCase(open, {
       testCaseId: args.test.testCaseId,
@@ -3468,6 +3477,7 @@ const executeTestCase = async (params: {
     !turnsNeedModel({
       caseType: normalizedTest.caseType,
       promptTurns: resolveEvalTestCase(normalizedTest).promptTurns,
+      steps: normalizedTest.steps,
     })
   ) {
     const outcomes: EvalIterationOutcome[] = [];
@@ -3503,6 +3513,9 @@ const executeTestCase = async (params: {
         runId,
         abortSignal,
         convexAuthToken,
+        // An agent step and the case's typed secrets read the project's
+        // secrets through it.
+        ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
         ...(compareRunId ? { compareRunId } : {}),
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         injectOpenAiCompat,
@@ -4020,6 +4033,7 @@ const executeTestCase = async (params: {
       // `environment` resolves a pinned turn's server (local hybrids); harmless
       // for prompt-only cases.
       environment,
+      ...(projectEnvironmentId ? { projectEnvironmentId } : {}),
       convexAuthToken,
       pinnedSkillSource,
       ...(toolPolicy
@@ -4385,8 +4399,12 @@ export const runEvalSuiteWithAiSdk = async ({
     };
     const baseManager = (test: EvalTestCase) =>
       accountManagerForCase?.(test.testCaseId ?? testCaseId) ?? mcpClientManager;
+    // An agent step answers the questions no saved reply fits, so its case
+    // needs a connection that can be asked, even with no saved replies.
     const needsReplyConnection = (test: EvalTestCase, base: MCPClientManager) =>
-      serverIds.length > 0 && Boolean(test.inputAnswers?.length) && !inputAnswerResolverOf(base);
+      serverIds.length > 0 &&
+      Boolean(test.inputAnswers?.length || test.steps?.some(isAgentStep)) &&
+      !inputAnswerResolverOf(base);
     const setupFor = (manager: MCPClientManager) => prepareManager(
       manager,
       manager === mcpClientManager ? setupObserver : createRunSetupObserver({
@@ -4450,6 +4468,7 @@ export const runEvalSuiteWithAiSdk = async ({
                 !isPinnedOnly({
                   caseType: test.caseType,
                   promptTurns: resolveEvalTestCase(test).promptTurns,
+                  steps: test.steps,
                 }),
             )
             .map((test) => {
@@ -4622,6 +4641,7 @@ export const runEvalSuiteWithAiSdk = async ({
       isPinnedOnly({
         caseType: test.caseType,
         promptTurns: resolveEvalTestCase(test).promptTurns,
+        steps: test.steps,
       })
         ? renderCheckLimit(() => runOne(test))
         : caseLimit
@@ -5076,6 +5096,8 @@ const runLocalIteration = async ({
   suiteHostConfig,
   harnessRuntimeVenue,
   environment,
+  projectEnvironmentId,
+  orgModelConfigTarget,
   convexAuthToken,
   pinnedSkillSource,
   toolPolicy,
@@ -5094,6 +5116,7 @@ const runLocalIteration = async ({
     turnsNeedModel({
       caseType: test.caseType,
       promptTurns: resolvedTest.promptTurns,
+      steps: test.steps,
     })
   ) {
     assertNoStoredAdvancedReasoningEffort(resolvedTest.advancedConfig);
@@ -5222,6 +5245,7 @@ const runLocalIteration = async ({
   const caseNeedsModel = !test.frozenRun && turnsNeedModel({
     caseType: test.caseType,
     promptTurns,
+    steps: test.steps,
   });
   // First pinned turn's render-budget override; applied to the shared harness.
   const pinnedRenderTimeoutMs = promptTurns.find(
@@ -5424,7 +5448,7 @@ const runLocalIteration = async ({
   // the failure path declares the same checks.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns })
+    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -5876,11 +5900,18 @@ const runLocalIteration = async ({
     });
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
+    const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
     const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
       handlers: stepHandlers,
+      projectSecrets: projectSecretsFor({
+        bearer: () => bearerNow(convexAuthToken),
+        ...(projectTarget && "projectId" in projectTarget ? { projectId: projectTarget.projectId } : {}),
+        ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
+      }),
+      inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => acc.capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
@@ -5923,6 +5954,16 @@ const runLocalIteration = async ({
       throw abortSignal?.reason;
     }
     if (acc.timeout) iterationMetadataBase.timeout = acc.timeout;
+    // An error a turn hit is on `acc` already. One no turn reports, such as
+    // a case that couldn't start (a secret it can't fill) or an agent step's
+    // failed model call, is the executor's alone.
+    if (stepOutcome.iterationError && !acc.iterationError) {
+      acc.iterationError = stepOutcome.iterationError;
+      if (stepOutcome.iterationErrorDetails) acc.iterationErrorDetails = stepOutcome.iterationErrorDetails;
+      if (stepOutcome.errorSource === "model") acc.stepErrorSource = "model";
+      if (stepOutcome.errorInfra) acc.stepErrorEvidence = stepOutcome.errorInfra;
+      if (stepOutcome.setupFailure) acc.pinnedSetupFailure = true;
+    }
     if (stepOutcome.cancelled || localIsAborted()) {
       return await returnLocalCancelled();
     }
@@ -7808,6 +7849,13 @@ const runHostedIterationWithBrowser = async (
       state: stepState,
       browser,
       handlers: hostedHandlers,
+      // Read the way the readiness sign-in reads them: by name, before the steps.
+      projectSecrets: projectSecretsFor({
+        bearer: () => bearerNow(convexAuthToken),
+        ...(builtInTarget && "projectId" in builtInTarget ? { projectId: builtInTarget.projectId } : {}),
+        ...(projectEnvironmentId ? { environmentId: projectEnvironmentId } : {}),
+      }),
+      inputAnswers: caseInputAnswers(test, mcpClientManager),
       onClientDecision: (span) => capturedSpans.push(span),
       resolveDeniedToolServer: (step) =>
         resolvePinnedServerKey(step, environment, selectedServers, mcpClientManager),
@@ -7923,7 +7971,7 @@ const runHostedIterationWithBrowser = async (
   );
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : isPinnedOnly({ caseType: test.caseType, promptTurns })
+    : isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)

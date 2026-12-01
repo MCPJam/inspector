@@ -18,6 +18,7 @@ import {
 } from "../input-answers";
 import { buildIterationFinishParams } from "../finalize-iteration";
 import { bindEvalModelToolApprovals } from "../model-tool-approvals";
+import { createClientDecisionLog } from "../client-decisions";
 import { recordingOutcome, statusAfterRecording } from "../recording-outcome";
 import { executeStepsWithClientControls } from "../shared-client-eval";
 import { createStepExecutionState } from "../step-executor";
@@ -119,6 +120,14 @@ describe("the decisions channel", () => {
     ]);
   });
 
+  it("doesn't mark a question the running agent step answered as leaving the recording", () => {
+    const log = createClientDecisionLog();
+    const asked = { kind: "question" as const, server: "flights", message: "Seat?", mode: "form" as const };
+    log.question({ ...asked, action: "accept", byAgent: true, content: { seat: "1A" } }, 5);
+    log.question({ ...asked, action: "decline" }, 5);
+    expect(log.decisions.map((decision) => decision.offRecording ?? false)).toEqual([false, true]);
+  });
+
   it("passes and fails serverAsked and approvalDecided on the run's own record", async () => {
     const { state } = await runIteration();
     expect(grade(state.clientDecisionLog?.decisions, [
@@ -142,6 +151,55 @@ describe("the decisions channel", () => {
       ],
     });
     expect(state.assertionResults).toMatchObject([{ stepId: "a1", passed: true }]);
+  });
+
+  it("lets an agent step that can approve decide a call in a case with no rules", async () => {
+    browser.performClientAction.mockClear();
+    const execute = vi.fn(async () => "held");
+    const holdSeat: ToolSet = {
+      hold_seat: Object.assign(tool({ inputSchema: z.object({ seat: z.string() }), execute }), { _serverId: "srv-1" }),
+    };
+    const replies = ['{"action":"click","target":1}', '{"action":"approve"}', '{"action":"finish","summary":""}'];
+    const state = createStepExecutionState();
+    await executeStepsWithClientControls({
+      steps: [{ id: "g1", kind: "agent", instruction: "Hold seat 1A", canApprove: true }],
+      state,
+      browser: {
+        ...browser,
+        listAppControls: vi.fn(async () => [{ toolCallId: "tc-1", role: "button", name: "Hold 1A" }]),
+        readAppText: vi.fn(async () => ""),
+        // The app's click makes a call that needs approval.
+        clickPersonaAppControl: vi.fn(async () => {
+          await bindEvalModelToolApprovals(holdSeat, 0).hold_seat.execute!({ seat: "1A" }, { toolCallId: "c1", messages: [], context: {} });
+          return { ok: true };
+        }),
+        typeInAppControl: vi.fn(async () => ({ ok: true })),
+        protectSecrets: vi.fn(),
+        scrubSecrets: (text: string) => text,
+        runAppToolCallsIn: vi.fn(),
+      },
+      handlers: {
+        onPrompt: async () => ({}),
+        onToolCall: async () => ({}),
+        onAgentModel: async () => ({ text: replies.shift() ?? '{"action":"give_up","reason":"no replies"}' }),
+      },
+    }, browser as never, {
+      bearer: "Bearer test",
+      eligible: true,
+      hasSavedAnswers: false,
+      host: undefined,
+      servers: [{ id: "srv-1", name: "flights" }],
+      requireToolApproval: true,
+    });
+
+    expect(execute).toHaveBeenCalledOnce();
+    expect(browser.performClientAction).toHaveBeenCalledWith(
+      expect.objectContaining({ control: expect.objectContaining({ kind: "approval", toolName: "hold_seat" }), expected: true }),
+      undefined,
+    );
+    expect(state.clientDecisionLog?.decisions).toEqual([
+      { kind: "approval", server: "flights", tool: "hold_seat", outcome: "approved" },
+    ]);
   });
 
   it("still applies the case's rules where the workspace is outside the shared interface rollout", async () => {
