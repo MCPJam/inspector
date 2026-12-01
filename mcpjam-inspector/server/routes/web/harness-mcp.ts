@@ -19,7 +19,7 @@
  * client probes then closes; no `Mcp-Session-Id` (stateless).
  */
 import {
-  refuseBoundedForm,
+  boundedFormCollector,
   boundedToolControl,
   boundedToolDispatch,
   boundedToolError,
@@ -405,18 +405,21 @@ async function handle(c: any) {
   try {
     // An eval's iteration may have replies for a server that asks; they are
     // read here, before the connection that declares the capability.
+    const inputScope = claims.boundedEvalTools ?? claims;
     const pinnedReplies =
-      !claims.boundedEvalTools && claims.runId && claims.iterationId
+      inputScope.runId && inputScope.iterationId
         ? await loadPinnedInputAnswers({
-            runId: claims.runId,
-            iterationId: claims.iterationId,
+            runId: inputScope.runId,
+            iterationId: inputScope.iterationId,
             proxyToken: sealed?.token ?? presentedToken,
             serverId,
           })
         : [];
-    const inputAnswers = pinnedReplies.length
-      ? createInputAnswerResolver({ answers: pinnedReplies })
-      : undefined;
+    const bounded = !!claims.boundedEvalTools;
+    const inputAnswers =
+      !bounded && pinnedReplies.length
+        ? createInputAnswerResolver({ answers: pinnedReplies })
+        : undefined;
     const createAuthorized = () =>
       createAuthorizedManager(
         caller,
@@ -429,9 +432,10 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
-          ...(claims.boundedEvalTools
+          ...(bounded
             ? {
-                mrtrInputCollectorForServer: () => refuseBoundedForm,
+                mrtrInputCollectorForServer: () =>
+                  boundedFormCollector(pinnedReplies),
                 mrtrInputOptionsForServer: () => ({
                   aroundLeg: boundedToolLeg,
                 }),
