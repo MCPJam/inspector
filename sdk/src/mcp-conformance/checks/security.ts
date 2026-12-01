@@ -46,6 +46,13 @@ interface RawSendOptions {
    * never ends must not hold the check until its timeout.
    */
   statusOnly?: boolean;
+  /**
+   * For the foreign-Origin request, whose verdict is its status line. A 2xx
+   * settles on the headers (the request was served, whatever the body does),
+   * and a refusal whose body never ends settles at the deadline on the status
+   * and the body read so far. Only a request with no status at all times out.
+   */
+  gradeOnStatus?: boolean;
 }
 
 // Exported so `tests/conformance-catalog.test.ts` can assert the browser-safe
@@ -126,6 +133,8 @@ async function sendRaw(
 
   return await new Promise<RawHttpResponse>((resolve, reject) => {
     let settled = false;
+    /** What has arrived so far, once the status line has. */
+    let received: (() => RawHttpResponse) | undefined;
     const settle = (outcome: () => void) => {
       if (settled) return;
       settled = true;
@@ -151,7 +160,11 @@ async function sendRaw(
         },
       },
       (res) => {
-        if (options.statusOnly) {
+        const statusCode = res.statusCode ?? 0;
+        if (
+          options.statusOnly ||
+          (options.gradeOnStatus && statusCode >= 200 && statusCode < 300)
+        ) {
           settle(() =>
             resolve({
               statusCode: res.statusCode ?? 0,
@@ -165,17 +178,17 @@ async function sendRaw(
         }
         const chunks: Buffer[] = [];
         const stream = isEventStream(String(res.headers["content-type"] ?? ""));
-        const answered = () => {
+        received = () => {
           const bodyText = Buffer.concat(chunks).toString("utf8");
-          settle(() =>
-            resolve({
-              statusCode: res.statusCode ?? 0,
-              headers: res.headers,
-              body: parseResponseBody(bodyText),
-              bodyText,
-            })
-          );
+          return {
+            statusCode,
+            headers: res.headers,
+            body: parseResponseBody(bodyText),
+            bodyText,
+          };
         };
+        const snapshot = received;
+        const answered = () => settle(() => resolve(snapshot()));
         res.on("data", (chunk) => {
           chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
           if (
@@ -198,7 +211,12 @@ async function sendRaw(
     );
 
     const deadline = setTimeout(() => {
-      settle(() => reject(new ProbeTimeoutError(options.timeoutMs)));
+      const partial = options.gradeOnStatus ? received : undefined;
+      settle(() =>
+        partial
+          ? resolve(partial())
+          : reject(new ProbeTimeoutError(options.timeoutMs))
+      );
       req.destroy();
     }, options.timeoutMs);
     req.on("error", (error) => settle(() => reject(error)));
@@ -224,9 +242,9 @@ async function sendRequest(
   headers: Record<string, string>,
   timeoutMs: number,
   protocolVersion: string,
-  modern: boolean,
-  signal?: AbortSignal
+  options: { modern: boolean; signal?: AbortSignal; gradeOnStatus?: boolean }
 ): Promise<RawHttpResponse> {
+  const { modern, signal, gradeOnStatus } = options;
   if (modern) {
     const method = "server/discover";
     return await sendRaw(serverUrl, {
@@ -238,6 +256,7 @@ async function sendRequest(
       },
       timeoutMs,
       signal,
+      gradeOnStatus,
       message: modernRequestBody({ id: 1, method, protocolVersion }),
     });
   }
@@ -246,6 +265,7 @@ async function sendRequest(
     headers,
     timeoutMs,
     signal,
+    gradeOnStatus,
     message: {
       jsonrpc: "2.0",
       id: 1,
@@ -397,8 +417,8 @@ export async function runSecurityChecks(
       },
       ctx.config.checkTimeout,
       protocolVersion,
-      modern,
-      ctx.config.signal
+      // The foreign-Origin request is graded on its status line.
+      { modern, signal: ctx.config.signal, gradeOnStatus: true }
     );
     // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
     // Origin header is present and invalid, servers MUST respond with HTTP
@@ -425,8 +445,7 @@ export async function runSecurityChecks(
           controlHeaders,
           ctx.config.checkTimeout,
           protocolVersion,
-          modern,
-          ctx.config.signal
+          { modern, signal: ctx.config.signal }
         );
         const details = {
           statusCode: response.statusCode,
