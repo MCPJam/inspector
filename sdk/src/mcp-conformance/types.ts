@@ -735,6 +735,8 @@ export interface MCPClientCheckContext {
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
+  /** Argument names each listed prompt declares, keyed by prompt name. */
+  promptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

@@ -1144,9 +1144,8 @@ export function TestTemplateEditor({
     string | null
   >(null);
   // A past iteration selected from the Runs tab to replay in the Preview pane.
-  const [replayIteration, setReplayIteration] = useState<EvalIteration | null>(
-    null,
-  );
+  const [selectedReplayIteration, setReplayIteration] =
+    useState<EvalIteration | null>(null);
   // What a click inside a live widget does: "record" appends an interaction step;
   // "assert" captures the clicked element's locator and opens the assert chooser
   // instead. The ref mirror lets the stable `handleRecorderStep` callback read
@@ -1264,6 +1263,14 @@ export function TestTemplateEditor({
       .filter((iteration) => iteration.testCaseId === selectedTestCaseId)
       .slice(0, 200);
   }, [suiteIterations, selectedTestCaseId]);
+  const replayIteration = useMemo(() => {
+    if (!selectedReplayIteration) return null;
+    return (
+      recentIterations.find(
+        (iteration) => iteration._id === selectedReplayIteration._id,
+      ) ?? selectedReplayIteration
+    );
+  }, [recentIterations, selectedReplayIteration]);
 
   const tracedRunId = [
     replayIteration,

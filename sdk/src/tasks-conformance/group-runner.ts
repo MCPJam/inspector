@@ -60,6 +60,7 @@ import {
   findToolCallResult,
   isDeclaredNonTaskResult,
   describeUndiscriminatedTask,
+  rejectedOnWrongStatus,
   InputRequiredLeg,
 } from "./evidence.js";
 import { TaskOperations } from "./task-operations.js";
@@ -297,6 +298,18 @@ export class TaskGroupRunner extends TaskOperations {
             ) {
               createdTaskId = undefined;
             }
+            // The client refuses a malformed CreateTaskResult (a status
+            // outside the five, a ttlMs that is not a number), but the server
+            // made the task, and the wire names it. Those frames are what the
+            // payload checks grade (T6.F1, T10.F2), so the run keeps the task.
+            if (
+              wire === "extension" &&
+              createdTaskId === undefined &&
+              creationResult instanceof Error &&
+              rawCreation?.discriminated
+            ) {
+              createdTaskId = rawCreation.taskId;
+            }
           }
 
           this.config.signal?.throwIfAborted();
@@ -515,13 +528,35 @@ export class TaskGroupRunner extends TaskOperations {
                   failed(
                     "tasks-undeclared-creation-refused",
                     stepDurationMs,
-                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)`,
+                    `the undeclared tools/call was rejected with -32021, but its error.data.requiredCapabilities does not name ${MCP_TASKS_EXTENSION_ID} under \`extensions\`; the refusal must indicate the required extension (tasks.md:63)${
+                      // Both are wrong at once: say so, or the status would
+                      // only surface after this is fixed.
+                      rejectedOnWrongStatus(creation)
+                        ? `. It also came on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`
+                        : ""
+                    }`,
                     {
                       tool: probeTool.name,
                       outcome: creation.outcome,
                       undeclaredCreationCode: creation.code,
                       requiredCapabilities: creation.requiredCapabilities,
+                      ...(creation.httpStatus !== undefined
+                        ? { httpStatus: creation.httpStatus }
+                        : {}),
                     }
+                  )
+                );
+              } else if (
+                creation.outcome === "refused" &&
+                rejectedOnWrongStatus(creation)
+              ) {
+                // 2026-07-28 basic/index.mdx:393: a -32021 on HTTP MUST be 400.
+                checks.push(
+                  failed(
+                    "tasks-undeclared-creation-refused",
+                    stepDurationMs,
+                    `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
+                    { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
                   )
                 );
               } else {
@@ -530,7 +565,12 @@ export class TaskGroupRunner extends TaskOperations {
                     tool: probeTool.name,
                     outcome: creation.outcome,
                     ...(creation.outcome === "refused"
-                      ? { undeclaredCreationCode: creation.code }
+                      ? {
+                          undeclaredCreationCode: creation.code,
+                          ...(creation.httpStatus !== undefined
+                            ? { httpStatus: creation.httpStatus }
+                            : {}),
+                        }
                       : {}),
                   })
                 );
@@ -799,6 +839,7 @@ export class TaskGroupRunner extends TaskOperations {
           rpcLogger: captureRpc,
           signal: this.config.signal,
           onRequest: this.requestHeaders.observe,
+          onResponse: this.responseStatuses.observe,
           ...(inputAnswers
             ? {
                 beforeConnect: (manager, serverId) =>
