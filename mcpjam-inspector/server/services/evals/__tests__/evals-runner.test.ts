@@ -1,6 +1,7 @@
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { logger } from "../../../utils/logger";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "ai";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
 const streamTextMock = vi.hoisted(() => vi.fn());
@@ -798,43 +799,44 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     mcpClientManager.getAllToolAnnotations.mockReturnValue({
       [toolName]: annotations,
     });
-    let resolveToolResult: ((output: unknown) => void) | undefined;
-    const responseMessages = expectedToolCall
-      ? new Promise<any[]>((resolve) => {
-          resolveToolResult = (output) =>
-            resolve([
-              {
-                role: "assistant",
-                content: [
-                  {
-                    type: "tool-call",
-                    toolName,
-                    toolCallId: "policy-call",
-                    input: {},
-                  },
-                ],
-              },
-              {
-                role: "tool",
-                content: [
-                  {
-                    type: "tool-result",
-                    toolCallId: "policy-call",
-                    toolName,
-                    output,
-                  },
-                ],
-              },
-            ]);
+    let resolveToolResult: ((messages: ModelMessage[]) => void) | undefined;
+    const responseMessages: Promise<ModelMessage[]> = expectedToolCall
+      ? new Promise<ModelMessage[]>((resolve) => {
+          resolveToolResult = resolve;
         })
-      : Promise.resolve([{ role: "assistant", content: "Done" }]);
+      : Promise.resolve<ModelMessage[]>([
+          { role: "assistant", content: "Done" },
+        ]);
     streamTextMock.mockImplementationOnce((options: any) => ({
       consumeStream: async () => {
         const output = await options.tools[toolName].execute(
           {},
           { toolCallId: "policy-call" },
         );
-        resolveToolResult?.(output);
+        resolveToolResult?.([
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolName,
+                toolCallId: "policy-call",
+                input: {},
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "policy-call",
+                toolName,
+                output,
+              },
+            ],
+          },
+        ]);
       },
       response: responseMessages.then((messages) => ({
         modelId: "gpt-4-turbo",

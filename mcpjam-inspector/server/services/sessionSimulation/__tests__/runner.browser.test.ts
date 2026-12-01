@@ -1491,6 +1491,17 @@ describe("captureAndPersistWidgetSnapshotsForSession — upload scope", () => {
 
 it("forwards frozen agent-loop tool policies through the swarm drain", async () => {
   createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+  runAssistantTurnMock.mockImplementationOnce(async (opts: any) => {
+    callOrder.push("runAssistantTurn");
+    return {
+      messages: [...opts.messages, { role: "assistant", content: "drew a box" }],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
+    };
+  });
   const adapter = baseAdapter();
   const tasks = { mode: "await" as const };
   const result = await runSyntheticHostSession({

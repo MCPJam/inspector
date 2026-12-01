@@ -28,6 +28,7 @@ import {
   toMintedPageToolRecords,
   type MintedDeclaredTool,
 } from "@/shared/declared-tools";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
 import {
@@ -2600,7 +2601,9 @@ export async function drainAssistantTurn(
     newMessageCount: result.newMessages.length,
     turnResult: result.turnResult,
     requireTurnResult:
-      rt.runtime.kind === "hosted" && rt.runtime.harness !== undefined,
+      rt.runtime.kind === "hosted" &&
+      rt.runtime.harness !== undefined &&
+      !isWebClientRuntimeId(rt.runtime.harness),
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
