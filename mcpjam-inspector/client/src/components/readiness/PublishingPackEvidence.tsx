@@ -139,7 +139,7 @@ export function PackEvidence({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No reviewer result has been captured for this draft.
+            No reviewer result yet for this draft. Run a reviewer case to capture one.
           </p>
         )}
       </section>
