@@ -270,40 +270,35 @@ function PersonaConfiguration({
     notes: persona.notes ?? "",
     ...draft,
   };
-  const dirty =
-    fields.name !== persona.name ||
-    fields.role !== persona.role ||
-    fields.notes !== (persona.notes ?? "");
+  const changed = (["name", "role", "notes"] as const).filter(
+    (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
+  );
   const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
     setSaveError(undefined);
     setDraft((current) => ({ ...current, [field]: value }));
   };
-  const lastField = useRef<HTMLElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const finish = () => {
     setSaveError(undefined);
     setDraft({});
-    lastField.current?.focus();
+    form.current?.focus();
   };
 
   return (
     <form
+      ref={form}
+      tabIndex={-1}
+      aria-label="Persona configuration"
       className="space-y-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (saving || !dirty || !fields.name.trim()) return;
+        if (saving || !changed.length || !fields.name.trim()) return;
         const patch: Partial<SwarmPersonaIdentity> = {};
-        for (const field of ["name", "role", "notes"] as const) {
-          const value = fields[field].trim();
-          if (
-            draft[field] !== undefined &&
-            value !== (persona[field] ?? "").trim()
-          )
-            patch[field] = value;
-        }
+        for (const field of changed) patch[field] = fields[field].trim();
         setSaveError(undefined);
         setSaving(true);
         try {
-          if (Object.keys(patch).length) await onSave(patch);
+          await onSave(patch);
           finish();
         } catch (error) {
           setSaveError(
@@ -318,30 +313,20 @@ function PersonaConfiguration({
     >
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor={`${formId}-name`}>Name</Label>
-            <Input
-              id={`${formId}-name`}
-              value={fields.name}
-              autoFocus={autoEditName}
-              required
-              onFocus={(event) => {
-                lastField.current = event.currentTarget;
-              }}
-              onChange={(event) => setField("name", event.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${formId}-role`}>Role</Label>
-            <Input
-              id={`${formId}-role`}
-              value={fields.role}
-              onFocus={(event) => {
-                lastField.current = event.currentTarget;
-              }}
-              onChange={(event) => setField("role", event.target.value)}
-            />
-          </div>
+          {(["name", "role"] as const).map((field) => (
+            <div className="space-y-1.5" key={field}>
+              <Label className="capitalize" htmlFor={`${formId}-${field}`}>
+                {field === "name" ? "Name" : "Role"}
+              </Label>
+              <Input
+                id={`${formId}-${field}`}
+                value={fields[field]}
+                autoFocus={field === "name" && autoEditName}
+                required={field === "name"}
+                onChange={(event) => setField(field, event.target.value)}
+              />
+            </div>
+          ))}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${formId}-context`}>Use cases &amp; context</Label>
@@ -349,9 +334,6 @@ function PersonaConfiguration({
             id={`${formId}-context`}
             aria-label="Use cases and context"
             value={fields.notes}
-            onFocus={(event) => {
-              lastField.current = event.currentTarget;
-            }}
             onChange={(event) => setField("notes", event.target.value)}
             minRows={4}
             maxRows={10}
@@ -364,7 +346,7 @@ function PersonaConfiguration({
           {saveError}
         </p>
       )}
-      {dirty && (
+      {changed.length > 0 && (
         <div className="flex justify-end gap-2">
           <Button
             type="button"

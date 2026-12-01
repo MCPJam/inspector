@@ -2,12 +2,10 @@ import { useId, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@mcpjam/design-system/dialog";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
@@ -31,7 +29,6 @@ export function SwarmPersonaGoals({
   environmentsEnabled: boolean;
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
-  const [edit, setEdit] = useState<JourneyListJourney | null>(null);
   if (!journeys.length) {
     return (
       <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
@@ -40,82 +37,73 @@ export function SwarmPersonaGoals({
     );
   }
   return (
-    <>
-      <ul className="divide-y divide-border/40 border-y border-border/40">
-        {journeys.map((journey) => (
-          <li
-            key={journey._id}
-            className="flex flex-wrap items-center justify-between gap-2 py-3"
-          >
-            <p className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
-              {journey.goal}
-            </p>
-            <div className="flex shrink-0 items-center gap-2">
-              {environmentsEnabled &&
-                Boolean(journey.environmentIds?.length) && (
-                  <JourneyEnvironmentsEditor
-                    projectId={projectId}
-                    journey={journey}
-                    environments={environments}
-                  />
-                )}
-              <JourneyGradingEditor journey={journey} projectId={projectId} />
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-7"
-                aria-label={`Edit goal: ${journey.goal}`}
-                onClick={() => setEdit(journey)}
-              >
-                <Pencil />
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {edit && (
-        <EditGoal
-          journey={edit}
-          onSave={onSave}
-          onClose={() => setEdit(null)}
-        />
-      )}
-    </>
+    <ul className="divide-y divide-border/40 border-y border-border/40">
+      {journeys.map((journey) => (
+        <li
+          key={journey._id}
+          className="flex flex-wrap items-center justify-between gap-2 py-3"
+        >
+          <p className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
+            {journey.goal}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {environmentsEnabled && Boolean(journey.environmentIds?.length) && (
+              <JourneyEnvironmentsEditor
+                projectId={projectId}
+                journey={journey}
+                environments={environments}
+              />
+            )}
+            <JourneyGradingEditor journey={journey} projectId={projectId} />
+            <EditGoal journey={journey} onSave={onSave} />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function EditGoal({
   journey,
   onSave,
-  onClose,
 }: {
   journey: JourneyListJourney;
   onSave: (id: string, goal: string) => Promise<void>;
-  onClose: () => void;
 }) {
   const goalId = useId();
-  const [goal, setGoal] = useState(journey.goal);
+  const [goal, setGoal] = useState("");
+  const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const canSave = !saving && goal.trim() && goal.trim() !== journey.goal;
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onClose();
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (saving) return;
+        if (next) setGoal(journey.goal);
+        setOpen(next);
       }}
     >
-      <DialogContent aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Edit goal</DialogTitle>
-        </DialogHeader>
+      <PopoverTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7"
+          aria-label={`Edit goal: ${journey.goal}`}
+        >
+          <Pencil />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="Edit goal">
         <form
-          className="space-y-4"
+          className="space-y-2"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (saving || !goal.trim() || goal.trim() === journey.goal) return;
+            if (!canSave) return;
             setSaving(true);
             try {
               await onSave(journey._id, goal.trim());
-              onClose();
+              setOpen(false);
             } catch (error) {
               toast.error(
                 error instanceof Error
@@ -127,34 +115,19 @@ function EditGoal({
             }
           }}
         >
-          <div className="space-y-1.5">
-            <Label htmlFor={goalId}>Goal</Label>
-            <Textarea
-              id={goalId}
-              value={goal}
-              disabled={saving}
-              onChange={(event) => setGoal(event.target.value)}
-              required
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving || !goal.trim() || goal.trim() === journey.goal}
-            >
-              {saving ? "Saving…" : "Save changes"}
-            </Button>
-          </DialogFooter>
+          <Label htmlFor={goalId}>Goal</Label>
+          <Textarea
+            id={goalId}
+            value={goal}
+            disabled={saving}
+            onChange={(event) => setGoal(event.target.value)}
+            required
+          />
+          <Button type="submit" size="sm" disabled={!canSave}>
+            {saving ? "Saving…" : "Save changes"}
+          </Button>
         </form>
-      </DialogContent>
-    </Dialog>
+      </PopoverContent>
+    </Popover>
   );
 }

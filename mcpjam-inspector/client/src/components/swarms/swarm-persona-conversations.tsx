@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
 import {
   makeFunctionReference,
@@ -55,32 +55,6 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
-function ConversationFilter({
-  label,
-  placeholder,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  placeholder: string;
-  value: string;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="h-8 max-w-44 text-xs">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={all}>{placeholder}</SelectItem>
-        {children}
-      </SelectContent>
-    </Select>
-  );
-}
-
 export function SwarmPersonaConversations({
   personaRefId,
   personaName,
@@ -126,18 +100,22 @@ export function SwarmPersonaConversations({
         modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
       status: row.verdict
         ? lifecycleChip(row.verdict.lifecycle).label
-        : (row.status ?? unknown),
+        : (row.status ?? unknown).replaceAll("_", " "),
       date: dateFormat.format(row.startedAt),
     };
   });
   const clients = [...new Set(rows.map(({ client }) => client))];
-  const statuses = [...new Set(rows.map((item) => item.status))];
+  const statuses = [...new Set(rows.map(({ status }) => status))];
   const visible = rows.filter(
     (item) =>
-      (clientFilter === all || `client:${item.client}` === clientFilter) &&
-      (statusFilter === all || item.status === statusFilter),
+      (clientFilter === all || `value:${item.client}` === clientFilter) &&
+      (statusFilter === all || `value:${item.status}` === statusFilter),
   );
   const selected = rows.find(({ row }) => row.id === selectedId);
+  const filters = [
+    { label: "Client filter", placeholder: "All clients", value: clientFilter, set: setClientFilter, options: clients },
+    { label: "Status filter", placeholder: "Any status", value: statusFilter, set: setStatusFilter, options: statuses },
+  ];
 
   return (
     <section aria-labelledby="swarm-persona-conversations-heading">
@@ -151,42 +129,30 @@ export function SwarmPersonaConversations({
           Conversations
         </h3>
         <div className="flex flex-wrap gap-2">
-          <ConversationFilter
-            label="Client filter"
-            placeholder="All clients"
-            value={clientFilter}
-            onChange={setClientFilter}
-          >
-            {clients.map((client) => (
-              <SelectItem key={client} value={`client:${client}`}>
-                {client}
-              </SelectItem>
-            ))}
-          </ConversationFilter>
-          <ConversationFilter
-            label="Status filter"
-            placeholder="Any status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-          >
-            {statuses.map((value) => (
-              <SelectItem key={value} value={value} className="capitalize">
-                {value.replaceAll("_", " ")}
-              </SelectItem>
-            ))}
-          </ConversationFilter>
+          {filters.map(({ label, placeholder, value, set, options }) => (
+            <Select key={label} value={value} onValueChange={set}>
+              <SelectTrigger aria-label={label} className="h-8 max-w-44 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={all}>{placeholder}</SelectItem>
+                {options.map((option) => (
+                  <SelectItem key={option} value={`value:${option}`}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ))}
         </div>
       </div>
       {visible.length ? (
         <Table aria-label="Persona conversations">
           <TableHeader>
             <TableRow>
-              <TableHead scope="col">Goal</TableHead>
-              <TableHead scope="col">Server</TableHead>
-              <TableHead scope="col">Client</TableHead>
-              <TableHead scope="col">Model</TableHead>
-              <TableHead scope="col">Status</TableHead>
-              <TableHead scope="col">Started</TableHead>
+              {["Goal", "Server", "Client", "Model", "Status", "Started"].map((label) => (
+                <TableHead key={label} scope="col">{label}</TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -202,9 +168,7 @@ export function SwarmPersonaConversations({
                     }}
                     aria-description={`${item.client}, ${item.date}`}
                   >
-                    <span className="[overflow-wrap:anywhere]">
-                      {item.goal}
-                    </span>
+                    <span className="[overflow-wrap:anywhere]">{item.goal}</span>
                     <ChevronRight className="text-muted-foreground" />
                   </Button>
                 </TableCell>
@@ -223,7 +187,7 @@ export function SwarmPersonaConversations({
                 <TableCell>{item.model}</TableCell>
                 <TableCell>
                   <Badge variant="secondary" className="capitalize">
-                    {item.status.replaceAll("_", " ")}
+                    {item.status}
                   </Badge>
                 </TableCell>
                 <TableCell>
