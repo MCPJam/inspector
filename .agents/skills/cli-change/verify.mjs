@@ -57,7 +57,7 @@ function isolatedEnv(home) {
     Object.entries(process.env).filter(
       ([name]) =>
         !/^MCPJAM_/i.test(name) &&
-        !/(?:API_?KEY|TOKEN|SECRET|PASSWORD)/i.test(name),
+        !/(?:API_?KEY|_KEY$|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i.test(name),
     ),
   );
   return {
@@ -197,8 +197,11 @@ function spawnNode(args, options) {
 }
 
 function killTree(child) {
-  if (child.pid === undefined || child.exitCode !== null) return;
+  if (child.pid === undefined) return;
   if (process.platform === "win32") {
+    // Once Node has reaped the child its PID can be reused. A POSIX group kill
+    // still has to run after the leader exits, to reach descendants.
+    if (child.exitCode !== null) return;
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
     });
@@ -314,8 +317,13 @@ async function run(label, killAfterSeconds, args) {
       : args;
     result = { ...(await runCli(cliArgs, env, deadline)), cliArgs };
   } catch (error) {
-    if (!(error instanceof DeadlineError)) throw error;
-    result = { exitCode: null, stdout: "", stderr: error.message, killed: true };
+    // A fixture that fails to start still leaves evidence of why.
+    result = {
+      exitCode: null,
+      stdout: "",
+      stderr: error.message,
+      killed: error instanceof DeadlineError,
+    };
   } finally {
     if (fixture) killTree(fixture.child);
     rmSync(home, { recursive: true, force: true });

@@ -150,7 +150,7 @@ export async function renderCommandMap() {
     "",
     "Generated from `mcpjam --help` by `npm run map:commands -w @mcpjam/cli`. Do not edit it by hand: `cli/tests/command-map.test.ts` fails when it is stale.",
     "",
-    "`[contacts MCPJam]` marks a command that accepts `--api-url`; every command under it contacts MCPJam too. `[contacts MCPJam with --upload]` marks a command that uploads only when asked. `--help` cannot show the commands that declare MCPJam use in code (`declareMcpjamUse` in `cli/src/commands/`), so an unmarked command can still contact MCPJam.",
+    "`[contacts MCPJam]` marks a command that accepts `--api-url`; every command under it inherits that flag and can contact MCPJam, unless its help says it makes no network call, as `cloud status` does. `[contacts MCPJam with --upload]` marks a command that uploads only when asked. `--help` cannot show the commands that declare MCPJam use in code (`declareMcpjamUse` in `cli/src/commands/`), so an unmarked command can still contact MCPJam.",
   ];
   let group;
   for (const entry of topLevel) {
