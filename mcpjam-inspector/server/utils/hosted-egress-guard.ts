@@ -28,11 +28,7 @@
  *
  * Two things this guard deliberately does NOT do:
  *
- *   - It judges the TARGET URL, never an outgoing `Host` header. The protocol
- *     conformance suite sends rebinding-style Host headers on purpose (the
- *     `localhost-host-rebinding-rejected` checks are how it grades a server's
- *     own defenses); treating those as egress would break the suite it is
- *     meant to protect.
+ *   - It judges the target URL, which determines where the server connects.
  *   - It does not close the check-vs-connect (TOCTOU) rebinding window: the
  *     DNS answer is validated, then the HTTP client resolves again. A caller
  *     that must close it dials only the addresses

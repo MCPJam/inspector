@@ -433,9 +433,9 @@ describe("ConformanceTab", () => {
       apps: createAppsResult({
         checks: [
           {
-            id: "ui-tools-present",
+            id: "ui-tool-metadata-valid",
             category: "tools",
-            title: "UI Tools Present",
+            title: "UI Tool Metadata Valid",
             description: "ui",
             status: "passed",
             durationMs: 1,
@@ -511,7 +511,7 @@ describe("ConformanceTab", () => {
         checks: [notApplicable("tools-list")],
       }),
       apps: createAppsResult({
-        checks: [notApplicable("ui-tools-present")],
+        checks: [notApplicable("ui-tool-metadata-valid")],
       }),
       oauth: createOAuthResult({ passed: false, outcome: "not-applicable" }),
     });

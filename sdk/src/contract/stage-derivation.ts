@@ -701,6 +701,9 @@ const LIFECYCLE_STOPPED: ReadonlySet<IterationStatus> =
     "timed_out",
     "setup_failed",
     "skipped",
+    // The run left its recorded script before failing; the failure is the
+    // journey's, not a stage's.
+    "left_recording",
   ]);
 
 /**
