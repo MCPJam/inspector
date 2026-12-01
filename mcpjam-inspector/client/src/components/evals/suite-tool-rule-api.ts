@@ -16,6 +16,8 @@ type Rule = {
   expiresAt: number;
   maxCalls: number;
   hasForm: boolean;
+  connectionMatches: boolean;
+  authorAuthorized: boolean;
   revokedAt?: number;
 };
 type Editor = { targets: Target[]; rule: Rule | null };

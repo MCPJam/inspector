@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
+import { useDeadlinePassed } from "@/hooks/use-contract-expiry";
 import { describeConvexFailure } from "@/lib/convex-error";
 import { approvedRuleDigests } from "./suite-tool-rule";
 import type { EvalCase } from "./types";
@@ -33,14 +34,19 @@ export function SuiteToolRuleSettings({
 }) {
   const editor = useQuery(getEditor, { suiteId });
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const expired = useDeadlinePassed(editor?.rule?.expiresAt);
   if (!editor) return null;
   const { rule } = editor;
-  const state =
-    rule?.revokedAt !== undefined
-      ? "Revoked"
-      : rule && rule.expiresAt <= Date.now()
-        ? "Expired"
-        : "Approved";
+  let state = "Approved";
+  if (rule) {
+    if (rule.revokedAt !== undefined) state = "Revoked";
+    else if (expired) state = "Expired";
+    else if (!rule.connectionMatches)
+      state = "Connection changed. Replace this rule.";
+    else if (!rule.authorAuthorized)
+      state =
+        "The rule author no longer has administrator access. Replace this rule.";
+  }
   const target = editor.targets.find(
     (t) => t.hostId === rule?.hostId && t.serverId === rule.serverId,
   );

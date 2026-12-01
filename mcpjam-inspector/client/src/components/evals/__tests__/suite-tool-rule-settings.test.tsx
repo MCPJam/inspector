@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -145,4 +146,47 @@ it("requires the saved case's exact form and sends only its digest", async () =>
   const sent = state.save.mock.calls[0]?.[0];
   expect(sent.formFixtureDigest).toMatch(/^[0-9a-f]{64}$/);
   expect(JSON.stringify(sent)).not.toContain("lilac");
+});
+
+it("shows a changed connection and keeps revocation available", () => {
+  state.view = {
+    targets: [target],
+    rule: {
+      revisionId: "rev",
+      hostId: "host",
+      serverId: "server",
+      tool: "write_marker",
+      expiresAt: Date.now() + 30000,
+      maxCalls: 1,
+      connectionMatches: false,
+      authorAuthorized: true,
+    },
+  };
+  render(<SuiteToolRuleSettings suiteId="suite" cases={[]} />);
+  expect(screen.getByText(/Connection changed/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Revoke rule" })).toBeEnabled();
+});
+it("shows expiry while the settings page remains open", () => {
+  vi.useFakeTimers();
+  try {
+    state.view = {
+      targets: [target],
+      rule: {
+        revisionId: "rev",
+        hostId: "host",
+        serverId: "server",
+        tool: "write_marker",
+        expiresAt: Date.now() + 30000,
+        maxCalls: 1,
+        connectionMatches: true,
+        authorAuthorized: true,
+      },
+    };
+    render(<SuiteToolRuleSettings suiteId="suite" cases={[]} />);
+    expect(screen.getByText(/Approved · write_marker/)).toBeVisible();
+    act(() => vi.advanceTimersByTime(30001));
+    expect(screen.getByText(/Expired · write_marker/)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
