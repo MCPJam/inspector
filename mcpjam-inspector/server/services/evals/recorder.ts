@@ -120,6 +120,7 @@ export type SuiteRunRecorder = {
     renderConcurrencyLimit: number;
     modelIdentifiers: Array<{ provider: string; model: string }>;
   }): Promise<void>;
+  executionAttemptIdFor?(iterationId: string): string | undefined;
   startIteration(args: {
     testCaseId?: string;
     testCaseSnapshot?: {
@@ -255,6 +256,7 @@ export const createSuiteRunRecorder = ({
     {
       executionType: ExecutionType;
       startOffsetMs: number;
+      attemptId: string;
     }
   >();
   const pendingRuntimeWrites = new Set<Promise<void>>();
@@ -309,6 +311,9 @@ export const createSuiteRunRecorder = ({
     runId,
     suiteId,
     isRunDeleted: () => runDeleted,
+    executionAttemptIdFor(iterationId) {
+      return iterationRuntime.get(iterationId)?.attemptId;
+    },
     async beginExecutionAttempt(metadata) {
       runtimeAttempt = undefined;
       iterationRuntime.clear();
@@ -413,6 +418,7 @@ export const createSuiteRunRecorder = ({
           iterationRuntime.set(iterationId, {
             executionType,
             startOffsetMs,
+            attemptId: attempt.attemptId,
           });
         }
 

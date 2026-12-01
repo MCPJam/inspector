@@ -171,6 +171,7 @@ import {
 } from "./browserd/hosted-recording.js";
 import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-seed.js";
 import { logger } from "../utils/logger";
+import { evalHostConfigIdFrom } from "../utils/harness/eval-harness-continuity.js";
 import {
   platformExecutionBudgetCeilings,
   platformExecutionBudgetDefaults,
@@ -7709,6 +7710,13 @@ const runHostedIterationWithBrowser = async (
     ...(resolvedExecution.harness && iterationId
       ? {
           evalIterationId: String(iterationId),
+          evalExecutionAttemptId: recorder
+            ? recorder.executionAttemptIdFor?.(String(iterationId))
+            : runId === null
+              ? String(iterationId)
+              : undefined,
+          ...(runId ? { evalRunId: String(runId) } : {}),
+          evalHostConfigId: evalHostConfigIdFrom(suiteHostConfig),
           onHarnessEvidenceDecision: (decision) => {
             harnessEvidenceDecision = decision;
           },

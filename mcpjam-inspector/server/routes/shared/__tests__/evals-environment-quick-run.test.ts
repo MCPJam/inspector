@@ -68,6 +68,7 @@ const RESOLVED = {
 };
 
 const FROZEN_HOST_CONFIG = {
+  id: "cfg-iteration",
   hostStyle: "claude",
   modelId: "openai/gpt-5",
   systemPrompt: "Frozen prompt.",
@@ -226,6 +227,7 @@ describe("environment quick runs", () => {
     expect(params.test.model).toBe("openai/gpt-5");
     expect(params.test.provider).toBe("openai");
     expect(params.suiteHostConfig).toEqual(FROZEN_HOST_CONFIG);
+    expect(params.suiteHostConfig.id).toBe(EXECUTION.hostConfigId);
     expect(params.selectedServers).toEqual(["srv-1"]);
     expect(params.projectEnvironmentId).toBe("env-1");
     // An empty committed skill set stays empty, and clears a harness's box.

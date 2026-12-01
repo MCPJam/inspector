@@ -63,6 +63,7 @@ import type {
   RunAssistantTurnOptions,
 } from "../../utils/assistant-turn.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
+import { commitEvalHarnessTurnCheckpoint } from "../../utils/harness/eval-harness-continuity.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
 import { withWidgetContextSystemPrompt, buildEvalWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -264,6 +265,9 @@ export interface DriveHostedEvalTurnParams {
    * and for the emulated engine, which records firsthand results already.
    */
   evalIterationId?: RunAssistantTurnOptions["evalIterationId"];
+  evalExecutionAttemptId?: RunAssistantTurnOptions["evalExecutionAttemptId"];
+  evalRunId?: RunAssistantTurnOptions["evalRunId"];
+  evalHostConfigId?: RunAssistantTurnOptions["evalHostConfigId"];
   /** Reports what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: RunAssistantTurnOptions["onHarnessEvidenceDecision"];
   /** A web client's run: its owner to act as and the accounts it froze. */
@@ -594,7 +598,9 @@ export async function driveHostedEvalTurn(
   acc.messageHistory.push({ role: "user", content: params.prompt });
   acc.traceMessageHistory.push({ role: "user", content: params.prompt });
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
-  const inputMessages: ModelMessage[] = [...acc.messageHistory];
+  const inputMessages: ModelMessage[] = params.harness
+    ? [{ role: "user", content: params.prompt }]
+    : [...acc.messageHistory];
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -826,7 +832,8 @@ export async function driveHostedEvalTurn(
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
-    turnResult = await withEvalNativeModelApprovals(promptIndex, () => runUnifiedAssistantTurn({
+    turnResult = await withEvalNativeModelApprovals(promptIndex, () =>
+      runUnifiedAssistantTurn({
       // Harness-gated selection: emulated evals forward none.
       runtime: {
         kind: "hosted",
@@ -847,7 +854,8 @@ export async function driveHostedEvalTurn(
       // PR2 (flagged): append recorded model-visible widget interactions to the
       // system prompt so the model reasons over them (system prompt only — no
       // transcript/matcher/persistence impact; mirrors the local path).
-      systemPrompt: EVAL_WIDGET_MODEL_CONTEXT && !params.harness
+        systemPrompt:
+          EVAL_WIDGET_MODEL_CONTEXT && !params.harness
         ? withWidgetContextSystemPrompt(
             prepared.enhancedSystemPrompt,
             browser.browserInteractionSteps,
@@ -873,8 +881,14 @@ export async function driveHostedEvalTurn(
       ...(params.harness
         ? {
             agentLoop: params.agentLoop,
-            harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT ? buildEvalWidgetContextSystemPrompt(browser.browserInteractionSteps) : undefined,
-            ...(params.harnessExecutionTarget ? { harnessExecutionTarget: params.harnessExecutionTarget } : {}),
+              harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT
+                ? buildEvalWidgetContextSystemPrompt(
+                    browser.browserInteractionSteps,
+                  )
+                : undefined,
+              ...(params.harnessExecutionTarget
+                ? { harnessExecutionTarget: params.harnessExecutionTarget }
+                : {}),
             ...(params.requireToolApproval !== undefined
               ? {
                   requireToolApproval: appliedToolApproval(
@@ -911,9 +925,25 @@ export async function driveHostedEvalTurn(
             // Policied harness run: the sealed snapshot rides the `.mcp.json`
             // proxy token, and refusals come back through this sink.
             ...(params.evalIterationId
-              ? { evalIterationId: params.evalIterationId }
+                ? {
+                    evalIterationId: params.evalIterationId,
+                    ...(params.evalExecutionAttemptId
+                      ? {
+                          evalExecutionAttemptId: params.evalExecutionAttemptId,
+                        }
+                      : {}),
+                    ...(params.evalRunId
+                      ? { evalRunId: params.evalRunId }
+                      : {}),
+                    ...(params.evalHostConfigId
+                      ? { evalHostConfigId: params.evalHostConfigId }
+                      : {}),
+                    evalRequireResume: params.promptIndex > 0,
+                  }
+                : {}),
+              ...(params.webClientRun
+                ? { webClientRun: params.webClientRun }
               : {}),
-            ...(params.webClientRun ? { webClientRun: params.webClientRun } : {}),
             ...(params.harnessToolPolicy
               ? { harnessToolPolicy: params.harnessToolPolicy }
               : {}),
@@ -944,7 +974,8 @@ export async function driveHostedEvalTurn(
             // opt-out and a truthy check would erase it.
             ...(params.modelVisibleMcpToolResults !== undefined
               ? {
-                  modelVisibleMcpToolResults: params.modelVisibleMcpToolResults,
+                    modelVisibleMcpToolResults:
+                      params.modelVisibleMcpToolResults,
                 }
               : {}),
             ...(params.respectToolVisibility !== undefined
@@ -1000,7 +1031,8 @@ export async function driveHostedEvalTurn(
       ...(browser.prepareAdvertisedTools
         ? { prepareAdvertisedTools: browser.prepareAdvertisedTools }
         : {}),
-    }));
+      }),
+    );
   } catch (error) {
     return mapThrownTurnError(error, "runAssistantTurn");
   } finally {
@@ -1124,6 +1156,15 @@ export async function driveHostedEvalTurn(
   acc.messageHistory.length = 0;
   acc.messageHistory.push(...turnResult.messages);
   acc.traceMessageHistory.push(...(evidence.traceMessages ?? newMessages));
+
+  if (params.harness && params.evalIterationId) {
+    await commitEvalHarnessTurnCheckpoint(
+      turnResult.harnessSessionCommit,
+      params.evalAuthContext.kind === "user_bearer"
+        ? params.evalAuthContext.token
+        : undefined,
+    );
+  }
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:

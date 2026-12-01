@@ -132,6 +132,7 @@ import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
 import { resolveHostModelDefinition } from "../../utils/org-model-config.js";
 import {
+  assertChatHarnessSessionCommit,
   releaseUncommittedHarnessLane,
   type HarnessSessionCommitPayload,
 } from "../../utils/harness/harness-session-state.js";
@@ -1986,7 +1987,9 @@ async function handleTurn(c: Context): Promise<Response> {
         lastEngineError = event;
       },
     } as never);
-    unsettledHarnessCommit = result.harnessSessionCommit;
+    unsettledHarnessCommit = assertChatHarnessSessionCommit(
+      result.harnessSessionCommit,
+    );
 
     await runtime.finalizeUsage(result);
     // The record of what the turn ran with is written from its plan, so it

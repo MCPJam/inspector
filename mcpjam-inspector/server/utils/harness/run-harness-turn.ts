@@ -57,6 +57,13 @@ import { harnessToolOutputError, toToolResultOutput } from "./tool-result-output
 import { coerceToolInput } from "./tool-input.js";
 import { sessionProxyInputs, toolCatalogVersion, type HarnessSessionTurn } from "./session-mcp-config.js";
 import { startHarnessSessionGrant } from "./session-grant.js";
+import {
+  assertEvalHarnessClaimIdentity,
+  assertEvalNativeResumeFailure,
+  assertEvalResumeCheckpoint,
+  evalHarnessCommitOwner,
+  evalHarnessOwnerForTurn,
+} from "./eval-harness-continuity.js";
 export { toToolResultOutput } from "./tool-result-output.js";
 import {
   mergeMcpToolConnectionMetadata,
@@ -292,7 +299,7 @@ import {
   getHarnessResumeEligibility,
   releaseHarnessSessionState,
   type HarnessOwnerRef,
-  type HarnessSessionCommitPayload,
+  type HarnessCallerSessionCommitPayload,
 } from "./harness-session-state.js";
 import { sessionSnapshotSaver } from "./session-snapshot/save-session-snapshot.js";
 import {
@@ -1113,7 +1120,7 @@ export async function runHarnessTurn(
   // consumed by onFinishEngine's onConversationComplete so the resume state
   // rides /ingest-chat with the transcript. `releaseHarnessLease` lets either
   // closure free the lane if the commit can't happen (detach/persist failure).
-  let capturedHarnessCommit: HarnessSessionCommitPayload | undefined;
+  let capturedHarnessCommit: HarnessCallerSessionCommitPayload | undefined;
   // Copies the CLI's session files off the box once the commit has landed.
   let saveSnapshotAfterCommit: (() => void) | undefined;
   let sandboxWorkDir: string | undefined;
@@ -2171,12 +2178,20 @@ export async function runHarnessTurn(
       const runtimeFingerprint = warmAgentPilot
         ? warmHarnessRuntimeFingerprint(sessionConfiguration)
         : approvalConfiguration;
+      const evalOwner = evalHarnessOwnerForTurn(
+        sourceType,
+        options,
+        harnessAdapter.id,
+        modelId,
+      );
       const ownerType: HarnessOwnerRef["ownerType"] | undefined =
         sourceType === "scenario"
           ? "scenario-chat"
           : sourceType === "swarm"
           ? "swarm-chat"
-          : sourceType === "eval" || sourceType === "sandbox" || sourceType === "event"
+            : sourceType === "eval"
+              ? evalOwner?.ownerType
+              : sourceType === "sandbox" || sourceType === "event"
           ? undefined
           : "direct-chat";
       // FAIL CLOSED on incomplete swarm continuity identity. The `swarm-chat`
@@ -2214,8 +2229,17 @@ export async function runHarnessTurn(
           }
         | undefined;
       let decided: DecidedCall[] | undefined;
+      assertEvalHarnessClaimIdentity({
+        sourceType,
+        evalIterationId,
+        projectId,
+        authHeader,
+        owner: evalOwner,
+      });
+      const hasOwnerIdentity =
+        ownerType === "eval-case" ? !!evalOwner : !!chatSessionId;
       if (
-        chatSessionId &&
+        hasOwnerIdentity &&
         projectId &&
         authHeader &&
         ownerType &&
@@ -2224,14 +2248,16 @@ export async function runHarnessTurn(
         // with ownerType === "swarm-chat" implies all three key dimensions.
         (ownerType !== "swarm-chat" || (journeyRunId && hostId))
       ) {
-        const owner: HarnessOwnerRef = {
+        const owner: HarnessOwnerRef = evalOwner ?? {
           projectId,
           // Lane key dimension: a Codex turn and a Claude Code turn for the same
           // chat occupy SEPARATE lanes, so neither can resume the other's
           // sidecar. The backend keys (projectId, harnessId, ownerType, ownerKey).
           harnessId: harnessAdapter.id,
           ownerType,
-          chatSessionId,
+          ...(ownerType === "eval-case"
+            ? { evalIterationId: evalIterationId!, modelId }
+            : { chatSessionId: chatSessionId! }),
           ...(scenarioId ? { scenarioId } : {}),
           // Swarm continuity lane — the run + pinned host key the owner so a
           // multi-turn swarm harness session resumes ONLY its own sidecar.
@@ -2245,11 +2271,20 @@ export async function runHarnessTurn(
         };
         const leaseId = crypto.randomUUID();
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
-        decided = isApprovalResume && forwardingRuntime?.boundApprovals ? decidedCalls(messages, approvalContinuations) : undefined;
+        decided =
+          isApprovalResume && forwardingRuntime?.boundApprovals
+            ? decidedCalls(messages, approvalContinuations)
+            : undefined;
         const claim = await claimHarnessSessionState({
           owner,
           requestId: options.harnessStartupRequestId,
-          ...(warmAgentPilot || isApprovalResume ? { approvalIds: approvalContinuations.map(({ approvalId }) => approvalId) } : {}),
+          ...(warmAgentPilot || isApprovalResume
+            ? {
+                approvalIds: approvalContinuations.map(
+                  ({ approvalId }) => approvalId,
+                ),
+              }
+            : {}),
           ...(decided ? { approvalCalls: decided } : {}),
           runtimeFingerprint,
           ...(skillsHash !== undefined ? { skillsHash } : {}),
@@ -2260,13 +2295,17 @@ export async function runHarnessTurn(
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
         if (!claim.ok) {
-          // FAIL CLOSED for chat-backed owners (this block only runs for
-          // direct-chat/scenario-chat). Never silently start a fresh,
+          // FAIL CLOSED for owned lanes. Never silently start a fresh,
           // non-persisted harness session when continuity can't be guaranteed —
           // that would mislead the user into thinking they're in a continuous
           // conversation.
           // The lane fence refuses a decision that names no paused call: a late decision.
-          if (claim.status === 409) throw new Error(decided && claim.error === "harness_approval_pending" ? APPROVAL_UNAVAILABLE : sessionClaimConflictMessage(claim.error));
+          if (claim.status === 409)
+            throw new Error(
+              decided && claim.error === "harness_approval_pending"
+                ? APPROVAL_UNAVAILABLE
+                : sessionClaimConflictMessage(claim.error),
+            );
           logger.warn("[harness] session-state claim failed; failing closed", {
             status: claim.status,
             error: claim.error,
@@ -2295,19 +2334,37 @@ export async function runHarnessTurn(
           // stalled release would hold the turn open exactly like the broker
           // revoke did. A missed release is recovered by the lane's lease TTL.
           releaseHarnessLease = () =>
-            cleanupAuthorization().then((bearer) => releaseHarnessSessionState({
+            cleanupAuthorization()
+              .then((bearer) =>
+                releaseHarnessSessionState({
               owner,
               leaseId,
               bearer,
               signal: AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
-            })).catch((error) => {
-              logger.warn("[harness] lease cleanup deferred to expiry", { error });
+                }),
+              )
+              .catch((error) => {
+                logger.warn("[harness] lease cleanup deferred to expiry", {
+                  error,
             });
+              });
+          assertEvalResumeCheckpoint(
+            ownerType === "eval-case" && options.evalRequireResume === true,
+            continuity.state,
+          );
           if (warmAgentPilot && !claim.supportsApprovalFence) {
-            throw new Error("The server cannot protect pending approvals for this pilot. Disable warm-agent reuse and try again.");
+            throw new Error(
+              "The server cannot protect pending approvals for this pilot. Disable warm-agent reuse and try again.",
+            );
           }
-          if (warmAgentPilot && claim.state?.awaitingApproval && !isApprovalResume) {
-            throw new Error("Answer the pending tool approval before sending another message, or start a new chat.");
+          if (
+            warmAgentPilot &&
+            claim.state?.awaitingApproval &&
+            !isApprovalResume
+          ) {
+            throw new Error(
+              "Answer the pending tool approval before sending another message, or start a new chat.",
+            );
           }
         }
       }
@@ -3418,6 +3475,10 @@ export async function runHarnessTurn(
       const resumable = (eligibility.resume && !localStateMissing) || restoring
         ? continuity?.state ?? undefined
         : undefined;
+      assertEvalResumeCheckpoint(
+        sourceType === "eval" && options.evalRequireResume === true,
+        resumable,
+      );
       // Categorical reason to surface to the client (never a raw sandbox id).
       // Only hard resets are shown; legacy-cold-resume is a logged attempt.
       let resetReason: HarnessResetReason | undefined = localStateMissing
@@ -3499,6 +3560,10 @@ export async function runHarnessTurn(
         } catch (resumeErr) {
           // Preparation has already bound the local gateway and state directory
           // to this identity. Never fall back to an unrelated SDK-generated id.
+          assertEvalNativeResumeFailure(
+            sourceType,
+            options.evalRequireResume,
+          );
           if (localPrepared || externalAccountAuth) throw resumeErr;
           logger.warn("[harness] resume failed; starting fresh", {
             error: resumeErr instanceof Error ? resumeErr.message : resumeErr,
@@ -4870,7 +4935,10 @@ export async function runHarnessTurn(
             }
           } else if (runSucceeded && !aborted && continuity) {
             const resumeState = await session.detach();
-            capturedHarnessCommit = {
+            const commitOwner =
+              continuity.owner.ownerType === "eval-case"
+                ? evalHarnessCommitOwner(continuity.owner)
+                : {
               ownerType: continuity.owner.ownerType as
                 | "direct-chat"
                 | "scenario-chat"
@@ -4879,6 +4947,9 @@ export async function runHarnessTurn(
               ...(continuity.owner.scenarioId
                 ? { scenarioId: continuity.owner.scenarioId }
                 : {}),
+                  };
+            capturedHarnessCommit = {
+              ...commitOwner,
               leaseId: continuity.leaseId,
               expectedStateVersion: continuity.stateVersion,
               harnessId: harnessAdapter.id,

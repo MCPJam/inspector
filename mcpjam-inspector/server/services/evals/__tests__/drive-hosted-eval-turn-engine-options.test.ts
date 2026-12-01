@@ -12,15 +12,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const runAssistantTurnMock = vi.fn();
+const commitHarnessSessionMock = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
 }));
+vi.mock(
+  "../../../utils/harness/harness-session-state.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../utils/harness/harness-session-state.js")
+    >()),
+    commitHarnessSessionState: (...args: unknown[]) =>
+      commitHarnessSessionMock(...args),
+    releaseHarnessSessionState: vi.fn(async () => {}),
+  }),
+);
 
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
 import type { BrowserSessionContext } from "../../browser-session-context.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
+import { releaseHarnessSessionState } from "../../../utils/harness/harness-session-state.js";
 import {
   createDiscoveryState,
   DEFAULT_TOOL_DISCOVERY_POLICY,
@@ -125,6 +138,41 @@ async function engineOptions(
       messages: [...options.messages, { role: "assistant", content: "ok" }],
       usage: {},
       turnTrace: { spans: [] },
+      ...(overrides.harness && overrides.evalIterationId
+        ? {
+            harnessSessionCommit: {
+              ownerType: "eval-case" as const,
+              projectId: overrides.projectId ?? "project-1",
+              evalIterationId: overrides.evalIterationId,
+              evalExecutionAttemptId:
+                overrides.evalExecutionAttemptId ?? "attempt-1",
+              ...(overrides.evalRunId
+                ? { evalRunId: overrides.evalRunId }
+                : {}),
+              evalHostConfigId: overrides.evalHostConfigId ?? "host-config-1",
+              ...(overrides.harnessSandboxBinding?.sandboxRowId
+                ? {
+                    evalSandboxRowId:
+                      overrides.harnessSandboxBinding.sandboxRowId,
+                  }
+                : {}),
+              ...(overrides.harnessSandboxBinding?.sandboxId
+                ? { evalSandboxId: overrides.harnessSandboxBinding.sandboxId }
+                : {}),
+              modelId: "anthropic/m",
+              harnessId: overrides.harness,
+              leaseId: "lease-1",
+              expectedStateVersion: 1,
+              harnessSessionId: "native-session-1",
+              resumeState: {
+                type: "resume-session",
+                data: { priorToolResult: "receipt" },
+              },
+              computerId: "computer-1",
+              runtimeFingerprint: "fp",
+            },
+          }
+        : {}),
     }),
   );
   await driveHostedEvalTurn(params(overrides));
@@ -164,6 +212,8 @@ const COMMON = {
 describe("hosted eval turn engine options", () => {
   beforeEach(() => {
     runAssistantTurnMock.mockReset();
+    commitHarnessSessionMock.mockReset().mockResolvedValue(true);
+    vi.mocked(releaseHarnessSessionState).mockClear();
   });
 
   it("emulated /stream: the output ceiling and tool choice ride the body", async () => {
@@ -208,6 +258,9 @@ describe("hosted eval turn engine options", () => {
       projectId: "project-1",
       environmentId: "env-1",
       evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
       requireToolApproval: true,
       // The run's frozen-and-empty plan: a harness clears its box for it.
       skillPlan: resolveTurnSkills({
@@ -230,6 +283,10 @@ describe("hosted eval turn engine options", () => {
     expect(options).toEqual({
       ...COMMON,
       ...harnessFields,
+      evalRequireResume: false,
+      extraHeaders: undefined,
+      harnessTurnContext: undefined,
+      modelSelectionOrigin: undefined,
       // An eval runs a harness as approval off, as it does MCPJam's engine.
       requireToolApproval: false,
       endpointPath: "/stream",
@@ -237,5 +294,150 @@ describe("hosted eval turn engine options", () => {
       harness: "claude-code",
       modelSelection: selection,
     });
+  });
+
+  it("commits native Eval state and sends only the current prompt on a follow-up", async () => {
+    const lifecycle: string[] = [];
+    const checkpoint = {
+      ownerType: "eval-case" as const,
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "anthropic/m",
+      harnessId: "claude-code" as const,
+      leaseId: "lease-1",
+      expectedStateVersion: 1,
+      harnessSessionId: "native-session-1",
+      resumeState: {
+        type: "resume-session",
+        data: { priorToolResult: "receipt" },
+      },
+      computerId: "computer-1",
+      runtimeFingerprint: "fp",
+    };
+    runAssistantTurnMock.mockImplementationOnce(async () => {
+      lifecycle.push("engine-returned-checkpoint");
+      return {
+        messages: [
+          { role: "user", content: "second prompt" },
+          { role: "assistant", content: "ok" },
+        ],
+        newMessages: [{ role: "assistant", content: "ok" }],
+        usage: {},
+        turnTrace: { spans: [] },
+        harnessSessionCommit: checkpoint,
+      };
+    });
+    commitHarnessSessionMock.mockImplementationOnce(async () => {
+      lifecycle.push("caller-committed-checkpoint");
+      return true;
+    });
+    const input = params({
+      prompt: "second prompt",
+      promptIndex: 1,
+      harness: "claude-code",
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: {
+        sandboxRowId: "sandbox-row-1",
+        sandboxId: "sandbox-1",
+      },
+      acc: {
+        ...params({}).acc,
+        messageHistory: [
+          { role: "tool", content: "prior tool result: receipt" },
+        ],
+      },
+    });
+
+    await driveHostedEvalTurn(input);
+
+    expect(runAssistantTurnMock.mock.calls[0][0]).toMatchObject({
+      evalRequireResume: true,
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      messages: [{ role: "user", content: "second prompt" }],
+    });
+    expect(commitHarnessSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: expect.objectContaining({
+          ownerType: "eval-case",
+          evalIterationId: "iteration-1",
+          evalExecutionAttemptId: "attempt-1",
+          evalRunId: "suite-run-1",
+          evalHostConfigId: "host-config-1",
+          evalSandboxRowId: "sandbox-row-1",
+          evalSandboxId: "sandbox-1",
+          projectId: "project-1",
+        }),
+        resumeState: checkpoint.resumeState,
+        bearer: "t",
+      }),
+    );
+    expect(lifecycle).toEqual([
+      "engine-returned-checkpoint",
+      "caller-committed-checkpoint",
+    ]);
+  });
+
+  it("retains caller-owned lease uncertainty when checkpoint commit fails", async () => {
+    const checkpoint = {
+      ownerType: "eval-case" as const,
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "anthropic/m",
+      harnessId: "claude-code" as const,
+      leaseId: "lease-1",
+      expectedStateVersion: 1,
+      harnessSessionId: "native-session-1",
+      resumeState: {
+        type: "resume-session",
+        data: { priorToolResult: "receipt" },
+      },
+      computerId: "computer-1",
+      runtimeFingerprint: "fp",
+    };
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [{ role: "assistant", content: "ok" }],
+      newMessages: [{ role: "assistant", content: "ok" }],
+      usage: {},
+      turnTrace: { spans: [] },
+      harnessSessionCommit: checkpoint,
+    });
+    commitHarnessSessionMock.mockResolvedValueOnce(false);
+    const input = params({
+      harness: "claude-code",
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: {
+        sandboxRowId: "sandbox-row-1",
+        sandboxId: "sandbox-1",
+      },
+    });
+
+    await expect(driveHostedEvalTurn(input)).rejects.toThrow();
+
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
+    expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    expect(input.acc.messageHistory).toEqual([
+      { role: "assistant", content: "ok" },
+    ]);
   });
 });
