@@ -65,7 +65,7 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
     2. `MCPJAM_API_KEY`.
     3. The saved CLI login.
 
-    The top-level `apiKey` and `mcpjamAuth` run options also start a run, but they don't upload results; pass only one of them. A credential that is set but invalid fails the run. The SDK never falls back to the next one, and it never opens a browser to sign in during CI.
+    The top-level `apiKey` and `mcpjamAuth` run options also start a run. Pass only one of them. They don't turn on uploads by themselves, but if `MCPJAM_API_KEY` is also set, results still upload (see the warning below). A credential that is set but invalid fails the run. The SDK never falls back to the next one, and it never opens a browser to sign in during CI.
 
     <Warning>
       When `MCPJAM_API_KEY` or `mcpjam.apiKey` is set, the SDK uploads results to MCPJam. If you ran with uploads off on SDK 9, keep them off with `mcpjam: { enabled: false }` in the run options. The run still uses the key to start.
@@ -84,9 +84,9 @@ This guide upgrades from SDK 9. If you are on an older version, first follow [Mi
       name: "books the venue, then confirms",
       billableSteps: 2, // two run() calls below
       test: async (executor) => {
-        await executor.run("Book the venue for Friday.");
-        const r = await executor.run("Confirm the booking.");
-        return r.hasToolCall("book_venue");
+        const booking = await executor.run("Book the venue for Friday.");
+        const confirmation = await executor.run("Confirm the booking.", { context: booking });
+        return booking.hasToolCall("book_venue") && confirmation.text.length > 0;
       },
     });
     ```
@@ -164,7 +164,7 @@ Retries of a failed iteration reuse its payment. If a test sends fewer prompts t
 
 SDK 11 and 12 contain one breaking change each. Most projects need no changes.
 
-- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with no saved Events setting, or one that can't be read, now gets no delivery modes, and a vendor harness (`agentLoop` or `harness`) gets no events even with a saved setting. Also, `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. `resolveHostEventDeliveryModes`, `subscribableModes` and `EventsSupportHost` changed too.
+- **SDK 11:** a client's MCP Events delivery modes come from its saved setting. A client with no saved Events setting, or one that can't be read, now gets no delivery modes, and a vendor harness (`agentLoop` or `harness`) gets no events even with a saved setting. Also, `HOST_STYLE_EVENT_DELIVERY_MODES`, `hostStyleEventDeliveryModes` and `clearEventsHostSetting` were removed. `resolveHostEventDeliveryModes`, `subscribableModes` and `EventsSupportHost` changed too. If your code reads Events delivery modes, including through `subscribableModes`, save an explicit Events setting for each client you use.
 - **SDK 12:** the table that maps operations to plan features changed, and `OperationFeature` is now a single key or `null`. This affects code that calls `isOperationAvailable` or uses `PLATFORM_FEATURE_KEYS` or `OperationFeature`.
 
 The full list is in the [SDK changelog](https://github.com/MCPJam/inspector/blob/main/sdk/CHANGELOG.md).

@@ -97,6 +97,18 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
       Run a prompt that calls a tool returning an image: the loop logs the expected media type, and `img.data` is not empty.
     </Check>
   </Step>
+  <Step title="Update @mcpjam/vitest and @mcpjam/widget-react" id="update-companions">
+    Skip this step if you use neither. Older releases depend on SDK 8, so npm would keep a second copy of the SDK. Update them to the releases that depend on `@mcpjam/sdk@^9.0.0`:
+
+    ```bash
+    npm install -D @mcpjam/vitest@0.2.1
+    npm install @mcpjam/widget-react@0.1.14
+    ```
+
+    <Check>
+      `npm ls @mcpjam/sdk` shows only `9.x`.
+    </Check>
+  </Step>
   <Step title="Update @mcpjam/chat-ui" id="update-chat-ui">
     Skip this step if you don't use `@mcpjam/chat-ui`.
 
@@ -122,4 +134,3 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
 - `HostRunner`, `HostRuntime`, `Host`, `MCPClientManager`, `EvalTest`, `EvalSuite` and the conformance suites.
 - The model string format (`provider/model-id`).
 - Reporting, result upload and CI.
-- `@mcpjam/vitest` and `@mcpjam/widget-react` now depend on `@mcpjam/sdk@^9.0.0`.

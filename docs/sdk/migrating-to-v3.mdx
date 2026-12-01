@@ -23,7 +23,7 @@ Most projects upgrade without code changes. This guide upgrades from SDK 2.
 | --- | --- | --- |
 | `expectedToolCalls` | Uploaded as metadata; not checked locally. | Matched during the run. A mismatch fails the iteration. |
 | `precision()`, `recall()`, `truePositiveRate()` | Returned `accuracy()`. | Return real values computed from tool-call matches. On `EvalTest`, throw if the run recorded no tool-call match. On `EvalSuite`, need at least one test with `expectedToolCalls`; with no recorded matches they return 0. |
-| `falsePositiveRate()` | Returned the failure rate. | Deprecated. Use `unexpectedToolCallRate()`. |
+| `falsePositiveRate()` | Returned the failure rate. | Deprecated. Use `unexpectedToolCallRate()`, which counts only iterations with expected tool calls. |
 | Predicates | Hosted runs only. | Also run in your test file. |
 
 Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly as in SDK 2.
@@ -83,7 +83,7 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     | --- | --- | --- |
     | `precision()`, `recall()` or `truePositiveRate()` | The pass rate | [`accuracy()`](/sdk/reference/eval-test#accuracy) |
     | `precision()`, `recall()` or `truePositiveRate()` | Tool-call precision or recall | Keep the call. On `EvalTest` it needs a recorded tool-call match, or it throws. On `EvalSuite` at least one test must declare `expectedToolCalls`; with no recorded matches it returns 0. |
-    | `falsePositiveRate()` | The share of iterations with a tool call nobody asked for | [`unexpectedToolCallRate()`](/sdk/reference/eval-test#unexpectedtoolcallrate) |
+    | `falsePositiveRate()` | The share of expectation-bearing iterations with a tool call nobody asked for | [`unexpectedToolCallRate()`](/sdk/reference/eval-test#unexpectedtoolcallrate) |
 
     `falsePositiveRate()` still returns the old value for runs without expectations, so existing dashboards don't move.
 
