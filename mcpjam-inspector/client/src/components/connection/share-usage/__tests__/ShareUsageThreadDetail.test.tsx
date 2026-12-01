@@ -450,6 +450,7 @@ describe("ShareUsageThreadDetail", () => {
       expect(mockAdaptTraceToUiMessages).toHaveBeenCalledWith(
         expect.objectContaining({
           toolResultDisplay: "attached-to-tool",
+          hideInternalScreenshotCalls: false,
         }),
       );
       expect(mockTraceViewer).toHaveBeenCalledWith(
@@ -459,6 +460,81 @@ describe("ShareUsageThreadDetail", () => {
         }),
       );
     });
+  });
+
+  it("passes identified spans to opted-in Swarm Chat while preserving Raw trace data", async () => {
+    mockThreadState.sourceType = "swarm";
+    const internalSpan = {
+      id: "internal-shot",
+      name: "computer",
+      category: "tool",
+      startMs: 1,
+      endMs: 2,
+      status: "ok",
+      toolCallId: "internal-shot-call",
+      toolName: "computer",
+      toolOrigin: "builtin",
+    };
+    const call = {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "internal-shot-call",
+          toolName: "computer",
+          input: { action: "screenshot" },
+        },
+      ],
+    };
+    const result = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "internal-shot-call",
+          toolName: "computer",
+          output: { screenshotBase64: "synthetic-frame" },
+        },
+      ],
+    };
+    mockTurnTracesState.traces = [
+      {
+        promptIndex: 0,
+        startedAt: 1_000,
+        endedAt: 2_000,
+        spanCount: 1,
+        spansBlobUrl: "https://synthetic.invalid/spans.json",
+      },
+    ];
+    mockHydrateTurnTraceSpans.mockResolvedValue([internalSpan]);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [call, result],
+    } as Response);
+
+    render(
+      <ShareUsageThreadDetail
+        threadId="thread-1"
+        hideInternalScreenshotCalls
+      />,
+    );
+
+    await waitFor(() =>
+      expect(mockAdaptTraceToUiMessages).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hideInternalScreenshotCalls: true,
+          trace: expect.objectContaining({ spans: [internalSpan] }),
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Trace" }));
+    await waitFor(() =>
+      expect(mockTraceViewer.mock.lastCall?.[0].trace).toMatchObject({
+        spans: [internalSpan],
+        messages: [call, result],
+      }),
+    );
   });
 
   it("fades Raw's scroll edges from the same switch as Chat", async () => {
