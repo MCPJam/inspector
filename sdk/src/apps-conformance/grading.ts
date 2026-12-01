@@ -29,6 +29,11 @@ import {
   validateUiMeta,
 } from "./ui-resource-content.js";
 import {
+  splitFailedReads,
+  unansweredListSkip,
+  unansweredReadsSkip,
+} from "./unanswered.js";
+import {
   MCP_APPS_CHECK_IDS,
   type MCPAppsCheckId,
   type MCPAppsCheckResult,
@@ -300,13 +305,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     const stepStartedAt = Date.now();
     if (resourcesError) {
       checks.push(
-        failedResult(
+        unansweredListSkip(
           "ui-listed-resources-valid",
-          Date.now() - stepStartedAt,
-          `resources/list failed: ${errorMessage(resourcesError)}`,
-          undefined,
           resourcesError,
-        ),
+          credentials,
+        ) ??
+          failedResult(
+            "ui-listed-resources-valid",
+            Date.now() - stepStartedAt,
+            `resources/list failed: ${errorMessage(resourcesError)}`,
+            undefined,
+            resourcesError,
+          ),
       );
     } else if (listedUiResources.length === 0) {
       checks.push(
@@ -396,8 +406,12 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         ),
       );
     } else {
-      const failures = readOutcomes.filter((outcome) => outcome.error);
-      if (failures.length > 0) {
+      const { answered: failures, unanswered } = splitFailedReads(readOutcomes);
+      if (failures.length === 0 && unanswered.length > 0) {
+        checks.push(
+          unansweredReadsSkip("ui-resources-readable", unanswered, credentials),
+        );
+      } else if (failures.length > 0) {
         checks.push(
           failedResult(
             "ui-resources-readable",
