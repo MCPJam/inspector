@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { logger } from "../logger.js";
+import { getSystemLogger } from "../request-logger.js";
 import {
   HARNESS_MCP_PLAN_REASONS,
   type HarnessMcpPlanReason,
@@ -127,6 +127,8 @@ const diagnosticSchema = z
   })
   .strict();
 
+const authDiagnosticLogger = getSystemLogger("harness.auth");
+
 export type HarnessAuthDiagnostic = z.infer<typeof diagnosticSchema>;
 
 export function sanitizeHarnessAuthDiagnostic(
@@ -138,5 +140,27 @@ export function sanitizeHarnessAuthDiagnostic(
 
 export function logHarnessAuthDiagnostic(input: unknown): void {
   const fields = sanitizeHarnessAuthDiagnostic(input);
-  if (fields) logger.info("[harness] auth diagnostic", fields);
+  if (!fields) return;
+  const {
+    event: diagnosticEvent,
+    configKinds,
+    planReasons,
+    sameOrigin,
+    currentGrantValid,
+    ...payload
+  } = fields;
+  const configs = configKinds?.length ? configKinds : [undefined];
+  const reasons = planReasons?.length ? planReasons : [undefined];
+  for (const configKind of configs) {
+    for (const planReason of reasons) {
+      authDiagnosticLogger.event("harness.auth.diagnostic", {
+        diagnosticEvent,
+        ...payload,
+        ...(configKind ? { configKind } : {}),
+        ...(planReason ? { planReason } : {}),
+        ...(sameOrigin == null ? {} : { sameOrigin }),
+        ...(currentGrantValid == null ? {} : { currentGrantValid }),
+      });
+    }
+  }
 }

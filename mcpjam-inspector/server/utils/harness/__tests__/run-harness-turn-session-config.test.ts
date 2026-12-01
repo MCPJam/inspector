@@ -262,7 +262,7 @@ afterEach(() => {
 
 describe("a fingerprinting runtime's MCP config", () => {
   it("is identical on both turns of a Playground chat, with the runtime restarted between them", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     await runHarnessTurn(turn() as never, "none");
     // A restart resumes with `session/load`, which compares the same config.
     await runHarnessTurn(turn() as never, "none");
@@ -291,20 +291,23 @@ describe("a fingerprinting runtime's MCP config", () => {
     });
     expect(binds[0]!.turnId).not.toBe(binds[1]!.turnId);
     expect(binds[0]!.servers).toEqual(binds[1]!.servers);
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "proxy_config",
+        diagnosticEvent: "proxy_config",
         proxyMode: "direct",
-        configKinds: ["session-envelope-v4"],
-        sameOrigin: null,
+        configKind: "session-envelope-v4",
       }),
+      undefined,
     );
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
-      expect.objectContaining({ event: "grant_origin", sameOrigin: true }),
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
+      expect.objectContaining({ diagnosticEvent: "grant_origin", sameOrigin: true }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
 
   it("is identical on both turns of a swarm session", async () => {
@@ -383,7 +386,7 @@ describe("a fingerprinting runtime's MCP config", () => {
     // A preview or self-hosted Inspector: the backend's forwarding origin is
     // another deployment's, where egress injects the grant.
     const warn = vi.spyOn(logger, "warn");
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const fetchMock = vi.mocked(fetch);
     const original = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, init) =>
@@ -417,14 +420,16 @@ describe("a fingerprinting runtime's MCP config", () => {
         { sameOrigin: false },
       ],
     ]);
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
-      expect.objectContaining({ event: "grant_origin", sameOrigin: false }),
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
+      expect.objectContaining({ diagnosticEvent: "grant_origin", sameOrigin: false }),
+      undefined,
     );
     // Teardown still revokes the grant the turn installed.
     expect(revoked).toHaveLength(1);
     warn.mockRestore();
-    info.mockRestore();
+    event.mockRestore();
   });
 
   it("keeps per-turn tokens through a relay, where no session grant can reach the proxy", async () => {

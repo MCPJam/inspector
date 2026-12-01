@@ -5,6 +5,7 @@ import type { ChatOrigin } from "./chat-origin.js";
 import type { LogConvexId } from "./log-convex-id.js";
 import type { OnboardingPhaseTimings, OnboardingTraceLastPhase } from "../../shared/onboarding-trace.js";
 import type { PluginContextRefusedEvent } from "./context-refused-event.js";
+import type { HarnessAuthDiagnosticEvent } from "./log-events/harness-auth-diagnostic.js";
 
 export type Environment =
   | "prod"
@@ -568,6 +569,7 @@ export type SystemEventMap = {
   "harness.timing": import("./log-events/harness-timing.js").HarnessTimingEvent;
   "harness.bootstrap": Record<string, never>;
   "harness.turn.failed": Record<string, never>;
+  "harness.auth.diagnostic": HarnessAuthDiagnosticEvent;
   /**
    * A chunk the backend streamed that the browser's AI SDK would reject, so
    * the stream handler dropped it instead of forwarding it. Forwarded, one

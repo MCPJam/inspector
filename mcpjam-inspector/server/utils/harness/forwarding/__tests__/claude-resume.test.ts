@@ -81,34 +81,37 @@ async function bridge(
 
 describe("Claude forwarding refresh", () => {
   it("waits for the matching acknowledgement and sends no start or resume", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const target = await bridge("ok", 30);
     await refreshForwardingBridge(target);
     expect(target.messages).toEqual([
       { type: "mcpjam-refresh-mcp", id: expect.any(String), servers },
     ]);
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "refresh",
+        diagnosticEvent: "refresh",
         requestStage: "forwarding-refresh",
         denialReason: "none",
         refreshOutcome: "acknowledged",
       }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
   it.each(["refuse", "close", "wrong-id", "silent"] as const)(
     "refuses continuation on %s",
     async (reply) => {
-      const info = vi.spyOn(logger, "info");
+      const event = vi.spyOn(logger, "systemEvent");
       const target = await bridge(reply);
       await expect(refreshForwardingBridge(target)).rejects.toThrow();
       expect(target.messages).toHaveLength(1);
-      expect(info).toHaveBeenCalledWith(
-        "[harness] auth diagnostic",
+      expect(event).toHaveBeenCalledWith(
+        "harness.auth.diagnostic",
+        expect.any(Object),
         expect.objectContaining({
-          event: "refresh",
+          diagnosticEvent: "refresh",
           requestStage: "forwarding-refresh",
           refreshOutcome:
             reply === "refuse"
@@ -120,12 +123,13 @@ describe("Claude forwarding refresh", () => {
             ? { denialReason: "refresh-configuration-rejected" }
             : {}),
         }),
+        undefined,
       );
-      info.mockRestore();
+      event.mockRestore();
     },
   );
   it("cancels without allowing a late acknowledgement", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const target = await bridge("silent");
     const abort = new AbortController();
     const promise = refreshForwardingBridge({
@@ -134,11 +138,13 @@ describe("Claude forwarding refresh", () => {
     });
     abort.abort();
     await expect(promise).rejects.toThrow("cancelled");
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
-      expect.objectContaining({ event: "refresh", refreshOutcome: "cancelled" }),
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
+      expect.objectContaining({ diagnosticEvent: "refresh", refreshOutcome: "cancelled" }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
   it("patches the installed hosted bridge, preserves host tools, and refuses changed destinations", async () => {
     const bootstrap = await createHostedClaudeCodeHarness().getBootstrap?.();
@@ -339,7 +345,7 @@ describe("Claude forwarding refresh", () => {
     },
   );
   it("classifies a rejected continuation before opening the refresh bridge", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const harness = createHostedClaudeCodeHarness();
     const wrapped = withClaudeForwardingResume(harness, servers, "current-policy");
     await expect(
@@ -355,16 +361,18 @@ describe("Claude forwarding refresh", () => {
         },
       } as never),
     ).rejects.toThrow("tool policy has changed");
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "refresh",
+        diagnosticEvent: "refresh",
         requestStage: "forwarding-refresh",
         denialReason: "refresh-policy-mismatch",
         refreshOutcome: "refused",
       }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
   it("refuses an unrecognized pinned bridge shape", () => {
     expect(() => patchClaudeForwardingResume("changed vendor code")).toThrow(

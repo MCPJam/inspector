@@ -159,7 +159,7 @@ describe("session envelopes on the signed MCP proxy", () => {
   });
 
   it("runs a call under the lane's live turn, as the lane's user", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const response = await call(envelope());
     expect(response.status).toBe(200);
     expect(mockManager.executeTool).toHaveBeenCalledTimes(1);
@@ -170,40 +170,44 @@ describe("session envelopes on the signed MCP proxy", () => {
       serverId: "srv-a",
       boxGrant: GRANT,
     });
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "authorization",
+        diagnosticEvent: "authorization",
         requestStage: "admission-passed",
         currentGrantValid: true,
         turnRelation: "current",
       }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
 
   it("reaches nothing from outside the box, without the grant its egress injects", async () => {
     // The envelope is readable in the box (its MCP config, the bridge's start
     // config), so a copy is sent from anywhere with the envelope alone.
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     const outside = await call(envelope(), "read_file", "srv-a", null);
     expect(outside.status).toBe(401);
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "authorization",
+        diagnosticEvent: "authorization",
         requestStage: "session-auth",
         denialReason: "session-grant-missing",
         currentGrantValid: false,
         turnRelation: "unknown",
       }),
+      undefined,
     );
     expect(turnRequests).toHaveLength(0);
     // Another turn's, or a guessed, grant is refused by the backend.
     const guessed = await call(envelope(), "read_file", "srv-a", `grant-2.${"b".repeat(64)}`);
     expect(guessed.status).toBe(401);
     expect(mockManager.executeTool).not.toHaveBeenCalled();
-    info.mockRestore();
+    event.mockRestore();
   });
 
   it("reaches nothing once the lane has no live turn", async () => {
@@ -227,7 +231,7 @@ describe("session envelopes on the signed MCP proxy", () => {
   });
 
   it("never hands a result to a later turn", async () => {
-    const info = vi.spyOn(logger, "info");
+    const event = vi.spyOn(logger, "systemEvent");
     mockManager.executeTool.mockImplementationOnce(async () => {
       liveTurn = { ...liveTurn!, turnId: "turn-2" };
       return { content: [{ type: "text", text: "turn-1-only" }] };
@@ -235,17 +239,19 @@ describe("session envelopes on the signed MCP proxy", () => {
     const response = await call(envelope());
     expect(response.status).toBe(401);
     expect(await response.text()).not.toContain("turn-1-only");
-    expect(info).toHaveBeenCalledWith(
-      "[harness] auth diagnostic",
+    expect(event).toHaveBeenCalledWith(
+      "harness.auth.diagnostic",
+      expect.any(Object),
       expect.objectContaining({
-        event: "authorization",
+        diagnosticEvent: "authorization",
         requestStage: "turn-recheck",
         denialReason: "turn-advanced",
         currentGrantValid: true,
         turnRelation: "previous",
       }),
+      undefined,
     );
-    info.mockRestore();
+    event.mockRestore();
   });
 
   it("refuses a per-turn proxy token sealed as a session envelope", async () => {
