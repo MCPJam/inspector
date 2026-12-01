@@ -135,8 +135,12 @@ describe("absent Apps surface", () => {
             : [],
       });
       const resources = vi.spyOn(manager, "listResources");
+      // A refusal the server answered stays a failure. An error with no
+      // answer (no code, a timeout, -32603) is "could not run" instead.
       if (kind === "discovery")
-        resources.mockRejectedValue(new Error("discovery failed"));
+        resources.mockRejectedValue(
+          Object.assign(new Error("discovery failed"), { code: -32602 })
+        );
       else resources.mockResolvedValue({ resources: [] });
       vi.spyOn(operations, "withEphemeralClient").mockImplementation(
         async (_config, fn) => fn(manager, "test")

@@ -19,10 +19,15 @@ import type {
 
 const INTERNAL_ERROR = -32603;
 
+/** The MCP client's code for a connection that closed under the request. */
+const CONNECTION_CLOSED = "CONNECTION_CLOSED";
+
 export function failedWithoutAnswer(error: unknown): boolean {
   if (isRequestTimeoutError(error)) return true;
   const code = (error as { code?: unknown } | null)?.code;
-  return code === undefined || code === INTERNAL_ERROR;
+  return (
+    code === undefined || code === CONNECTION_CLOSED || code === INTERNAL_ERROR
+  );
 }
 
 /**
@@ -44,9 +49,11 @@ export function unansweredListSkip(
 }
 
 /**
- * The failed reads split by whether the server answered. A read the client
- * refused for its content is the server's answer, so it is graded with the
- * reads the server refused itself.
+ * The failed reads split by whether the server answered. A login refusal
+ * (whose `AUTH_ERROR` code is the client's, not the server's) is unanswered,
+ * so the login message stays reachable. A read the client refused for its
+ * content is the server's answer, so it is graded with the reads the server
+ * refused itself.
  */
 export function splitFailedReads(outcomes: MCPAppsResourceReadOutcome[]): {
   answered: MCPAppsResourceReadOutcome[];
@@ -55,8 +62,9 @@ export function splitFailedReads(outcomes: MCPAppsResourceReadOutcome[]): {
   const failed = outcomes.filter((outcome) => outcome.error !== undefined);
   const unanswered = failed.filter(
     (outcome) =>
-      !clientRejectedContent(outcome.error) &&
-      failedWithoutAnswer(outcome.error),
+      isAuthorizationRefusal(outcome.error) ||
+      (!clientRejectedContent(outcome.error) &&
+        failedWithoutAnswer(outcome.error)),
   );
   return {
     answered: failed.filter((outcome) => !unanswered.includes(outcome)),

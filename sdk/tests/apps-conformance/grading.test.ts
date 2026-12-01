@@ -692,14 +692,51 @@ describe("a list or read that failed without an answer about the resource (catal
     expect(check.error?.message).toContain("resources/list");
   });
 
-  it("still fails ui-listed-resources-valid when resources/list is refused as not found", () => {
+  it("could not run ui-resources-readable when the connection closed under the read", () => {
+    const closed = Object.assign(new Error("Connection closed"), {
+      code: "CONNECTION_CLOSED",
+    });
+    const check = readable(closed);
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+  });
+
+  it("shows the login when every UI read was refused for it", () => {
+    // A 401 read carries the client's AUTH_ERROR code, not a server answer.
     const check = gradeMCPApps({
       tools: [],
-      resources: [],
-      resourcesError: rpcError(-32601, "Method not found"),
-      readOutcomes: [],
-      checkIds: ["ui-listed-resources-valid"],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [
+        {
+          uri: UI,
+          referencedByTools: [],
+          listed: true,
+          error: new MCPAuthError("Unauthorized", 401),
+        },
+      ],
+      checkIds: ["ui-resources-readable"],
+      credentials: { accessToken: "token" },
     }).checks[0]!;
-    expect(check.status).toBe("failed");
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toMatch(/authorization/i);
+  });
+
+  it("keeps the reason of a read that timed out when tools/list stopped early", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [
+        { uri: UI, referencedByTools: [], listed: true, error: timeout },
+      ],
+      checkIds: ["ui-resources-readable"],
+      partialToolList: true,
+    }).checks[0]!;
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.error?.message).toContain(UI);
   });
 });

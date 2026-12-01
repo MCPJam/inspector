@@ -674,10 +674,15 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   return {
     checks: checks.map((check) => {
       if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
-      // A violation on a received page is conclusive even if later pages are missing.
-      return check.status === "failed" ? check : skippedResult(
-        check.id, "could-not-run", "tools/list stopped before the final page"
-      );
+      // A violation on a received page is conclusive even if later pages are
+      // missing, and a check that already could not run keeps its own reason.
+      return check.status === "failed" || check.skipReason === "could-not-run"
+        ? check
+        : skippedResult(
+            check.id,
+            "could-not-run",
+            "tools/list stopped before the final page",
+          );
     }),
     readiness,
     passedAdvice,
