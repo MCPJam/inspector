@@ -58,7 +58,7 @@ describe("harness registry", () => {
 
   it("admits only the tested client pins after a public API worker restart", () => {
     const allowed = HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
-    expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli"]);
+    expect(allowed.toSorted()).toEqual(["claude-code", "codex", "copilot-cli", "opencode"]);
     for (const id of allowed) {
       const adapter = getHarnessAdapter(id);
       expect(supportsDurableApiApprovals({ ...adapter, pinnedRuntimeVersion: "unqualified" })).toBe(false);

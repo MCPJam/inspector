@@ -1359,6 +1359,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
 
 const opencodeAdapter: HarnessRuntimeAdapter = {
   id: "opencode",
+  durableApiApprovalVersion: "1.18.34",
   // No `hostedWarmAgent`: its bridge keeps the OpenCode server it started
   // until `openCodeConfig` changes, so an agent kept between messages would
   // answer with the previous message's tools and MCP servers.
