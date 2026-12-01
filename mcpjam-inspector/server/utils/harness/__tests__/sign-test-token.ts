@@ -27,7 +27,7 @@ export function signTestProxyToken(
       leaseId: string;
     };
   },
-  opts: { nowS?: number; expS?: number } = {},
+  opts: { nowS?: number; expS?: number; staleBounded?: boolean } = {},
 ): string {
   const secret = process.env.COMPUTERS_TERMINAL_TOKEN_SECRET;
   if (!secret)
@@ -36,7 +36,9 @@ export function signTestProxyToken(
   const payload = {
     iss: "https://api.mcpjam.com/harness-mcp-proxy",
     purpose: claims.evalToolGrant
-      ? "harness-mcp-eval-bounded-v1"
+      ? opts.staleBounded
+        ? "harness-mcp-eval-bounded-v1"
+        : "harness-mcp-eval-bounded-v2"
       : "harness-mcp-proxy",
     ...(claims.evalToolGrant ? { evalToolGrant: claims.evalToolGrant } : {}),
     sub: claims.userId ?? "user_convex_1",

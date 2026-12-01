@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MCPClientManager, MrtrLegMiddleware } from "@mcpjam/sdk";
+import type {
+  MCPClientManager,
+  MrtrInputCollector,
+  MrtrLegMiddleware,
+} from "@mcpjam/sdk";
 import { isCallToolResultError, isInputRequiredResult } from "@mcpjam/sdk";
 import { serviceCredentialHeaders } from "../service-credential.js";
 import { resolveBridgeToolCallTarget } from "../mcp-tool-call-target.js";
@@ -27,6 +31,18 @@ const parent = new AsyncLocalStorage<{
   dispatchId: string;
   request: Control;
 }>();
+/** A tool-only grant never supplies a saved case answer. */
+export const refuseBoundedForm: MrtrInputCollector = async ({ signal }) => {
+  signal?.throwIfAborted();
+  const active = parent.getStore();
+  if (!active)
+    throw new Error("This form does not belong to an active suite tool call.");
+  await active.request({ action: "refuse", reason: "form_fixture_unmatched" });
+  throw new BoundedToolRefusal(
+    "form_fixture_unmatched",
+    "This tool rule does not authorize a form reply.",
+  );
+};
 export const boundedToolLeg: MrtrLegMiddleware = async ({
   operationId,
   round,
@@ -37,11 +53,15 @@ export const boundedToolLeg: MrtrLegMiddleware = async ({
   const active = parent.getStore();
   if (!active || request.method !== "tools/call")
     throw new Error("The suite cannot authorize this input response.");
+  const replies = request.params.inputResponses;
   const check = await active.request({
     action: "leg",
     dispatchId: active.dispatchId,
     operationId,
     round,
+    carriesResponse:
+      replies !== undefined &&
+      (!record(replies) || Object.keys(replies).length > 0),
   });
   if (check.allowed !== true)
     throw new Error("The suite refused the next tool input round.");
