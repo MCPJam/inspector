@@ -96,6 +96,8 @@ export type HarnessClaimResult =
       stateVersion: number;
       fingerprintChanged: boolean;
       supportsApprovalFence?: true;
+      supportsScopeStepUpHandoff?: true;
+      scopeStepUpHandoff?: { toolCallId: string };
       laneId?: string;
     }
   | { ok: false; status: number; error: string };
@@ -220,6 +222,8 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
       return "Answer the pending tool approval before sending another message, or start a new chat.";
     case "harness_turn_in_progress":
       return "This turn is still running. Wait for it to finish before sending another message.";
+    case "harness_scope_step_up_pending":
+      return "Finish or cancel the server authorization before sending another message. If authorization has expired, start a new chat.";
     case "harness_turn_result_unknown":
       return "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.";
     default:
@@ -265,6 +269,9 @@ export async function claimHarnessSessionState(args: {
     state: res.payload.state ?? null,
     stateVersion: Number(res.payload.stateVersion ?? 0),
     fingerprintChanged: Boolean(res.payload.fingerprintChanged),
+    ...(res.payload.supportsScopeStepUpHandoff === true ? { supportsScopeStepUpHandoff: true } : {}),
+    ...(res.payload.supportsScopeStepUpHandoff === true && res.payload.state === null && typeof res.payload.scopeStepUpHandoff?.toolCallId === "string"
+      ? { scopeStepUpHandoff: { toolCallId: res.payload.scopeStepUpHandoff.toolCallId } } : {}),
     ...(res.payload.supportsApprovalFence === true ? { supportsApprovalFence: true } : {}),
     ...(typeof res.payload.laneId === "string" ? { laneId: res.payload.laneId } : {}),
   };

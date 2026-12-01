@@ -4,6 +4,7 @@ import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
 import { HOSTED_MODE } from "../config.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
+import { scopeStepUpVisibleHistory } from "./harness/scope-step-up-handoff.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
 import { prepareDirectProvider, type DirectProviderInput } from "../services/chat-turn/direct-provider.js";
@@ -2123,6 +2124,10 @@ export async function streamChatTurn(
     ...(persist.harness && createScopeStepUpContinuation
       ? {
           createHarnessScopeStepUpContinuation: createScopeStepUpContinuation,
+          // The managed chat operation owns its retry after authorization.
+          ...(runtime.scopeStepUp && !runtime.localScopeStepUp && persist.chatSessionId && !persist.agentLoop
+            ? { managedScopeStepUpHistory: (callId: string) => scopeStepUpVisibleHistory(uiMessagesForTurn, callId) }
+            : {}),
         }
       : {}),
     // Forwarded SEPARATELY (also merged into `tools` for the emulated engine)

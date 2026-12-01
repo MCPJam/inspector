@@ -66,7 +66,7 @@ export function createHarnessTurnFinalizer(input: {
   };
   const commitSuspended = async (
     continuation: { owner: HarnessOwnerRef; leaseId: string; stateVersion: number },
-    suspendedSnapshot: Snapshot,
+    suspendedSnapshot: Snapshot | undefined,
     resumeState: unknown,
     awaitingApproval: boolean,
     guardedApprovalIds?: string[],

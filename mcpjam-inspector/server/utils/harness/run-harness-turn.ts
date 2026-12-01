@@ -7,6 +7,8 @@ import {
   HarnessTurnEvidenceCollector,
   type TurnResult,
 } from "../turn-result";
+import type { ScopeStepUpRequiredEvent } from "@/shared/scope-step-up";
+import { finalizeManagedScopeStepUp } from "./scope-step-up-handoff.js";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
 import { retainedAppResourcesEligible } from "./forwarding/retained-app-eligibility";
@@ -1162,9 +1164,9 @@ export async function runHarnessTurn(
     ...observedHarnessToolCalls.map((call) => call.toolCallId),
     ...resumedActions.callIds,
   ];
-  const mustRetainHarnessLease = () =>
-    !localStateCommitted &&
-    harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds());
+  let managedHandoffUncommitted = false;
+  const mustRetainHarnessLease = () => managedHandoffUncommitted ||
+    (!localStateCommitted && harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds()));
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
   // claim, and from then on the lease's own per-box fence is what excludes other
@@ -1355,6 +1357,10 @@ export async function runHarnessTurn(
     const retainedResourceRefusals = new Set<string>();
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
+    const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId && !executionScope;
+    let supportsScopeStepUpHandoff = false;
+    let managedScopeHandoff: ScopeStepUpRequiredEvent | undefined;
+    let finishScopePause: (() => void) | undefined;
     let scopeStepUpCreation: Promise<void> | undefined;
     const tryCreateHarnessScopeStepUp = () => {
       if (
@@ -1374,6 +1380,12 @@ export async function runHarnessTurn(
       });
       if (!matchingCall) return;
       suspendedHarnessToolCallId = matchingCall.toolCallId;
+      if (managedScopeStepUp && !supportsScopeStepUpHandoff) {
+        managedHandoffUncommitted = true;
+        pausedForScopeStepUp = true;
+        scopeStepUpCreation = Promise.resolve();
+        return;
+      }
       scopeStepUpCreation = Promise.resolve(
         createHarnessScopeStepUpContinuation({
           info: {
@@ -1385,7 +1397,10 @@ export async function runHarnessTurn(
         }),
       )
         .then((event) => {
-          emitScopeStepUpRequiredChunk(writer, event);
+          if (managedScopeStepUp) {
+            managedScopeHandoff = event;
+            managedHandoffUncommitted = true;
+          } else emitScopeStepUpRequiredChunk(writer, event);
           harnessTurnEvidence.markScopeStepUpAuthorityPersisted();
           pausedForScopeStepUp = true;
         })
@@ -2247,6 +2262,7 @@ export async function runHarnessTurn(
             runtimeChanged: boolean;
           }
         | undefined;
+      let scopeHandoffContext: string | undefined;
       let decided: DecidedCall[] | undefined;
       if (
         chatSessionId &&
@@ -2315,6 +2331,10 @@ export async function runHarnessTurn(
               "a moment.",
           );
         } else {
+          supportsScopeStepUpHandoff = owner.ownerType === "direct-chat" && claim.supportsScopeStepUpHandoff === true;
+          if (supportsScopeStepUpHandoff && claim.state === null && claim.scopeStepUpHandoff) {
+            scopeHandoffContext = options.managedScopeStepUpHistory?.(claim.scopeStepUpHandoff.toolCallId);
+          }
           continuity = {
             owner,
             leaseId,
@@ -3649,9 +3669,8 @@ export async function runHarnessTurn(
               messages: withHarnessTurnContext(withHarnessAttachmentNote(
                 withHarnessPromptImages(promptAttachments.messages, images),
                 buildHarnessAttachmentNote(attachmentOutcomes, images),
-              ), resetReason === "sandbox-restored"
-                ? [options.harnessTurnContext, SESSION_RESTORED_NOTE].filter(Boolean).join("\n\n")
-                : options.harnessTurnContext),
+              ), [options.harnessTurnContext, scopeHandoffContext, resetReason === "sandbox-restored" && SESSION_RESTORED_NOTE]
+                .filter(Boolean).join("\n\n")),
               // Hand the harness the combined abort signal so a user cancel OR a
               // lost-lease liveness abort propagates into the in-sandbox run.
               abortSignal: effectiveAbortSignal,
@@ -4644,12 +4663,12 @@ export async function runHarnessTurn(
           closeReasoning();
           flushSegment();
           finishStep();
-          emitFinish(writer, {
-            finishReason: "tool-calls" as FinishReason,
-            messageMetadata: usage,
-          });
-          activeDriver.usage = usage;
-          activeDriver.emitErrorTurnFinish(writer);
+          finishScopePause = () => {
+            emitFinish(writer, { finishReason: "tool-calls" as FinishReason, messageMetadata: usage });
+            activeDriver.usage = usage;
+            activeDriver.emitErrorTurnFinish(writer);
+          };
+          if (!managedHandoffUncommitted) finishScopePause();
           return;
         }
 
@@ -4876,7 +4895,21 @@ export async function runHarnessTurn(
           // here). The commit rides /ingest-chat atomically with the transcript
           // in onFinishEngine so transcript + sidecar advance together. On
           // abort/error: keep the lease when this turn may have dispatched a tool.
-          if (pausedForApproval && continuity && !aborted) {
+          if (managedScopeHandoff && continuity?.owner.ownerType === "direct-chat" &&
+              !aborted && !turnErrored && !pausedForApproval && !credentialCleanupError) {
+            const event = managedScopeHandoff;
+            suspensionStarted = session.hasUnfinishedTurn();
+            await finalizeManagedScopeStepUp({
+              event,
+              suspend: suspensionStarted ? () => session.suspendTurn() : undefined,
+              capture: (state) => { suspendedState = state; captureFinalizationEvidence(state); return capturedHarnessFinalizationEvidence; },
+              commit: (state, marker) => commitSuspendedState(continuity, state, org.commitState(marker), false),
+              destroy: () => suspendedState ? destroySuspension() : session.destroy(),
+            });
+            managedHandoffUncommitted = false;
+            emitScopeStepUpRequiredChunk(writer, event);
+            finishScopePause?.();
+          } else if (pausedForApproval && !managedScopeHandoff && continuity && !aborted) {
             // WS3: keep the runtime/sandbox alive (suspendTurn, NOT stop) and
             // standalone-commit the continuation with awaitingApproval. The
             // commit releases the MCPJam lease (don't hold it across the human
@@ -4931,7 +4964,7 @@ export async function runHarnessTurn(
                 }
               }
             }
-          } else if (continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+          } else if (!managedScopeHandoff && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
             await persistSuspendedHarnessTurn({
               suspend: () => session.suspendTurn(),
@@ -5011,6 +5044,9 @@ export async function runHarnessTurn(
           }
         }
         if (credentialCleanupError) throw credentialCleanupError;
+        if (managedHandoffUncommitted && !aborted) throw new Error(
+          "Couldn't confirm the pending action for server authorization. Check whether it ran before starting a new chat.",
+        );
       }
     } catch (err) {
       if (!sessionEstablished && boxSkillsWritten) {

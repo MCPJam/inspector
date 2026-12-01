@@ -12,6 +12,7 @@
  * a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const harnessState = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ const harnessState = vi.hoisted(() => ({
   streamCalls: [] as unknown[],
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
+    hasUnfinishedTurn: () => false,
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
     detach: vi.fn(async () => ({})),
@@ -149,9 +151,11 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
   };
 });
 
+import { publishHarnessScopeStepUp } from "../harness-scope-step-up.js";
 import { runHarnessTurn } from "../run-harness-turn";
 import {
   claimHarnessSessionState,
+  commitHarnessSessionState,
   releaseHarnessSessionState,
 } from "../harness-session-state.js";
 
@@ -382,6 +386,63 @@ describe("runHarnessTurn hosted resume", () => {
       sessionId: "harness-session-0",
       continueFrom: paused,
     });
+  });
+
+  it.each([true, false])("requires backend handoff support before publishing native OAuth (support=%s)", async (supported) => {
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: true, state: null, stateVersion: 0, fingerprintChanged: false,
+      ...(supported ? { supportsScopeStepUpHandoff: true } : {}),
+    });
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "orders-1", toolName: "orders", input: {} },
+      { type: "finish", finishReason: "tool-calls" },
+    ];
+    harnessState.afterPart = () => publishHarnessScopeStepUp(undefined, {
+      serverId: "orders", toolName: "orders", toolCallId: "orders-1", requiredScope: "orders:read",
+    });
+    const create = vi.fn(() => ({
+      version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "orders-1",
+      operation: { method: "tools/call" as const, operation: "orders" }, serverId: "orders", expiresAt: Date.now() + 60000,
+    }));
+    const result = await runHarnessTurn({
+      ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
+      selectedServers: ["orders"], harnessMcpProxy: { plane: "local-mcp" },
+      createHarnessScopeStepUpContinuation: create, managedScopeStepUpHistory: () => undefined,
+    }, "ui");
+    const wire = await result.response!.text();
+    expect(create).toHaveBeenCalledTimes(supported ? 1 : 0);
+    if (supported) {
+      expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({
+        awaitingApproval: false, resumeState: { type: "mcpjam-scope-step-up-handoff", continuationId: "operation-1", toolCallId: "orders-1" },
+      }));
+      const card = wire.indexOf('"type":"data-scope-step-up-required"');
+      expect(card).toBeGreaterThan(-1);
+      expect(wire.indexOf('"type":"finish"', card)).toBeGreaterThan(card);
+    } else {
+      expect(wire).not.toContain('"type":"data-scope-step-up-required"');
+      expect(wire).toContain("Couldn't confirm the pending action");
+    }
+  });
+
+  it("starts a new native session with recovery context only after a settled owner claim", async () => {
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: true, state: null, stateVersion: 2, fingerprintChanged: false,
+      supportsScopeStepUpHandoff: true, scopeStepUpHandoff: { toolCallId: "orders-1" },
+    });
+    const history = vi.fn(() => "Earlier assistant reply: order receipt 42");
+    const result = await runHarnessTurn({
+      ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
+      managedScopeStepUpHistory: history,
+    }, "ui");
+    await result.response!.text();
+    expect(history).toHaveBeenCalledWith("orders-1");
+    expect(harnessState.createSession).toHaveBeenCalledWith(undefined);
+    expect(harnessState.streamCalls).toEqual([expect.objectContaining({
+      messages: [expect.objectContaining({
+        role: "user",
+        content: [{ type: "text", text: "Earlier assistant reply: order receipt 42" }, { type: "text", text: "hello?" }],
+      })],
+    })]);
   });
 
   it("rejects a fresh prompt against a saved approval pause", async () => {

@@ -1354,6 +1354,9 @@ export interface MCPJamHandlerOptions {
     toolName: string;
     toolInput: unknown;
   }) => ScopeStepUpRequiredEvent | Promise<ScopeStepUpRequiredEvent>;
+  /** Present only for managed saved chat. A settled owner claim can supply
+   * its tool ID to restore visible text to a fresh vendor session. */
+  managedScopeStepUpHistory?: (toolCallId: string) => string | undefined;
   /**
    * Persist tap. May return the ingest's outcome so the engine can stream a
    * `data-persist-receipt` before the stream closes — the client then KNOWS
