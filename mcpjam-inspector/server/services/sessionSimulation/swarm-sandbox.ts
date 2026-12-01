@@ -366,6 +366,7 @@ async function provisionAttemptBox(
           await releaseAttemptSandbox(result.value.sandboxRowId);
           return {
             status: 409,
+            upstreamCode: undefined,
             ok: false,
             retryable: false,
             code: "desktop_downgraded",
@@ -378,6 +379,7 @@ async function provisionAttemptBox(
         }
         return {
           status: 200,
+          upstreamCode: undefined,
           ok: true,
           box: {
             sandboxRowId: result.value.sandboxRowId,
@@ -408,23 +410,23 @@ async function provisionAttemptBox(
       // An `ok`-but-unusable body reaches here too and is likewise transient.
       const status = result.ok ? 0 : result.status;
       const retryable = status === 503 || status === 0;
+      const upstreamCode = result.ok ? undefined : result.code;
+      const capacityRefusal = status === 503 && upstreamCode === "at_capacity";
       // The organization's own limit (the native harness trial) keeps its
       // code: the runner stops the whole run on it, not just this session.
       const accountLimit = result.ok
         ? undefined
-        : accountLimitCode(undefined, result.code);
-      const refusalCode = result.ok ? undefined : result.code;
+        : accountLimitCode(undefined, upstreamCode);
       last = {
-        code:
-          accountLimit ??
-          refusalCode ??
-          (status === 503 ? "sandbox_unavailable" : "sandbox_error"),
+        code: accountLimit ??
+          (capacityRefusal ? "sandbox_at_capacity" : "sandbox_error"),
         message: result.ok
           ? "The control plane returned an incomplete provisioning response."
           : describeAttemptSandboxRefusal(result),
       };
       return {
         status,
+        upstreamCode,
         ok: false as const,
         retryable,
         ...last,
@@ -450,8 +452,19 @@ async function provisionAttemptBox(
     },
   );
   if (outcome.kind === "settled") {
-    const { status: _status, retryAfterMs: _retryAfterMs, ...result } =
-      outcome.result;
+    const settledResult = outcome.result;
+    const {
+      status: _status,
+      retryAfterMs: _retryAfterMs,
+      upstreamCode: _upstreamCode,
+      ...result
+    } = {
+      ...settledResult,
+      upstreamCode:
+        "upstreamCode" in settledResult
+          ? settledResult.upstreamCode
+          : undefined,
+    };
     return result.ok
       ? { ok: true, box: result.box }
       : { ok: false, refusal: result };

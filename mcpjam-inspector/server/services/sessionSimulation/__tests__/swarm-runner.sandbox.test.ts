@@ -306,6 +306,23 @@ function baseOpts(
   };
 }
 
+function runBudgets(
+  runTimeoutMs: number
+): NonNullable<StartJourneyRunOptions["budgets"]> {
+  return {
+    turnTimeoutMs: 5 * 60_000,
+    unitTimeoutMs: 20 * 60_000,
+    runTimeoutMs,
+    turnRetries: 2,
+    sources: {
+      turnTimeoutMs: "default",
+      unitTimeoutMs: "default",
+      runTimeoutMs: "default",
+      turnRetries: "default",
+    },
+  };
+}
+
 /** Two independent targets in one run, so blast radius is observable. */
 function twoTargetOpts(
   first: TargetOverrides,
@@ -1893,7 +1910,7 @@ describe("swarm attempt box — the attempt's signal", () => {
     expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves a generic 503 reason instead of labeling it capacity", async () => {
+  it("maps unknown upstream refusal codes to a stable sandbox error", async () => {
     provisionJourneySandboxMock.mockResolvedValue({
       ok: false,
       status: 503,
@@ -1912,10 +1929,88 @@ describe("swarm attempt box — the attempt's signal", () => {
     expect(result).toEqual({
       ok: false,
       retryable: true,
-      code: "maintenance",
+      code: "sandbox_error",
       message: "The gateway is under maintenance.",
     });
     expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: "typed at_capacity",
+      result: {
+        ok: false,
+        status: 503,
+        code: "at_capacity",
+        error: "The sandbox pool is full.",
+      },
+      errorCode: "sandbox_at_capacity",
+    },
+    {
+      name: "untyped infrastructure 503",
+      result: {
+        ok: false,
+        status: 503,
+        error: "The gateway is temporarily unavailable.",
+      },
+      errorCode: "sandbox_error",
+    },
+  ])("reports $name truthfully at the session boundary", async ({ result, errorCode }) => {
+    vi.useFakeTimers();
+    provisionJourneySandboxMock.mockResolvedValue(result);
+
+    const run = startJourneyRun({
+      ...baseOpts(),
+      budgets: runBudgets(1_000),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await run;
+
+    const terminal = terminalReports()[0]!;
+    expect(terminal).toMatchObject({ status: "failed", errorCode });
+    if (errorCode === "sandbox_error") {
+      expect(JSON.stringify(terminal)).not.toMatch(/capacity/i);
+    }
+    expect(provisionJourneySandboxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the final network failure after capacity and transport retries", async () => {
+    vi.useFakeTimers();
+    let attempts = 0;
+    provisionJourneySandboxMock.mockImplementation(async () => {
+      attempts += 1;
+      if (attempts <= 6) {
+        return {
+          ok: false,
+          status: 503,
+          code: "at_capacity",
+          retryAfterMs: 1_000,
+          error: "The sandbox pool is full.",
+        };
+      }
+      return {
+        ok: false,
+        status: 0,
+        error: "The computers service could not be reached.",
+      };
+    });
+
+    const run = startJourneyRun({
+      ...baseOpts(),
+      budgets: runBudgets(10 * 60_000),
+    });
+    await vi.advanceTimersByTimeAsync(240_000);
+    await run;
+
+    expect(attempts).toBe(11);
+    expect(terminalReports()).toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        errorCode: "sandbox_error",
+        errorMessage: expect.stringContaining("could not be reached"),
+      }),
+    );
+    expect(JSON.stringify(terminalReports())).not.toMatch(/capacity/i);
   });
 });
 

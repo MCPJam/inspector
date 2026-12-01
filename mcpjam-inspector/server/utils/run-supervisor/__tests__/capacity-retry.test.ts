@@ -15,6 +15,7 @@ type Probe = {
   ok: boolean;
   status?: number;
   code?: string;
+  upstreamCode?: string;
   retryAfterMs?: number;
 };
 
@@ -43,6 +44,7 @@ function bench(overrides: Partial<CapacityRetryPolicy<Probe>> = {}) {
 }
 
 const full: Probe = { ok: false, status: 503, code: "at_capacity" };
+const swarmFull: Probe = { ok: false, status: 503, upstreamCode: "at_capacity" };
 const ready: Probe = { ok: true };
 
 describe("withCapacityRetry — settling", () => {
@@ -354,7 +356,7 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
       b.advance(Math.min(delayMs, runDeadlineAt - b.now()));
       if (b.now() >= runDeadlineAt) runDeadline.abort();
     };
-    const op = vi.fn(async () => full);
+    const op = vi.fn(async () => swarmFull);
     const outcome = await withCapacityRetry(op, b.policy);
 
     expect(op).toHaveBeenCalledTimes(6);
@@ -362,7 +364,7 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     expect(outcome).toMatchObject({
       kind: "exhausted",
       reason: "aborted",
-      lastResult: full,
+      lastResult: swarmFull,
       attempts: 6,
     });
     expect(b.now()).toBe(runDeadlineAt);
@@ -406,7 +408,7 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
     });
     const dropped: Probe = { ok: false, status: 0 };
     const op = vi.fn(async (attempt: number) => {
-      if (attempt <= 6) return full;
+      if (attempt <= 6) return swarmFull;
       return attempt === 7 ? dropped : ready;
     });
 
@@ -431,7 +433,7 @@ describe("withCapacityRetry — the shipped policies keep their own semantics", 
       code: "network_error",
     };
     const op = vi.fn(async (attempt: number) =>
-      attempt <= 6 ? full : networkFailure,
+      attempt <= 6 ? swarmFull : networkFailure,
     );
 
     const outcome = await withCapacityRetry(op, b.policy);

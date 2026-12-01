@@ -167,13 +167,13 @@ export const EVAL_SANDBOX_CAPACITY_POLICY = {
   jitter: defaultJitter,
 } as const satisfies CapacityRetryBudget;
 
-/** Swarm capacity waits share the run's time budget; other transients stay capped. */
+/** Typed Swarm capacity waits share the run budget; other transients stay capped. */
 export const SWARM_SANDBOX_CAPACITY_POLICY = {
-  shouldRetry: (result: { status: number }) =>
+  shouldRetry: (result: { status?: number }) =>
     result.status === 503 || result.status === 0,
   maxAttemptsByKey: { transient: 5 },
-  retryKeyOf: (result: { status: number; code?: string }) =>
-    result.status === 503 && result.code === "at_capacity"
+  retryKeyOf: (result: { status?: number; upstreamCode?: string }) =>
+    result.status === 503 && result.upstreamCode === "at_capacity"
       ? "capacity"
       : "transient",
   baseDelayMs: 4_000,
