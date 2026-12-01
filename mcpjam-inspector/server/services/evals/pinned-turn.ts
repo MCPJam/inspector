@@ -254,6 +254,7 @@ export async function runPinnedTurn(
       {
         tool: pinned.toolName,
         serverId: resolvedServerKey,
+        raw: true,
         ...(expectedQuestions !== undefined
           ? { orderedAnswers: true, record: (exchange) => {
               if (exchange.kind === "question")

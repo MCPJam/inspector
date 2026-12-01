@@ -41,6 +41,8 @@ export interface ToolCallScope {
   serverId?: string;
   orderedAnswers?: boolean;
   record?: (exchange: InputExchange) => void;
+  /** Its result as returned, for a pinned call, which grades it and scrubs what it shows. */
+  raw?: true;
 }
 
 const toolCallScope = new AsyncLocalStorage<ToolCallScope>();
@@ -96,7 +98,11 @@ export function withInputAnswerResolverScope<T>(
 
 export function withToolCallScope<T>(scope: ToolCallScope, run: () => T | Promise<T>): Promise<T> {
   const resolver = resolverScope.getStore();
-  return toolCallScope.run(scope, async () => resolver ? resolver.withToolCall(scope, run) : run());
+  // A server sent a saved reply's secret can echo it, so the model and the trace get its placeholder.
+  return toolCallScope.run(scope, async () => {
+    const result = await (resolver ? resolver.withToolCall(scope, run) : run());
+    return scope.raw ? result : scrubCaseSecrets(result);
+  });
 }
 
 export interface InputAnswerResolver {

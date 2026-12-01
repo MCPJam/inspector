@@ -677,7 +677,8 @@ describe("a reply that names a project secret", () => {
     }
   });
 
-  it("keeps a value a reply sent out of the pinned call's shown result, and grades the result as returned", async () => {
+  /** A server that asks for the PIN, then echoes the reply it got in its result. */
+  async function echoingPinServer() {
     const echoing = resolvedMock({
       baseServerId: undefined,
       definition: {
@@ -716,6 +717,11 @@ describe("a reply that names a project secret", () => {
       baseFetch: async (input: RequestInfo | URL, init?: RequestInit) =>
         serveMock(new Request(input, init), "mock1", door, { resolve: vi.fn(async () => echoing) }),
     } as never);
+    return { resolver, manager };
+  }
+
+  it("keeps a value a reply sent out of the pinned call's shown result, and grades the result as returned", async () => {
+    const { resolver, manager } = await echoingPinServer();
     try {
       const turn = await withReplySecrets(new Map([["PIN", PIN]]), () =>
         withInputAnswerResolverScope(resolver, () => runPinnedTurn({
@@ -731,6 +737,21 @@ describe("a reply that names a project secret", () => {
       // Grading alone reads the result as the server returned it.
       const evidence = buildPinnedTurnAccounting({ serverName: "files", toolName: "sign_in", arguments: {} }, turn).evidence;
       expect(evidence.result).toMatchObject({ content: [{ text: `signed in with ${PIN}` }] });
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("keeps a value a reply sent out of a prompt turn's tool result, which the model and the trace read", async () => {
+    const { resolver, manager } = await echoingPinServer();
+    try {
+      // How both engines' tool wrappers run a model's call to a server.
+      const result = await withReplySecrets(new Map([["PIN", PIN]]), () =>
+        withInputAnswerResolverScope(resolver, () =>
+          withToolCallScope({ tool: "sign_in", serverId: "mock" }, () => manager.executeTool("mock", "sign_in", {}))),
+      );
+      expect(result).toMatchObject({ content: [{ text: "signed in with {{secret:PIN}}" }] });
+      expect(JSON.stringify(result)).not.toContain(PIN);
     } finally {
       await manager.disconnectAllServers();
     }
