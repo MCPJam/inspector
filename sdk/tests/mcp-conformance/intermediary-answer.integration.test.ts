@@ -96,6 +96,7 @@ async function runChecks(
 
 const GRADED_ON_THE_REJECTION: MCPCheckId[] = [
   "protocol-invalid-method-error",
+  "modern-unsupported-version-error",
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-missing-method-header-rejected",
@@ -103,8 +104,11 @@ const GRADED_ON_THE_REJECTION: MCPCheckId[] = [
 ];
 
 describe("an answer from in front of the server", () => {
-  it("is not graded as the server's when a gateway answers 502", async () => {
-    const serverUrl = await serve(() => GATEWAY_DOWN);
+  it.each([
+    ["HTML", GATEWAY_DOWN],
+    ["JSON", json(502, { error: { code: 502, message: "Bad Gateway" } })],
+  ] as const)("skips a gateway's HTTP 502 %s reply", async (_format, answer) => {
+    const serverUrl = await serve(() => answer);
     const checks = await runChecks(serverUrl, GRADED_ON_THE_REJECTION);
     for (const check of checks) {
       expect([check.id, check.status, check.skipReason]).toEqual([

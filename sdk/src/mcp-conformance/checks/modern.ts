@@ -1463,14 +1463,7 @@ async function runUnsupportedVersionCheck(
     );
   }
 
-  // A non-2xx with no JSON-RPC error was not written by the MCP server: a
-  // gateway or proxy page, a rate limiter, a login wall. The rule binds the
-  // server, so there is nothing to grade (the shared "W" rows of the catalog).
-  // Same reading as `post-response-content-type`.
-  if (
-    (result.status < 200 || result.status >= 300) &&
-    jsonRpcError(result) === undefined
-  ) {
+  if (answeredInFrontOfServer(result)) {
     return couldNotRunResult(
       meta,
       `server/discover returned HTTP ${result.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,

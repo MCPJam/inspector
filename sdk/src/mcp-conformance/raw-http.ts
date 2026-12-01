@@ -646,7 +646,6 @@ export function answeredInFrontOfServer(
   return (
     (result.status < 200 || result.status >= 300) &&
     result.status !== ruleStatus &&
-    jsonRpcError(result) === undefined &&
     !jsonRpcMessages(result).some((message) => asRecord(message)?.jsonrpc === "2.0")
   );
 }
