@@ -498,14 +498,9 @@ export async function runReadChecks(context: TaskCheckContext) {
         integerTaskId = rawCreation.taskId;
       }
     }
-    if (wire !== "extension") {
-      checks.push(
-        notApplicable(
-          "tasks-ttl-integer-shape",
-          "this check currently grades only the tasks extension"
-        )
-      );
-    } else if (!integerTaskId) {
+    // Both wires. 2025-11-25 schema.json types `Task.ttl` as integer or null
+    // and `Task.pollInterval` as integer, as the extension types its fields.
+    if (!integerTaskId) {
       checks.push(noTask("tasks-ttl-integer-shape"));
     } else {
       // EVERY task payload the server sent, not just the last. The
@@ -518,11 +513,16 @@ export async function runReadChecks(context: TaskCheckContext) {
       // or when the client could not decode the creation as a task at
       // all (the raw frame still names its `taskId`). The decoded final
       // task is the fallback when no raw frame was captured.
-      const creationPayload = findRawCreationTask(
-        received,
-        integerTaskId,
-        sentRequestIds(sent, "tools/call")
-      );
+      // On 2025-11-25 the creation's `Task` sits under `result.task`, which
+      // the raw lookup (a flat extension task) does not read.
+      const creationPayload =
+        wire === "legacy"
+          ? context.legacyCreatedTask
+          : findRawCreationTask(
+              received,
+              integerTaskId,
+              sentRequestIds(sent, "tools/call")
+            );
       const rawStates = findRawTaskStates(
         received,
         integerTaskId,
