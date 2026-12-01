@@ -2,6 +2,24 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
 import { main } from "../src/index.js";
+import { formatOrganizationsHuman } from "../src/lib/projects-render.js";
+
+test("terminal organization output explains what to do about past-due payments", () => {
+  const output = formatOrganizationsHuman([
+    {
+      id: "org_a",
+      name: "Alpha",
+      plan: "team",
+      myRole: "member",
+      isCreator: false,
+      logoUrl: null,
+      createdAt: null,
+      paymentState: "past_due",
+      paymentAction: "contact_organization_owner",
+    },
+  ]);
+  assert.match(output, /Alpha \(org_a\) has a past-due payment\.\nContact the organization owner\./);
+});
 
 const telemetryDisabled = {
   env: {
