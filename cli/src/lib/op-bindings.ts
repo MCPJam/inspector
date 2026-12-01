@@ -351,8 +351,8 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   update_export_destination: { command: "cloud export-destinations update" },
   delete_export_destination: { command: "cloud export-destinations delete" },
   test_export_destination: { command: "cloud export-destinations test" },
-  compile_recorded_app_case: { command: "cloud sessions compile-app-case" },
   summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
+  propose_eval_case: { command: "cloud sessions propose-case" },
 
   // ── Tunnels ─────────────────────────────────────────────────────────────
   create_tunnel: { command: "cloud tunnel" },
@@ -477,6 +477,14 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   get_directory_submission_finding: { command: "readiness submission finding" },
   export_directory_submission: { command: "readiness submission export" },
+  get_publishing_pack: { command: "readiness submission pack show" },
+  generate_publishing_pack: { command: "readiness submission pack generate" },
+  update_publishing_pack: { command: "readiness submission pack edit" },
+  verify_publishing_pack_video: { command: "readiness submission pack verify-video" },
+  save_publishing_pack_revision: { command: "readiness submission pack save" },
+  list_publishing_pack_revisions: { command: "readiness submission pack list" },
+  compare_publishing_pack: { command: "readiness submission pack compare" },
+  download_publishing_pack: { command: "readiness submission pack download" },
   list_directory_submission_events: { command: "readiness submission events" },
   record_directory_submission_status: { command: "readiness submission status" },
   record_directory_submission_snapshot: {

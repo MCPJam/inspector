@@ -1,8 +1,6 @@
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
-import {
-  compileRecordedAppCaseOperation,
-  summarizeRecordedAppActionsOperation,
-} from "./recorded-app-operations.js";
+import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
+import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
 export { toolResultAuthChallengeFindings } from "../host-compat/tool-auth-compatibility.js";
 import {
   environmentNamesFor,
@@ -51,6 +49,8 @@ import { stableStringifyJson } from "../widget-runtime/json-utils.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { inputAnswersSchema } from "../contract/input-answers.js";
+import { toolApprovalsSchema } from "../contract/tool-approvals.js";
+import { evalRunModeSchema, type EvalRunMode } from "../contract/steps.js";
 import {
   GATE_WAIVER_MAX_REASON_LENGTH,
   GATE_WAIVER_REASON_NOTICE,
@@ -183,6 +183,16 @@ import {
   listReviewerAttemptsOperation,
   resumeReviewerAttemptOperation,
 } from "./directory-reviewer-attempt-operations.js";
+import {
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
+} from "./publishing-pack-operations.js";
 import {
   exportDirectorySubmissionOperation,
   getDirectorySubmissionFindingOperation,
@@ -2988,10 +2998,12 @@ function runKnobBody(
     idempotencyKey?: string;
     sourceHash?: string;
     importApprovals?: Array<{ testCaseId: string; reason: string }>;
+    mode?: EvalRunMode;
   },
   caseIds: string[] | undefined
 ): Record<string, unknown> {
   return {
+    ...(input.mode ? { mode: input.mode } : {}),
     ...(input.accounts ? { accounts: input.accounts } : {}),
     ...(input.iterations !== undefined || input.repetitions !== undefined
       ? { iterationOverride: input.iterations ?? input.repetitions }
@@ -4171,6 +4183,11 @@ const RUN_KNOB_FIELDS = {
     .describe(
       "Approve `approximated` imported cases for THIS RUN ONLY. Each entry names a hosted test-case id and a reason (1-500 characters). The approver's identity and the approval time are derived by the server and frozen into the run's own snapshot — never supplied here. Approval does not persist: the next run of the same case needs a new one."
     ),
+  mode: evalRunModeSchema
+    .optional()
+    .describe(
+      "`live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model and no model tokens: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+    ),
 } as const;
 
 const evalAccountSelectionsSchema = z.array(z.object({
@@ -4918,6 +4935,7 @@ const runEvalCaseInput = z
     // very same case. Two ways to run one case should not disagree about
     // whether it may run.
     importApprovals: RUN_KNOB_FIELDS.importApprovals,
+    mode: RUN_KNOB_FIELDS.mode,
   })
   .superRefine((input, ctx) => {
     if (input.iterations !== undefined && input.repetitions !== undefined) {
@@ -5102,6 +5120,7 @@ export const runEvalCaseOperation: PlatformOperation<
             ...(input.importApprovals?.length
               ? { importApprovals: input.importApprovals }
               : {}),
+            ...(input.mode ? { mode: input.mode } : {}),
           },
         },
         { signal }
@@ -5183,16 +5202,36 @@ const stepInputSchema = z
     z
       .object({
         id: z.string().min(1),
+        kind: z.literal("agent"),
+        instruction: z.string().min(1),
+        toolName: z.string().min(1).optional(),
+        maxActions: z.number().int().optional(),
+        timeoutMs: z.number().int().optional(),
+        canApprove: z.boolean().optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        id: z.string().min(1),
         kind: z.literal("assert"),
         assertion: z.record(z.string(), z.any()),
       })
       .passthrough(),
   ])
-  .describe("One authored test step (prompt | toolCall | interact | assert).");
+  .describe(
+    "One authored test step (prompt | toolCall | interact | agent | assert). An `agent` step is an instruction an agent carries out in an app at run time."
+  );
 
 const evalCaseInput = z.object({
   title: z.string().trim().min(1).describe("Short label for the test case."),
   inputAnswers: inputAnswersSchema.optional(),
+  // Named here, or the object would strip it and a proposed case would lose
+  // its recorded approvals on the way to the suite.
+  toolApprovals: toolApprovalsSchema
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording."
+    ),
   intent: caseIntentSchema
     .optional()
     .describe(
@@ -5551,6 +5590,12 @@ const caseFieldsShape = {
     .optional()
     .describe(
       "What the run answers when a server asks a question mid-run: a list of replies, the first whose listed fields (server, tool, message) all fit answers. Each is {action: accept|decline|cancel, content?, server?, tool?, message?}. On an update, replaces the list; pass null to clear it."
+    ),
+  toolApprovals: toolApprovalsSchema
+    .nullable()
+    .optional()
+    .describe(
+      "What the run decides when the model calls a tool that needs approval: a list of rules, the first whose fields fit decides. Each is {tool, action: approve|deny, server?, arguments? (partial match), times? (calls per iteration)}. A call no rule fits, or past a rule's times, is denied and marked as leaving the recording. On an update, replaces the list; pass null to clear it."
     ),
 } as const;
 
@@ -19568,6 +19613,14 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -19654,8 +19707,8 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   updateExportDestinationOperation,
   deleteExportDestinationOperation,
   testExportDestinationOperation,
-  compileRecordedAppCaseOperation,
   summarizeRecordedAppActionsOperation,
+  proposeEvalCaseOperation,
   listGoalsOperation,
   listGoalRunsOperation,
   getGoalRunOperation,
