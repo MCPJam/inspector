@@ -2731,11 +2731,29 @@ async function runModernCheck(
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
   if (capabilityGatedChecks.has(id)) {
-    const discover = await discoverOnce(ctx, state);
-    if (discover.status === 401) {
+    let discover: RawHttpResult;
+    try {
+      discover = await discoverOnce(ctx, state);
+    } catch (error) {
+      ctx.config.signal?.throwIfAborted();
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        `server/discover request failed: ${errorMessage(error)}`
+      );
+    }
+    const result = jsonRpcResult(discover);
+    if (discover.status < 200 || discover.status >= 300 || !result) {
       return couldNotRunResult(
         MODERN_CHECK_METADATA[id],
         discoveryErrorMessage(discover.status, jsonRpcError(discover)),
+        { httpStatus: discover.status }
+      );
+    }
+    const capabilities = result.capabilities;
+    if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) {
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        "server/discover did not return a capabilities object",
         { httpStatus: discover.status }
       );
     }

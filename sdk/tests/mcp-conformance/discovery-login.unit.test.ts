@@ -61,4 +61,35 @@ describe("checks that need authenticated discovery", () => {
       }
     }
   });
+
+  it.each([
+    ["forbidden", () => new Response(null, { status: 403 })],
+    ["server error", () => new Response(null, { status: 500 })],
+    ["unreadable body", () => new Response("bad JSON")],
+    [
+      "missing capabilities",
+      () => Response.json({ jsonrpc: "2.0", id: 7001, result: {} }),
+    ],
+    [
+      "connection failure",
+      () => {
+        throw new TypeError("connection refused");
+      },
+    ],
+  ] as const)("reports %s as could not run", async (_label, response) => {
+    const result = await new MCPConformanceTest({
+      serverUrl: "https://protected.example.test/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds,
+      readinessIds: [],
+      __suppressTelemetry: true,
+      fetchFn: async () => response(),
+    }).run();
+
+    expect(result.checks).toHaveLength(checkIds.length);
+    for (const check of result.checks) {
+      expect(check.skipReason, check.id).toBe("could-not-run");
+      expect(check.details?.authorizationRequired).toBeUndefined();
+    }
+  });
 });

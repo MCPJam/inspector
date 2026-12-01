@@ -2,4 +2,4 @@
 "@mcpjam/sdk": patch
 ---
 
-Report “Could not run” when missing or rejected credentials block discovery for the tool header, cache pagination, missing resource, and two subscription checks.
+Report “Could not run” when the server’s capabilities cannot be read for the tool header, cache pagination, missing resource, and two subscription checks.
