@@ -21,6 +21,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { tsImport } from "tsx/esm/api";
 import {
   artifactSlug,
   classifyIssues,
@@ -60,18 +61,14 @@ const OPTIONS = {
   help: { type: "boolean", short: "h" },
 };
 
+// Loaded through tsx because Node strips TypeScript types without a flag only
+// from 22.18.0, and the package allows 22.0.
 async function loadSurfaces() {
-  try {
-    const { listAppSurfaces } = await import("../shared/app-surfaces.ts");
-    return listAppSurfaces();
-  } catch (error) {
-    // The package allows Node 22.0, but Node only strips TypeScript types
-    // without a flag from 22.18.0.
-    if (error.code !== "ERR_UNKNOWN_FILE_EXTENSION") throw error;
-    throw new Error(
-      `Reading shared/app-surfaces.ts needs Node 22.18.0 or later (this is ${process.version}), or 22.6.0 or later with NODE_OPTIONS=--experimental-strip-types.`,
-    );
-  }
+  const { listAppSurfaces } = await tsImport("../shared/app-surfaces.ts", {
+    parentURL: import.meta.url,
+    tsconfig: false,
+  });
+  return listAppSurfaces();
 }
 
 function positiveInt(value, name, fallback) {
