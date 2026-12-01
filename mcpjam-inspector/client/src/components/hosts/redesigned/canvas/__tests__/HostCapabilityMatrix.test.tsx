@@ -59,6 +59,35 @@ describe("HostMatrixCard logo", () => {
     );
   });
 
+  // Grokbot's connector sends Cursor's handshake, so a Cursor match anywhere
+  // ahead of Grokbot's own would give it Cursor's logo.
+  describe("Grokbot, whose clientInfo is Cursor's", () => {
+    it.each(["light", "dark"] as const)(
+      "shows Grokbot's logo, not Cursor's (%s)",
+      (theme) => {
+        const { container } = renderCard("grokbot", "Grokbot", theme);
+        expect(container.textContent).toContain("Cursor");
+        expect(glyphSrc(container)).toBe(getHostLogoSrc("grokbot", theme));
+        expect(glyphSrc(container)).not.toBe(getHostLogoSrc("cursor", theme));
+      },
+    );
+
+    it("leaves Cursor with Cursor's logo", () => {
+      const { container } = renderCard("cursor", "Cursor", "light");
+      expect(glyphSrc(container)).toBe(getHostLogoSrc("cursor", "light"));
+    });
+
+    it("shows Grokbot's logo for a name with both words and no registered style", () => {
+      const { container } = renderCard(
+        "grokbot",
+        "Grokbot via Cursor",
+        "light",
+        "retired-style",
+      );
+      expect(glyphSrc(container)).toBe(getHostLogoSrc("grokbot", "light"));
+    });
+  });
+
   it("keeps the style's logo when the host is renamed", () => {
     const { container } = renderCard("chatgpt", "Cursor staging", "light");
     expect(glyphSrc(container)).toBe(getScenarioHostLogo("chatgpt"));
