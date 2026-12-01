@@ -178,8 +178,8 @@ export async function sessionProxyInputs(args: {
       proxyMode: args.strategy.mode,
       configKinds: Array.from(
         new Set(
-          inputs.map(({ sealedProxyToken, proxyToken }) =>
-            classifyHarnessProxyConfigKind(sealedProxyToken, proxyToken),
+          inputs.map(({ sealedProxyToken }) =>
+            classifyHarnessProxyConfigKind(sealedProxyToken),
           ),
         ),
       ),
