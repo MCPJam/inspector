@@ -1612,21 +1612,50 @@ export function useEvalHandlers({
                 skipLastMessageRunUpdate: isMultiModelRun || undefined,
               });
               const iteration = data?.iteration;
+              const executionSummary = data?.executionSummary;
+              const repetitions = executionSummary?.repetitions;
+              const completionSettled = executionSummary
+                ? executionSummary.total > 0 &&
+                  executionSummary.inProgress === 0
+                : Boolean(iteration && !quickRunInProgress(iteration.status));
 
-              if (iteration && !quickRunInProgress(iteration.status)) {
-                const startedAt = iteration.startedAt ?? iteration.createdAt;
-                const completedAt = iteration.updatedAt ?? iteration.createdAt;
+              if (completionSettled) {
+                const startedAt = iteration?.startedAt ?? iteration?.createdAt;
+                const completedAt =
+                  iteration?.updatedAt ?? iteration?.createdAt;
                 const durationMs =
                   startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
                     : 0;
+                const result = executionSummary
+                  ? executionSummary.failed > 0
+                    ? "execution_failed"
+                    : repetitions?.some(
+                        (repetition) =>
+                          repetition.status === "completed" &&
+                          repetition.result === "failed",
+                      )
+                      ? "failed"
+                      : repetitions
+                        ? repetitions.length === executionSummary.total &&
+                          repetitions.every(
+                            (repetition) =>
+                              repetition.status === "completed" &&
+                              repetition.result === "passed",
+                          )
+                          ? "passed"
+                          : "unknown"
+                        : iteration?.result || "unknown"
+                  : data?.success === false
+                    ? "execution_failed"
+                    : iteration?.result || "unknown";
 
                 track("eval_test_case_run_completed", {
                   location: options?.location ?? "test_case_list_sidebar",
                   suite_id: suite._id,
                   test_case_id: testCase._id,
                   model: preparedRun.modelValue,
-                  result: iteration.result || "unknown",
+                  result,
                   duration_ms: durationMs,
                 });
               }

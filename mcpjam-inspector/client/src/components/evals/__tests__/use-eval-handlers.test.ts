@@ -102,8 +102,9 @@ vi.mock("@/hooks/use-ai-provider-keys", () => ({
 }));
 
 // Mock the typed analytics wrapper
+const mockTrack = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({
-  track: vi.fn(),
+  track: mockTrack,
 }));
 
 // Mock toast
@@ -169,6 +170,23 @@ describe("useEvalHandlers", () => {
     projectId: "project-1",
     connectedServerNames: new Set(["server-1"]),
   };
+  const quickRunSuite = {
+    _id: "suite-123",
+    name: "Test Suite",
+    description: "A test suite",
+    environment: { servers: ["server-1"] },
+  } as any;
+  const quickRunCase = {
+    _id: "case-123",
+    title: "Multi-model case",
+    query: "Test query",
+    models: [
+      { provider: "openai", model: "gpt-4o" },
+      { provider: "anthropic", model: "claude-3-5-sonnet" },
+      { provider: "google", model: "gemini-2.5-pro" },
+    ],
+    expectedToolCalls: [],
+  } as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -2701,7 +2719,7 @@ describe("useEvalHandlers", () => {
         .mockResolvedValueOnce(
           createFetchResponse({
             success: true,
-            iteration: { _id: "iter-complete", status: "completed" },
+            iteration: { _id: "iter-complete", status: "completed", result: "passed" },
             executionSummary: {
               total: 1,
               completed: 1,
@@ -2713,30 +2731,55 @@ describe("useEvalHandlers", () => {
 
       const { result } = renderHook(() => useEvalHandlers(defaultProps));
       await act(async () => {
-        await result.current.handleRunTestCase(
-          {
-            _id: "suite-123",
-            name: "Test Suite",
-            description: "A test suite",
-            environment: { servers: ["server-1"] },
-          } as any,
-          {
-            _id: "case-123",
-            title: "Multi-model case",
-            query: "Test query",
-            models: [
-              { provider: "openai", model: "gpt-4o" },
-              { provider: "anthropic", model: "claude-3-5-sonnet" },
-              { provider: "google", model: "gemini-2.5-pro" },
-            ],
-            expectedToolCalls: [],
-          } as any,
-        );
+        await result.current.handleRunTestCase(quickRunSuite, quickRunCase);
       });
 
       expect(toast.error).toHaveBeenCalledWith(
         "1 completed, 1 in progress, 1 failed.",
       );
+      const completionEvents = mockTrack.mock.calls.filter(
+        ([eventName]) => eventName === "eval_test_case_run_completed",
+      );
+      expect(completionEvents).toHaveLength(1);
+      expect(completionEvents[0]?.[1]).toMatchObject({ result: "passed" });
+    });
+
+    it("uses buffered repetition verdicts for settled completion analytics", async () => {
+      const responseFor = (executionFailed: boolean) => ({
+        success: !executionFailed,
+        iteration: { _id: "iter-first", result: "passed" },
+        executionSummary: {
+          total: 2,
+          completed: executionFailed ? 1 : 2,
+          failed: executionFailed ? 1 : 0,
+          inProgress: 0,
+          repetitions: [
+            { status: "completed", result: "passed" },
+            {
+              status: executionFailed ? "failed" : "completed",
+              result: "failed",
+            },
+          ],
+        },
+      });
+      mockAuthFetch
+        .mockResolvedValueOnce(createFetchResponse(responseFor(false)))
+        .mockResolvedValueOnce(createFetchResponse(responseFor(true)));
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      await act(async () => {
+        for (let run = 0; run < 2; run++) {
+          await result.current.handleRunTestCase(quickRunSuite, quickRunCase, {
+            selectedModel: "openai/gpt-4o",
+          });
+        }
+      });
+
+      expect(
+        mockTrack.mock.calls
+          .filter(([eventName]) => eventName === "eval_test_case_run_completed")
+          .map(([, properties]) => properties.result),
+      ).toEqual(["failed", "execution_failed"]);
     });
 
     it("keeps the single-model path when a model is explicitly selected", async () => {
