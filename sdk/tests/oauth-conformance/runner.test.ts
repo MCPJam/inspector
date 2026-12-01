@@ -1,5 +1,6 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
 import * as operations from "../../src/operations.js";
@@ -762,7 +763,22 @@ describe("OAuthConformanceTest", () => {
     expect(result.steps.map((s) => s.step)).not.toContain("verify_list_tools");
   });
 
-  it("runs OAuth negative and token-format checks after a successful flow", async () => {
+  it.each([
+    [400, { error: "invalid_client" }, "passed", "passed"],
+    [401, { error: "invalid_client" }, "passed", "passed"],
+    [400, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [400, { error: "invalid_request" }, "skipped", "incomplete"],
+    [403, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [400, { access_token: "issued-token", error: "invalid_grant" }, "failed", "failed"],
+    [500, { error: "invalid_client" }, "failed", "failed"],
+    [403, { error: "invalid_client" }, "failed", "failed"],
+    [401, {}, "failed", "failed"],
+    [400, "invalid_client", "failed", "failed"],
+    [400, { error: 123 }, "failed", "failed"],
+    [200, { error: "invalid_client" }, "failed", "failed"],
+    [200, { access_token: "issued-token" }, "failed", "failed"],
+    [400, { access_token: "issued-token", error: "invalid_client" }, "failed", "failed"],
+  ] as const)("grades an invalid-client response of HTTP %i %j as %s", async (httpStatus, responseBody, checkStatus, runOutcome) => {
     const serverUrl = "https://mcp.example.com/mcp";
     const redirectUrl = "http://127.0.0.1:3333/callback";
     const resourceMetadataUrl =
@@ -834,7 +850,7 @@ describe("OAuthConformanceTest", () => {
         tokenBodies.push(body);
 
         if (body.includes("client_id=invalid-client-id")) {
-          return jsonResponse({ error: "invalid_client" }, 401);
+          return jsonResponse(responseBody, httpStatus);
         }
 
         if (
@@ -889,10 +905,19 @@ describe("OAuthConformanceTest", () => {
       result.steps.map((step) => [step.step, step.status]),
     );
 
-    expect(result.passed).toBe(true);
+    expect(result.outcome).toBe(runOutcome);
+    expect(result.passed).toBe(runOutcome === "passed");
+    const reported = toConformanceReport(result);
+    expect(reported.outcome).toBe(runOutcome);
+    const invalidClient = reported.groups[0].cases.find(
+      (entry) => entry.id === "oauth_invalid_client",
+    );
+    expect(invalidClient?.skipReason).toBe(
+      checkStatus === "skipped" ? "could-not-run" : undefined,
+    );
     expect(tokenBodies).toHaveLength(3);
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
-    expect(statuses.oauth_invalid_client).toBe("passed");
+    expect(statuses.oauth_invalid_client).toBe(checkStatus);
     expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
     expect(statuses.oauth_invalid_token).toBe("passed");
     expect(statuses.oauth_invalid_redirect).toBe("skipped");

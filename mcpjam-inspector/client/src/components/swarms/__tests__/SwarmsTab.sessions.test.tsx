@@ -234,10 +234,12 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
     threadId,
     sessionLink,
     promote,
+    hideInternalScreenshotCalls,
   }: {
     threadId: string;
     sessionLink: string;
     promote?: { projectId: string; canPromote: boolean };
+    hideInternalScreenshotCalls?: boolean;
   }) => (
     <div
       data-testid="viewer"
@@ -245,6 +247,9 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
       data-link={sessionLink}
       data-promote-project={promote?.projectId ?? ""}
       data-can-promote={promote ? String(promote.canPromote) : ""}
+      data-hide-internal-screenshot-calls={String(
+        hideInternalScreenshotCalls ?? false,
+      )}
     >
       viewer
     </div>
@@ -358,6 +363,9 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
     expect(viewer.getAttribute("data-link")).toContain("thread-xyz");
+    expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
+      "true",
+    );
   });
 
   it("hands the selected session's promote capability to the detail pane", async () => {
@@ -627,6 +635,9 @@ describe("SwarmsTab — top-level Journeys view", () => {
     expect(viewer.getAttribute("data-link")).toContain("persona=persona-1");
     expect(viewer.getAttribute("data-link")).toContain("run=run-1");
     expect(viewer.getAttribute("data-link")).toContain("session=thread-xyz");
+    expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
+      "true",
+    );
   });
 
   it("filters the visible list by client (host) without changing the query", async () => {

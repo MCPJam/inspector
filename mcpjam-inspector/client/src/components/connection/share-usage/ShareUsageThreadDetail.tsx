@@ -316,6 +316,7 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  hideInternalScreenshotCalls?: boolean;
   /**
    * The host style to show the chat in when the session saved no host
    * configuration, as a Playground chat doesn't.
@@ -353,6 +354,7 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  hideInternalScreenshotCalls = false,
   fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
   const savedHost = useHostSnapshotForSession(threadId);
@@ -568,15 +570,27 @@ export function ShareUsageThreadDetail({
   const adaptedTrace = useMemo(() => {
     if (!messages) return null;
     const adapted = adaptTraceToUiMessages({
-      trace: { messages: messages as any, widgetSnapshots },
+      trace: {
+        messages: messages as any,
+        widgetSnapshots,
+        spans: hydratedSpans,
+      },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      hideInternalScreenshotCalls,
     });
     return {
       ...adapted,
       messages: hydrateMessageTimestamps(adapted.messages, turnTraces),
     };
-  }, [messages, thread?.sourceType, turnTraces, widgetSnapshots]);
+  }, [
+    messages,
+    thread?.sourceType,
+    turnTraces,
+    widgetSnapshots,
+    hydratedSpans,
+    hideInternalScreenshotCalls,
+  ]);
 
   const resolvedModel = useMemo(
     () => modelDefinitionForId(thread?.modelId),
