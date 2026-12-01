@@ -215,6 +215,8 @@ import {
   type EvalExportDraftInput,
 } from "@/lib/evals/eval-export";
 import { sameRunTarget } from "@/lib/eval-target-key";
+import { useAppRouteContext } from "@/lib/app-route-context";
+import { readImportDialogResume } from "@/lib/import-dialog-resume";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 
 export interface SuiteNavigation {
@@ -842,7 +844,14 @@ export function SuiteIterationsView({
   // Every EDITING gate reads this, not `readOnlyConfig`: a CI-owned suite is
   // read-only in exactly the same way, but keeps its Run controls.
   const editingDisabled = readOnlyConfig || configLocked;
-  const [importOpen, setImportOpen] = useState(false);
+  // Back from a server's sign-in started in Import test cases: reopen it.
+  const [importReturn, setImportReturn] = useState(() =>
+    readImportDialogResume(suite._id),
+  );
+  const [importOpen, setImportOpen] = useState(() => importReturn !== null);
+  const routeContext = useAppRouteContext() as
+    | ReturnType<typeof useAppRouteContext>
+    | undefined;
 
   // ── CASE AUTHORING, WITHHELD RATHER THAN GATED ────────────────────────────
   //
@@ -2168,11 +2177,20 @@ export function SuiteIterationsView({
         <ImportDatasetDialog
           key={suite._id}
           open={importOpen}
-          onOpenChange={setImportOpen}
+          onOpenChange={(next) => {
+            setImportOpen(next);
+            if (!next) setImportReturn(null);
+          }}
           projectId={projectId}
           suiteId={suite._id}
           environmentChoices={generationEnvironmentChoices(suite)}
           environmentId={generationEnvironmentId(suite)}
+          servers={projectServers ?? factsProjectServers}
+          serverStatus={(name) =>
+            routeContext?.appState?.servers?.[name]?.connectionStatus
+          }
+          onReconnectServer={routeContext?.reconnectServerWithResult}
+          returnedFrom={importReturn}
         />
       )}
       {/* Header */}
