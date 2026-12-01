@@ -176,6 +176,11 @@ describe("gradeMCPApps", () => {
       checkIds: ["ui-tool-metadata-valid"],
     });
     expect(result.checks[0]?.status).toBe(status);
+    if (Array.isArray(visibility) && status === "failed") {
+      expect(result.checks[0]?.details?.violations).toEqual([
+        'Tool plain _meta.ui.visibility entries must be "model" or "app"',
+      ]);
+    }
     expect(result.discovery.uiToolCount).toBe(0);
   });
 

@@ -238,18 +238,12 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
             violations.push(
               `Tool ${tool.name} _meta.ui.visibility must be an array`,
             );
-          } else {
-            const invalidValues = nested.visibility.filter(
-              (value) => value !== "model" && value !== "app",
+          } else if (
+            nested.visibility.some((value) => value !== "model" && value !== "app")
+          ) {
+            violations.push(
+              `Tool ${tool.name} _meta.ui.visibility entries must be "model" or "app"`,
             );
-            if (invalidValues.length > 0) {
-              const labels = invalidValues.map((value) =>
-                typeof value === "string" ? value : JSON.stringify(value),
-              );
-              violations.push(
-                `Tool ${tool.name} uses unsupported visibility values: ${labels.join(", ")}`,
-              );
-            }
           }
         }
 
