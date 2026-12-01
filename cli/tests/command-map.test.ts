@@ -9,7 +9,11 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command } from "commander";
-import { COMMAND_MAP_PATH, renderCommandMap } from "../scripts/command-map.mjs";
+import {
+  COMMAND_MAP_PATH,
+  renderCommandMap,
+  withoutFeatureCache,
+} from "../scripts/command-map.mjs";
 
 const cliEntry = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -39,9 +43,11 @@ async function registeredCommandPaths(): Promise<string[]> {
   const write = process.stdout.write;
   process.stdout.write = () => true;
   try {
-    await main(["node", "mcpjam", "--help"], {
-      telemetry: { env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" } },
-    });
+    await withoutFeatureCache(() =>
+      main(["node", "mcpjam", "--help"], {
+        telemetry: { env: { ...process.env, MCPJAM_TELEMETRY_DISABLED: "1" } },
+      }),
+    );
   } finally {
     Command.prototype.parseAsync = parseAsync;
     process.stdout.write = write;

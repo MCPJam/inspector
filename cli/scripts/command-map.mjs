@@ -11,7 +11,8 @@
  * are joined back into one line: the map is the same in a TTY, a pipe and CI.
  * Hidden commands are not in `--help` and are not in the map.
  */
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -24,6 +25,24 @@ export const COMMAND_MAP_PATH = path.resolve(
   cliRoot,
   "../.agents/skills/cli-change/commands.md",
 );
+
+/**
+ * Run `fn` with no stored login, so no cached features report reaches the
+ * CLI. Help then shows released commands only, whatever betas are on for
+ * whoever runs this (`cli/src/lib/feature-cache.ts`).
+ */
+export async function withoutFeatureCache(fn) {
+  const original = process.env.MCPJAM_AUTH_FILE;
+  const dir = mkdtempSync(path.join(tmpdir(), "mcpjam-command-map-"));
+  process.env.MCPJAM_AUTH_FILE = path.join(dir, "auth.json");
+  try {
+    return await fn();
+  } finally {
+    if (original === undefined) delete process.env.MCPJAM_AUTH_FILE;
+    else process.env.MCPJAM_AUTH_FILE = original;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 async function helpText(main, commandPath) {
   const originalWrite = process.stdout.write.bind(process.stdout);
@@ -144,7 +163,9 @@ export async function renderCommandMap() {
   const { main } = await import(
     pathToFileURL(path.join(cliRoot, "dist/index.js")).href
   );
-  const { children: topLevel } = await collectTree(main, [], false);
+  const { children: topLevel } = await withoutFeatureCache(() =>
+    collectTree(main, [], false),
+  );
   const out = [
     "# mcpjam command map",
     "",

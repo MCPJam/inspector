@@ -46,6 +46,8 @@ const httpFixture = path.join(
   "examples/conformance/basic/mock-http-server.mjs",
 );
 const DEFAULT_KILL_AFTER_SECONDS = 60;
+// Node runs a timer longer than 2^31 - 1 ms after 1 ms instead.
+const MAX_KILL_AFTER_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
 
 /**
  * The caller's environment minus anything that carries MCPJam state or a
@@ -84,7 +86,7 @@ function scrubArgs(args) {
   const scrubbed = [];
   for (let i = 0; i < args.length; i++) {
     const [flag, inline] = args[i].split(/=(.*)/s, 2);
-    const isEnv = flag === "--env";
+    const isEnv = flag === "--env" || flag === "-e";
     if (!isEnv && !(SECRET_FLAG.test(flag) && !NAMES_A_SOURCE.test(flag))) {
       scrubbed.push(args[i]);
       continue;
@@ -97,6 +99,10 @@ function scrubArgs(args) {
     } else {
       scrubbed.push(flag);
       if (i + 1 < args.length) scrubbed.push(redact(args[++i]));
+    }
+    // `--env` takes every assignment up to the next option.
+    while (isEnv && i + 1 < args.length && !args[i + 1].startsWith("-")) {
+      scrubbed.push(redact(args[++i]));
     }
   }
   return scrubbed;
@@ -405,9 +411,13 @@ if (mode === "doctor") {
     process.exitCode = usage(
       `The label must be one path component of letters, digits, '.', '_' or '-': ${JSON.stringify(label)}`,
     );
-  } else if (!Number.isFinite(killAfter) || killAfter <= 0) {
+  } else if (
+    !Number.isFinite(killAfter) ||
+    killAfter <= 0 ||
+    killAfter > MAX_KILL_AFTER_SECONDS
+  ) {
     process.exitCode = usage(
-      `--kill-after must be a positive number of seconds, got ${JSON.stringify(killAfterInput)}.`,
+      `--kill-after must be a positive number of seconds up to ${MAX_KILL_AFTER_SECONDS}, got ${JSON.stringify(killAfterInput)}.`,
     );
   } else {
     process.exitCode = await run(label, killAfter, rest.slice(separator + 1));
