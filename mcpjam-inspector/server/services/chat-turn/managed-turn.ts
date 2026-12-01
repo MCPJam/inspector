@@ -19,6 +19,7 @@ import { type Context } from "hono";
 import { HOSTED_MODE } from "../../config.js";
 import { advertisedPageToolsOnly } from "../../utils/chat-v2-orchestration.js";
 import { eventToolsFromBody } from "./event-tools-body.js";
+import { eventAtTurnFromBody } from "./event-at-turn-body.js";
 import { buildDirectHostConfig } from "../../utils/chat-ingestion.js";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import { captureServerEvent } from "../../utils/analytics.js";
@@ -38,10 +39,7 @@ import { logger } from "../../utils/logger.js";
 import { resolveManagedTurnSetup } from "./managed-setup.js";
 import { prepareManagedConnections } from "./managed-connections.js";
 import { prepareManagedTools } from "./managed-tools.js";
-import {
-  harnessBoxFirstEnabled,
-  playgroundBoxPlan,
-} from "./playground-box-plan.js";
+import { playgroundBoxPlan } from "./playground-box-plan.js";
 import { startPlaygroundBoxEarly } from "./owned-playground-box.js";
 import { TurnTiming } from "../../utils/turn-timing.js";
 import { harnessTurnEventSink } from "../../utils/harness/harness-turn-event.js";
@@ -156,22 +154,17 @@ export async function handleManagedChatTurn(
       harnessComputerWorkdir,
       executionBound,
     } = setup.value;
-    // The box is the turn's longest wait before the stream: with the switch on
-    // it is booked now, by the same plan the tools stage books it by, and
-    // boots while the turn is authorized and its connections are made. The
-    // turn's resources own it either way, so a turn that fails before the
-    // tools stage still releases it.
-    const boxPlan = harnessBoxFirstEnabled()
-      ? playgroundBoxPlan({ c, bearerToken, timing, setup: setup.value })
-      : undefined;
-    const earlyPlaygroundBox = boxPlan
-      ? startPlaygroundBoxEarly(
-          resources,
-          boxPlan.reason,
-          boxPlan.args,
-          Boolean(c.get("guestId")),
-        )
-      : undefined;
+    // The box is the turn's longest wait before the stream: it is booked now,
+    // by the same plan the tools stage books it by, and boots while the turn
+    // is authorized and its connections are made. The turn's resources own
+    // it, so a turn that fails before the tools stage still releases it.
+    const boxPlan = playgroundBoxPlan({ c, bearerToken, timing, setup: setup.value });
+    const earlyPlaygroundBox = startPlaygroundBoxEarly(
+      resources,
+      boxPlan.reason,
+      boxPlan.args,
+      Boolean(c.get("guestId")),
+    );
 
     const turnAuthorization = await prepareTurnAuthorization(c, {
       projectId: hostedBody.projectId, chatSessionId: body.chatSessionId, executionTarget,
@@ -270,6 +263,8 @@ export async function handleManagedChatTurn(
       // own route (mcpjam-agent.ts) and never lands here.
       const origin = turnMode === "recorded" ? "scenario" : "playground";
       const isDirectChat = turnMode === "interactive";
+      // The Playground's own conversation only, like `eventTools`.
+      const eventAtTurn = isDirectChat ? eventAtTurnFromBody(body.eventAtTurn) : undefined;
       // The turn's servers minus the ones a plugin contributed, for the
       // trace's host config (see where it is built below).
       const pluginServerIdSet = new Set(
@@ -570,6 +565,7 @@ export async function handleManagedChatTurn(
           ...(turnSkills.turnProvenance
             ? { turnProvenance: turnSkills.turnProvenance }
             : {}),
+          ...(eventAtTurn ? { eventAtTurn } : {}),
           ...(environmentSpec ? { setupEnvironment: environmentSpec } : {}),
           // A study whose Library could not be read ran with unknown skills.
           setupSkillProvenanceIncomplete:

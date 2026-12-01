@@ -111,6 +111,7 @@ export * from "./directory-readiness/test-plan/index.js";
 /** The handoff summary and export pack builders: pure, over the same flows. */
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
 
 export {
   CLAUDE_OBSERVATION_IDS,
@@ -584,6 +585,7 @@ export {
   OAuthRedactedCredentialError,
 } from "./oauth/state-machines/factory.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -888,6 +890,8 @@ export type {
 // narrow the protocol list to the era a pinned version actually exercises.
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -1301,14 +1305,11 @@ export type {
 export {
   MCPJAM_EVENTS_EXTENSION_ID,
   EVENT_DELIVERY_MODES,
-  HOST_STYLE_EVENT_DELIVERY_MODES,
   RUNTIME_EVENT_DELIVERY_MODES,
   isEventDeliveryMode,
   readEventsHostSetting,
-  hostStyleEventDeliveryModes,
   resolveHostEventDeliveryModes,
   setEventsHostSetting,
-  clearEventsHostSetting,
   subscribableModes,
   describeModeRefusal,
   describeNoSubscribableMode,

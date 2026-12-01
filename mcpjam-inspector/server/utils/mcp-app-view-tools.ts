@@ -41,7 +41,7 @@ export class McpAppViewTools {
       page: () => Page | null;
       mount: () => ViewMount | null;
       dismiss: (viewId: string) => Promise<void>;
-      beginAction: () => void;
+      beginAction: (viewId: string) => void;
       drain: () => Promise<{
         widgetToolCalls: WidgetToolCall[];
         followUps: string[];
@@ -65,10 +65,12 @@ export class McpAppViewTools {
     viewId: string,
     operation: () => Promise<T>,
     signal?: AbortSignal,
+    select?: () => Promise<void>,
   ): Promise<T> {
-    if (!this.io.enabled) return operation();
+    if (!this.io.enabled && !select) return operation();
     return this.queue.run(
       async () => {
+        await select?.();
         this.requireMount(viewId);
         return operation();
       },
@@ -113,7 +115,7 @@ export class McpAppViewTools {
         const validation = validateDeclaredArgs(descriptor.inputSchema, args);
         if (!validation.ok) throw new Error("Invalid view tool arguments");
         this.requireMount(viewId);
-        this.io.beginAction();
+        this.io.beginAction(viewId);
         const record: ViewToolCallRecord = {
           ...mount,
           rawName: name,
