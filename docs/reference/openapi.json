@@ -27859,7 +27859,7 @@
       "SwarmMcpTrafficInput": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Optional MCP request settings for this launch's HTTP servers.",
+        "description": "Optional MCP request settings for Swarm launches with Streamable HTTP servers and without vendor web clients.",
         "properties": {
           "requestsPerMinute": {
             "type": "integer",

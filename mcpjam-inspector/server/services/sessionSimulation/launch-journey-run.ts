@@ -61,6 +61,7 @@ import {
   SWARM_FUNDING_CHANGED_CODE,
   type SwarmFundingSummary,
 } from "../../../shared/swarm-sponsorship.js";
+import { isWebClientRuntimeId } from "../../../shared/web-clients.js";
 
 const BROWSER_TOOL_ID = "browser";
 
@@ -636,6 +637,16 @@ async function createAndStartJourneyRun(
       // Host-aware: each host connects ONLY its own pinned required servers
       // (optionalServerIds stay off, matching a real no-opt-in visitor).
       managerFactory: async (host, hooks) => {
+        if (
+          input.enforceMcpTraffic &&
+          isWebClientRuntimeId(host.agentLoop ?? host.harness)
+        ) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits are unavailable for web clients. Choose another client or clear the request limits.",
+          );
+        }
         // Decision D2 — re-gate the target's pinned plugin servers against
         // the LIVE plugin, here at connect time, rather than trusting the
         // snapshot's `pluginServerIds`. That stored list records what was

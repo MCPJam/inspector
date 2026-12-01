@@ -2953,6 +2953,13 @@ export async function createAuthorizedManager(
       const authorization = batch.results[serverId];
       let baseFetch = config.baseFetch ?? hostedMcpBaseFetch();
       try {
+        if (swarmRunId && config.preferSSE) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits require Streamable HTTP. Change the server or clear the request limits.",
+          );
+        }
         if (
           authorization?.ok &&
           authorization.accessLevel === "project_member" &&
@@ -3018,6 +3025,14 @@ export async function createAuthorizedManager(
         connectionConfig = {
           ...connectionConfig,
           credentialHeaderNames: binding.headerNames,
+        };
+      }
+      // A fallback to legacy SSE would connect with an unpaced GET.
+      if (swarmRunId && connectionConfig.url !== undefined) {
+        connectionConfig = {
+          ...connectionConfig,
+          preferSSE: false,
+          disableSseFallback: true,
         };
       }
       return [
