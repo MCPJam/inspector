@@ -112,6 +112,24 @@ describe("describeSwarmAttemptFailure", () => {
     expect(error.oneLine).toBe("Runner stopped.");
     expect(error.rawCode).toBe("execution_failed");
   });
+  it("scopes unfinished-turn guidance to the view and preserves raw details", () => {
+    const rawMessage =
+      "Harness session synthetic-session has an unfinished turn and must be continued before accepting a new prompt.";
+    const error = describeSwarmAttemptFailure(
+      rawMessage,
+      "session_failed",
+      "Your provider",
+    );
+
+    expect(error).toMatchObject({
+      title: "Unfinished turn",
+      oneLine:
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
+      nextSteps: [],
+      rawMessage,
+      rawCode: "session_failed",
+    });
+  });
 });
 
 it.each([

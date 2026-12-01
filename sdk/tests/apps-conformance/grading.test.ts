@@ -126,7 +126,6 @@ describe("gradeMCPApps", () => {
     expect(
       Object.fromEntries(grading.checks.map((check) => [check.id, check.status]))
     ).toEqual({
-      "ui-tools-present": "passed",
       "ui-tool-metadata-valid": "passed",
       // ui://orphan is listed as text/plain: a SHOULD, so advice, not a fail.
       "ui-listed-resources-valid": "passed",
@@ -151,6 +150,40 @@ describe("gradeMCPApps", () => {
     });
   });
 
+  it.each([
+    { label: "resource-only", tools: [], resources: [resources[0]] },
+    { label: "visibility-only", tools: [{
+      name: "plain", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["model"] } },
+    }], resources: [] },
+  ])("keeps UI presence out of scoring for a $label server", (fixture) => {
+    const grading = gradeMCPApps({ ...fixture, readOutcomes: [] });
+    expect(grading.discovery.uiToolCount).toBe(0);
+    expect(grading.discovery.listedUiResourceCount).toBe(fixture.resources.length);
+    expect(grading.checks.map((check) => check.id)).not.toContain("ui-tools-present");
+  });
+
+  it.each([
+    { visibility: ["model"], status: "passed" },
+    { visibility: [], status: "passed" },
+    { visibility: ["unknown"], status: "failed" },
+    { visibility: [{ toString: 0 }], status: "failed" },
+    { visibility: "model", status: "failed" },
+  ])("grades visibility-only metadata as $status for $visibility", ({ visibility, status }) => {
+    const result = gradeMCPApps({
+      tools: [{ name: "plain", inputSchema: { type: "object" }, _meta: { ui: { visibility } } }],
+      resources: [],
+      readOutcomes: [],
+      checkIds: ["ui-tool-metadata-valid"],
+    });
+    expect(result.checks[0]?.status).toBe(status);
+    if (Array.isArray(visibility) && status === "failed") {
+      expect(result.checks[0]?.details?.violations).toEqual([
+        'Tool plain _meta.ui.visibility entries must be "model" or "app"',
+      ]);
+    }
+    expect(result.discovery.uiToolCount).toBe(0);
+  });
+
   it("grades only the selected checks", () => {
     const grading = gradeMCPApps({
       tools,
@@ -169,13 +202,12 @@ describe("gradeMCPApps", () => {
       toolsError: new MCPAuthError("Unauthorized", 401),
       resources,
       readOutcomes: [],
-      checkIds: ["ui-tools-present", "ui-tool-metadata-valid"],
+      checkIds: ["ui-tool-metadata-valid"],
       credentials: { accessToken: "token" },
     });
     expect(
       grading.checks.map((check) => [check.id, check.status, check.skipReason])
     ).toEqual([
-      ["ui-tools-present", "skipped", "could-not-run"],
       ["ui-tool-metadata-valid", "skipped", "could-not-run"],
     ]);
   });
