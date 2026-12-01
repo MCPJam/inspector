@@ -242,6 +242,20 @@ describe("GET /v1/organizations", () => {
     expect(items[0]).not.toHaveProperty("paymentAction");
   });
 
+  it("keeps listing organizations when a past-due invite is waiting for a paid seat", async () => {
+    convexQueryMock.mockResolvedValueOnce([
+      orgRow("org_a", "Alpha"),
+      orgRow("org_b", "Beta", { seatPending: true, stripeSubscriptionStatus: "past_due" }),
+    ]);
+
+    const res = await request("jwt-session-token");
+    expect(res.status).toBe(200);
+    const { items } = await res.json();
+    expect(items.map((item: { id: string }) => item.id)).toEqual(["org_a", "org_b"]);
+    expect(items[1]).not.toHaveProperty("paymentState");
+    expect(convexQueryMock).toHaveBeenCalledTimes(1);
+  });
+
   it("tolerates the signup-window null the query can return", async () => {
     // `getMyOrganizations` is a signupTolerantQuery: it answers null rather
     // than throwing for a user row that has not materialized yet.

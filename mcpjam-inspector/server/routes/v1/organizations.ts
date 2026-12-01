@@ -106,7 +106,9 @@ organizations.get("/organizations", async (c) => {
         }
         // Use the same eligibility and payment state as the Billing page.
         // Only rows with a possible failed payment need the additional read.
-        if (row.stripeSubscriptionStatus !== "past_due") return organization;
+        if (row.seatPending === true || row.stripeSubscriptionStatus !== "past_due") {
+          return organization;
+        }
         const billing = await client.query(getBillingStatus, {
           organizationId: organization.id,
         });
