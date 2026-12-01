@@ -2598,10 +2598,16 @@ export async function drainAssistantTurn(
   const turnStateFailure = result.turnResult?.state === "finished"
     ? undefined
     : describeTurnResult(result.turnResult);
-  const turnFailure = getHostedTurnFailure({
+  const hostedTurnFailure = getHostedTurnFailure({
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,
-  }) ?? turnStateFailure;
+  });
+  const hasExplicitDisposition =
+    result.turnResult?.state === "awaiting" ||
+    result.turnResult?.state === "cancelled";
+  const turnFailure = hasExplicitDisposition
+    ? turnStateFailure
+    : hostedTurnFailure ?? turnStateFailure;
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
       const error = new RecordedAssistantTurnError(message, {

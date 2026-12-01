@@ -424,7 +424,7 @@ describe("runHarnessTurn hosted resume", () => {
     } as any);
 
     await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
-      "The previous turn's result is unavailable. Start a new chat to continue.",
+      "The previous turn may have run an action, but its result is unknown. Start a new chat before sending another message.",
     );
     expect(harnessState.createSession).not.toHaveBeenCalled();
   });
@@ -499,5 +499,32 @@ describe("runHarnessTurn hosted resume", () => {
     expect(harnessState.createSession).toHaveBeenCalledWith({
       sessionId: "harness-session-0",
     });
+  });
+
+  it("retains the lease when a settled write cannot be checkpointed", async () => {
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-call", toolName: "write", input: {} },
+      {
+        type: "tool-result",
+        toolCallId: "write-call",
+        toolName: "write",
+        result: { content: [{ type: "text", text: "committed" }] },
+      },
+      { type: "text-delta", delta: "The write completed." },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const onConversationComplete = vi.fn(async () => ({
+      outcome: "failed",
+      failureKind: "transport",
+    }));
+
+    const result = await runHarnessTurn({
+      ...options(),
+      onConversationComplete,
+    } as any, "ui");
+    await result.response!.text();
+
+    expect(onConversationComplete).toHaveBeenCalled();
+    expect(vi.mocked(releaseHarnessSessionState)).not.toHaveBeenCalled();
   });
 });

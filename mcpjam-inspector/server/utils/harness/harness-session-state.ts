@@ -221,7 +221,7 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
     case "harness_turn_in_progress":
       return "Another turn is still running. Wait for it to finish before sending another message.";
     case "harness_turn_result_unknown":
-      return "The previous turn's result is unavailable. Start a new chat to continue.";
+      return "The previous turn may have run an action, but its result is unknown. Start a new chat before sending another message.";
     default:
       return "Couldn't continue this chat. Try again or start a new chat.";
   }

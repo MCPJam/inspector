@@ -1155,6 +1155,13 @@ export async function runHarnessTurn(
   let localMcpPlane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
   let retainLocalState = false;
   let localStateCommitted = false;
+  const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
+  const mustRetainHarnessLease = () =>
+    !localStateCommitted &&
+    harnessTurnHasUncommittedAction(
+      capturedHarnessFinalizationEvidence,
+      observedHarnessToolCalls.map((call) => call.toolCallId),
+    );
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
   // claim, and from then on the lease's own per-box fence is what excludes other
@@ -1326,13 +1333,6 @@ export async function runHarnessTurn(
     // in-process tool wrapper emits. Exact turn correlation handles concurrent
     // chats; the registry's server fallback is used only when one live turn can
     // possibly receive a stale resumed-session event.
-    const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
-    const mustRetainHarnessLease = () =>
-      !localStateCommitted &&
-      harnessTurnHasUncommittedAction(
-        capturedHarnessFinalizationEvidence,
-        observedHarnessToolCalls.map((call) => call.toolCallId),
-      );
     // HOST-EXECUTED delivery only: the RAW MCP result of a projected call,
     // captured at `execute()` time and keyed by the AI SDK `toolCallId`. The
     // relay carries the MODEL-FACING projection instead (see

@@ -129,7 +129,7 @@ export type LocalEvalTurnOutcome =
   // `pinnedCall`: a pinned turn's own result, for the assertions that grade it.
   | { kind: "completed"; pinnedCall?: PinnedCallEvidence }
   | { kind: "cancelled" }
-  | { kind: "failed"; timeout: TimeoutMetadata };
+  | { kind: "failed"; timeout?: TimeoutMetadata };
 
 export type LocalEvalTurnSinks = {
   emit?: FullStreamAdapterContext["emit"];
@@ -615,7 +615,7 @@ export async function driveLocalEvalTurn(
         : {}),
       iterationError: acc.iterationError,
     });
-    return { kind: "failed", timeout: acc.timeout };
+    return { kind: "failed" };
   }
 
   if (turn.aborted || localIsAborted()) {

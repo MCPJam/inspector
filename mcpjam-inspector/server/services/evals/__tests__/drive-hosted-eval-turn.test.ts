@@ -174,10 +174,56 @@ it("preserves partial outputs before rejecting an unfinished hosted turn", async
   });
   expect(onTurnFailure).toHaveBeenCalledWith(
     expect.objectContaining({
-      iterationError: "Shared turn ended in awaiting state",
+      iterationError: "turn is awaiting approval (resumable; dispatch not-started)",
     }),
   );
 });
+
+it.each([
+  {
+    state: "awaiting",
+    turnResult: {
+      state: "awaiting",
+      reason: "approval",
+      resumable: true,
+      dispatch: "not-started",
+    },
+    expected: "turn is awaiting approval (resumable; dispatch not-started)",
+  },
+  {
+    state: "cancelled",
+    turnResult: { state: "cancelled", dispatch: "unknown" },
+    expected: "turn is cancelled (dispatch unknown)",
+  },
+])(
+  "keeps the $state disposition when a hosted turn has no text or trace",
+  async ({ turnResult, expected }) => {
+    runAssistantTurnMock.mockReset();
+    const onTurnFailure = vi.fn();
+    const params = baseParams({ buildSinks: () => ({ onTurnFailure }) });
+    runAssistantTurnMock.mockImplementationOnce(async () =>
+      ({
+        messages: [{ role: "user", content: "hello" }],
+        newMessages: [],
+        usage: {},
+        turnTrace: undefined,
+        turnResult,
+      }) as never,
+    );
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      iterationError: expected,
+    });
+    expect(onTurnFailure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        iterationError: expected,
+      }),
+    );
+  },
+);
 
 // NOTE: widget `ui/message` follow-up driving moved OUT of driveHostedEvalTurn
 // (R3 deleted its internal recursion) into the step-executor's
