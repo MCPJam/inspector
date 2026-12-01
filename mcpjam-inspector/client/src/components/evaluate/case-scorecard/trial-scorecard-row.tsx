@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
+import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
 import { BUILT_IN_BADGE } from "@/components/evals/runner-checks";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
 import { ProvenanceChip } from "./provenance-chip";
@@ -53,7 +54,7 @@ export function resultGlyph(
       return {
         Icon: Circle,
         cls: "text-muted-foreground",
-        label: "Missed · advisory",
+        label: `Missed · ${ROLE_LEGEND.advisory.label}`,
       };
     case "uncertain":
       // Neither a pass nor a miss: the classifier's answer sat too close to
@@ -162,6 +163,10 @@ export function TrialScorecardRow({
       : undefined;
   const evidence = withheld ? [] : (row.evidence?.scoreEvidence ?? []);
   const floor = withheld ? undefined : row.evidence?.floor;
+  const frozenRole = row.evidence?.frozenRole;
+  const frozenRoleLabel = frozenRole
+    ? ROLE_LEGEND[isRequiredRole(frozenRole) ? "required" : "advisory"].label
+    : null;
   const expandable = Boolean(reason || evidence.length > 0 || floor);
   const [open, setOpen] = useState(false);
   const glyph = resultGlyph(
@@ -296,11 +301,10 @@ export function TrialScorecardRow({
             </dd>
           </dl>
         )}
-        {row.evidence?.frozenRole && !withheld && (
+        {frozenRoleLabel && !withheld && (
           <p className="text-xs text-muted-foreground">
-            Graded as{" "}
-            {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-            — this scorer's role has changed since the run.
+            Graded as {frozenRoleLabel}. This evaluator's setting changed after
+            the run.
           </p>
         )}
         {/* While withheld, the panel that lifts the mask sits below. */}
@@ -392,12 +396,10 @@ export function TrialScorecardRow({
               ))}
             </ul>
           ) : null}
-          {row.evidence?.frozenRole ? (
+          {frozenRoleLabel ? (
             <p className="text-[11px] text-muted-foreground/80">
-              Graded as{" "}
-              {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-              —
-              this scorer's role has changed since the run.
+              Graded as {frozenRoleLabel}. This evaluator's setting changed
+              after the run.
             </p>
           ) : null}
         </div>

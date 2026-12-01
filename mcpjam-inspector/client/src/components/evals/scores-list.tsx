@@ -25,6 +25,7 @@ import {
   EVAL_PASSED_BADGE_STRONG_CLASS,
 } from "./constants";
 import { CodeEvaluatorLogs } from "./code-grading/code-evaluator-logs";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import {
   isCodeScorerId,
   type CodeEvaluatorLog,
@@ -356,12 +357,12 @@ export function ScoresList({
       : counted.some(isUnresolvedCodeRow)
       ? { tone: "unresolved", label: "unresolved, left out of the pass rate" }
       : counted.length === 0
-      ? { tone: "none", label: "no required evaluators" }
+      ? { tone: "none", label: "No evaluators set to Must pass" }
       : {
           tone: countedFailures === 0 ? "passed" : "failed",
           label: `${counted.length - countedFailures} / ${
             counted.length
-          } required evaluators passed`,
+          } passed · ${ROLE_LEGEND.required.label}`,
         };
   const tone = SUMMARY_TONE[summary.tone];
   const SummaryIcon = tone.icon;
@@ -404,13 +405,13 @@ export function ScoresList({
       ) : null}
 
       <ScoreGroup
-        title="Required"
+        title={ROLE_LEGEND.required.label}
         rows={gating}
         keyPrefix="gating"
         hideJudgeRows={hidingJudges}
       />
       <ScoreGroup
-        title="Advisory"
+        title={ROLE_LEGEND.advisory.label}
         rows={advisory}
         keyPrefix="advisory"
         hideJudgeRows={hidingJudges}
@@ -421,14 +422,14 @@ export function ScoresList({
             Code evaluators
           </div>
           <ScoreGroup
-            title="Required"
+            title={ROLE_LEGEND.required.label}
             rows={code.filter(isGating)}
             keyPrefix="code-required"
             hideJudgeRows={false}
             logs={codeEvaluatorLogs}
           />
           <ScoreGroup
-            title="Advisory"
+            title={ROLE_LEGEND.advisory.label}
             rows={code.filter((row) => !isGating(row))}
             keyPrefix="code-advisory"
             hideJudgeRows={false}

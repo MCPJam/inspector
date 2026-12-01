@@ -181,7 +181,7 @@ describe("coverageDetail", () => {
 
   it("prints the configuration line the suite table prints", () => {
     expect(coverageDetail({ ...empty, required: 2, advisory: 1 }, 0).label).toBe(
-      "2 required · 1 advisory",
+      "2 must pass · 1 report only",
     );
   });
 

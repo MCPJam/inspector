@@ -164,14 +164,14 @@ describe("the Code method in the evaluator library", () => {
     openLibrary(codeEvaluators({ gradingMode: "dual_write" }));
     fireEvent.click(codeCard()!);
     expect(
-      within(screen.getByRole("group", { name: "Evaluator role" })).getByRole(
+      within(screen.getByRole("group", { name: "Effect on verdict" })).getByRole(
         "button",
-        { name: "Required" },
+        { name: "Must pass" },
       ),
     ).toBeDisabled();
     expect(
       screen.getByText(
-        "Required needs this suite's grading set to Enforce. Until it is, this evaluator can only be Advisory.",
+        "Set this suite's grading to Enforce to use Must pass.",
       ),
     ).toBeInTheDocument();
   });
@@ -252,9 +252,9 @@ describe("CodeEvaluatorsSection", () => {
     );
     const section = screen.getByRole("region", { name: "Code evaluators" });
     expect(section).toHaveTextContent("Invoice totals add up");
-    expect(section).toHaveTextContent("check_totals.py · Required");
+    expect(section).toHaveTextContent("check_totals.py · Must pass");
     expect(section).toHaveTextContent(
-      "check_totals.py · Advisory · passes at 0.5",
+      "check_totals.py · Report only · passes at 0.5",
     );
   });
 
@@ -330,7 +330,7 @@ describe("CodeEvaluatorsSection", () => {
     );
     expect(
       screen.getByText(
-        "Make each Required code evaluator Advisory to run this suite. Required needs grading set to Enforce.",
+        "Choose Report only for each Must pass code evaluator to run this suite with its current grading settings.",
       ),
     ).toBeInTheDocument();
   });

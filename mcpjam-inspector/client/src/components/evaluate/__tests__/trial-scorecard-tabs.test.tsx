@@ -148,11 +148,11 @@ describe("TrialScorecard inspector and chain views", () => {
     const requiredCount = screen.getByTestId("required-evaluator-count");
     if (countedRequired.length > 0) {
       expect(requiredCount).toHaveTextContent(
-        `${passedRequired.length} / ${countedRequired.length} required evaluator results passed`,
+        `${passedRequired.length} / ${countedRequired.length} passed · Must pass`,
       );
     } else {
       expect(requiredCount).toHaveTextContent(
-        "No measured required evaluator results",
+        "No measured Must pass results",
       );
     }
     expect(notMeasuredRequired.length).toBeGreaterThan(0);

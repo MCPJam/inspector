@@ -183,8 +183,8 @@ describe("ScoresList", () => {
     renderAll();
     // The single most misleading thing this view could do is let a red
     // advisory judge read as the reason a run failed.
-    expect(screen.getByText("Required")).toBeInTheDocument();
-    expect(screen.getByText("Advisory")).toBeInTheDocument();
+    expect(screen.getByText("Must pass")).toBeInTheDocument();
+    expect(screen.getByText("Report only")).toBeInTheDocument();
   });
 
   it("counts only gating rows in the header", () => {
@@ -198,7 +198,7 @@ describe("ScoresList", () => {
       />,
     );
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
   });
 
@@ -219,7 +219,7 @@ describe("ScoresList", () => {
       />,
     );
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
     expect(screen.getByText("N/A")).toBeInTheDocument();
     expect(isGatingScore(notApplicable, snapshot)).toBe(false);
@@ -243,7 +243,7 @@ describe("ScoresList", () => {
     // It renders in its own section, but "1 / 1 passed" beside a row nobody can
     // verify is the reassurance this view must never give.
     expect(
-      screen.getByText("1 / 2 required evaluators passed"),
+      screen.getByText("1 / 2 passed · Must pass"),
     ).toBeInTheDocument();
   });
 
@@ -257,10 +257,10 @@ describe("ScoresList", () => {
     // Neither verdict is available to claim here: a green check would say a
     // threshold was cleared, a red cross would report a regression that never
     // happened. "0 / 0 passed" under either badge is the version to avoid.
-    const badge = screen.getByText("no required evaluators");
+    const badge = screen.getByText("No evaluators set to Must pass");
     expect(badge.className).not.toContain(EVAL_PASSED_BADGE_STRONG_CLASS);
     expect(badge.className).not.toContain(EVAL_FAILED_BADGE_STRONG_CLASS);
-    expect(screen.queryByText(/required evaluators passed/)).toBeNull();
+    expect(screen.queryByText(/passed · Must pass/)).toBeNull();
   });
 
   it("renders a row with no matching definition as unresolved, not a crash", () => {
@@ -318,7 +318,7 @@ describe("ScoresList", () => {
     expect(
       screen.getByText("evaluator evidence did not verify"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/required evaluators passed/)).toBeNull();
+    expect(screen.queryByText(/passed · Must pass/)).toBeNull();
   });
 
   it("renders an integrity-only payload with no surviving rows", () => {
@@ -408,7 +408,7 @@ describe("ScoresList", () => {
     expect(screen.queryByText("0.42 / 0.7")).toBeNull();
     expect(screen.queryByText(/The answer never named the file/)).toBeNull();
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
     expect(screen.getByText(/judge hidden/i)).toBeInTheDocument();
   });
@@ -419,7 +419,7 @@ describe("ScoresList", () => {
  * the canonical one, so every gate computation here reads BOTH spellings. A
  * comparator that knew only `"gating"` would quietly drop a required evaluator
  * out of the grouping, the denominator and the failure logic — a run would
- * read "0 / 0 required evaluators passed" beside a failing required check.
+ * read "0 / 0 passed · Must pass" beside a failing required check.
  */
 describe("the canonical role spelling counts exactly like the legacy one", () => {
   const REQUIRED: ScoreDefinition = { ...GATING, role: "required" };
@@ -434,7 +434,7 @@ describe("the canonical role spelling counts exactly like the legacy one", () =>
 
     render(<ScoresList scores={[failed]} evaluationConfig={snapshot} />);
     expect(
-      screen.getByText("0 / 1 required evaluators passed"),
+      screen.getByText("0 / 1 passed · Must pass"),
     ).toBeInTheDocument();
   });
 
@@ -448,7 +448,7 @@ describe("the canonical role spelling counts exactly like the legacy one", () =>
 
     render(<ScoresList scores={[passed]} evaluationConfig={snapshot} />);
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
   });
 });

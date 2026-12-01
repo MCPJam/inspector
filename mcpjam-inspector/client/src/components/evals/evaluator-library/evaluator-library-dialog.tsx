@@ -22,6 +22,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatCriterion } from "@/shared/predicate-kinds";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 import { CUSTOM_JUDGE_COST_COPY } from "./custom-judges-model";
 import {
   EvaluatorLibraryBrowse,
@@ -360,7 +361,9 @@ function EvaluatorDetail({
                 goal-completion judge.
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {taggedJudges(evaluator).map((j) => (
@@ -377,7 +380,9 @@ function EvaluatorDetail({
                 {CUSTOM_JUDGE_COST_COPY}
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {evaluator.checks.map((check) => (
@@ -387,7 +392,8 @@ function EvaluatorDetail({
           >
             {formatCriterion({ predicate: check })}
             <span className="text-xs text-muted-foreground">
-              {check.role === "advisory" ? "Advisory" : "Required"}
+              {ROLE_LEGEND[check.role === "advisory" ? "advisory" : "required"]
+                .label}
             </span>
           </li>
         ))}

@@ -118,8 +118,8 @@ describe("CaseScorecard", () => {
     for (const row of builtins) {
       expect(within(row).getByText("Built-in")).toBeInTheDocument();
       // No role to author, nothing to edit or remove.
-      expect(within(row).queryByText("Required")).not.toBeInTheDocument();
-      expect(within(row).queryByText("Advisory")).not.toBeInTheDocument();
+      expect(within(row).queryByText("Must pass")).not.toBeInTheDocument();
+      expect(within(row).queryByText("Report only")).not.toBeInTheDocument();
       expect(within(row).queryByRole("button")).not.toBeInTheDocument();
       expect(row.textContent).not.toMatch(/assertion/i);
     }
@@ -263,7 +263,7 @@ describe("CaseScorecard — roles", () => {
       "advisory",
     );
     expect(
-      within(rowFor("Catch an empty answer")).getByText("Advisory"),
+      within(rowFor("Catch an empty answer")).getByText("Report only"),
     ).toBeInTheDocument();
   });
 
@@ -273,7 +273,7 @@ describe("CaseScorecard — roles", () => {
       checkPolicy: true,
     });
     const row = rowFor("No tool errors so far");
-    await user.click(within(row).getByRole("button", { name: "Advisory" }));
+    await user.click(within(row).getByRole("button", { name: "Report only" }));
     // No `severity`: a new advisory write no longer carries one.
     expect(onStepPredicateChange).toHaveBeenCalledWith("a2", {
       type: "noToolErrors",
@@ -306,10 +306,10 @@ describe("CaseScorecard — roles", () => {
     const row = rowFor("Catch an answer that ends by asking");
     const group = within(row).getByRole("group", { name: "Assertion role" });
     expect(
-      within(group).queryByRole("button", { name: "Required" }),
+      within(group).queryByRole("button", { name: "Must pass" }),
     ).toBeNull();
     expect(
-      within(group).getByRole("button", { name: "Advisory" }),
+      within(group).getByRole("button", { name: "Report only" }),
     ).toBeInTheDocument();
   });
 
@@ -319,7 +319,7 @@ describe("CaseScorecard — roles", () => {
     expect(
       within(route).queryByRole("group", { name: /role/i }),
     ).not.toBeInTheDocument();
-    expect(within(route).getByText("Required")).toBeInTheDocument();
+    expect(within(route).getByText("Must pass")).toBeInTheDocument();
   });
 });
 
