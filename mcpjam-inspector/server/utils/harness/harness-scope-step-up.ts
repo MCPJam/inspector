@@ -103,8 +103,27 @@ export interface ObservedHarnessToolCall {
   input: unknown;
 }
 
-/** Host tools supply a vendor id. A configured MCP proxy can only match a
- * unique outstanding vendor call by its server, tool and complete input. */
+/**
+ * Which observed tool call a scope challenge belongs to.
+ *
+ * TWO correlators, and the ID one wins whenever it can:
+ *
+ *  - `toolCallId`. A HOST-EXECUTED call raises its challenge inside `execute()`,
+ *    where the AI SDK hands it the very `toolCallId` the stream reported for
+ *    that call. That id is unique per call, so it is exact.
+ *  - the (serverId, toolName, input) tuple. The NATIVE path's publisher is the
+ *    signed proxy. It may have a qualified vendor metadata id; otherwise only
+ *    a unique, currently outstanding (serverId, toolName, input) tuple matches.
+ *
+ * The tuple ALONE is wrong when a turn makes the same call twice with the same
+ * arguments: choosing the FIRST match would mean a challenge raised by the second
+ * call would suspend and later resume the first, re-running a call that already
+ * succeeded and leaving the failing one unresumed. When the challenge carries a
+ * usable id, an id miss returns `undefined` rather than degrading to the tuple —
+ * an exact id can be rechecked on every subsequent observed call, so a challenge
+ * that lands before its own `tool-call` part still correlates, and never onto
+ * the wrong call.
+ */
 export function matchHarnessScopeStepUpToolCall(args: {
   observed: readonly ObservedHarnessToolCall[];
   challenge: HarnessScopeStepUpEvent;
