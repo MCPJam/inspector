@@ -1058,6 +1058,39 @@ describe("v1 write routes", () => {
             });
           },
         );
+
+        it("refuses a host run whose host was swapped for an environment", async () => {
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuite": () => ({
+              ...SUITE_DOC,
+              environmentIds: ["env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+            }),
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "failed",
+              namedHostId: "hostaxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            }),
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(400);
+          const body = (await res.json()) as { details?: { reason?: string } };
+          expect(body.details?.reason).toBe("RESUME_HOST_UNAVAILABLE");
+          expect(prepareEvalRunMock).not.toHaveBeenCalled();
+        });
       });
 
       it("rejects a server override on an environment-based suite", async () => {

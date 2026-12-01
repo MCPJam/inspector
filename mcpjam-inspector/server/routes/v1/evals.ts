@@ -1661,7 +1661,8 @@ async function readSourceRun(
  * The target a resume that names none runs on, picked the way the backend's
  * `resumeTargetOf` picks it: the source run's environment, launched like an
  * ephemeral one when the suite no longer lists it, or the source run's host
- * while it is one of several still attached. This route connects the run's
+ * while it is one of several still attached. A host run whose host the suite
+ * no longer runs on is refused. This route connects the run's
  * servers before the backend sees the launch, so it has to agree.
  */
 function resumeTargetFor(
@@ -1679,14 +1680,30 @@ function resumeTargetFor(
       : { environmentId: String(environmentId), ephemeralEnvironment: true };
   }
   const hostId = sourceRun.namedHostId;
+  if (!hostId) return {};
   const hostIds: string[] = Array.isArray(suite.hostAttachments)
     ? suite.hostAttachments.map((host: { namedHostId: unknown }) =>
         String(host.namedHostId),
       )
     : [];
-  return hostId && hostIds.length > 1 && hostIds.includes(String(hostId))
-    ? { namedHostId: String(hostId) }
-    : {};
+  const environmentIds = suiteEnvironmentIds(suite);
+  // With its host detached, or an environment attached since the stop, the
+  // fallback below would launch on another host's or environment's servers.
+  // Refuse before anything is prepared rather than continue the run elsewhere.
+  if (!hostIds.includes(String(hostId)) || environmentIds.length > 0) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      `Run ${sourceRun._id} ran on host ${hostId}, which this suite no longer runs on. Reattach that host (and detach the suite's environments) to resume there, or name environmentId or namedHostId to resume on another target.`,
+      {
+        reason: "RESUME_HOST_UNAVAILABLE",
+        namedHostId: String(hostId),
+        hostIds,
+        environmentIds,
+      },
+    );
+  }
+  return hostIds.length > 1 ? { namedHostId: String(hostId) } : {};
 }
 
 /**
