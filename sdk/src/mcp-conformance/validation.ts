@@ -40,7 +40,7 @@ function normalizeCategories(
 function normalizeCheckIds(
   checkIds: MCPCheckId[] | undefined,
 ): MCPCheckId[] | undefined {
-  if (!checkIds || checkIds.length === 0) {
+  if (!checkIds) {
     return undefined;
   }
 
@@ -87,9 +87,8 @@ function dropRemovedCheckIds(
 /**
  * Picks with each retired check id swapped for the advice that replaced it.
  * Advice runs whatever checks are picked, so the advice is added only when
- * the caller narrowed it. A retired id picked on its own keeps the run to the
- * logging check, which calls the same log tool: an emptied list would run
- * every check instead.
+ * the caller narrowed it. Only the retired logging check has a related scored
+ * probe. Selecting the retired session check alone runs zero scored checks.
  */
 function resolveRetiredCheckIds(
   checkIds: MCPConformanceConfig["checkIds"],
@@ -99,14 +98,19 @@ function resolveRetiredCheckIds(
     Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as (keyof typeof RETIRED_MCP_CHECK_IDS)[];
   if (retired.length === 0) {
-    return { checkIds: checkIds as MCPCheckId[] | undefined, readinessIds };
+    return {
+      checkIds: checkIds?.length ? (checkIds as MCPCheckId[]) : undefined,
+      readinessIds,
+    };
   }
   const current = checkIds!.filter(
     (id) => !Object.hasOwn(RETIRED_MCP_CHECK_IDS, id),
   ) as MCPCheckId[];
   return {
     checkIds:
-      current.length > 0 ? current : ["modern-logs-require-log-level"],
+      current.length === 0 && retired.includes("modern-log-level-filtering")
+        ? ["modern-logs-require-log-level"]
+        : current,
     readinessIds:
       readinessIds === undefined
         ? undefined

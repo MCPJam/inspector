@@ -75,4 +75,38 @@ describe("uploadEvalArtifact", () => {
       })
     );
   });
+
+  it("awaits a customParser that returns a promise before reporting", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(errorResponse(404, "Not Found"));
+    global.fetch = fetchMock as any;
+
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: async () => [{ caseTitle: "case-1", passed: true }],
+        format: "custom",
+        suiteName: "async-parser",
+      })
+    ).rejects.toBeInstanceOf(EvalReportingError);
+    // Reporting only starts once the parsed results exist.
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("captures once when an async customParser rejects", async () => {
+    await expect(
+      uploadEvalArtifact({
+        apiKey: "sk_test_key",
+        artifact: {},
+        customParser: async () => {
+          throw new Error("bad artifact");
+        },
+        format: "custom",
+        suiteName: "async-parse-failure",
+      })
+    ).rejects.toThrow("bad artifact");
+    expect(sentryMocks.captureEvalReportingFailure).toHaveBeenCalledTimes(1);
+  });
 });

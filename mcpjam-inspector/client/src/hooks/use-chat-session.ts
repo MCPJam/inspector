@@ -146,6 +146,7 @@ import { loadPickedTarget, savePickedTarget } from "@/lib/playground-picked-targ
 import { withReasoningEffort } from "@/lib/reasoning-effort-selection";
 import { resolveModelSelection } from "@/lib/model-selection";
 import {
+  harnessChoiceRefusalReason,
   harnessDefaultModel,
   harnessPickerModels,
   isNoRunnableHarnessModel,
@@ -369,6 +370,8 @@ import { getTrackedTaskScope, getOwnedTaskScope } from "@/lib/task-tracker";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { isToolNotificationDataPart } from "@/shared/tool-notification";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { ingestHostedRpcLogsFromResponse } from "@/lib/apis/web/rpc-logs";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
@@ -2031,14 +2034,6 @@ function mergePreviewSpansIntoLiveEnvelope(
 }
 
 function isTransientMessage(message: UIMessage): boolean {
-  if (
-    message.role === "system" &&
-    (message as { metadata?: { source?: string } }).metadata?.source ===
-      "server-instruction"
-  ) {
-    return true;
-  }
-
   return message.id?.startsWith("widget-state-") ?? false;
 }
 
@@ -3181,6 +3176,9 @@ export function useChatSession(
         } else if (isHarnessSubagentStepDataPart(part)) {
           // A subagent's step, shown live on its Agent call's card.
           useHarnessAgentActivityStore.getState().applyStep(part.data);
+        } else if (isToolNotificationDataPart(part)) {
+          // A progress or log record a server sent while this tool call ran.
+          useToolNotificationStore.getState().apply(part.data);
         } else if (isHarnessToolOutputDataPart(part)) {
           // A running command's output, shown live on its activity row.
           useHarnessLiveOutputStore
@@ -3444,9 +3442,22 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  // The lead preference is shared across Playground clients. If the new
+  // harness refuses that hosted model, use its ordinary fallback only when
+  // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
+  const sharedLead = useMemo(() => {
+    if (savedLeadSelection?.source !== "hosted" || !harnessId ||
+        pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
+    if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
+    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
+    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+      ? undefined : savedLeadSelection;
+  }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
+    hostedTargetKeyValue, availableModels, preferredModelId]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
-    (!initialModelId && !environmentModel ? savedLeadSelection : undefined);
+    (!initialModelId && !environmentModel ? sharedLead : undefined);
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId

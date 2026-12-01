@@ -1,5 +1,6 @@
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
-import { ErrorCard } from "@/components/ui/error-card";
+import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
@@ -275,6 +276,8 @@ export function IterationDetails({
   activeTab,
   onTabChange,
   executionEngine,
+  onEditScripts,
+  codeEvaluators,
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -339,6 +342,10 @@ export function IterationDetails({
   onTabChange?: (mode: IterationReportMode) => void;
   /** The run's engine, when the host has the run; `harness:<id>` lists unmatched calls. */
   executionEngine?: string;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  /** The run's frozen code evaluators, when the host has the run: logs name each file. */
+  codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
 }) {
   const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
@@ -355,10 +362,13 @@ export function IterationDetails({
     "testSuites:getTestIterationBlob" as any,
   ) as unknown as (args: { iterationId: string }) => Promise<any>;
 
+  // A hosted run keeps its session ID stable while writing the transcript.
+  // Refresh the trace when the iteration reaches its terminal status.
   const traceIdentity = JSON.stringify([
     iteration._id,
     iteration.blob,
     iteration.chatSessionId,
+    iteration.status,
   ]);
   const [loadedBlob, setLoadedBlob] = useState<{
     identity: string;
@@ -415,7 +425,15 @@ export function IterationDetails({
   const [ownTraceMode, setOwnTraceMode] = useState<IterationReportMode>(
     scorecard ? "scorecard" : "chat",
   );
+  const traceModeSelectionRef = useRef({
+    iterationId: iteration._id,
+    manuallySelected: false,
+  });
   const setPreviewTraceMode = (mode: IterationReportMode) => {
+    traceModeSelectionRef.current = {
+      iterationId: iteration._id,
+      manuallySelected: true,
+    };
     setOwnTraceMode(mode);
     onTabChange?.(mode);
   };
@@ -434,9 +452,6 @@ export function IterationDetails({
   }, [iteration.testCaseSnapshot]);
   const hasSteps = snapshotSteps.length > 0;
 
-  // Source-aware trace identity. New iterations carry `chatSessionId`
-  // (unified path); legacy iterations carry `blob`. The hook gates on
-  // either being present and re-runs when either changes.
   const traceSourceKey = iteration.blob ?? iteration.chatSessionId;
 
   useEffect(() => {
@@ -523,9 +538,17 @@ export function IterationDetails({
     : "chat";
   useEffect(() => {
     if (layoutMode !== "full") return;
+    if (traceModeSelectionRef.current.iterationId !== iteration._id) {
+      traceModeSelectionRef.current = {
+        iterationId: iteration._id,
+        manuallySelected: false,
+      };
+    }
     setToolCallsSectionOpen(iteration.result !== "passed");
     if (activeTab) return;
-    setOwnTraceMode(defaultTraceMode);
+    if (!traceModeSelectionRef.current.manuallySelected) {
+      setOwnTraceMode(defaultTraceMode);
+    }
   }, [layoutMode, iteration._id, iteration.result, snapshotSteps]);
 
   useEffect(() => {
@@ -1111,6 +1134,10 @@ export function IterationDetails({
           evaluationConfig={parseEvaluationConfig(iteration.metadata)}
           integrity={integrity}
           hideJudgeRows={reviewActive && judgeHidden}
+          codeEvaluatorLogs={parseCodeEvaluatorLogs(
+            iteration.metadata,
+            codeEvaluators,
+          )}
         />
       </div>
     );
@@ -1290,7 +1317,12 @@ export function IterationDetails({
           )}
         </div>
       ) : null}
-      {iterationError && <ErrorCard key={iteration._id} error={iterationError} />}
+      <IterationErrorCards
+        key={iteration._id}
+        iteration={iteration}
+        fallback={iterationError}
+        onEditScripts={onEditScripts}
+      />
 
       {!hasTrace && !scorecard && !isProbe && (
         <TranscriptEmptyState {...(iteration.status === "running" || iteration.status === "pending"

@@ -33,22 +33,28 @@ import { STAGE_CHIP_TONE_CLASS } from "@/components/evaluate/stage-chain-model";
 import { cn } from "@/lib/utils";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
-import { Badge } from "@mcpjam/design-system/badge";
 import { Input } from "@mcpjam/design-system/input";
 import type { ModelDefinition } from "@/shared/types";
 import {
   hasRubricChecksCapability,
-  hasYesNoRubricQuestionsCapability,
   type SuiteCapabilities,
 } from "@/hooks/use-suite-capabilities";
 import { DEFAULT_JUDGE_THRESHOLD } from "@/components/shared/session-quality/judge-config";
 import { ValidatorsSection } from "./validators-section";
 import { CheckRow, blankPredicate } from "./checks-section";
 import { SuiteScorerLibraryMenu } from "./suite-scorer-library-menu";
-import { EvaluatorLibraryButton } from "./evaluator-library/evaluator-library-dialog";
+import { SuiteEvaluatorLibrary } from "./evaluator-library/suite-evaluator-library";
 import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { EvaluatorStageRows } from "./evaluator-library/evaluator-stage-rows";
-import { librarySuiteEdits } from "./evaluator-library/library-suite-edits";
+import { CustomJudgesSection } from "./evaluator-library/custom-judges-section";
+import { CodeEvaluatorsSection } from "./evaluator-library/code-evaluators-section";
+import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
+import { DecisionQuestionsSection } from "./evaluator-library/decision-questions-section";
+import { customJudgeLimits } from "./evaluator-library/custom-judges-model";
+import {
+  libraryModelRows,
+  librarySuiteEdits,
+} from "./evaluator-library/library-suite-edits";
 import { RubricChecksJudgeCard } from "./rubric-checks-judge-card";
 import type { GroundednessRunEvidence } from "./suite-judge-card";
 import { JudgeModelControl } from "./judges-section";
@@ -61,7 +67,7 @@ import {
   type ScorerUiRole,
 } from "./suite-scorer-table-model";
 import { RoleChip, RoleSegmentGroup } from "./scorer-role-control";
-import { BUILT_IN_BADGE } from "./runner-checks";
+import { ScorerRowBadge } from "./scorer-row-badge";
 import { groupGradersByStage, judgeMode } from "./suite-grading-model";
 import { rolesForPredicateKind } from "@/shared/predicate-kinds";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
@@ -118,6 +124,7 @@ export function SuiteScorerTable({
   headerContent,
   headerDescription,
   headerActions,
+  codeEvaluators,
 }: {
   scope: ScorerTableScope;
   matchOptions?: EvalMatchOptions;
@@ -151,6 +158,8 @@ export function SuiteScorerTable({
   headerContent?: React.ReactNode;
   headerDescription?: React.ReactNode;
   headerActions?: React.ReactNode;
+  /** Suite scope: the suite settings draft's code evaluators. */
+  codeEvaluators?: SuiteCodeEvaluators;
 }) {
   const suitePredicates =
     scope.kind === "suite" ? scope.predicates : scope.suitePredicates;
@@ -257,7 +266,15 @@ export function SuiteScorerTable({
       scope.onDraftChange(removeCaseRule(scope.draft, rule.index));
     }
   };
-  const library = librarySuiteEdits(scope, judgeConfig, onJudgeConfigChange);
+  const judgeLimit = customJudgeLimits(capabilities).maxJudges;
+  const library = librarySuiteEdits(
+    scope,
+    judgeConfig,
+    onJudgeConfigChange,
+    judgeLimit,
+    codeEvaluators,
+  );
+  const stackedStages = evaluatorLibraryEnabled && scope.kind === "suite";
   const addPredicate = (predicate: Predicate) => {
     if (scope.kind === "suite") {
       scope.onPredicatesChange((previous) => [...previous, predicate]);
@@ -417,11 +434,12 @@ export function SuiteScorerTable({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             {headerActions}
             {library && scope.kind === "suite" ? (
-              <EvaluatorLibraryButton
+              <SuiteEvaluatorLibrary
                 predicates={scope.predicates}
-                questions={judgeConfig?.rubricChecks?.questions}
                 authorableKinds={authorableKinds}
-                canAskYesNo={hasYesNoRubricQuestionsCapability(capabilities)}
+                judgeConfig={judgeConfig}
+                capabilities={capabilities}
+                codeEvaluators={codeEvaluators}
                 onAdd={library.add}
               />
             ) : null}
@@ -450,10 +468,19 @@ export function SuiteScorerTable({
         ) : null}
 
         <div>
-          <div className="grid grid-cols-1 gap-x-6 border-b border-border pb-2 text-sm text-muted-foreground sm:grid-cols-[minmax(10rem,1fr)_2fr]">
+          <div
+            className={cn(
+              "border-b border-border pb-2 text-sm text-muted-foreground",
+              stackedStages
+                ? "flex flex-wrap items-center justify-between gap-3"
+                : "grid grid-cols-1 gap-x-6 sm:grid-cols-[minmax(10rem,1fr)_2fr]",
+            )}
+          >
             <span>Stage of user value chain</span>
             <div className="flex min-w-0 items-center justify-between gap-3">
-              <span className="hidden sm:block">Evaluators</span>
+              {stackedStages ? null : (
+                <span className="hidden sm:block">Evaluators</span>
+              )}
               {showEditEvaluators ? (
                 <Button
                   type="button"
@@ -472,7 +499,11 @@ export function SuiteScorerTable({
             <section
               key={group.stage}
               data-stage-group={group.stage}
-              className="grid grid-cols-1 gap-x-6 gap-y-3 border-b border-border py-5 sm:grid-cols-[minmax(10rem,1fr)_2fr]"
+              className={cn(
+                "grid grid-cols-1 gap-y-3 border-b border-border py-5",
+                !stackedStages &&
+                  "gap-x-6 sm:grid-cols-[minmax(10rem,1fr)_2fr]",
+              )}
             >
               <div>
                 <h4 className="font-medium">{group.label}</h4>
@@ -494,9 +525,12 @@ export function SuiteScorerTable({
                         ? rules[row.predicateIndex]?.predicate
                         : undefined
                     }
-                    questions={
+                    modelRows={
                       group.stage === "userValue"
-                        ? judgeConfig?.rubricChecks?.questions
+                        ? libraryModelRows(
+                            judgeConfig,
+                            library ? onJudgeConfigChange : undefined,
+                          )
                         : undefined
                     }
                     onRemoveEvaluator={library?.remove}
@@ -553,6 +587,26 @@ export function SuiteScorerTable({
                     )}
                   />
                 )}
+                {library &&
+                group.stage === "userValue" &&
+                onJudgeConfigChange &&
+                rubricChecks ? (
+                  <DecisionQuestionsSection
+                    capabilities={capabilities}
+                    judgeConfig={judgeConfig}
+                    onChange={onJudgeConfigChange}
+                  />
+                ) : null}
+                {library && group.stage === "userValue" ? (
+                  <CustomJudgesSection
+                    judgeConfig={judgeConfig}
+                    onJudgeConfigChange={onJudgeConfigChange}
+                    capabilities={capabilities}
+                  />
+                ) : null}
+                {codeEvaluators && group.stage === "userValue" ? (
+                  <CodeEvaluatorsSection codeEvaluators={codeEvaluators} />
+                ) : null}
                 {evaluatorLibraryEnabled &&
                 rubricChecks &&
                 scope.kind === "suite" &&
@@ -560,7 +614,6 @@ export function SuiteScorerTable({
                 group.stage === "userValue" ? (
                   <RubricChecksJudgeCard
                     judgeConfig={judgeConfig}
-                    onJudgeConfigChange={onJudgeConfigChange}
                     judgesCapabilities={capabilities?.judges}
                     criteria={judgeRubric?.criteria ?? []}
                     goalJudgeOff={judgeMode(judgeConfig, goalPolicy) === "off"}
@@ -782,13 +835,7 @@ function ScorerRow({
                 </span>
               ) : null}
             </div>
-            {row.kind === "observed" ? (
-              // A runner check decides nothing, so it wears no role: it is on
-              // for every iteration and reports the stage analysis.
-              <Badge variant="outline">{BUILT_IN_BADGE}</Badge>
-            ) : row.kind === "match" ? (
-              <Badge variant="outline">Required</Badge>
-            ) : null}
+            <ScorerRowBadge kind={row.kind} />
           </div>
           {sourceLine ? (
             <span className="block text-xs text-muted-foreground">

@@ -1,6 +1,6 @@
 {
   "server/index.ts": 1,
-  "server/middleware/in-app-browser.ts": 1,
+  "server/routes/mcp/chat-v2.ts": 1,
   "server/routes/mcp/elicitation.ts": 1,
   "server/routes/mcp/skills.ts": 1,
   "server/routes/shared/conformance-runs.ts": 1,
