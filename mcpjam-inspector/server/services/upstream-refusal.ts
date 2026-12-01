@@ -122,10 +122,13 @@ function retryAfterHeaders(
   // numeric field says.
   const recovery = creditRecoveryOfRefusal(envelope);
   if (recovery && recovery.action !== "wait") return undefined;
-  if (retryAfter) return { "Retry-After": retryAfter };
+  // Only a POSITIVE wait becomes a header, from either source: `Retry-After: 0`
+  // tells a client to retry at once, which against a refusal that will refuse
+  // again is a hot loop.
+  if (retryAfter && Number(retryAfter) > 0) {
+    return { "Retry-After": retryAfter };
+  }
   const ms = envelope?.retryAfterMs;
-  // Only a POSITIVE wait becomes a header: `Retry-After: 0` tells a client to
-  // retry at once, which against a refusal that will refuse again is a hot loop.
   if (typeof ms === "number" && Number.isFinite(ms) && ms > 0) {
     return { "Retry-After": String(Math.ceil(ms / 1000)) };
   }

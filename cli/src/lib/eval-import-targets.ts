@@ -49,7 +49,16 @@ type TargetServer = {
   name: string;
   /** Unknown for a server the project's list does not carry (a plugin's). */
   enabled?: boolean;
+  /** Where the AUTHORED file names this server, when it does. */
+  path?: Array<string | number>;
 };
+
+type ProjectServer = Awaited<
+  ReturnType<PlatformApiClient["listProjectServers"]>
+>["items"][number];
+
+/** The project's server list, read at most once per validation. */
+type ServerInventory = () => Promise<ProjectServer[]>;
 
 /** One execution target, with the closed server set a run would connect. */
 export type ImportValidationTarget = {
@@ -84,17 +93,26 @@ export function findTargetProblems(
       message: `Server "${selector}" in ${target.label} is not a server in this project.`,
     })
   );
-  const disabled = target.servers
-    .filter((server) => server.enabled === false)
-    .map(
-      (server): ImportTargetFinding => ({
-        code: "SERVER_DISABLED",
-        server: server.name,
-        serverId: server.id,
-        targetLabel: target.label,
-        message: `Server "${server.name}" in ${target.label} is disabled in this project. Enable it or remove it from the target.`,
-      })
-    );
+  // A file can name one server twice, by name and by id. That is one finding,
+  // located at the first entry that names it.
+  const disabledById = new Map<string, TargetServer>();
+  for (const server of target.servers) {
+    if (server.enabled === false && !disabledById.has(server.id)) {
+      disabledById.set(server.id, server);
+    }
+  }
+  const disabled = [...disabledById.values()].map(
+    (server): ImportTargetFinding => ({
+      code: "SERVER_DISABLED",
+      ...(server.path
+        ? { path: server.path, pointer: suiteFilePointer(server.path) }
+        : {}),
+      server: server.name,
+      serverId: server.id,
+      targetLabel: target.label,
+      message: `Server "${server.name}" in ${target.label} is disabled in this project. Enable it or remove it from the target.`,
+    })
+  );
   return [...unresolved, ...disabled];
 }
 
@@ -154,10 +172,27 @@ export async function resolveValidationTargets(
   // enumerated. Unknowable, not empty.
   if (knobs.allTargets || knobs.compose) return null;
 
+  // Every target reads the same list, so several hosts or environments in one
+  // file share a single request instead of each fetching it in parallel.
+  let serverList: Promise<ProjectServer[]> | undefined;
+  const inventory: ServerInventory = () =>
+    (serverList ??= client
+      .listProjectServers(
+        { projectId: params.projectId },
+        { signal: params.signal }
+      )
+      .then((page) => page.items));
+
   if (knobs.environment?.length) {
     return Promise.all(
       knobs.environment.map((selector) =>
-        environmentTarget(client, params.projectId, selector, params.signal)
+        environmentTarget(
+          client,
+          params.projectId,
+          selector,
+          inventory,
+          params.signal
+        )
       )
     );
   }
@@ -167,10 +202,8 @@ export async function resolveValidationTargets(
     // EXPLICIT: `--server` is resolved at launch by `resolveByIdOrName`,
     // which requires a unique name. See `resolveServersByName`.
     const { servers, unresolved } = await resolveServersByName(
-      client,
-      params.projectId,
+      inventory,
       selectors,
-      params.signal,
       "explicit"
     );
     return [
@@ -195,7 +228,14 @@ export async function resolveValidationTargets(
   if (knobs.host?.length) {
     return Promise.all(
       knobs.host.map((selector) =>
-        hostTarget(client, params.projectId, selector, undefined, params.signal)
+        hostTarget(
+          client,
+          params.projectId,
+          selector,
+          undefined,
+          inventory,
+          params.signal
+        )
       )
     );
   }
@@ -206,6 +246,7 @@ export async function resolveValidationTargets(
         client,
         params.projectId,
         target.environment,
+        inventory,
         params.signal
       ),
     ];
@@ -236,24 +277,32 @@ export async function resolveValidationTargets(
             params.projectId,
             selector,
             host.name,
+            inventory,
             params.signal
           );
         }
         const selectors = host.servers.map(
           (server) => server.id ?? server.name
         );
+        const pathFor = (index: number) => [
+          "target",
+          "hosts",
+          hostIndex,
+          "servers",
+          index,
+        ];
         const { servers, unresolved } = await resolveServersByName(
-          client,
-          params.projectId,
+          inventory,
           selectors,
-          params.signal
+          "binding",
+          pathFor
         );
         return {
           label: `host ${host.name}`,
           servers,
           unresolved: unresolved.map((index) => ({
             selector: selectors[index],
-            path: ["target", "hosts", hostIndex, "servers", index],
+            path: pathFor(index),
           })),
         };
       })
@@ -261,11 +310,12 @@ export async function resolveValidationTargets(
   }
 
   const selectors = fileServers.map((server) => server.id ?? server.name);
+  const pathFor = (index: number) => ["target", "servers", index];
   const { servers, unresolved } = await resolveServersByName(
-    client,
-    params.projectId,
+    inventory,
     selectors,
-    params.signal
+    "binding",
+    pathFor
   );
   return [
     {
@@ -273,7 +323,7 @@ export async function resolveValidationTargets(
       servers,
       unresolved: unresolved.map((index) => ({
         selector: selectors[index],
-        path: ["target", "servers", index],
+        path: pathFor(index),
       })),
     },
   ];
@@ -325,6 +375,7 @@ async function hostTarget(
   projectId: string,
   selector: string,
   displayName: string | undefined,
+  inventory: ServerInventory,
   signal: AbortSignal | undefined
 ): Promise<ImportValidationTarget> {
   const page = await client.listHosts({ projectId }, { signal });
@@ -361,19 +412,23 @@ async function hostTarget(
     );
   }
   const pinned = serverIds.filter((id): id is string => typeof id === "string");
-  const { servers, unresolved } = await resolveServersByName(
-    client,
-    projectId,
-    pinned,
-    signal
+  // Pins are stored ids, so they resolve by id only. The display-name fallback
+  // is for selectors a person wrote; applied here, a deleted pin would match
+  // any server whose name happens to equal the old id.
+  const byId = new Map(
+    (await inventory()).map((server) => [server.id, server])
   );
+  const servers = pinned.flatMap((id) => {
+    const server = byId.get(id);
+    return server ? [toTargetServer(server)] : [];
+  });
+  const missing = pinned.filter((id) => !byId.has(id));
   // A host pinning a server the project no longer has is an inconsistency in
   // the PROJECT, not in the file. Silently validating against the narrowed set
   // would still fail closed, but it would fail closed with the wrong sentence —
   // reporting "your file names a tool that does not exist" and sending the
   // author to edit YAML that is fine.
-  if (unresolved.length > 0) {
-    const missing = unresolved.map((index) => pinned[index]);
+  if (missing.length > 0) {
     throw cliError(
       "TOOL_DISCOVERY_UNAVAILABLE",
       `Host "${host.name}" pins server(s) ${missing.join(
@@ -393,6 +448,7 @@ async function environmentTarget(
   client: PlatformApiClient,
   projectId: string,
   selector: string,
+  inventory: ServerInventory,
   signal: AbortSignal | undefined
 ): Promise<ImportValidationTarget> {
   // The SAME operation launch resolves an environment with, so the closed
@@ -403,23 +459,33 @@ async function environmentTarget(
     { project: projectId, environment: selector },
     { client, signal }
   );
+  // This resolve is the generic preview: without a server group it also
+  // carries the host config's servers as `selectedServerIds`. An eval launch
+  // resolves `environment_only`, which connects the group (when there is one)
+  // and plugin servers and nothing else, so the host's defaults are dropped.
+  const hostDefaults = new Set(
+    resolvedEnvironment.serverAttachmentId === undefined
+      ? resolvedEnvironment.selectedServerIds
+      : []
+  );
   // The resolve carries no `enabled` flag, so the project's own list answers
   // it. A server missing from that list (a plugin's) stays unknown rather than
   // being reported disabled.
-  const page = await client.listProjectServers({ projectId }, { signal });
   const enabledById = new Map(
-    page.items.map((server) => [server.id, server.enabled])
+    (await inventory()).map((server) => [server.id, server.enabled])
   );
   return {
     label: `environment ${resolvedEnvironment.environment.name}`,
-    servers: resolvedEnvironment.servers.map((server) => {
-      const enabled = enabledById.get(server.serverId);
-      return {
-        id: server.serverId,
-        name: server.name,
-        ...(enabled !== undefined ? { enabled } : {}),
-      };
-    }),
+    servers: resolvedEnvironment.servers
+      .filter((server) => !hostDefaults.has(server.serverId))
+      .map((server) => {
+        const enabled = enabledById.get(server.serverId);
+        return {
+          id: server.serverId,
+          name: server.name,
+          ...(enabled !== undefined ? { enabled } : {}),
+        };
+      }),
     unresolved: [],
   };
 }
@@ -435,10 +501,8 @@ async function environmentTarget(
  * finding: it throws, because the check is unavailable.
  */
 async function resolveServersByName(
-  client: PlatformApiClient,
-  projectId: string,
+  inventory: ServerInventory,
   selectors: string[],
-  signal: AbortSignal | undefined,
   /**
    * Which of the launch's TWO server-resolution rules this call gates.
    *
@@ -458,15 +522,17 @@ async function resolveServersByName(
    * launch reject the selector as ambiguous, leaving writes behind for a run
    * that never started.
    */
-  rule: "binding" | "explicit" = "binding"
+  rule: "binding" | "explicit",
+  /** Where each selector sits in the authored file, when it came from one. */
+  pathFor?: (index: number) => Array<string | number>
 ): Promise<{ servers: TargetServer[]; unresolved: number[] }> {
   if (selectors.length === 0) return { servers: [], unresolved: [] };
-  const page = await client.listProjectServers({ projectId }, { signal });
-  const byId = new Map(page.items.map((server) => [server.id, server]));
-  const byName = new Map(page.items.map((server) => [server.name, server]));
+  const items = await inventory();
+  const byId = new Map(items.map((server) => [server.id, server]));
+  const byName = new Map(items.map((server) => [server.name, server]));
   // Exact first, then folded — the order both runtime resolvers use.
-  const foldedMatches = new Map<string, Array<(typeof page.items)[number]>>();
-  for (const server of page.items) {
+  const foldedMatches = new Map<string, ProjectServer[]>();
+  for (const server of items) {
     const key = foldServerName(server.name);
     const bucket = foldedMatches.get(key);
     if (bucket) bucket.push(server);
@@ -474,12 +540,9 @@ async function resolveServersByName(
   }
   const resolvedServers: TargetServer[] = [];
   const unresolved: number[] = [];
-  const toTargetServer = (
-    server: (typeof page.items)[number]
-  ): TargetServer => ({
-    id: server.id,
-    name: server.name,
-    enabled: server.enabled,
+  const located = (server: ProjectServer, index: number): TargetServer => ({
+    ...toTargetServer(server),
+    ...(pathFor ? { path: pathFor(index) } : {}),
   });
   for (const [index, rawSelector] of selectors.entries()) {
     const selector = rawSelector.trim();
@@ -488,7 +551,7 @@ async function resolveServersByName(
     // checks ids first, and an id is unique by construction.
     const byIdHit = byId.get(selector);
     if (byIdHit) {
-      resolvedServers.push(toTargetServer(byIdHit));
+      resolvedServers.push(located(byIdHit, index));
       continue;
     }
     // An exact DISPLAY NAME short-circuits only under the binding rule.
@@ -501,7 +564,7 @@ async function resolveServersByName(
     if (rule === "binding") {
       const byNameHit = byName.get(selector);
       if (byNameHit) {
-        resolvedServers.push(toTargetServer(byNameHit));
+        resolvedServers.push(located(byNameHit, index));
         continue;
       }
     }
@@ -514,10 +577,14 @@ async function resolveServersByName(
       );
     }
     const hit = folded[0];
-    if (hit) resolvedServers.push(toTargetServer(hit));
+    if (hit) resolvedServers.push(located(hit, index));
     else unresolved.push(index);
   }
   return { servers: resolvedServers, unresolved };
+}
+
+function toTargetServer(server: ProjectServer): TargetServer {
+  return { id: server.id, name: server.name, enabled: server.enabled };
 }
 
 /**

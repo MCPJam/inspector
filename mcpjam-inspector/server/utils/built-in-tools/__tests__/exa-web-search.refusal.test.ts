@@ -9,6 +9,7 @@ import {
   buildExaWebSearchTool,
   webSearchRefusalMessage,
 } from "../exa-web-search";
+import { formatCreditRecovery } from "@mcpjam/sdk/contract";
 
 type SearchResult = {
   error?: string;
@@ -219,7 +220,14 @@ describe("exa web search — organization AI key policy refusals", () => {
     [
       "hold",
       { reason: "holds_committed", action: "wait", actor: "caller" },
-      "Retry once the MCPJam allowance resets.",
+      // A hold's sentence is pinned by the SDK's own tests and changes with it;
+      // this test pins only that exa renders it.
+      formatCreditRecovery({
+        version: 1,
+        reason: "holds_committed",
+        action: "wait",
+        actor: "caller",
+      }),
     ],
     [
       "locked-wallet",
