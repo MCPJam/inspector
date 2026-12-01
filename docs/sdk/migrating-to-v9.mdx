@@ -85,7 +85,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     { type: "media", ... }
     ```
 
-    Replace code that checks `part.type === "media"` or `part.type === "image-data"` with `readModelOutputImage()`. Images sit inside tool results, so read them from `result.getToolMessages()`. The helper reads all three shapes and returns `undefined` for parts that aren't images:
+    Replace code that checks `part.type === "media"` or `part.type === "image-data"` with `readModelOutputImage()`. Images sit inside tool results, so read them from `result.getToolMessages()`. The helper reads these shapes, plus `file-data`, and returns `undefined` for parts that aren't images:
 
     ```typescript
     import { readModelOutputImage } from "@mcpjam/sdk";
@@ -108,7 +108,7 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     </Check>
   </Step>
   <Step title="Update @mcpjam/vitest and @mcpjam/widget-react" id="update-companions">
-    Skip this step if you use neither. Older releases depend on SDK 8, so npm would keep a second copy of the SDK. Update them to the releases that depend on `@mcpjam/sdk@^9.0.0`:
+    Skip this step if you use neither. Older releases depend on SDK 8, so npm would keep a second copy of the SDK. Update them to the releases that depend on SDK 9:
 
     ```bash
     npm install -D --save-exact @mcpjam/vitest@0.2.2
