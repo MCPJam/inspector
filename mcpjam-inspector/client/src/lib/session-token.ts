@@ -502,14 +502,12 @@ const HOSTED_AUTH_PATH_PATTERNS = [
   // check's under its id), export, events and snapshots.
   /^\/api\/v1\/directory-flows(\/[^/]+)?$/,
   /^\/api\/v1\/projects\/[^/]+\/directory-submissions(\/[^/]+(\/(runs|results|handoff|export|events|snapshots|findings(\/[^/]+)?))?)?$/,
+  // Publishing pack drafts, saved revisions, comparisons, and verified downloads.
+  /^\/api\/v1\/projects\/[^/]+\/directory-submissions\/[^/]+\/packs(\/(generate|verify-video|compare|revisions(\/\d+\/download)?))?$/,
   // The /readiness page's test plan: the saved plan, a draft, and what a
   // run's calls showed.
   /^\/api\/v1\/projects\/[^/]+\/directory-submissions\/[^/]+\/(test-plan(\/draft)?|tool-tests)$/,
-  // The pre-run eval disclosure (G4b). Deliberate, anchored bearer-scope
-  // change: without this entry the UI's hint would silently 401, since
-  // `/api/v1/projects/` is not a prefix this list grants wholesale — see the
-  // module header on why a pattern, not a prefix, is what keeps the grant as
-  // narrow as the id segments in the middle.
+  // Pre-run eval disclosures share the narrow project-scoped bearer grant.
   /^\/api\/v1\/projects\/[^/]+\/eval-suites\/[^/]+\/run-disclosure$/,
   // The Evaluate (New) chain reads: D9's decision summary and D5c's stage
   // analytics, suite-paged and run-scoped. Same anchored bearer-scope grant as

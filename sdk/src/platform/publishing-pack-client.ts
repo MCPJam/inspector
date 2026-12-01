@@ -39,6 +39,8 @@ export type PlatformPublishingPackDiff = {
   comparison: PublishingPackComparison | null;
 };
 export interface PlatformPublishingPackDownload {
+  /** Set when the submission already references an imported file with this exact SHA-256. */
+  boundPluginVersionId?: string;
   url: string;
   sha256: string;
   filename: string;
@@ -132,7 +134,11 @@ export abstract class PublishingPackClient extends DirectorySubmissionClient {
     );
   }
   downloadPublishingPack(
-    params: Scope & { number: number; kind: "pack" | "plugin" },
+    params: Scope & {
+      number: number;
+      kind: "pack" | "plugin";
+      checkBinding?: boolean;
+    },
     options?: Options
   ): Promise<PlatformPublishingPackDownload> {
     return this.request(
@@ -141,7 +147,12 @@ export abstract class PublishingPackClient extends DirectorySubmissionClient {
         "/revisions/" +
         encodeURIComponent(params.number) +
         "/download",
-      { query: { kind: params.kind } },
+      {
+        query: {
+          kind: params.kind,
+          ...(params.checkBinding && { checkBinding: "true" }),
+        },
+      },
       options
     );
   }

@@ -168,6 +168,10 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "generate_publishing_pack",
+        "update_publishing_pack",
+        "save_publishing_pack_revision",
+        "verify_publishing_pack_video",
         // Stops a run. Reversible in the only sense that matters — it destroys
         // no record and spends nothing — so it needs no approval. Cancelling a
         // connection request reads the same way, and frees the slot it holds.
@@ -186,10 +190,6 @@ describe("agent op registry", () => {
         // call no tool until someone runs the suite.
         "set_directory_submission_evals",
         "import_directory_submission_test_cases",
-        "generate_publishing_pack",
-        "update_publishing_pack",
-        "verify_publishing_pack_video",
-        "save_publishing_pack_revision",
         // Stops a reviewer sign-in, as cancel_readiness_run stops a run.
         "cancel_reviewer_attempt",
         // What happened in the directory, as the user told it or as seen in
