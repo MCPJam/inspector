@@ -20,6 +20,7 @@ import {
   passedResult,
 } from "./helpers.js";
 import { isEventStream, parseSseEvents } from "../raw-capture.js";
+import { modernRequestBody } from "../raw-http.js";
 type RawHttpResponse = {
   statusCode: number;
   headers: IncomingHttpHeaders;
@@ -201,13 +202,38 @@ async function sendRaw(
   });
 }
 
+/** The 2026-07-28 wire, for a modern run that pinned no exact version. */
+const MODERN_PROBE_VERSION = "2026-07-28";
+
+/**
+ * The request both halves of the probe send. On 2025 it is `initialize`. On
+ * 2026-07-28, which has no `initialize` and no session, it is a stateless
+ * `server/discover` framed as a conforming client frames it (envelope and
+ * standard headers), so a server that validates Origin and then the request
+ * itself accepts the control.
+ */
 async function sendRequest(
   serverUrl: string,
   headers: Record<string, string>,
   timeoutMs: number,
   protocolVersion: string,
+  modern: boolean,
   signal?: AbortSignal
 ): Promise<RawHttpResponse> {
+  if (modern) {
+    const method = "server/discover";
+    return await sendRaw(serverUrl, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "MCP-Protocol-Version": protocolVersion,
+        "Mcp-Method": method,
+      },
+      timeoutMs,
+      signal,
+      message: modernRequestBody({ id: 1, method, protocolVersion }),
+    });
+  }
   return await sendRaw(serverUrl, {
     method: "POST",
     headers,
@@ -344,7 +370,9 @@ export async function runSecurityChecks(
     ];
   }
 
-  const protocolVersion = ctx.config.protocolVersion ?? "2025-11-25";
+  const modern = ctx.config.era === "modern";
+  const protocolVersion =
+    ctx.config.protocolVersion ?? (modern ? MODERN_PROBE_VERSION : "2025-11-25");
   const startedAt = Date.now();
   try {
     const headers = new Headers(buildBaseHeaders(ctx));
@@ -362,6 +390,7 @@ export async function runSecurityChecks(
       },
       ctx.config.checkTimeout,
       protocolVersion,
+      modern,
       ctx.config.signal
     );
     // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
@@ -373,10 +402,12 @@ export async function runSecurityChecks(
     // falls back to 2025-11-25 to have something to put on the wire, and
     // letting that fallback also decide the assertion would newly fail an
     // unpinned run against a server that answers 400 — a run that asserted
-    // nothing about which revision it was judging.
+    // nothing about which revision it was judging. 2026-07-28 states the 403
+    // in the same words, and a modern run is always one that asked for it.
     const requires403 =
-      ctx.config.protocolVersion !== undefined &&
-      ctx.config.protocolVersion >= "2025-11-25";
+      modern ||
+      (ctx.config.protocolVersion !== undefined &&
+        ctx.config.protocolVersion >= "2025-11-25");
     const rejected = requires403
       ? response.statusCode === 403
       : response.statusCode >= 400 && response.statusCode < 500;
@@ -387,6 +418,7 @@ export async function runSecurityChecks(
           controlHeaders,
           ctx.config.checkTimeout,
           protocolVersion,
+          modern,
           ctx.config.signal
         );
         const details = {
@@ -402,17 +434,16 @@ export async function runSecurityChecks(
             ),
           ];
         }
-        const handshake = await finishHandshake(
-          ctx,
-          controlHeaders,
-          control,
-          protocolVersion
-        );
+        // 2026-07-28 has no handshake to finish: the control was one
+        // stateless request, and no session was opened.
+        const handshake = modern
+          ? undefined
+          : await finishHandshake(ctx, controlHeaders, control, protocolVersion);
         if (rejected)
           return [
             passedResult(metadata, Date.now() - startedAt, {
               ...details,
-              handshake,
+              ...(handshake ? { handshake } : {}),
             }),
           ];
       } catch (error) {

@@ -17,10 +17,19 @@ import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validat
 
 async function serveStatus(status: number, denyAll = false) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
-  const server = http.createServer((req, res) => {
+  const bodies: { rpcMethod?: string; mcpMethod?: string; version?: string }[] =
+    [];
+  const server = http.createServer(async (req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
     requests.push({ method: req.method, host, origin });
+    let text = "";
+    for await (const chunk of req) text += String(chunk);
+    bodies.push({
+      rpcMethod: text ? (JSON.parse(text) as { method?: string }).method : undefined,
+      mcpMethod: req.headers["mcp-method"] as string | undefined,
+      version: req.headers["mcp-protocol-version"] as string | undefined,
+    });
     if (host !== `127.0.0.1:${req.socket.localPort}`) {
       res.writeHead(421).end();
       return;
@@ -53,6 +62,7 @@ async function serveStatus(status: number, denyAll = false) {
   }
   return {
     requests,
+    bodies,
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
@@ -205,4 +215,83 @@ describe("Origin rejection status by protocol version", () => {
       await server.stop();
     }
   });
+});
+
+/**
+ * 2026-07-28 keeps the rule word for word ("Servers MUST validate the Origin
+ * header on all incoming connections"; "If the Origin header is present and
+ * invalid, servers MUST respond with HTTP 403 Forbidden"), so a run pinned to
+ * it grades the server instead of skipping the check as not applicable. The
+ * probe is a stateless `server/discover`: that revision has no `initialize`
+ * and no session, so there is no handshake to finish afterwards.
+ */
+describe("Origin rejection on 2026-07-28", () => {
+  async function run(status: number, denyAll = false) {
+    const server = await serveStatus(status, denyAll);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion: "2026-07-28",
+        checkTimeout: 3_000,
+      });
+      expect(config.era).toBe("modern");
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED
+      );
+      expect(results).toHaveLength(1);
+      return { result: results[0], server };
+    } finally {
+      await server.stop();
+    }
+  }
+
+  it("passes a server that refuses the foreign Origin with 403", async () => {
+    const { result, server } = await run(403);
+    expect(result).toMatchObject({
+      status: "passed",
+      details: { statusCode: 403, controlStatusCode: 200 },
+    });
+    expect(server.requests.map(({ origin }) => origin)).toEqual([
+      "http://evil.example.com",
+      "",
+    ]);
+    // A modern request, framed as a 2026-07-28 client frames it, and nothing
+    // after the control: no notifications/initialized, no session DELETE.
+    expect(server.bodies).toEqual([
+      {
+        rpcMethod: "server/discover",
+        mcpMethod: "server/discover",
+        version: "2026-07-28",
+      },
+      {
+        rpcMethod: "server/discover",
+        mcpMethod: "server/discover",
+        version: "2026-07-28",
+      },
+    ]);
+  });
+
+  it("fails a server that serves the foreign Origin", async () => {
+    const { result, server } = await run(200);
+    expect(result.status).toBe("failed");
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("fails a server that refuses the foreign Origin with another status", async () => {
+    const { result } = await run(400);
+    expect(result.status).toBe("failed");
+    expect(result.error?.message).toMatch(/403 Forbidden/);
+  });
+
+  it.each([401, 403])(
+    "reports a blanket %i as inconclusive",
+    async (status) => {
+      const { result } = await run(status, true);
+      expect(result).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    }
+  );
 });
