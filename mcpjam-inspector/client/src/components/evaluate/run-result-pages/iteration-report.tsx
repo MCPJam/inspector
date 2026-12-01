@@ -28,6 +28,7 @@ import { modeForTab, tabForMode } from "./iteration-tab";
 export function IterationReport({
   iteration,
   target,
+  fullIterationPage = false,
   diagnostic,
   chain,
   chainDisplay = "settled",
@@ -40,6 +41,7 @@ export function IterationReport({
 }: {
   iteration: EvalIteration;
   target: RunResultsMatrixData["targets"][number];
+  fullIterationPage?: boolean;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
   /** The chain read's state, so a failed read shows its retry, not a blank. */
@@ -101,10 +103,12 @@ export function IterationReport({
           trialVerdictWord={outcomeLabel(result)}
           onEditScripts={onEditScripts}
           codeEvaluators={fullRun?.configSnapshot?.codeEvaluators}
+          traceTabAppearance={fullIterationPage ? "result" : "segment"}
           scorecard={{
             render: (context) => (
               <>
                 <IterationReportScorecard
+                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
                   steps={authored.steps}
