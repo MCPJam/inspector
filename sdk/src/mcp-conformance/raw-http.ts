@@ -632,6 +632,32 @@ export function jsonRpcError(
   return undefined;
 }
 
+/**
+ * A non-2xx with no JSON-RPC error, at a status the rule under test does not
+ * name: a login wall, a gateway or a rate limiter in front of the server
+ * answered, so the MCP layer was never observed. When the status IS the one
+ * the rule names, the server refused the request itself and only left out the
+ * error object, which stays the server's to answer for.
+ */
+export function answeredInFrontOfServer(
+  result: RawHttpResult,
+  ruleStatus?: number
+): boolean {
+  return (
+    (result.status < 200 || result.status >= 300) &&
+    result.status !== ruleStatus &&
+    jsonRpcError(result) === undefined
+  );
+}
+
+/** Why a check graded nothing: the answer came from in front of the server. */
+export function inFrontOfServerMessage(
+  request: string,
+  result: RawHttpResult
+): string {
+  return `${request} returned HTTP ${result.status} with no JSON-RPC error body, so something in front of the server answered and no MCP-layer response was observed to judge`;
+}
+
 /** The in-band JSON-RPC `result` payload, if the response carried one. */
 export function jsonRpcResult(
   result: DecodedBody
