@@ -205,8 +205,10 @@ if (savedContext.safeParse({ revision: 1, sequence: 0, state: { updateId: "u", c
 }
 `
   );
-  const browserSchemas = run("node", ["browser-schemas.mjs"], {
+  // Not run(): on Windows it maps a name to npm's bundled `<name>-cli.js`.
+  const browserSchemas = spawnSync(process.execPath, ["browser-schemas.mjs"], {
     cwd: fixtureDir,
+    encoding: "utf8",
   });
   check(
     "installed @mcpjam/sdk/browser zod schemas compose and parse a saved context",
