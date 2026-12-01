@@ -9,7 +9,7 @@ import {
   replayLaunchResumeInstruction,
   resumeSourceOfRun,
   stoppedRunResumeInstruction,
-  withGroupLaunchKey,
+  withLaunchKey,
 } from "../src/eval-credit-resume.js";
 import {
   creditStopResumeFields,
@@ -132,12 +132,12 @@ describe("resume instructions", () => {
   });
 
   it("mints a group key only when the caller gave none", () => {
-    expect(withGroupLaunchKey({ idempotencyKey: "k" })).toEqual({
+    expect(withLaunchKey({ idempotencyKey: "k" })).toEqual({
       idempotencyKey: "k",
     });
-    const minted = withGroupLaunchKey<{ idempotencyKey?: string }>({});
+    const minted = withLaunchKey<{ idempotencyKey?: string }>({});
     expect(minted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
-    expect(withGroupLaunchKey<{ idempotencyKey?: string }>({})).not.toEqual(
+    expect(withLaunchKey<{ idempotencyKey?: string }>({})).not.toEqual(
       minted
     );
   });
@@ -170,12 +170,20 @@ describe("incompleteCasesOfRun", () => {
     });
   });
 
-  it("falls back to unfinished trials without a selection", () => {
+  it("falls back to unfinished trials without a selection, marked partial", () => {
     expect(
       incompleteCasesOfRun({ resumeSelection: { caseIds: "bad" } }, [
         trial("skipped", "c3"),
       ])
-    ).toEqual({ cases: [{ testCaseId: "c3", title: "Case c3" }], truncated: false });
+    ).toEqual({ cases: [{ testCaseId: "c3", title: "Case c3" }], truncated: true });
+  });
+
+  it("never reports a legacy preview with no trials as nothing to resume", () => {
+    // The resume also reruns snapshot cases that never got a trial.
+    expect(incompleteCasesOfRun({}, [])).toEqual({
+      cases: [],
+      truncated: true,
+    });
   });
 });
 
@@ -256,9 +264,23 @@ describe("creditStopResumeFields (get_eval_run)", () => {
       resume: stoppedRunResumeInstruction("p1", run),
       incompleteCases: {
         cases: [{ testCaseId: "c2", title: "Case c2" }],
-        truncated: false,
+        truncated: true,
       },
     });
+  });
+
+  it("offers no resume call when the backend's selection is empty", async () => {
+    const listEvalRunIterations = vi.fn();
+    expect(
+      await creditStopResumeFields(
+        { listEvalRunIterations },
+        undefined,
+        "p1",
+        { ...run, resumeSelection: { caseIds: [], totalCaseCount: 4 } },
+        recovery()
+      )
+    ).toEqual({ incompleteCases: { cases: [], truncated: false } });
+    expect(listEvalRunIterations).not.toHaveBeenCalled();
   });
 
   it("adds nothing, and reads nothing, for a wait or no recovery", async () => {
