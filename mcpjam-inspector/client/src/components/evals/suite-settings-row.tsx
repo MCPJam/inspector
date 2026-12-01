@@ -156,7 +156,7 @@ function SectionHeader({
             {accessory}
           </div>
           {stackedDescription ? (
-            <p className="text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
+            <p className="text-pretty text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
               {stackedDescription}
             </p>
           ) : null}
