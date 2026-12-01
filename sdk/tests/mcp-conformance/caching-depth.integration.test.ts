@@ -24,6 +24,10 @@ interface CacheFixtureOptions {
   templatePageScopes?: unknown[];
   /** Answer a read of an unknown resource with `{ contents: [] }`. */
   emptyContentsForMissing?: boolean;
+  /** List this one resource template. */
+  template?: string;
+  /** Answer a read of an unknown resource with one text content. */
+  contentsForMissing?: boolean;
   missingResourceStatus?: number;
   missingResourceCode?: number;
   /**
@@ -149,7 +153,11 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
               },
             });
           }
-          return ok({ resourceTemplates: [] });
+          return ok({
+            resourceTemplates: options.template
+              ? [{ uriTemplate: options.template, name: "template" }]
+              : [],
+          });
         }
         case "resources/read": {
           const uri = params?.uri ?? "";
@@ -160,6 +168,11 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
           }
           if (options.emptyContentsForMissing) {
             return ok({ contents: [] });
+          }
+          if (options.contentsForMissing) {
+            return ok({
+              contents: [{ uri, mimeType: "text/plain", text: `from ${uri}` }],
+            });
           }
           return send(
             {
@@ -485,6 +498,65 @@ describe("modern-resource-not-found-invalid-params", () => {
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain(
       "expected in-band JSON-RPC code -32602",
+    );
+  });
+});
+
+describe("a made-up resource URI a listed template can match", () => {
+  const CHECKS: MCPCheckId[] = [
+    "modern-resource-not-found-invalid-params",
+    "modern-resource-read-no-empty-contents",
+  ];
+  const verdicts = (checks: MCPCheckResult[]) =>
+    CHECKS.map((id) => {
+      const check = byId(checks, id);
+      return [id, check.status, check.skipReason];
+    });
+
+  it("could not run either check when a catch-all template serves the URI", async () => {
+    // `{+uri}` matches every URI, so the probe's made-up URI may name a
+    // resource that exists: the answer proves nothing about a missing one.
+    const result = await run(
+      { template: "{+uri}", contentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+    expect(
+      byId(result.checks, CHECKS[0]!).error?.message,
+    ).toContain("{+uri}");
+  });
+
+  it("could not run either check on an empty result through a catch-all", async () => {
+    const result = await run(
+      { template: "{+uri}", emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+    );
+  });
+
+  it("still grades an error the server answers through a catch-all", async () => {
+    // The server itself called the URI missing, so the rule applies.
+    const result = await run(
+      { template: "{+uri}", missingResourceCode: -32002 },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual([
+      ["modern-resource-not-found-invalid-params", "failed", undefined],
+      ["modern-resource-read-no-empty-contents", "passed", undefined],
+    ]);
+  });
+
+  it("still fails an empty result when the template cannot match the URI", async () => {
+    const result = await run(
+      { template: "test://items/{id}", emptyContentsForMissing: true },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
     );
   });
 });

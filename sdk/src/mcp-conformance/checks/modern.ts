@@ -500,6 +500,11 @@ interface ModernRunState {
    * Two probes would use two uris and could disagree about the answer.
    */
   missingResource?: Promise<{ uri: string; result: RawHttpResult }>;
+  /**
+   * The listed resource templates, read raw when the run had no client
+   * listing of them (a pinned run that selected only raw checks).
+   */
+  resourceTemplates?: Promise<string[]>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -2040,6 +2045,91 @@ async function runRemovedMethodsCheck(
 }
 
 /**
+ * A listed resource template that could match `uri`. Every expression is read
+ * as matching anything, so a template counts whenever it COULD match: a
+ * resource may exist there, and reading the URI cannot show how the server
+ * treats a missing one.
+ */
+function templateThatMayMatch(
+  templates: readonly string[],
+  uri: string
+): string | undefined {
+  return templates.find((template) => {
+    const pattern = template
+      .split(/\{[^}]*\}/)
+      .map((literal) => literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[\\s\\S]*");
+    return new RegExp(`^${pattern}$`).test(uri);
+  });
+}
+
+/**
+ * The server's resource templates: the client's listing when it read them,
+ * else one bounded raw walk of `resources/templates/list`, shared by both
+ * missing-resource checks.
+ */
+async function listedResourceTemplates(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<string[]> {
+  if (ctx.surface && !ctx.surface.unlisted?.includes("resourceTemplates")) {
+    return ctx.surface.resourceTemplateUris;
+  }
+  state.resourceTemplates ??= (async () => {
+    const templates: string[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_TOOLS_LIST_PAGES; page += 1) {
+      const result = await modernProbe(ctx, {
+        id: 7850 + page,
+        method: "resources/templates/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      });
+      const payload = jsonRpcResult(result);
+      const listed = payload?.resourceTemplates;
+      if (!Array.isArray(listed)) break;
+      for (const entry of listed) {
+        const uriTemplate = (entry as { uriTemplate?: unknown } | null)
+          ?.uriTemplate;
+        if (typeof uriTemplate === "string") templates.push(uriTemplate);
+      }
+      const next = payload?.nextCursor;
+      if (typeof next !== "string" || seen.has(next)) break;
+      seen.add(next);
+      cursor = next;
+    }
+    return templates;
+  })().catch(() => []);
+  return await state.resourceTemplates;
+}
+
+/**
+ * The missing-resource probe answered with a RESULT through a listed template
+ * that can match its made-up URI: that URI may name a real resource, so the
+ * answer says nothing about a missing one. An error answer is still graded,
+ * because then the server itself called the URI missing.
+ */
+async function readThroughTemplate(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  meta: CheckMeta,
+  probe: { uri: string; result: RawHttpResult },
+  details: Record<string, unknown>
+): Promise<MCPCheckResult | undefined> {
+  if (jsonRpcResult(probe.result) === undefined) return undefined;
+  const template = templateThatMayMatch(
+    await listedResourceTemplates(ctx, state),
+    probe.uri
+  );
+  if (template === undefined) return undefined;
+  return couldNotRunResult(
+    meta,
+    `The made-up URI ${probe.uri} matches the listed resource template ${template}, and the server answered it with a result, so the URI may name a resource that exists; the read cannot show how the server treats a missing one`,
+    { ...details, matchingTemplate: template }
+  );
+}
+
+/**
  * One read of a resource that does not exist, shared by the two checks that
  * grade the answer. Probing twice would ask the server the same question with
  * two different uris and let the checks disagree about what it said.
@@ -2095,6 +2185,14 @@ async function runResourceEmptyContentsCheck(
     probedUri: probe.uri,
     contents,
   };
+  const throughTemplate = await readThroughTemplate(
+    ctx,
+    state,
+    meta,
+    probe,
+    details
+  );
+  if (throughTemplate) return throughTemplate;
 
   if (Array.isArray(contents) && contents.length === 0) {
     return failedResult(
@@ -2138,6 +2236,14 @@ async function runResourceNotFoundCheck(
   }
 
   const details = { ...rejectionDetails(result, error), probedUri: missingUri };
+  const throughTemplate = await readThroughTemplate(
+    ctx,
+    state,
+    meta,
+    probe,
+    details
+  );
+  if (throughTemplate) return throughTemplate;
 
   return problems.length > 0
     ? failedResult(
