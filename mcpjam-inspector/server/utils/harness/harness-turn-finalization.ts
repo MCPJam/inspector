@@ -20,7 +20,7 @@ export function createHarnessTurnFinalizer(input: {
     suspendedSnapshot: Snapshot | undefined,
     resumeState: unknown,
     awaitingApproval: boolean,
-    guardedApprovalIds?: string[],
+    approval?: Pick<Parameters<typeof commitHarnessSessionState>[0], "guardedApprovalIds" | "apiPause">,
   ) => {
     const committed = await commitHarnessSessionState({
       owner: continuation.owner,
@@ -31,7 +31,7 @@ export function createHarnessTurnFinalizer(input: {
       computerId: input.computerId,
       runtimeFingerprint: input.runtimeFingerprint,
       awaitingApproval,
-      ...(guardedApprovalIds ? { guardedApprovalIds } : {}),
+      ...approval,
       bearer: await input.currentAuthorization(),
       signal: input.teardownSignal(),
     });
