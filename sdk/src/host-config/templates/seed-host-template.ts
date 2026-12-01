@@ -2410,9 +2410,12 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         profileVersion: 1,
         // The latest capture is the first to see a `tools/list` from Slack:
         // it fetched page one and stopped without following `nextCursor`.
-        // Earlier runs saw none at all, which is why this was unwritten. `toolListChanged` stays unwritten — probe-list-changed
-        // has still never been run against Slack.
+        // Earlier runs saw none at all, which is why this was unwritten.
         paginationTraversal: "firstPageOnly",
+        // Slack 4.53.292: the server advertised `tools.listChanged` and Slack
+        // opened no `subscriptions/listen` stream (`not-subscribed`). Nothing
+        // was delivered, so `refetches` stays unmeasured.
+        toolListChanged: { listens: false },
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           // "Slackbot" is the product name this catalog uses throughout. The

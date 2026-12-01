@@ -7991,6 +7991,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "firstPageOnly",
       "profileVersion": 1,
+      "toolListChanged": {
+        "listens": false,
+      },
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],
@@ -8228,6 +8231,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "paginationTraversal": "firstPageOnly",
       "profileVersion": 1,
+      "toolListChanged": {
+        "listens": false,
+      },
     },
     "modelId": "openai/gpt-6-luna",
     "optionalServerIds": [],

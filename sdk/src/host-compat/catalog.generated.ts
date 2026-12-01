@@ -3808,7 +3808,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
       },
       supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: false,
@@ -3970,6 +3970,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "firstPageOnly",
+        toolListChanged: {
+          listens: false,
+        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
