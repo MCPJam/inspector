@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 import { TestTemplateEditor } from "../test-template-editor";
 import type { EvalIteration } from "../types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import { toast } from "sonner";
 
@@ -54,6 +55,7 @@ const reviewBlobAction = vi.hoisted(() =>
 const updateTestCaseMutationMock = vi.hoisted(() => vi.fn());
 const streamEvalTestCaseMock = vi.hoisted(() => vi.fn());
 const runEvalTestCaseMock = vi.hoisted(() => vi.fn());
+const analyticsTrackMock = vi.hoisted(() => vi.fn());
 const mockTraceViewer = vi.hoisted(() => vi.fn());
 const flagMock = vi.hoisted(() => vi.fn<() => boolean | undefined>(() => false));
 const mockLiveRecorder = vi.hoisted(() => vi.fn());
@@ -258,6 +260,15 @@ vi.mock("@/lib/PosthogUtils", () => ({
   standardEventProps: () => ({}),
 }));
 
+vi.mock("@/lib/analytics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/analytics")>();
+  return {
+    ...actual,
+    track: (...args: Parameters<typeof actual.track>) =>
+      analyticsTrackMock(...args),
+  };
+});
+
 vi.mock("@/lib/guest-session", () => ({
   getGuestBearerToken: () => getGuestBearerTokenMock(),
 }));
@@ -360,6 +371,20 @@ describe("TestTemplateEditor run view from route", () => {
     };
   }
 
+  function summarizeRepetitions(
+    repetitions: NonNullable<QuickRunExecutionSummary["repetitions"]>,
+  ): QuickRunExecutionSummary {
+    return {
+      total: repetitions.length,
+      completed: repetitions.filter((row) => row.status === "completed")
+        .length,
+      failed: repetitions.filter((row) => row.status === "failed").length,
+      inProgress: repetitions.filter((row) => row.status === "in_progress")
+        .length,
+      repetitions,
+    };
+  }
+
   function getCompareCard(modelLabel: string): HTMLElement {
     const card = document.querySelector(
       `[data-compare-model-label="${modelLabel}"]`,
@@ -383,6 +408,89 @@ describe("TestTemplateEditor run view from route", () => {
   };
 
   let activeCaseDoc = caseDoc;
+
+  async function runCompareWithSummaries(
+    summariesByModel: Record<string, QuickRunExecutionSummary>,
+  ) {
+    const user = userEvent.setup();
+    streamEvalTestCaseMock.mockImplementation(
+      async (
+        request: {
+          model: string;
+          provider: string;
+          compareRunId?: string;
+        },
+        onEvent: (event: {
+          type: "complete";
+          iterationId: string;
+          iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
+        }) => void,
+      ) => {
+        const iteration = makeCompletedIteration({
+          id: `iter-${request.model}`,
+          durationMs: 900,
+          tokensUsed: 90,
+          toolCallCount: 1,
+          provider: request.provider,
+          model: request.model,
+          compareRunId: request.compareRunId,
+        });
+        const executionSummary = summariesByModel[request.model];
+        if (!executionSummary) {
+          throw new Error(`Missing execution summary for ${request.model}`);
+        }
+        onEvent({
+          type: "complete",
+          iterationId: iteration._id,
+          iteration,
+          executionSummary,
+        });
+      },
+    );
+    activeCaseDoc = threeModelCompareCase;
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[baseIteration]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[
+          {
+            provider: "openai",
+            id: "gpt-4",
+            model: "gpt-4",
+            name: "GPT-4",
+            label: "GPT-4",
+          } as any,
+          {
+            provider: "anthropic",
+            id: "claude-4.5-sonnet",
+            model: "claude-4.5-sonnet",
+            name: "Claude 4.5 Sonnet",
+            label: "Claude 4.5 Sonnet",
+          } as any,
+          {
+            provider: "google",
+            id: "gemini-2.5-pro",
+            model: "gemini-2.5-pro",
+            name: "Gemini 2.5 Pro",
+            label: "Gemini 2.5 Pro",
+          } as any,
+        ]}
+      />,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /run compare/i }),
+      ).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: /run compare/i }));
+    await waitFor(() => {
+      expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(3);
+    });
+  }
 
   function getLatestTraceViewerProps() {
     const lastCall = mockTraceViewer.mock.calls.at(-1)?.[0];
@@ -3618,5 +3726,99 @@ describe("TestTemplateEditor run view from route", () => {
 
     expect(openAiScope.queryByText("Latency")).not.toBeInTheDocument();
     expect(within(failedCard).queryByText("Latency")).not.toBeInTheDocument();
+  });
+
+  it("uses streamed repetition verdicts for Compare status and analytics", async () => {
+    const summariesByModel: Record<string, QuickRunExecutionSummary> = {
+      "gpt-4": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "completed", result: "passed" },
+      ]),
+      "claude-4.5-sonnet": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "in_progress" },
+      ]),
+      "gemini-2.5-pro": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "completed", result: "failed" },
+      ]),
+    };
+    await runCompareWithSummaries(summariesByModel);
+
+    const passedCard = getCompareCard("GPT-4");
+    const runningCard = getCompareCard("Claude 4.5 Sonnet");
+    const assertionFailedCard = getCompareCard("Gemini 2.5 Pro");
+    await waitFor(() => {
+      expect(within(passedCard).getByLabelText("Passed")).toBeInTheDocument();
+      expect(
+        within(runningCard).queryByLabelText("Passed"),
+      ).not.toBeInTheDocument();
+      expect(
+        within(assertionFailedCard).getByLabelText("Failed"),
+      ).toBeInTheDocument();
+    });
+
+    expect(analyticsTrackMock).toHaveBeenCalledWith(
+      "compare_model_completed",
+      expect.objectContaining({
+        model: expect.stringContaining("gpt-4"),
+        result: "passed",
+      }),
+    );
+    expect(analyticsTrackMock).toHaveBeenCalledWith(
+      "compare_model_completed",
+      expect.objectContaining({
+        model: expect.stringContaining("gemini-2.5-pro"),
+        result: "failed",
+      }),
+    );
+    expect(analyticsTrackMock).not.toHaveBeenCalledWith(
+      "compare_model_completed",
+      expect.objectContaining({
+        model: expect.stringContaining("claude-4.5-sonnet"),
+      }),
+    );
+  });
+
+  it("reports a later repetition execution failure as failed in streamed Compare", async () => {
+    const summariesByModel: Record<string, QuickRunExecutionSummary> = {
+      "gpt-4": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "completed", result: "passed" },
+      ]),
+      "claude-4.5-sonnet": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "completed", result: "passed" },
+      ]),
+      "gemini-2.5-pro": summarizeRepetitions([
+        { status: "completed", result: "passed" },
+        { status: "failed", result: "failed" },
+      ]),
+    };
+    await runCompareWithSummaries(summariesByModel);
+
+    const executionFailedCard = getCompareCard("Gemini 2.5 Pro");
+    await waitFor(() => {
+      expect(
+        within(executionFailedCard).getByLabelText("Failed"),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByLabelText("Passed"),
+      ).toBeInTheDocument();
+    });
+    expect(analyticsTrackMock).toHaveBeenCalledWith(
+      "compare_model_completed",
+      expect.objectContaining({
+        model: expect.stringContaining("gemini-2.5-pro"),
+        result: "execution_failed",
+      }),
+    );
+    expect(analyticsTrackMock).toHaveBeenCalledWith(
+      "compare_model_completed",
+      expect.objectContaining({
+        model: expect.stringContaining("gpt-4"),
+        result: "passed",
+      }),
+    );
   });
 });
