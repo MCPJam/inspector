@@ -354,6 +354,14 @@
       "destination": "/evaluate/overview"
     },
     {
+      "source": "/evals/overview",
+      "destination": "/evaluate/overview"
+    },
+    {
+      "source": "/sdk/overview",
+      "destination": "/sdk"
+    },
+    {
       "source": "/hosted/claude-connector",
       "destination": "/hosted/mcp-server"
     },
