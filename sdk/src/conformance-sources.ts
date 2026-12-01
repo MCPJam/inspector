@@ -169,7 +169,6 @@ export const PROTOCOL_CHECK_SOURCES = {
 
 /** MCP Apps suite. The extension spec is versioned apart from the core. */
 export const APPS_CHECK_SOURCES = {
-  "ui-tools-present": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-tool-metadata-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),

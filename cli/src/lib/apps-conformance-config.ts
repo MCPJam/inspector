@@ -14,10 +14,7 @@ const APPS_CHECK_IDS_BY_CATEGORY: Record<
   MCPAppsCheckCategory,
   readonly MCPAppsCheckId[]
 > = {
-  tools: [
-    "ui-tools-present",
-    "ui-tool-metadata-valid",
-  ],
+  tools: ["ui-tool-metadata-valid"],
   resources: [
     "ui-listed-resources-valid",
     "ui-resources-readable",
