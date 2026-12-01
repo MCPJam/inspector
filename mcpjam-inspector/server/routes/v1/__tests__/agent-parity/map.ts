@@ -71,6 +71,8 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "chatSessions:recordBrowserArtifacts":
+    "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
   "projectAccessRequests:requestProjectAccess":
     "A person asks from the screen a project link shows when they lack access; agents work in projects they already belong to",
   "projectAccessRequests:getProjectAccessRequest":

@@ -6,7 +6,7 @@ import type {
 } from "@mcpjam/sdk";
 import {
   isKnownProtocolVersion,
-  MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
@@ -272,7 +272,7 @@ function validateAppsTarget(value: unknown, label: string): void {
 
 function validateAppsRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
-  validateEnumArray(run.checkIds, MCP_APPS_CHECK_IDS, `${label}.checkIds`);
+  validateEnumArray(run.checkIds, MCP_APPS_SELECTABLE_CHECK_IDS, `${label}.checkIds`);
 }
 
 export function loadOAuthSuiteConfig(

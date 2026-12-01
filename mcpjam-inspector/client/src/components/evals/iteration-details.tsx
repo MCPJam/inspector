@@ -362,10 +362,13 @@ export function IterationDetails({
     "testSuites:getTestIterationBlob" as any,
   ) as unknown as (args: { iterationId: string }) => Promise<any>;
 
+  // A hosted run keeps its session ID stable while writing the transcript.
+  // Refresh the trace when the iteration reaches its terminal status.
   const traceIdentity = JSON.stringify([
     iteration._id,
     iteration.blob,
     iteration.chatSessionId,
+    iteration.status,
   ]);
   const [loadedBlob, setLoadedBlob] = useState<{
     identity: string;
@@ -422,7 +425,15 @@ export function IterationDetails({
   const [ownTraceMode, setOwnTraceMode] = useState<IterationReportMode>(
     scorecard ? "scorecard" : "chat",
   );
+  const traceModeSelectionRef = useRef({
+    iterationId: iteration._id,
+    manuallySelected: false,
+  });
   const setPreviewTraceMode = (mode: IterationReportMode) => {
+    traceModeSelectionRef.current = {
+      iterationId: iteration._id,
+      manuallySelected: true,
+    };
     setOwnTraceMode(mode);
     onTabChange?.(mode);
   };
@@ -441,9 +452,6 @@ export function IterationDetails({
   }, [iteration.testCaseSnapshot]);
   const hasSteps = snapshotSteps.length > 0;
 
-  // Source-aware trace identity. New iterations carry `chatSessionId`
-  // (unified path); legacy iterations carry `blob`. The hook gates on
-  // either being present and re-runs when either changes.
   const traceSourceKey = iteration.blob ?? iteration.chatSessionId;
 
   useEffect(() => {
@@ -530,9 +538,17 @@ export function IterationDetails({
     : "chat";
   useEffect(() => {
     if (layoutMode !== "full") return;
+    if (traceModeSelectionRef.current.iterationId !== iteration._id) {
+      traceModeSelectionRef.current = {
+        iterationId: iteration._id,
+        manuallySelected: false,
+      };
+    }
     setToolCallsSectionOpen(iteration.result !== "passed");
     if (activeTab) return;
-    setOwnTraceMode(defaultTraceMode);
+    if (!traceModeSelectionRef.current.manuallySelected) {
+      setOwnTraceMode(defaultTraceMode);
+    }
   }, [layoutMode, iteration._id, iteration.result, snapshotSteps]);
 
   useEffect(() => {

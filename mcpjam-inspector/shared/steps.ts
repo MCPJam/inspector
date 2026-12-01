@@ -920,6 +920,10 @@ export function stepsToPromptTurns(steps: TestStep[]): PromptTurn[] {
             : {}),
         },
       });
+    } else if (step.kind === "agent") {
+      // Agent steps run only in the step executor; the turn model has no slot
+      // for an instruction carried out at run time.
+      continue;
     } else if (step.kind === "interact") {
       const turn = ensureTurn();
       const g = widgetGroups.get(step.toolName) ?? [];
