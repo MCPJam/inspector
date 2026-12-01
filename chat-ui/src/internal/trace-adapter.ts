@@ -404,8 +404,7 @@ function isInternalScreenshotPart(
     return false;
   }
 
-  if (part.type === "tool-result") return true;
-
+  // An orphan result has no paired call to tell us which computer action ran.
   const input = getToolInput(part);
   return (
     input.action === "screenshot" &&

@@ -428,7 +428,11 @@ describe("adaptTraceToUiMessages", () => {
     );
   });
 
-  it("hides an orphan screenshot result only when its internal call is identified", () => {
+  it.each([
+    { label: "screenshot", input: { action: "screenshot" }, visible: false },
+    { label: "click", input: { action: "left_click", coordinate: [12, 24] }, visible: true },
+    { label: "unknown action", input: undefined, visible: true },
+  ])("keeps an orphan built-in $label result only when its action needs a card", ({ input, visible }) => {
     const result = adaptTraceToUiMessages({
       trace: {
         spans: [
@@ -452,7 +456,7 @@ describe("adaptTraceToUiMessages", () => {
                 type: "tool-result",
                 toolCallId: "orphan-shot",
                 toolName: "computer",
-                input: { action: "screenshot" },
+                input,
                 output: { screenshotBase64: "synthetic-shot" },
               },
             ],
@@ -463,7 +467,12 @@ describe("adaptTraceToUiMessages", () => {
       hideInternalScreenshotCalls: true,
     });
 
-    expect(result.messages.flatMap((message) => message.parts)).toHaveLength(0);
+    const parts = result.messages.flatMap((message) => message.parts);
+    if (visible) {
+      expect(parts).toContainEqual(expect.objectContaining({ toolCallId: "orphan-shot" }));
+    } else {
+      expect(parts).toHaveLength(0);
+    }
   });
 
   it("preserves empty assistant messages when screenshot filtering removes all parts", () => {
