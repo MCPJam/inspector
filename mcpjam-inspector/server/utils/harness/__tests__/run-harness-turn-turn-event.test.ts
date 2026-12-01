@@ -170,7 +170,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
-import { claimHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown } from "../harness-session-state.js";
+import { claimHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown, releaseHarnessSessionState } from "../harness-session-state.js";
 import {
   releaseHarnessBoxReservation,
   reserveHarnessBox,
@@ -260,6 +260,7 @@ describe("runHarnessTurn: harness_turn_completed", () => {
     harnessState.afterFirstPart = null;
     harnessState.endOnAbort = false;
     vi.mocked(markHarnessTurnResultUnknown).mockClear();
+    vi.mocked(releaseHarnessSessionState).mockClear();
     vi.mocked(heartbeatHarnessSessionState).mockResolvedValue("ok");
     harnessState.claim = {
       stateVersion: 1,
@@ -444,6 +445,52 @@ describe("runHarnessTurn: harness_turn_completed", () => {
       start: "approval_continuation",
       outcome: "completed",
     });
+  });
+
+  it.each([
+    { approved: true, replay: false, bound: true, dispatch: "unknown" },
+    { approved: true, replay: false, bound: false, dispatch: "unknown" },
+    { approved: true, replay: true, bound: true, dispatch: "unknown" },
+    { approved: false, replay: false, bound: true, dispatch: "not-started" },
+  ])("stops an approval continuation with approved=$approved, bound=$bound and tool-call replay=$replay", async ({ approved, replay, bound, dispatch }) => {
+    const stop = new AbortController();
+    const call = { type: "tool-call" as const, toolCallId: "write-1", toolName: "counter", input: {} };
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Increment the counter" },
+      { role: "assistant", content: [call, { type: "tool-approval-request", approvalId: "allow", toolCallId: "write-1" }] },
+      { role: "tool", content: [{ type: "tool-approval-response", approvalId: "allow", approved }] },
+    ];
+    const previous = resumable();
+    harnessState.claim = {
+      stateVersion: 3, fingerprintChanged: false, state: {
+        ...previous, awaitingApproval: true, resumeState: {
+          ...previous.resumeState, type: "continue-turn",
+          pendingToolApprovals: [{ approvalId: "allow", ...(bound ? { toolCallId: "write-1" } : {}) }],
+        },
+      },
+    };
+    harnessState.approvalContinuations = [{ approvalId: "allow", approved }];
+    // The real adapter can run the saved call without repeating its card or
+    // emitting any result before Stop. A repeated card has the same call id.
+    harnessState.streamParts = [replay ? call : { type: "start-step" }];
+    harnessState.afterFirstPart = () => stop.abort();
+    const saved = vi.fn();
+    const { options } = turn("web", {
+      messages, abortSignal: stop.signal, onConversationComplete: saved, harnessStartupRequestId: "resumed-request",
+    });
+    await runToClose(options);
+    expect(saved).toHaveBeenCalledOnce();
+    expect(saved.mock.calls[0]![3]).toEqual({ state: "cancelled", dispatch });
+    if (approved) {
+      const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+      expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        owner: claim.owner, leaseId: claim.leaseId, requestId: "resumed-request",
+      }));
+      expect(releaseHarnessSessionState).not.toHaveBeenCalled();
+    } else {
+      expect(markHarnessTurnResultUnknown).not.toHaveBeenCalled();
+      expect(releaseHarnessSessionState).toHaveBeenCalled();
+    }
   });
 
   it("sends one event for a failed turn, with nothing from its error", async () => {
