@@ -242,6 +242,7 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
   it("re-suspends on resume (next round) WITHOUT calling the model", async () => {
     const resolve = vi.fn(async () => ({ kind: "suspended" as const, round: 2 }));
     const onConversationComplete = vi.fn();
+    const onStreamComplete = vi.fn();
 
     await handleMCPJamFreeChatModel({
       messages: [
@@ -257,8 +258,9 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
       systemPrompt: "sys",
       tools: { do_thing: { _serverId: "srv" } } as any,
       mcpClientManager: managerStub(),
-      mrtrResume: { toolCallId: "call-1", resolve } as MrtrEngineResume,
+      scopeStepUpResume: { toolCallId: "call-1", resolve } as MrtrEngineResume,
       onConversationComplete,
+      onStreamComplete,
     } as any);
     await lastExecution;
 
@@ -267,6 +269,12 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     expect(global.fetch).not.toHaveBeenCalled();
     // Still persisted (partial), with the tool-call unresolved.
     expect(onConversationComplete).toHaveBeenCalledTimes(1);
+    expect(onStreamComplete).toHaveBeenCalledWith({
+      state: "awaiting",
+      reason: "scope-step-up",
+      resumable: true,
+      dispatch: "not-started",
+    });
   });
 
   it("halts on an indeterminate resume WITHOUT fabricating a result or calling the model", async () => {

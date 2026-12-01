@@ -374,4 +374,23 @@ describe("runHarnessTurn hosted resume", () => {
       continueFrom: paused,
     });
   });
+
+  it("rejects a fresh prompt against a saved approval pause", async () => {
+    harnessState.createSession.mockClear();
+    harnessState.claimedState = {
+      harnessSessionId: "harness-session-0",
+      computerId: "computer-1",
+      awaitingApproval: true,
+      resumeState: {
+        type: "continue-turn",
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      },
+    };
+    harnessState.approvalContinuations = [];
+
+    const result = await runHarnessTurn(options() as any, "ui");
+    await result.response!.text();
+
+    expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
 });

@@ -33,6 +33,7 @@ import {
   runUnifiedAssistantTurn,
   type UnifiedTurnResult,
 } from "../../utils/turn-execution.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
 import type { createLlmModel } from "../../utils/chat-helpers.js";
 import { createDirectCallPricer } from "../../utils/call-cost/direct-call-pricer.js";
 import {
@@ -642,7 +643,7 @@ export async function driveLocalEvalTurn(
   addUsageTotals(acc.accumulatedUsage, turnUsage);
 
   if (turn.turnResult?.state !== "finished") {
-    acc.iterationError = `Shared turn ended in ${turn.turnResult?.state ?? "missing result"} state`;
+    acc.iterationError = describeTurnResult(turn.turnResult);
     await settle("error", "turn_not_finished");
     acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
     acc.conversationMessages = [

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertHarnessPromptAllowed,
   assertTurnFinished,
   buildTurnResult,
+  classifyHarnessTurnResult,
   classifyStreamTurnResult,
+  HarnessTurnEvidenceCollector,
+  hasUnfinishedHarnessContinuation,
 } from "../turn-result";
 
 describe("buildTurnResult", () => {
@@ -106,6 +110,13 @@ describe("buildTurnResult", () => {
       resumable: false,
       dispatch: "unknown",
     });
+    expect(
+      classifyStreamTurnResult({
+        ...base,
+        awaitingScopeStepUp: true,
+        unresolvedToolCalls: false,
+      }),
+    ).toMatchObject({ state: "awaiting", reason: "approval", resumable: false, dispatch: "unknown" });
   });
 
   it("keeps a delivered answer finished when Stop ends its background drain", () => {
@@ -132,5 +143,212 @@ describe("buildTurnResult", () => {
         "Eval",
       ),
     ).toThrow("Eval turn is awaiting tool-result");
+  });
+});
+
+describe("classifyHarnessTurnResult", () => {
+  const base = {
+    evidence: {
+      pendingApprovals: [] as Array<{ approvalId: string; toolCallId?: string }>,
+      pendingApprovalBindings: [] as Array<{ approvalId: string; toolCallId: string }>,
+      pendingToolResultCount: 0,
+      observedToolCallIds: [] as string[],
+      completedToolCallIds: [] as string[],
+      notDispatchedToolCallIds: [] as string[],
+      scopeStepUpContinuationPersisted: false,
+      scopeStepUpDispatch: "unknown" as const,
+      sdkHasUnfinishedTurn: false,
+      localStateCommitted: true,
+    },
+    completed: false,
+    failed: false,
+    cancelled: false,
+    backgroundDrainEnded: false,
+    pausedForScopeStepUp: false,
+    scopeStepUpResumable: false,
+  };
+
+  it("requires exact pending approval and tool-call bindings", () => {
+    const binding = { approvalId: "approval-1", toolCallId: "call-1" };
+    const input = {
+      ...base,
+      evidence: {
+        ...base.evidence,
+        pendingApprovals: [binding],
+        pendingApprovalBindings: [binding],
+      },
+    };
+    expect(classifyHarnessTurnResult(input)).toEqual({
+      state: "awaiting",
+      reason: "approval",
+      resumable: true,
+      dispatch: "not-started",
+    });
+    expect(
+      classifyHarnessTurnResult({
+        ...input,
+        evidence: {
+          ...input.evidence,
+          pendingApprovals: [binding, { approvalId: "approval-2", toolCallId: "call-2" }],
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", resumable: false });
+    expect(
+      classifyHarnessTurnResult({
+        ...input,
+        evidence: {
+          ...input.evidence,
+          pendingApprovals: [{ approvalId: "approval-1", toolCallId: "different-call" }],
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", resumable: false });
+    expect(
+      classifyHarnessTurnResult({
+        ...input,
+        evidence: {
+          ...input.evidence,
+          pendingApprovals: [binding, { approvalId: "approval-2", toolCallId: "call-2" }],
+          pendingApprovalBindings: [binding, binding],
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", resumable: false });
+  });
+
+  it("does not use prior-turn results as current dispatch evidence", () => {
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        evidence: {
+          ...base.evidence,
+          observedToolCallIds: ["current-call"],
+          sdkHasUnfinishedTurn: true,
+        },
+      }),
+    ).toEqual({
+      state: "awaiting",
+      reason: "suspended",
+      resumable: false,
+      dispatch: "unknown",
+    });
+  });
+
+  it("does not confirm denied calls and fails closed without a captured snapshot", () => {
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        evidence: {
+          ...base.evidence,
+          observedToolCallIds: ["denied-call"],
+          notDispatchedToolCallIds: ["denied-call"],
+        },
+      }),
+    ).toEqual({ state: "failed", dispatch: "not-started" });
+    expect(
+      classifyHarnessTurnResult({ ...base, evidence: undefined, completed: true }),
+    ).toEqual({ state: "failed", dispatch: "unknown" });
+  });
+
+  it("requires persisted authority before reporting OAuth resumable", () => {
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        pausedForScopeStepUp: true,
+        scopeStepUpResumable: true,
+        evidence: {
+          ...base.evidence,
+          scopeStepUpDispatch: "not-started",
+          scopeStepUpContinuationPersisted: false,
+          suspendedScopeToolCallId: "oauth-call",
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", reason: "scope-step-up", resumable: false });
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        pausedForScopeStepUp: true,
+        scopeStepUpResumable: true,
+        evidence: {
+          ...base.evidence,
+          scopeStepUpContinuationPersisted: true,
+          scopeStepUpDispatch: "not-started",
+          suspendedScopeToolCallId: "oauth-call",
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", reason: "scope-step-up", resumable: true });
+    expect(
+      classifyHarnessTurnResult({
+        ...base,
+        pausedForScopeStepUp: true,
+        scopeStepUpResumable: true,
+        evidence: {
+          ...base.evidence,
+          scopeStepUpContinuationPersisted: true,
+          scopeStepUpDispatch: "unknown",
+          suspendedScopeToolCallId: "oauth-call",
+        },
+      }),
+    ).toMatchObject({ state: "awaiting", reason: "scope-step-up", resumable: false });
+  });
+});
+
+describe("hasUnfinishedHarnessContinuation", () => {
+  it("recognizes saved pending state without treating a finished session as pending", () => {
+    expect(hasUnfinishedHarnessContinuation({ type: "continue-turn" })).toBe(true);
+    expect(
+      hasUnfinishedHarnessContinuation({
+        type: "resume-session",
+        continueFrom: { type: "continue-turn" },
+      }),
+    ).toBe(true);
+    expect(hasUnfinishedHarnessContinuation({ type: "resume-session" })).toBe(false);
+    expect(hasUnfinishedHarnessContinuation({ type: "future-continuation" })).toBe(true);
+    expect(hasUnfinishedHarnessContinuation({ unsupported: true })).toBe(true);
+  });
+});
+
+describe("assertHarnessPromptAllowed", () => {
+  it("requires a matching approval resume or a fresh conversation for saved pauses", () => {
+    const pausedState = { type: "continue-turn" };
+    expect(() => assertHarnessPromptAllowed({ resumeState: pausedState }, false)).toThrow(
+      "execution outcome may be unknown",
+    );
+    expect(() => assertHarnessPromptAllowed({ resumeState: { type: "future-continuation" } }, false)).toThrow(
+      "execution outcome may be unknown",
+    );
+    expect(() => assertHarnessPromptAllowed({ awaitingApproval: true, resumeState: pausedState }, false)).toThrow(
+      "matching approval",
+    );
+    expect(() => assertHarnessPromptAllowed({ awaitingApproval: true, resumeState: pausedState }, true)).not.toThrow();
+  });
+});
+
+describe("HarnessTurnEvidenceCollector", () => {
+  it("keeps current-turn successes separate from denials, errors, and pending calls", () => {
+    const collector = new HarnessTurnEvidenceCollector();
+    collector.recordToolExecution("denied", true, false);
+    collector.recordToolExecution("error", false, true);
+    collector.recordToolExecution("success", false, false);
+    collector.recordApprovalBinding({ approvalId: "approval", toolCallId: "approval-call" });
+    const evidence = collector.capture(
+      {
+        pendingToolApprovals: [{ approvalId: "approval", toolCallId: "approval-call" }],
+        pendingToolResults: [{}],
+      },
+      {
+        observedToolCallIds: ["denied", "error", "success", "approval-call"],
+        suspendedScopeToolCallId: "oauth-call",
+        pendingScopeChallenge: true,
+        sdkHasUnfinishedTurn: true,
+        localStateCommitted: false,
+      },
+    );
+    expect(evidence).toMatchObject({
+      completedToolCallIds: ["success"],
+      notDispatchedToolCallIds: ["denied"],
+      pendingApprovalBindings: [{ approvalId: "approval", toolCallId: "approval-call" }],
+      pendingToolResultCount: 1,
+      scopeStepUpDispatch: "not-started",
+      localStateCommitted: false,
+    });
   });
 });

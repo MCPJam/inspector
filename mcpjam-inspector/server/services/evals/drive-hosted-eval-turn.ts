@@ -5,6 +5,7 @@ import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-e
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { getHostedTurnFailure } from "../../utils/hosted-turn-failure.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
 /**
  * drive-hosted-eval-turn.ts — the shared per-turn body of the two hosted eval
@@ -1192,7 +1193,7 @@ export async function driveHostedEvalTurn(
 
   const turnStateFailure = turnResult.turnResult?.state === "finished"
     ? undefined
-    : `Shared turn ended in ${turnResult.turnResult?.state ?? "missing result"} state`;
+    : describeTurnResult(turnResult.turnResult);
   const turnFailure = getHostedTurnFailure({
     turnTrace: turnResult.turnTrace,
     newMessageCount: newMessages.length,

@@ -5369,7 +5369,7 @@ export async function runChatEngineLoop(
     onLiveTextDelta,
     // PR 5b-pre callbacks.
     onToolCall,
-    onToolResult,
+    onToolResult: forwardedOnToolResult,
     onStepFinish,
     // PR 5b-followup-2 callback.
     onEngineError,
@@ -5384,6 +5384,12 @@ export async function runChatEngineLoop(
     progressivePlan,
     discoveryState,
   } = options;
+  const operationResume = scopeStepUpResume ?? mrtrResume;
+  let currentTurnHasToolResult = false;
+  const onToolResult = (event: MCPJamToolResultEvent) => {
+    currentTurnHasToolResult ||= !event.isError;
+    return forwardedOnToolResult?.(event);
+  };
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
     ...callerExtraBodyFields,
@@ -5683,7 +5689,6 @@ export async function runChatEngineLoop(
         });
       }
       let resumedStep: ReturnType<typeof planDiscoveryStep> | undefined;
-      const operationResume = scopeStepUpResume ?? mrtrResume;
       // Approved calls that paused here (one asked the user something, or
       // needs a sign-in). The turn pauses with them; their resume finishes
       // them, so nothing below answers them.
@@ -6159,14 +6164,8 @@ export async function runChatEngineLoop(
     write: (chunk: UIMessageChunk) => void;
   }) => {
     try {
-      const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory, new Set(approvalToolCallIds));
-      const hasToolResult = messageHistory.some(
-        (message) =>
-          message?.role === "tool" &&
-          (message as ToolModelMessage).content.some(
-            (part) => part.type === "tool-result",
-          ),
-      );
+      const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory,
+        new Set([...approvalToolCallIds, ...(scopeStepUpResumable && operationResume ? [operationResume.toolCallId] : [])]));
       capturedTurnResult = classifyStreamTurnResult({
         completed: runSucceeded,
         cancelled: aborted,
@@ -6175,7 +6174,7 @@ export async function runChatEngineLoop(
         scopeStepUpResumable,
         scopeStepUpDispatch,
         unresolvedToolCalls,
-        hasToolResult,
+        hasToolResult: currentTurnHasToolResult,
       });
       // Persist only successful, non-aborted turns. An aborted turn is
       // partial by definition — recording it as a completed conversation

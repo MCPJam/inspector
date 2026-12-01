@@ -75,6 +75,7 @@ import {
   xaaAuthorizationServerStatusOf,
 } from "../../../shared/xaa-connect-failure.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
 import {
   resolveTurnRuntime,
   classifyTurnFailure,
@@ -2461,7 +2462,7 @@ export async function drainAssistantTurn(
 
     if (result.turnResult?.state !== "finished") {
       throw new RecordedAssistantTurnError(
-        `Shared turn ended in ${result.turnResult?.state ?? "missing result"} state`,
+        describeTurnResult(result.turnResult),
         {
           history,
           turnTrace: result.turnTrace,
@@ -2596,7 +2597,7 @@ export async function drainAssistantTurn(
   // successful reply for the persona to react to.
   const turnStateFailure = result.turnResult?.state === "finished"
     ? undefined
-    : `Shared turn ended in ${result.turnResult?.state ?? "missing result"} state`;
+    : describeTurnResult(result.turnResult);
   const turnFailure = getHostedTurnFailure({
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,

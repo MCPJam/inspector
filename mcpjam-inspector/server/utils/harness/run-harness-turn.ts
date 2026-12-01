@@ -1,5 +1,11 @@
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
-import { classifyHarnessTurnResult, type TurnResult } from "../turn-result";
+import {
+  assertHarnessPromptAllowed,
+  classifyFinalizedHarnessTurn,
+  type HarnessFinalizationEvidence,
+  HarnessTurnEvidenceCollector,
+  type TurnResult,
+} from "../turn-result";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
 import { retainedAppResourcesEligible } from "./forwarding/retained-app-eligibility";
@@ -290,12 +296,15 @@ import {
 import {
   claimHarnessSessionState,
   sessionClaimConflictMessage,
-  commitHarnessSessionState,
   getHarnessResumeEligibility,
   releaseHarnessSessionState,
   type HarnessOwnerRef,
   type HarnessSessionCommitPayload,
 } from "./harness-session-state.js";
+import {
+  createHarnessTurnFinalizer,
+  persistSuspendedHarnessTurn,
+} from "./harness-turn-finalization.js";
 import { sessionSnapshotSaver } from "./session-snapshot/save-session-snapshot.js";
 import {
   SESSION_RESTORED_NOTE,
@@ -357,6 +366,9 @@ import {
 
 /** A minimal writer matching what `createUIMessageStream` hands `execute` and
  *  what the no-op (`streamSink: "none"`) path supplies. */
+type HarnessAgentSession = Awaited<ReturnType<HarnessAgent["createSession"]>>;
+type HarnessSuspendedState = Awaited<ReturnType<HarnessAgentSession["suspendTurn"]>>;
+
 type ChunkWriter = { write: (chunk: UIMessageChunk) => void };
 
 export const HARNESS_EMPTY_VISIBLE_OUTPUT_TEXT =
@@ -1048,6 +1060,7 @@ export async function runHarnessTurn(
   // The approval ids this turn paused on, for a LOCAL runtime that has to stay
   // alive across the decision (`liveApprovalRuntime`, `local/approval-park.ts`).
   const pendingApprovalIds: string[] = [];
+  const harnessTurnEvidence = new HarnessTurnEvidenceCollector();
   let approvalPolicyStamp: string | undefined;
   // Set once a local runtime has been parked on those approvals, or kept for
   // the next turn: the parked record now owns its teardown, so this turn must
@@ -1108,6 +1121,7 @@ export async function runHarnessTurn(
   let installedRuntimeVersion: string | undefined;
   let capturedTurnTrace: PersistedTurnTrace | undefined;
   let capturedTurnResult: TurnResult | undefined;
+  let capturedHarnessFinalizationEvidence: HarnessFinalizationEvidence | undefined;
   // A Stop or the caller's deadline ended a Claude Code background drain: the
   // answer was delivered, so the turn is committed as finished (see
   // `backgroundDrainActive` below). Reported on the result for the `/v1` route.
@@ -1356,6 +1370,7 @@ export async function runHarnessTurn(
       )
         .then((event) => {
           emitScopeStepUpRequiredChunk(writer, event);
+          harnessTurnEvidence.markScopeStepUpAuthorityPersisted();
           pausedForScopeStepUp = true;
         })
         .catch((error) => {
@@ -2306,11 +2321,9 @@ export async function runHarnessTurn(
             })).catch((error) => {
               logger.warn("[harness] lease cleanup deferred to expiry", { error });
             });
+          assertHarnessPromptAllowed(claim.state, isApprovalResume);
           if (warmAgentPilot && !claim.supportsApprovalFence) {
             throw new Error("The server cannot protect pending approvals for this pilot. Disable warm-agent reuse and try again.");
-          }
-          if (warmAgentPilot && claim.state?.awaitingApproval && !isApprovalResume) {
-            throw new Error("Answer the pending tool approval before sending another message, or start a new chat.");
           }
         }
       }
@@ -3465,8 +3478,27 @@ export async function runHarnessTurn(
       }
       reportStartup("agent");
       let session: Awaited<ReturnType<typeof agent.createSession>>;
-      let suspendedState: unknown;
+      let suspendedState: HarnessSuspendedState | undefined;
       let suspensionStarted = false;
+      const turnFinalizer = createHarnessTurnFinalizer({
+        evidence: harnessTurnEvidence,
+        captureContext: () => ({
+          observedToolCallIds: observedHarnessToolCalls.map((call) => call.toolCallId),
+          ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
+          pendingScopeChallenge: Boolean(pendingScopeChallenge),
+          sdkHasUnfinishedTurn: session.hasUnfinishedTurn(),
+          localStateCommitted,
+        }),
+        onEvidence: (evidence) => { capturedHarnessFinalizationEvidence = evidence; },
+        onCommit: (committed) => { localStateCommitted = committed; },
+        harnessSessionId: () => session.sessionId,
+        computerId,
+        runtimeFingerprint,
+        currentAuthorization,
+        signal: effectiveAbortSignal,
+        teardownTimeoutMs: HARNESS_TEARDOWN_TIMEOUT_MS,
+      });
+      const { capture: captureFinalizationEvidence, commitSuspended: commitSuspendedState } = turnFinalizer;
       const destroySuspension = async () => {
         if (suspendedState && bridgeEndpoint) {
           try { await destroySuspendedBridge(suspendedState, bridgeEndpoint); return; }
@@ -4247,7 +4279,8 @@ export async function runHarnessTurn(
             // check reads this counter to decide whether an "upgrade your plan"
             // answer is a real answer. A blocked call plus that text is exactly
             // the case where the wall must still be caught.
-            if (!policyBlock && !isError) successfulToolCalls += 1;
+            if (harnessTurnEvidence.recordToolExecution(toolCallId, policyBlock, isError))
+              successfulToolCalls += 1;
             pendingResults.push({
               toolCallId,
               toolName: meta.toolName,
@@ -4386,6 +4419,7 @@ export async function runHarnessTurn(
             assistantParts.push({ type: "tool-approval-request", approvalId, toolCallId });
             emitToolApprovalRequest(writer, { approvalId, toolCallId });
             pendingApprovalIds.push(approvalId);
+            harnessTurnEvidence.recordApprovalBinding({ approvalId, toolCallId });
             pausedForApproval = true;
             // The SDK settles the pause after this event, publishing buffered
             // results first. Cancelling its iterator here loses those results
@@ -4729,6 +4763,8 @@ export async function runHarnessTurn(
           );
         }
       } finally {
+        if (scopeStepUpCreation) await scopeStepUpCreation;
+        captureFinalizationEvidence(suspendedState);
         stopHeartbeat?.();
         stopDrainKeepalive();
         let credentialCleanupError: unknown;
@@ -4818,33 +4854,20 @@ export async function runHarnessTurn(
             suspensionStarted = true;
             const continueState = await session.suspendTurn();
             suspendedState = continueState;
+            captureFinalizationEvidence(continueState);
             effectiveAbortSignal.throwIfAborted();
-            const ok = await commitHarnessSessionState({
-              owner: continuity.owner,
-              leaseId: continuity.leaseId,
-              expectedStateVersion: continuity.stateVersion,
-              harnessSessionId: session.sessionId,
-              resumeState: org.commitState(pausedState(approvalPolicyStamp ? stampNativeForwardingPolicy(continueState, approvalPolicyStamp) : continueState)),
-              computerId,
-              runtimeFingerprint,
-              awaitingApproval: true,
-              ...(warmAgentPilot ? { guardedApprovalIds: pendingApprovalIds } : {}),
-              bearer: await currentAuthorization(),
-              // Terminal path — bounded. A missed commit means the next request
-              // re-claims the lane and starts fresh, which is recoverable;
-              // hanging here is not.
-              signal: AbortSignal.any([
-                effectiveAbortSignal,
-                AbortSignal.timeout(HARNESS_TEARDOWN_TIMEOUT_MS),
-              ]),
-            });
+            const ok = await commitSuspendedState(
+              continuity,
+              continueState,
+              org.commitState(pausedState(approvalPolicyStamp ? stampNativeForwardingPolicy(continueState, approvalPolicyStamp) : continueState)),
+              true,
+              warmAgentPilot ? pendingApprovalIds : undefined,
+            );
             effectiveAbortSignal.throwIfAborted();
-            localStateCommitted = ok;
             retainLocalState ||= ok;
             if (!ok && !localPrepared) {
               await destroySuspension();
               suspendedState = undefined;
-              await releaseHarnessLease?.();
             }
             // A runtime whose pending approval lives in its process (Codex
             // app-server) is PARKED rather than torn down: the decision has to
@@ -4871,6 +4894,14 @@ export async function runHarnessTurn(
                 }
               }
             }
+          } else if (continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
+            suspensionStarted = true;
+            await persistSuspendedHarnessTurn({
+              suspend: () => session.suspendTurn(),
+              capture: (state) => { suspendedState = state; captureFinalizationEvidence(state); },
+              commit: (state) => commitSuspendedState(continuity, state, org.commitState(state), false),
+              destroy: async () => { await destroySuspension(); suspendedState = undefined; },
+            });
           } else if (runSucceeded && !aborted && continuity) {
             const resumeState = await session.detach();
             capturedHarnessCommit = {
@@ -4934,7 +4965,8 @@ export async function runHarnessTurn(
               logger.warn("[harness] suspended runtime cleanup failed", { error });
             }
           }
-          if (!localPrepared) await releaseHarnessLease?.();
+          if (!localPrepared &&
+            !(capturedHarnessFinalizationEvidence?.sdkHasUnfinishedTurn && !localStateCommitted)) await releaseHarnessLease?.();
         }
         if (credentialCleanupError) throw credentialCleanupError;
       }
@@ -5117,31 +5149,16 @@ export async function runHarnessTurn(
       reservationHeld = false;
       await releaseBoxReservation();
     }
-    const snapshotApprovals = suspendedState?.pendingToolApprovals ?? [];
-    const resultIds = new Set<string>();
-    for (const message of messageHistory) {
-      if (message?.role !== "tool") continue;
-      for (const part of (message as ToolModelMessage).content) {
-        if (part.type === "tool-result") resultIds.add(part.toolCallId);
-      }
-    }
-    capturedTurnResult = classifyHarnessTurnResult({
-      completed: runSucceeded,
-      failed: turnErrored,
-      cancelled: aborted,
-      backgroundDrainEnded: drainEndedByAbort,
-      pausedForScopeStepUp,
-      scopeStepUpResumable: pausedForScopeStepUp,
-      scopeStepUpDispatch: "not-started",
-      ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
-      pendingApprovals: snapshotApprovals,
-      pendingApprovalIds,
-      pendingToolResultCount: suspendedState?.pendingToolResults?.length ?? 0,
-      observedToolCallIds: observedHarnessToolCalls.map((call) => call.toolCallId),
-      completedToolCallIds: [...resultIds],
-      sdkHasUnfinishedTurn: session?.hasUnfinishedTurn() ?? false,
-      localStateCommitted,
-    });
+    capturedTurnResult = classifyFinalizedHarnessTurn(
+      capturedHarnessFinalizationEvidence,
+      {
+        completed: runSucceeded,
+        failed: turnErrored,
+        cancelled: aborted,
+        backgroundDrainEnded: drainEndedByAbort,
+        pausedForScopeStepUp,
+      },
+    );
 
     // A turn paused on approval is saved like a completed one (the emulated
     // engine does the same), but without a sidecar commit: its continuation
@@ -5228,7 +5245,8 @@ export async function runHarnessTurn(
     // blocked with "Another turn is already running" until the lease TTL. This runs
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
-    if (!sessionEstablished || (discardLocalState && !localStateCommitted)) {
+    if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
+      !(capturedHarnessFinalizationEvidence?.sdkHasUnfinishedTurn && !localStateCommitted)) {
       await releaseHarnessLease?.();
     }
     // Mirror the emulated engine (mcpjam-stream-handler.ts): a cleanup/teardown

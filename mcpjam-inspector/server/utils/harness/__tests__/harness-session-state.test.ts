@@ -140,6 +140,38 @@ describe("claimHarnessSessionState", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.status).toBe(409);
   });
+
+  it("sends duplicate approval claims through the mocked backend fence", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let claimCount = 0;
+    mockFetch((_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      claimCount += 1;
+      return claimCount === 1
+        ? Response.json({ ok: true, state: null, stateVersion: 2 })
+        : new Response(JSON.stringify({ ok: false, error: "harness_approval_pending" }), {
+            status: 409,
+          });
+    });
+    const claim = (leaseId: string) =>
+      claimHarnessSessionState({
+        owner: OWNER,
+        approvalCalls: [{ approvalId: "test-approval", toolCallId: "test-call" }],
+        runtimeFingerprint: "fp",
+        leaseId,
+        leasedBy: "test-instance",
+        leaseTtlMs: 300000,
+        bearer: "tok",
+      });
+
+    const results = await Promise.all([claim("lease-a"), claim("lease-b")]);
+    expect(results.map((result) => result.ok)).toEqual([true, false]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((body) => body.approvalCalls)).toEqual([
+      [{ approvalId: "test-approval", toolCallId: "test-call" }],
+      [{ approvalId: "test-approval", toolCallId: "test-call" }],
+    ]);
+  });
 });
 
 describe("heartbeatHarnessSessionState — tri-state liveness", () => {

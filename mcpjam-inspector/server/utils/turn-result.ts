@@ -17,6 +17,109 @@ export type TurnResult =
   | { state: "failed"; dispatch: TurnDispatchState }
   | { state: "cancelled"; dispatch: TurnDispatchState };
 
+export type TurnApprovalBinding = { approvalId: string; toolCallId: string };
+
+export type HarnessFinalizationEvidence = {
+  pendingApprovals: Array<{ approvalId: string; toolCallId?: string }>;
+  pendingApprovalBindings: TurnApprovalBinding[];
+  pendingToolResultCount: number;
+  observedToolCallIds: string[];
+  completedToolCallIds: string[];
+  notDispatchedToolCallIds: string[];
+  suspendedScopeToolCallId?: string;
+  scopeStepUpContinuationPersisted: boolean;
+  scopeStepUpDispatch: TurnDispatchState;
+  sdkHasUnfinishedTurn: boolean;
+  localStateCommitted: boolean;
+};
+
+export class HarnessTurnEvidenceCollector {
+  private pendingApprovalBindings: TurnApprovalBinding[] = [];
+  private completedToolCallIds = new Set<string>();
+  private notDispatchedToolCallIds = new Set<string>();
+  private scopeStepUpAuthorityPersisted = false;
+  private snapshot?: {
+    pendingToolApprovals?: readonly { approvalId: string; toolCallId?: string }[];
+    pendingToolResults?: readonly unknown[];
+  };
+
+  recordApprovalBinding(binding: TurnApprovalBinding) {
+    this.pendingApprovalBindings.push(binding);
+  }
+
+  recordSuccessfulToolCall(toolCallId: string) {
+    this.completedToolCallIds.add(toolCallId);
+  }
+
+  recordNotDispatchedToolCall(toolCallId: string) {
+    this.notDispatchedToolCallIds.add(toolCallId);
+  }
+
+  recordToolExecution(toolCallId: string, policyBlock: boolean, isError: boolean): boolean {
+    if (policyBlock) this.recordNotDispatchedToolCall(toolCallId);
+    if (policyBlock || isError) return false;
+    this.recordSuccessfulToolCall(toolCallId);
+    return true;
+  }
+
+  markScopeStepUpAuthorityPersisted() {
+    this.scopeStepUpAuthorityPersisted = true;
+  }
+
+  capture(
+    snapshot: HarnessFinalizationEvidenceCapture["snapshot"],
+    input: Omit<HarnessFinalizationEvidenceCapture, "snapshot" | "pendingApprovalBindings" | "completedToolCallIds" | "notDispatchedToolCallIds" | "scopeStepUpContinuationPersisted">,
+  ): HarnessFinalizationEvidence {
+    if (snapshot) this.snapshot = snapshot;
+    const pendingApprovals = (this.snapshot?.pendingToolApprovals ?? []).map(
+      ({ approvalId, toolCallId }) => ({ approvalId, toolCallId }),
+    );
+    const completedToolCallIds = [...this.completedToolCallIds];
+    return {
+      pendingApprovals,
+      pendingApprovalBindings: [...this.pendingApprovalBindings],
+      pendingToolResultCount: this.snapshot?.pendingToolResults?.length ?? 0,
+      observedToolCallIds: [...input.observedToolCallIds],
+      completedToolCallIds,
+      notDispatchedToolCallIds: [...this.notDispatchedToolCallIds],
+      ...(input.suspendedScopeToolCallId
+        ? { suspendedScopeToolCallId: input.suspendedScopeToolCallId }
+        : {}),
+      scopeStepUpContinuationPersisted: this.scopeStepUpAuthorityPersisted,
+      scopeStepUpDispatch: input.suspendedScopeToolCallId
+        ? completedToolCallIds.includes(input.suspendedScopeToolCallId)
+          ? "confirmed"
+          : input.pendingScopeChallenge
+            ? "not-started"
+            : "unknown"
+        : "not-started",
+      sdkHasUnfinishedTurn:
+        input.sdkHasUnfinishedTurn ||
+        Boolean(
+          this.snapshot?.pendingToolApprovals?.length ||
+            this.snapshot?.pendingToolResults?.length,
+        ),
+      localStateCommitted: input.localStateCommitted,
+    };
+  }
+}
+
+type HarnessFinalizationEvidenceCapture = {
+  snapshot?: {
+    pendingToolApprovals?: readonly { approvalId: string; toolCallId?: string }[];
+    pendingToolResults?: readonly unknown[];
+  };
+  observedToolCallIds: readonly string[];
+  suspendedScopeToolCallId?: string;
+  pendingScopeChallenge: boolean;
+  sdkHasUnfinishedTurn: boolean;
+  localStateCommitted: boolean;
+  pendingApprovalBindings: readonly TurnApprovalBinding[];
+  completedToolCallIds: readonly string[];
+  notDispatchedToolCallIds: readonly string[];
+  scopeStepUpContinuationPersisted: boolean;
+};
+
 export function buildTurnResult(input: {
   completed: boolean;
   failed: boolean;
@@ -49,65 +152,71 @@ export function buildTurnResult(input: {
 }
 
 export function classifyHarnessTurnResult(input: {
+  evidence?: HarnessFinalizationEvidence;
   completed: boolean;
   failed: boolean;
   cancelled: boolean;
   backgroundDrainEnded: boolean;
   pausedForScopeStepUp: boolean;
   scopeStepUpResumable: boolean;
-  scopeStepUpDispatch: TurnDispatchState;
-  suspendedScopeToolCallId?: string;
-  pendingApprovals: Array<{ approvalId: string; toolCallId?: string }>;
-  pendingApprovalIds: string[];
-  pendingToolResultCount: number;
-  observedToolCallIds: string[];
-  completedToolCallIds: string[];
-  sdkHasUnfinishedTurn: boolean;
-  localStateCommitted: boolean;
 }): TurnResult {
-  const completedIds = new Set(input.completedToolCallIds);
+  if (!input.evidence) {
+    return { state: "failed", dispatch: "unknown" };
+  }
+  const evidence = input.evidence;
+  const completedIds = new Set(evidence.completedToolCallIds);
+  const notDispatchedIds = new Set(evidence.notDispatchedToolCallIds);
   const approvalCallIds = new Set(
-    input.pendingApprovals.flatMap((approval) =>
+    evidence.pendingApprovals.flatMap((approval) =>
       approval.toolCallId ? [approval.toolCallId] : [],
     ),
   );
-  const unresolvedAction = input.observedToolCallIds.some(
+  const unresolvedAction = evidence.observedToolCallIds.some(
     (toolCallId) =>
       !completedIds.has(toolCallId) &&
+      !notDispatchedIds.has(toolCallId) &&
       !approvalCallIds.has(toolCallId) &&
-      toolCallId !== input.suspendedScopeToolCallId,
+      toolCallId !== evidence.suspendedScopeToolCallId,
+  );
+  const approvalBindings = evidence.pendingApprovalBindings.map(({ approvalId, toolCallId }) =>
+    JSON.stringify([approvalId, toolCallId]),
+  );
+  const pendingApprovalBindings = evidence.pendingApprovals.map(({ approvalId, toolCallId }) =>
+    JSON.stringify([approvalId, toolCallId ?? null]),
   );
   const approvalSnapshotMatches =
-    input.pendingApprovalIds.length > 0 &&
-    input.pendingApprovalIds.every((approvalId) =>
-      input.pendingApprovals.some((approval) => approval.approvalId === approvalId),
-    );
+    approvalBindings.length > 0 &&
+    approvalBindings.length === pendingApprovalBindings.length &&
+    new Set(approvalBindings).size === approvalBindings.length &&
+    new Set(pendingApprovalBindings).size === pendingApprovalBindings.length &&
+    approvalBindings.every((binding) => pendingApprovalBindings.includes(binding));
   const scopeStepUpHasOtherPendingWork =
     unresolvedAction ||
-    input.pendingToolResultCount > 0 ||
-    input.pendingApprovals.length > 0;
-  const awaiting = input.pausedForScopeStepUp && input.suspendedScopeToolCallId
+    evidence.pendingToolResultCount > 0 ||
+    evidence.pendingApprovals.length > 0;
+  const awaiting = input.pausedForScopeStepUp && evidence.suspendedScopeToolCallId
     ? {
         reason: "scope-step-up" as const,
         resumable:
           input.scopeStepUpResumable &&
-          input.localStateCommitted &&
+          evidence.scopeStepUpContinuationPersisted &&
+          evidence.scopeStepUpDispatch === "not-started" &&
           !scopeStepUpHasOtherPendingWork,
         dispatch: scopeStepUpHasOtherPendingWork
           ? ("unknown" as const)
-          : input.scopeStepUpDispatch,
+          : evidence.scopeStepUpDispatch,
       }
-    : input.pendingToolResultCount > 0
+    : evidence.pendingToolResultCount > 0
       ? {
           reason: "tool-result" as const,
           resumable: false,
           dispatch: "unknown" as const,
         }
-      : input.pendingApprovals.length > 0
+      : evidence.pendingApprovals.length > 0
         ? {
             reason: "approval" as const,
             resumable:
-              input.localStateCommitted &&
+              evidence.localStateCommitted &&
               approvalSnapshotMatches &&
               !unresolvedAction,
             dispatch: unresolvedAction
@@ -116,7 +225,7 @@ export function classifyHarnessTurnResult(input: {
                 ? ("confirmed" as const)
                 : ("not-started" as const),
           }
-        : input.sdkHasUnfinishedTurn || unresolvedAction
+        : evidence.sdkHasUnfinishedTurn || unresolvedAction
           ? {
               reason: "suspended" as const,
               resumable: false,
@@ -140,6 +249,23 @@ export function classifyHarnessTurnResult(input: {
   });
 }
 
+export function classifyFinalizedHarnessTurn(
+  evidence: HarnessFinalizationEvidence | undefined,
+  state: {
+    completed: boolean;
+    failed: boolean;
+    cancelled: boolean;
+    backgroundDrainEnded: boolean;
+    pausedForScopeStepUp: boolean;
+  },
+): TurnResult {
+  return classifyHarnessTurnResult({
+    evidence,
+    ...state,
+    scopeStepUpResumable: state.pausedForScopeStepUp,
+  });
+}
+
 export function classifyStreamTurnResult(input: {
   completed: boolean;
   cancelled: boolean;
@@ -154,8 +280,8 @@ export function classifyStreamTurnResult(input: {
   const awaiting = input.awaitingApproval
     ? {
         reason: "approval" as const,
-        resumable: !unresolvedAction,
-        dispatch: unresolvedAction
+        resumable: !unresolvedAction && !input.awaitingScopeStepUp,
+        dispatch: unresolvedAction || input.awaitingScopeStepUp
           ? ("unknown" as const)
           : input.hasToolResult
             ? ("confirmed" as const)
@@ -198,8 +324,40 @@ export function assertTurnFinished(
   surface: string,
 ): asserts result is Extract<TurnResult, { state: "finished" }> {
   if (result?.state === "finished") return;
-  const state = result?.state === "awaiting"
-    ? `awaiting ${result.reason}`
-    : result?.state ?? "missing result";
-  throw new Error(`${surface} turn is ${state}; refusing to start another prompt.`);
+  throw new Error(`${surface} ${describeTurnResult(result)}; refusing to start another prompt.`);
+}
+
+export function describeTurnResult(result: TurnResult | undefined): string {
+  if (!result) return "turn result is missing";
+  if (result.state === "awaiting") {
+    return `turn is awaiting ${result.reason} (${result.resumable ? "resumable" : "not resumable"}; dispatch ${result.dispatch})`;
+  }
+  return `turn is ${result.state} (dispatch ${result.dispatch})`;
+}
+
+export function hasUnfinishedHarnessContinuation(state: unknown): boolean {
+  if (state === null || state === undefined) return false;
+  if (typeof state !== "object" || Array.isArray(state)) return true;
+  const candidate = state as { type?: unknown; continueFrom?: unknown };
+  if (candidate.type === "continue-turn") return true;
+  if (candidate.type === "resume-session") {
+    return hasUnfinishedHarnessContinuation(candidate.continueFrom);
+  }
+  return true;
+}
+
+export function assertHarnessPromptAllowed(
+  state: { awaitingApproval?: boolean; resumeState?: unknown } | null | undefined,
+  isApprovalResume: boolean,
+): void {
+  if (state && !state.awaitingApproval && hasUnfinishedHarnessContinuation(state.resumeState)) {
+    throw new Error(
+      "This conversation has an unfinished turn whose execution outcome may be unknown. It cannot be resumed safely; start a new chat.",
+    );
+  }
+  if (state?.awaitingApproval && !isApprovalResume) {
+    throw new Error(
+      "This turn is paused for approval. Answer its matching approval before sending another message, or start a new chat.",
+    );
+  }
 }
