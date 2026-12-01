@@ -188,17 +188,6 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     expect(onConversationComplete.mock.calls[0]?.[3]).toEqual(turnResult);
   });
 
-  it("marks a non-abort checkpoint error as failed even when a step asked for approval", async () => {
-    global.fetch = vi.fn().mockResolvedValue(createSseResponse(toolCallStep));
-    const { turnResult } = await runChatEngineLoop({
-      messages: [{ role: "user", content: "do it" }], modelId: "openai/gpt-5-mini",
-      systemPrompt: "sys", tools: {do_thing: {inputSchema: z.object({}), needsApproval: true}},
-      mcpClientManager: managerStub(),
-      durableCheckpoint: async ({phase}) => {if (phase === "complete") throw new Error("checkpoint failed");},
-    }, "none");
-    expect(turnResult?.state).toBe("failed");
-  });
-
   it("keeps the finished provider call's llm span and cost when a tool suspends", async () => {
     const cost = {
       calculationVersion: 1,
@@ -452,6 +441,29 @@ describe("mcpjam-stream-handler — a sibling suspends while a step drains befor
   });
   afterEach(() => {
     global.fetch = originalFetch;
+  });
+
+  it("marks a non-abort checkpoint error as failed after emitting an approval", async () => {
+    global.fetch = vi.fn().mockResolvedValue(createSseResponse([threeCallStep[0], threeCallStep[3]]));
+    const { tools, spies } = buildTools();
+    const onStreamComplete = vi.fn();
+    const failedCheckpoint = vi.fn(() => { throw new Error("checkpoint failed"); });
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "clean up" }],
+      modelId: "openai/gpt-5-mini",
+      systemPrompt: "sys",
+      tools,
+      mcpClientManager: managerStub(),
+      clientSuppliedHistory: true,
+      durableCheckpoint: async () => {
+        if (writtenChunks.some((chunk) => chunk.type === "tool-approval-request" && chunk.toolCallId === "gated-1")) failedCheckpoint();
+      },
+      onStreamComplete,
+    });
+    await lastExecution;
+    expect(failedCheckpoint).toHaveBeenCalledOnce();
+    expect(spies.gated).not.toHaveBeenCalled();
+    expect(onStreamComplete).toHaveBeenCalledWith(expect.objectContaining({ state: "failed" }));
   });
 
   it.each([
