@@ -83,7 +83,7 @@ const session: SessionCaseDraft = {
   projectId: "project-1",
   suiteId: "suite-1",
   serverNames: ["flights"],
-  fromChat: true,
+  origin: "chat",
   proposed: ["check-1", "check-2"],
   notes: ["One click had no element to target, so it was left out."],
   draft: {
@@ -210,7 +210,7 @@ describe("CaseStepsPage for a case proposed from a session", () => {
   });
 
   it("names a draft from chat history as built from a saved chat", async () => {
-    act(() => setSessionCaseDraft({ ...session, fromChat: false }));
+    act(() => setSessionCaseDraft({ ...session, origin: "session" }));
     renderDraft();
     expect(await screen.findByText(/^Built from a saved chat\./)).toBeInTheDocument();
     expect(screen.getByText("From a saved chat")).toBeInTheDocument();

@@ -14,12 +14,13 @@ import {
   setSessionCaseDraft,
 } from "@/components/evaluate/case-steps/session-draft-store";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
-import { decisionReceiptsWritten, EVAL_RECORDED_CASES_FLAG } from "@/hooks/use-decision-recording";
+import { EVAL_RECORDED_CASES_FLAG } from "@/hooks/use-decision-recording";
 import { TEST_CASE_STEPS_EDITOR_FLAG } from "@/hooks/use-test-case-steps-editor-enabled";
 import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
 import { proposeSessionCase } from "@/lib/apis/session-case-api";
 import { getChatHistoryState } from "@/lib/apis/web/chat-history-api";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { recordingWriteState } from "@/lib/recording-writes";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { toast } from "@/lib/toast";
 
@@ -89,8 +90,15 @@ export function useOpenSessionDraft(projectId: string | null) {
     const serverNames = input.serverNames ?? [];
     setOpening(true);
     try {
-      if ("chatSessionId" in session && !(await decisionReceiptsWritten(session.chatSessionId))) {
+      const written = "chatSessionId" in session ? await recordingWriteState(session.chatSessionId) : "written";
+      if (written === "waiting") {
         toast.error("The last turn hasn't been saved yet. Wait a moment, then save it again.");
+        return "failed";
+      }
+      // Dropped records can't come back under this chat, so a case built from
+      // it would be missing them.
+      if (written === "lost") {
+        toast.error("Some clicks or answers from this chat weren't saved. Run it again in a new chat to save it as a test case.");
         return "failed";
       }
       const pickedSuiteId = input.newSuite
@@ -114,7 +122,7 @@ export function useOpenSessionDraft(projectId: string | null) {
         projectId: input.projectId,
         suiteId,
         serverNames,
-        fromChat: "chatSessionId" in session,
+        origin: "chatSessionId" in session ? "chat" : "session",
         ...proposalToDraft(proposal),
       });
       navigateApp(buildEvaluatePath({ type: "test-edit", suiteId, testId: draftTestCaseId("session") }));

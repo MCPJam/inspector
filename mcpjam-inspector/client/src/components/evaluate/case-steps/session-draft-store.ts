@@ -1,16 +1,19 @@
 /**
- * The case "Save as test case" proposed from a session, held until it is
- * saved. One at a time: the steps editor opens it at `draft:session` in the
- * suite it was opened in, and a suite change carries it to the next suite.
+ * The case proposed from a session ("Save as test case", or Record in the
+ * steps editor), held until it is saved. One at a time: the steps editor opens
+ * it at `draft:session` in the suite it was opened in, and a suite change
+ * carries a new case to the next suite.
  */
 import { useSyncExternalStore } from "react";
 import type { ProposedEvalCase } from "@mcpjam/sdk/platform";
 import { DEFAULTS } from "@/components/evals/constants";
 import type { EvalSuiteOverviewEntry } from "@/components/evals/types";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
+import { insertStepAfter, lastStepIdOfTurn } from "@/shared/steps";
 import { initialToolsChoice, readSimpleCase } from "../simple-case/simple-case-model";
 import type { CaseStepsDraft } from "./case-step-edits";
 import { blankCaseStepsDraft } from "./case-steps-seed";
+import type { Recording } from "./use-case-recording";
 
 export type SessionCaseDraft = {
   /** The stored session (`chatSessions` id) it was proposed from. */
@@ -19,8 +22,10 @@ export type SessionCaseDraft = {
   suiteId: string;
   /** Servers the session ran against. */
   serverNames: string[];
-  /** A Playground chat, as opposed to another recorded session (a goal run). */
-  fromChat: boolean;
+  /** A Playground chat, Record in the steps editor, or another session (a goal run). */
+  origin: "chat" | "recording" | "session";
+  /** The saved case a recording replaces the script of; absent for a new case. */
+  testCaseId?: string;
   draft: CaseStepsDraft;
   /** Assert steps the compiler proposed that pass on the recording. */
   proposed: string[];
@@ -78,4 +83,26 @@ export function pickSuiteForSession(
     (suite) => serverNames.length > 0 && serverNames.every((name) => suite.environment.servers.includes(name)),
   );
   return (covering ?? suites[0])?._id ?? null;
+}
+
+/**
+ * A recording's proposal over the case it was recorded in: its steps, with the
+ * checks the author added by clicking placed after their turn, and its replies
+ * and approvals. The case keeps its title, runs, outcome and settings.
+ */
+export function recordingToDraft(
+  current: CaseStepsDraft,
+  { proposal, picks }: Recording,
+  keepTitle: boolean,
+): Pick<SessionCaseDraft, "draft" | "proposed" | "notes"> {
+  const proposed = proposalToDraft(proposal);
+  const steps = picks.reduce(
+    (list, pick) => insertStepAfter(list, lastStepIdOfTurn(list, pick.turn) ?? list.at(-1)?.id ?? null, pick.step),
+    proposed.draft.steps,
+  );
+  const { title, toolsChoice, inputAnswers, toolApprovals } = proposed.draft;
+  return {
+    ...proposed,
+    draft: { ...current, steps, toolsChoice, inputAnswers, toolApprovals, title: keepTitle ? current.title : title },
+  };
 }

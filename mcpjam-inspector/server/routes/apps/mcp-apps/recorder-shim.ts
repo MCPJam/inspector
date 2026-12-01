@@ -22,10 +22,11 @@ import {
   SECRET_SHAPE_RULES,
   type SecretShapeRules,
 } from "@/shared/log-scrubber";
-import type {
-  ElementLocator,
-  ScriptedStep,
-  StepAssertion,
+import {
+  MAX_SCRIPTED_STEP_TEXT_CHARS,
+  type ElementLocator,
+  type ScriptedStep,
+  type StepAssertion,
 } from "@/shared/scripted-steps";
 
 /** Result of replaying one scripted step in the guest. Mirrors the harness's
@@ -172,6 +173,51 @@ export function generateLocator(
 }
 
 /**
+ * Whether a field holds a secret by what it is called: it is a password, or
+ * any of these reads as a secret by the log scrubber's key rules (`secrets`):
+ * the field's name, id, autocomplete, aria-label or placeholder, the text of a
+ * `<label for>` naming its id or of a `<label>` wrapping it, or the text of
+ * the elements its `aria-labelledby` names. Self-contained for `.toString()`
+ * serialization.
+ */
+export function readsAsSecretField(
+  field: Element,
+  secrets?: SecretShapeRules
+): boolean {
+  const readsAsSecretKey = (raw: string): boolean => {
+    const key = raw.slice(0, 200).toLowerCase().replace(/[-_\s]/g, "");
+    return (
+      !!key &&
+      !!secrets &&
+      !secrets.allowedKeys.includes(key) &&
+      (secrets.keySuffixes.some((word) => key.endsWith(word)) ||
+        secrets.keySubstrings.some((word) => key.includes(word)))
+    );
+  };
+  const doc = field.ownerDocument;
+  const id = field.getAttribute("id");
+  const labels = [
+    ...(id
+      ? Array.from(doc.querySelectorAll("label")).filter(
+          (label) => label.getAttribute("for") === id
+        )
+      : []),
+    ...(field.closest("label") ? [field.closest("label")!] : []),
+    ...(field.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((ref) => doc.getElementById(ref)),
+  ].map((node) => node?.textContent || "");
+  return (
+    (field.getAttribute("type") || "").toLowerCase() === "password" ||
+    ["name", "id", "autocomplete", "aria-label", "placeholder"].some((attr) =>
+      readsAsSecretKey(field.getAttribute(attr) || "")
+    ) ||
+    labels.some(readsAsSecretKey)
+  );
+}
+
+/**
  * Whether `text` holds a value this recording kept back as a secret. Spacing
  * is compared collapsed, as the text the recorder reads is. A value of four
  * characters or more counts anywhere in the text; a shorter one only as a
@@ -199,13 +245,9 @@ export function holdsWithheld(
 /**
  * Map a DOM event to a scripted step, or null if it's not a recordable action.
  *
- * Typing becomes `{{secret:?}}` when the field is a password, or the value is
- * shaped like a secret, or any of these reads as a secret by the log
- * scrubber's key rules (`secrets`): the field's name, id, autocomplete,
- * aria-label or placeholder, the text of a `<label for>` naming its id or of a
- * `<label>` wrapping it, or the text of the elements its `aria-labelledby`
- * names. The check runs here, in the app's iframe, so the value itself is
- * never posted out.
+ * Typing becomes `{{secret:?}}` when the field reads as a secret
+ * (`readsAsSecretField`) or the value is shaped like one. The check runs
+ * here, in the app's iframe, so the value itself is never posted out.
  *
  * A locator never carries a secret either: a test id, role name, visible text
  * or id shaped like one, or holding a value this recording already kept back
@@ -239,36 +281,8 @@ export function eventToStep(
   ].includes(inputType);
   if (tag !== "textarea" && (tag !== "input" || untyped)) return null;
   const value = (target as HTMLInputElement | HTMLTextAreaElement).value;
-  const readsAsSecretKey = (raw: string): boolean => {
-    const key = raw.slice(0, 200).toLowerCase().replace(/[-_\s]/g, "");
-    return (
-      !!key &&
-      !!secrets &&
-      !secrets.allowedKeys.includes(key) &&
-      (secrets.keySuffixes.some((word) => key.endsWith(word)) ||
-        secrets.keySubstrings.some((word) => key.includes(word)))
-    );
-  };
-  const doc = target.ownerDocument;
-  const id = target.getAttribute("id");
-  const labels = [
-    ...(id
-      ? Array.from(doc.querySelectorAll("label")).filter(
-          (label) => label.getAttribute("for") === id
-        )
-      : []),
-    ...(target.closest("label") ? [target.closest("label")!] : []),
-    ...(target.getAttribute("aria-labelledby") || "")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((ref) => doc.getElementById(ref)),
-  ].map((node) => node?.textContent || "");
   const secret =
-    inputType === "password" ||
-    ["name", "id", "autocomplete", "aria-label", "placeholder"].some((attr) =>
-      readsAsSecretKey(target.getAttribute(attr) || "")
-    ) ||
-    labels.some(readsAsSecretKey) ||
+    readsAsSecretField(target, secrets) ||
     shaped(value) ||
     // The same secret typed again into an ordinary field stays kept back.
     holdsWithheld(value, keptBack);
@@ -278,6 +292,41 @@ export function eventToStep(
     target: generateLocator(target, avoid),
     text: secret ? "{{secret:?}}" : value,
   };
+}
+
+/**
+ * The text a clicked element shows, so a "Text visible" check picked from it
+ * starts with what the person clicked rather than an empty field. Read from
+ * `textContent`, whitespace collapsed, because that is the text the check
+ * matches against in replay and in the headless run; `innerText` adds line
+ * breaks between blocks that the check would then fail to find. Capped at the
+ * check's text limit, which also bounds a click on a large container. Text
+ * with a secret's shape (`secrets`), or holding a value this recording kept
+ * back (`keptBack`), stays in the app, as typed secrets do. So does the text
+ * of a field that reads as a secret (`readsAsSecretField`), clicked or inside
+ * what was clicked: a textarea's text is its pre-filled value.
+ * Self-contained for `.toString()` serialization.
+ */
+export function clickedText(
+  el: Element,
+  maxChars: number,
+  secrets?: SecretShapeRules,
+  keptBack: readonly string[] = []
+): string {
+  const fields = el.matches("textarea")
+    ? [el]
+    : Array.from(el.querySelectorAll("textarea"));
+  if (fields.some((field) => readsAsSecretField(field, secrets))) return "";
+  const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const secret =
+    (secrets?.valueShapes ?? []).some(({ source, flags }) =>
+      new RegExp(source, flags).test(text)
+    ) ||
+    // An app that echoes a value typed into a secret field, as a locator
+    // would carry it out. Compared with spacing collapsed, as `text` is, so
+    // a kept-back value with a newline or double space still matches.
+    holdsWithheld(text, keptBack);
+  return secret ? "" : text.slice(0, maxChars).trim();
 }
 
 /**
@@ -550,9 +599,13 @@ export async function runReplayStep(
  * as a string factory referencing the two functions by name (they're serialized
  * alongside).
  */
-function recorderBootstrap(secrets?: SecretShapeRules): void {
+function recorderBootstrap(
+  secrets: SecretShapeRules,
+  maxTextChars: number
+): void {
   // These names are resolved from the serialized IIFE scope (see RECORDER_SHIM_JS).
   const toStep = eventToStep;
+  const textOf = clickedText;
   // Values kept back as secrets in this recording; they never leave the iframe.
   const keptBack: string[] = [];
   const replayStep = runReplayStep;
@@ -579,7 +632,17 @@ function recorderBootstrap(secrets?: SecretShapeRules): void {
         type: event.type,
         tagName: (event.target as Element | null)?.tagName ?? null,
       });
-      post({ type: "recorder:step", step });
+      // The clicked element's text travels beside the step, not in it: the
+      // step is what gets saved, and the text only seeds a check's field.
+      const elementText =
+        step.kind === "click"
+          ? textOf(event.target as Element, maxTextChars, secrets, keptBack)
+          : "";
+      post(
+        elementText
+          ? { type: "recorder:step", step, elementText }
+          : { type: "recorder:step", step }
+      );
     }
   };
   const announceReady = () => {
@@ -653,11 +716,14 @@ export const RECORDER_SHIM_JS: string = [
   "var __name = function(target) { return target; };",
   holdsWithheld.toString(),
   generateLocator.toString(),
+  readsAsSecretField.toString(),
   eventToStep.toString(),
+  clickedText.toString(),
   resolveLocator.toString(),
   runReplayStep.toString(),
   recorderBootstrap.toString(),
-  // The scrubber's rules travel as data: the guest can't import them.
-  `recorderBootstrap(${JSON.stringify(SECRET_SHAPE_RULES)});`,
+  // The scrubber's rules and the text cap travel as data: the guest can't
+  // import them.
+  `recorderBootstrap(${JSON.stringify(SECRET_SHAPE_RULES)}, ${MAX_SCRIPTED_STEP_TEXT_CHARS});`,
   "})();",
 ].join("\n");

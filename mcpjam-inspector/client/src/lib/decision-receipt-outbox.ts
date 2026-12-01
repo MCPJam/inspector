@@ -9,7 +9,9 @@ import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
  * The outbox holds it until the chat says the turn ended, then writes it
  * through `chatSessions:recordBrowserArtifacts`. That answers `null` while the
  * turn isn't saved, so the batch waits for the next flush; after
- * `maxAttempts` such answers it is dropped.
+ * `maxAttempts` such answers it is dropped. A write that throws drops its
+ * batch at once. Dropped items are counted per chat (`lost`), so a recording
+ * that lost some can't pass for a complete one.
  */
 export type WriteDecisionReceipts = (args: {
   chatSessionId: string;
@@ -30,6 +32,8 @@ export interface TurnOutbox<T> {
   flush(): Promise<void>;
   /** Items still waiting for the session's turns to be saved. */
   pending(chatSessionId: string): number;
+  /** Items dropped for the session: their write was refused, or their turn was never saved. */
+  lost(chatSessionId: string): number;
 }
 
 export type DecisionReceiptOutbox = TurnOutbox<ClientActionReceipt>;
@@ -60,11 +64,13 @@ export function createTurnOutbox<T>({
   maxPerWrite?: number;
 }): TurnOutbox<T> {
   const batches = new Map<string, Batch<T>>();
+  const dropped = new Map<string, number>();
   let running: Promise<void> | undefined;
   let again = false;
 
   function drop(key: string, batch: Batch<T>, reason: string) {
     batches.delete(key);
+    dropped.set(batch.chatSessionId, (dropped.get(batch.chatSessionId) ?? 0) + batch.items.length);
     onDropped?.(reason, { chatSessionId: batch.chatSessionId, promptIndex: batch.promptIndex, count: batch.items.length });
   }
 
@@ -124,5 +130,6 @@ export function createTurnOutbox<T>({
       for (const batch of batches.values()) if (batch.chatSessionId === chatSessionId) count += batch.items.length;
       return count;
     },
+    lost: (chatSessionId) => dropped.get(chatSessionId) ?? 0,
   };
 }
