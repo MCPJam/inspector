@@ -29,6 +29,8 @@ import {
   Archive,
   CircleAlert,
   ListEnd,
+  ShieldQuestionMark,
+  UserCheck,
 } from "lucide-react";
 import {
   isTurnScopablePredicateKind,
@@ -126,6 +128,8 @@ const predicateIcons: Record<PredicateKind, LucideIcon> = {
   noDeprecatedToolCalled: Archive,
   toolErrorNamesInput: CircleAlert,
   fullPageHasContinuation: ListEnd,
+  serverAsked: ShieldQuestionMark,
+  approvalDecided: UserCheck,
 };
 const widgetIcons: Record<WidgetAssertion["kind"], LucideIcon> = {
   textVisible: Type,

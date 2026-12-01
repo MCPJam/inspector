@@ -14,7 +14,7 @@ export type SwarmViewOption = {
  * on the empty state, the way Evaluate renders its own description (BB-236).
  */
 const SWARM_HEADER_DESCRIPTION =
-  "No recruiting, no scheduling, no setup. Agents find what breaks in every client.";
+  "Simulated users try your server in each client and show you how it performs.";
 
 interface SwarmsTabHeaderProps {
   projectId: string | null;
