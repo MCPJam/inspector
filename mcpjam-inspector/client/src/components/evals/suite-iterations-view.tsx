@@ -136,10 +136,6 @@ import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import { buildEvalSharePath } from "@/lib/app-navigation";
-// SuiteExecutionConfigEditor was previously rendered on the suite settings
-// page; hidden there in the judge-config rework (see comment at the
-// removed render site). Import kept dropped to avoid an unused-symbol
-// lint and to make the removal obvious if someone reaches for it later.
 import {
   useSuiteData,
   useSuiteDataFromMetrics,
