@@ -25,14 +25,17 @@ vi.mock("../trace-viewer", () => ({
   TraceViewer: ({
     trace,
     actualToolCalls,
+    argumentCheckPassed,
   }: {
     trace?: { messages?: unknown[] };
     actualToolCalls?: unknown[];
+    argumentCheckPassed?: boolean | null;
   }) => (
     <div
       data-testid="mock-trace-viewer"
       data-trace-message-count={trace?.messages?.length ?? 0}
       data-actual-tool-call-count={actualToolCalls?.length ?? 0}
+      data-argument-check={argumentCheckPassed === true ? "passed" : argumentCheckPassed === false ? "failed" : "unavailable"}
     />
   ),
 }));
@@ -113,6 +116,26 @@ describe("IterationDetails — the scorecard layout", () => {
       "Steps",
       "Raw",
     ]);
+  });
+
+  it("does not report an argument match when there are no argument expectations", async () => {
+    const actualOnly = {
+      ...iteration,
+      actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
+    };
+
+    render(
+      <IterationDetails
+        iteration={actualOnly}
+        testCase={testCase}
+        layoutMode="full"
+      />,
+    );
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "unavailable",
+    );
   });
 
   it("uses the larger result tabs when the full iteration page requests them", async () => {

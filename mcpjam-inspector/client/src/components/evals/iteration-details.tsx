@@ -1273,7 +1273,9 @@ export function IterationDetails({
               iterationResult={iteration.result}
               expectedToolCalls={expectedToolCalls}
               actualToolCalls={actualToolCalls}
-              argumentCheckPassed={toolCallDiffResult.passed}
+              argumentCheckPassed={expectedToolCalls.some(
+                ({ arguments: args }) => Object.keys(args ?? {}).length > 0,
+              ) ? toolCallDiffResult.passed : null}
               iterationCost={iterationCostContext(iteration, executionEngine)}
             />
         )}
