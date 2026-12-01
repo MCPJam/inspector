@@ -69,3 +69,10 @@ describe("a JSON-RPC answer is decided by its code", () => {
     expect(isMethodUnavailableError(error, "resources/list")).toBe(true);
   });
 });
+
+describe("the code is read before the message text", () => {
+  it("reads a -32601 that mentions an unsupported result type as an absent method", () => {
+    const error = new ProtocolError(-32601, "Unsupported result type");
+    expect(isMethodUnavailableError(error, "resources/list")).toBe(true);
+  });
+});

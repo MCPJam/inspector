@@ -21,6 +21,12 @@ export function isMethodUnavailableError(
     return false;
   }
 
+  // A JSON-RPC answer is decided by its code, not its words, before any text
+  // is read: -32601 is "Method not found" whatever the message says, and any
+  // other code is not, even when its message reads "unsupported" or "not
+  // implemented".
+  if (error instanceof ProtocolError) return error.code === METHOD_NOT_FOUND;
+
   const message = error.message.toLowerCase();
   // A malformed or unhandled result is not an absent method. Keeping it visible
   // prevents list operations from silently becoming an empty tool/resource set.
@@ -32,10 +38,6 @@ export function isMethodUnavailableError(
   )
     return false;
 
-  // A JSON-RPC answer is decided by its code, not its words: -32601 is
-  // "Method not found" whatever the message says, and any other code is not,
-  // even when its message reads "unsupported" or "not implemented".
-  if (error instanceof ProtocolError) return error.code === METHOD_NOT_FOUND;
   if ("code" in error && error.code === METHOD_NOT_FOUND) return true;
 
   // Build set of tokens from the method name

@@ -39,7 +39,7 @@ const check = (result: MCPAppsConformanceResult, id: MCPAppsCheckId) =>
   result.checks.find((entry) => entry.id === id);
 
 describe("ui-listed-resources-valid when resources/list is refused", () => {
-  it.each(["Method not found", "No such method"])(
+  it.each(["Method not found", "No such method", "Unsupported result type"])(
     "is not applicable when the server answers -32601 (%s)",
     async (message) => {
       // -32601 is the method-not-found code whatever the message says.
