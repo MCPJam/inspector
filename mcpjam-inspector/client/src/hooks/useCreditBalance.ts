@@ -41,6 +41,12 @@ export interface CreditBalanceState {
    * Absent for monthly plans and guests, which pay no floor.
    */
   perCallMinimumCredits?: number;
+  /**
+   * What the wallet admits a call against on the daily bucket: the wallet
+   * plus what auto top-up may lend, within the spend budget. The shown wallet
+   * leaves borrowing out. Absent from older backends, which mean the wallet.
+   */
+  admissibleWalletCredits?: number;
   /** Whether org credit spending is paused for manual review. */
   walletLocked: boolean;
   /**
@@ -109,6 +115,9 @@ export const normalizeBalance = (
     freeDailyCreditsRemaining: optionalNumber(r.freeDailyCreditsRemaining),
     freeDailyCreditsTotal: optionalNumber(r.freeDailyCreditsTotal),
     perCallMinimumCredits: optionalNumberOrUndefined(r.perCallMinimumCredits),
+    admissibleWalletCredits: optionalNumberOrUndefined(
+      r.admissibleWalletCredits,
+    ),
     walletLocked: r.walletLocked === true,
     // Discriminant: only the explicit "monthly_per_seat" opts into the monthly
     // view; anything else (including absent) falls back to daily.
@@ -256,9 +265,11 @@ export function isOutOfCredits(
   }
   // Below the per-call minimum every hosted call is refused, so an org with a
   // few credits left is as unable to run an MCPJam model as one with none.
+  // The wallet side is what admission counts, borrowing included.
   const minimum = dailyCallMinimum(balance);
   return (
-    balance.freeDailyCreditsRemaining < minimum && paidRemaining < minimum
+    balance.freeDailyCreditsRemaining < minimum &&
+    (balance.admissibleWalletCredits ?? paidRemaining) < minimum
   );
 }
 

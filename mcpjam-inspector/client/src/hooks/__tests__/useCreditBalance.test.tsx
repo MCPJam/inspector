@@ -388,6 +388,25 @@ describe("per-call credit minimum", () => {
     },
   );
 
+  it.each([
+    [9900, false],
+    [0, true],
+  ])(
+    "compares an empty wallet's admissible %i credits with the minimum: out %s",
+    (admissible, out) => {
+      expect(
+        isOutOfCredits(
+          daily({
+            freeDailyCreditsRemaining: 4,
+            paidCreditsRemaining: 0,
+            perCallMinimumCredits: 25,
+            admissibleWalletCredits: admissible,
+          }),
+        ),
+      ).toBe(out);
+    },
+  );
+
   it("keeps the nothing-left rule when the backend reports no minimum", () => {
     expect(isOutOfCredits(daily({ freeDailyCreditsRemaining: 4 }))).toBe(
       false,
