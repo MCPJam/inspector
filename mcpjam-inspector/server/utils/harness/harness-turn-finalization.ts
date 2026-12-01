@@ -1,8 +1,5 @@
 import { commitHarnessSessionState, type HarnessOwnerRef } from "./harness-session-state.js";
-import type {
-  HarnessFinalizationEvidence,
-  HarnessTurnEvidenceCollector,
-} from "../turn-result.js";
+import type { HarnessFinalizationEvidence, HarnessTurnEvidenceCollector } from "../turn-result.js";
 
 export function createHarnessTurnFinalizer(input: {
   evidence: HarnessTurnEvidenceCollector;
