@@ -339,14 +339,16 @@ export function isEvalTraceBrowserStepNote(
 export type EvalTraceWidgetToolCall = {
   name: string;
   args: unknown; // sanitized at the boundary; sanitizer handles `$`-keys
+  /** False when the call threw (`error`) or its result has `isError: true`. */
   ok: boolean;
   error?: string;
   elapsedMs: number;
   /**
-   * Raw MCP `CallToolResult` the server returned (success path only), so the
-   * Chat tab can render the widget call's output as an app-attributed card.
-   * Sanitized at the trace boundary like `args` (`$`-key escaping). Absent on
-   * the error path and on legacy runs recorded before this field existed.
+   * Raw MCP `CallToolResult` the server returned, one with `isError: true`
+   * included, so the Chat tab can render the widget call's output as an
+   * app-attributed card. Sanitized at the trace boundary like `args` (`$`-key
+   * escaping). Absent when the call threw and on legacy runs recorded before
+   * this field existed.
    */
   result?: unknown;
   /**
@@ -395,6 +397,8 @@ export type EvalTraceScriptedAssertion = {
 };
 
 export type RunnerBrowserInteractionStep = {
+  actor?: "model" | "persona" | "scripted";
+  target?: { role: string; name: string; scope?: "host" };
   pluginWorkspace?: PluginWorkspaceRecording;
   toolCallId: string;
   stepIndex: number; // monotonic per (toolCallId), stamped by the runner

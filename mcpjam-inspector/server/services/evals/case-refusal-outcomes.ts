@@ -4,6 +4,7 @@ import { isBearerRefusal } from "../../utils/run-bearer.js";
 type CountedOutcome = {
   evaluation: { passed: boolean };
   infraError?: unknown;
+  leftRecording?: true;
   policyBlockCount?: number;
 };
 
@@ -53,8 +54,9 @@ export function completedBeforeRefusal(
 
 /**
  * Adds iterations' outcomes to a run summary. A trial our infrastructure
- * failed measured nothing about the server, so it is in no count, matching
- * the backend's legacy header.
+ * failed measured nothing about the server, and one that left its recording
+ * measured a different journey, so neither is in any count, matching the
+ * backend's header.
  */
 export function countIterationOutcomes(
   summary: {
@@ -65,8 +67,8 @@ export function countIterationOutcomes(
   },
   outcomes: readonly CountedOutcome[],
 ): void {
-  for (const { evaluation, infraError } of outcomes) {
-    if (infraError) continue;
+  for (const { evaluation, infraError, leftRecording } of outcomes) {
+    if (infraError || leftRecording) continue;
     summary.total += 1;
     if (evaluation.passed) {
       summary.passed += 1;

@@ -54,7 +54,7 @@ describe("keepCompletedOnRefusal", () => {
 });
 
 describe("countIterationOutcomes", () => {
-  it("counts each measured outcome and leaves an infra trial out", () => {
+  it("counts each measured outcome and leaves out an infra trial and one that left its recording", () => {
     const summary = {
       total: 0,
       passed: 0,
@@ -65,6 +65,7 @@ describe("countIterationOutcomes", () => {
       passed,
       failed,
       { evaluation: { passed: false }, infraError: { kind: "provider" } },
+      { evaluation: { passed: true }, leftRecording: true },
     ]);
     expect(summary).toEqual({
       total: 2,

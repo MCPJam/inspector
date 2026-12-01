@@ -20,7 +20,12 @@ import type { MCPClientManager, MCPServerConfig, MCPServerReplayConfig } from "@
 import { readTasksPolicy } from "@mcpjam/sdk";
 import {
   caseIntentSchema,
+  evalRunModeSchema,
   evalSuiteFileToolPolicySchema,
+  inputAnswersSchema,
+  toolApprovalsSchema,
+  type InputAnswer,
+  type ToolApproval,
 } from "@mcpjam/sdk/contract";
 import { resolveToolTaskSeam } from "../../utils/task-seam.js";
 import { mcpToolOptionsFor } from "../../utils/mcp-tool-options.js";
@@ -365,6 +370,8 @@ export const RunEvalsRequestSchema = z.object({
     z
       .object({
         title: z.string(),
+        inputAnswers: inputAnswersSchema.optional(),
+        toolApprovals: toolApprovalsSchema.optional(),
         query: z.string(),
         runs: z.number().int().positive().max(10),
         model: z.string(),
@@ -625,6 +632,13 @@ export const RunEvalsRequestSchema = z.object({
    */
   rerunOfRunId: z.string().min(1).optional(),
   rerunScope: z.literal("failed_cases").optional(),
+  /**
+   * `frozen` replays each prompt's recorded tool calls with no model; `live`
+   * asks the model. Stored on the run. Absent is live, except on a snapshot
+   * replay, which keeps its source run's mode; the run executes in the mode
+   * the backend returns.
+   */
+  mode: evalRunModeSchema.optional(),
   /**
    * Per-run approval of `approximated` imported cases, by HOSTED test-case id.
    *
@@ -1633,6 +1647,8 @@ function toCaseBatchItem(
     expectedOutput?: string;
     intent?: string;
     steps?: TestStep[];
+    inputAnswers?: InputAnswer[];
+    toolApprovals?: ToolApproval[];
     advancedConfig?: any;
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
@@ -1655,6 +1671,12 @@ function toCaseBatchItem(
       ? { intent: testCaseData.intent }
       : {}),
     steps: sanitizeForConvexTransport(testCaseData.steps),
+    ...(testCaseData.inputAnswers !== undefined
+      ? { inputAnswers: testCaseData.inputAnswers }
+      : {}),
+    ...(testCaseData.toolApprovals !== undefined
+      ? { toolApprovals: testCaseData.toolApprovals }
+      : {}),
     advancedConfig: sanitizeForConvexTransport(testCaseData.advancedConfig),
     matchOptions: testCaseData.matchOptions,
     predicates: testCaseData.predicates,
@@ -1993,6 +2015,8 @@ export async function authorEvalSuite(args: {
       expectedOutput?: string;
       intent?: string;
       steps?: TestStep[];
+      inputAnswers?: InputAnswer[];
+      toolApprovals?: ToolApproval[];
       judgeRequirement?: string;
       advancedConfig?: any;
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
@@ -2016,6 +2040,8 @@ export async function authorEvalSuite(args: {
         expectedOutput: test.expectedOutput,
         intent: test.intent,
         steps: authoringSteps,
+        inputAnswers: test.inputAnswers,
+        toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
@@ -2197,6 +2223,12 @@ export async function authorEvalSuite(args: {
               advancedConfigChanged ||
               matchOptionsChanged ||
               predicatesChanged ||
+              (testCaseData.inputAnswers !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.inputAnswers)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.inputAnswers))) ||
+              (testCaseData.toolApprovals !== undefined &&
+                JSON.stringify(normalizeForComparison(testCaseData.toolApprovals)) !==
+                  JSON.stringify(normalizeForComparison(existingTestCase.toolApprovals))) ||
               (testCaseData.suppressedSuiteStandardCheckIds !== undefined &&
                 JSON.stringify(testCaseData.suppressedSuiteStandardCheckIds) !==
                   JSON.stringify(
@@ -2218,6 +2250,12 @@ export async function authorEvalSuite(args: {
                   ? { intent: testCaseData.intent }
                   : {}),
                 steps: sanitizeForConvexTransport(testCaseData.steps),
+                ...(testCaseData.inputAnswers !== undefined
+                  ? { inputAnswers: testCaseData.inputAnswers }
+                  : {}),
+                ...(testCaseData.toolApprovals !== undefined
+                  ? { toolApprovals: testCaseData.toolApprovals }
+                  : {}),
                 advancedConfig: sanitizeForConvexTransport(
                   testCaseData.advancedConfig,
                 ),
@@ -2531,6 +2569,7 @@ export async function prepareEvalRun(
     useCurrentSuiteConfig,
     rerunOfRunId,
     rerunScope,
+    mode,
     ephemeralEnvironment,
     toolPolicy,
     importApprovals,
@@ -2824,6 +2863,9 @@ export async function prepareEvalRun(
     pluginVersions: runEnvironmentPluginVersions = [],
     gradingEngine: runGradingEngine,
     toolDescriptionOverride: runToolDescriptionOverride,
+    // What the run row records, which a mode-less replay inherits from its
+    // source: execute this, not the request's `mode`.
+    mode: runMode,
   } = await startSuiteRunWithRecorder({
     convexClient,
     suiteId: resolvedSuiteId,
@@ -2865,6 +2907,9 @@ export async function prepareEvalRun(
     ...(useCurrentSuiteConfig !== undefined ? { useCurrentSuiteConfig } : {}),
     ...(rerunOfRunId ? { rerunOfRunId } : {}),
     ...(rerunScope ? { rerunScope } : {}),
+    // A replay that names no mode keeps its source run's, so a named `live`
+    // must reach the backend there. Elsewhere absent already means live.
+    ...(mode === "frozen" || (mode && replayedFromRunId) ? { mode } : {}),
     ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
     // Named explicitly, like every other field in this call: `startSuiteRun-
     // WithRecorder` reconstructs the mutation args from its own parameters,
@@ -3308,6 +3353,7 @@ export async function prepareEvalRun(
     await runEvalSuiteWithAiSdk({
       suiteId: resolvedSuiteId,
       runId,
+      ...(runMode === "frozen" ? { mode: runMode } : {}),
       // The budgets the LAUNCH froze. Omitted when the backend predates the
       // field, which the runner reads as "resolve the platform defaults" —
       // same code path, differing only in which rung each field came from.
@@ -3471,6 +3517,10 @@ function buildSingleCaseRuntimeTest(args: {
       ),
     advancedConfig:
       testCaseOverrides?.advancedConfig ?? testCase.advancedConfig,
+    // The saved approval rules; the approval driver validates them.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals as unknown }
+      : {}),
     matchOptions: resolveMatchOptions(
       args.suiteDefaultMatchOptions,
       (testCaseOverrides?.matchOptions ?? testCase.matchOptions) as
@@ -4012,7 +4062,8 @@ function isTerminalIteration(iteration: unknown): boolean {
     status === "cancelled" ||
     status === "timed_out" ||
     status === "setup_failed" ||
-    status === "skipped"
+    status === "skipped" ||
+    status === "left_recording"
   );
 }
 

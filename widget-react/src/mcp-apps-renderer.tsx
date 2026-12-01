@@ -373,13 +373,14 @@ export interface MCPAppsRendererProps {
   /**
    * Tier 2 recorder. When `recordMode` is on, the sandbox proxy injects a
    * recorder shim into the guest; `onRecorderStep` fires for each captured
-   * click/type (the raw `{ kind, target, ... }` step), and `onRecorderReady`
+   * click/type (the raw `{ kind, target, ... }` step, and for a click the
+   * clicked element's text when it has any), and `onRecorderReady`
    * fires once when the shim installs (so the host can detect a strict-CSP
    * guest that silently blocked it). Default off — only the eval authoring
    * preview sets these.
    */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /**
    * Replay (inverse of recording): published when the guest shim is record-capable
@@ -4286,7 +4287,10 @@ export function MCPAppsRendererSurface({
         toolCallId,
         recordMode: !!recordMode,
       });
-      onRecorderStep?.(data.step);
+      onRecorderStep?.(
+        data.step,
+        typeof data.elementText === "string" ? data.elementText : undefined,
+      );
       return;
     }
     if (data.type === "recorder:ready") {

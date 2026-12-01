@@ -186,13 +186,13 @@ vi.mock("@/hooks/useViews", () => ({
 }));
 
 const generateSwarmPersonaBatchMock = vi.fn();
-const launchJourneyRunMock = vi.fn();
+const launchSwarmRunMock = vi.fn();
 
 vi.mock("@/lib/swarm-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/swarm-api")>();
   return {
     ...actual,
-    launchJourneyRun: (...args: unknown[]) => launchJourneyRunMock(...args),
+    launchSwarmRun: (...args: unknown[]) => launchSwarmRunMock(...args),
     generateSwarmPersonaBatch: (...args: unknown[]) =>
       generateSwarmPersonaBatchMock(...args),
   };
@@ -249,6 +249,7 @@ vi.mock("@/components/project-environments/environment-picker", () => ({
 
 import { SwarmsTab } from "../SwarmsTab";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { startedSwarmLaunch } from "./swarms-tab-test-helpers";
 
 /** Both per-client environments, as the Environments page saved them. */
 function perClientEnvironments() {
@@ -313,9 +314,9 @@ beforeEach(() => {
   createJourneyMock.mockImplementation(async () => ({
     _id: `journey-${++journeySeq}`,
   }));
-  launchJourneyRunMock.mockImplementation(async () => ({
-    runId: `run-${++journeySeq}`,
-  }));
+  launchSwarmRunMock.mockImplementation(async (request) =>
+    startedSwarmLaunch(request),
+  );
   generateSwarmPersonaBatchMock.mockResolvedValue({
     personas: [
       {
@@ -331,7 +332,7 @@ beforeEach(() => {
 });
 
 describe("SwarmsTab — a swarm across two per-client environments", () => {
-  it("launches both environments on one wave", async () => {
+  it("launches both environments in one swarm run", async () => {
     describeAcrossBothClients();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
@@ -362,15 +363,13 @@ describe("SwarmsTab — a swarm across two per-client environments", () => {
       expect("rubric" in args).toBe(false);
     }
 
-    // One launch per journey, each in the same wave, and no per-run override:
-    // the journeys already carry the selection, so restating it would be one.
-    await waitFor(() => expect(launchJourneyRunMock).toHaveBeenCalledTimes(2));
-    const waveIds = new Set(
-      launchJourneyRunMock.mock.calls.map((call) => call[0].swarmRunGroupId)
-    );
-    expect(waveIds.size).toBe(1);
-    for (const [args] of launchJourneyRunMock.mock.calls) {
-      expect("environmentIds" in args).toBe(false);
+    // One launch for both journeys, and no per-run override: the journeys
+    // already carry the selection, so restating it would be one.
+    await waitFor(() => expect(launchSwarmRunMock).toHaveBeenCalledTimes(1));
+    const { goals } = launchSwarmRunMock.mock.calls[0]![0];
+    expect(goals).toHaveLength(2);
+    for (const goal of goals) {
+      expect("environmentIds" in goal).toBe(false);
     }
     await screen.findByTestId("new-swarm-running-step");
   });
@@ -392,6 +391,6 @@ describe("SwarmsTab — a swarm across two per-client environments", () => {
     expect(generateSwarmPersonaBatchMock).not.toHaveBeenCalled();
     expect(createSwarmMock).not.toHaveBeenCalled();
     expect(createJourneyMock).not.toHaveBeenCalled();
-    expect(launchJourneyRunMock).not.toHaveBeenCalled();
+    expect(launchSwarmRunMock).not.toHaveBeenCalled();
   });
 });

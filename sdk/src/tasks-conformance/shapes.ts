@@ -56,8 +56,16 @@ export function validateTaskTtlShape(
       violations.push("extension task pollIntervalMs must be a number");
     }
   } else {
-    if (task.ttl !== undefined && typeof task.ttl !== "number") {
-      violations.push("legacy task ttl must be a number when present");
+    // 2025-11-25 `Task.ttl: number | null`, and required (schema.json lists it
+    // in `required`): null is "unlimited" retention, absent is not allowed.
+    if (task.ttl === undefined) {
+      violations.push(
+        task.ttlMs !== undefined
+          ? "legacy task ttl is required (a number, or null for unlimited); this task carries the extension wire's ttlMs instead"
+          : "legacy task ttl is required (a number, or null for unlimited)"
+      );
+    } else if (task.ttl !== null && typeof task.ttl !== "number") {
+      violations.push("legacy task ttl must be a number or null");
     }
     if (
       task.pollInterval !== undefined &&
@@ -181,6 +189,14 @@ export function validateTaskStatusPayload(task: unknown): ShapeVerdict {
       `a task's \`status\` must be one of ${[...TASK_STATUSES].join(", ")}; got ${JSON.stringify(status)}`
     );
   }
+  // Every tasks/get response is complete, even while its task is working.
+  if (task.resultType === undefined) {
+    violations.push('a tasks/get result is missing the required resultType "complete"');
+  } else if (task.resultType !== "complete") {
+    violations.push(
+      `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(task.resultType)}`
+    );
+  }
 
   switch (status) {
     case "completed":
@@ -254,9 +270,21 @@ export function validateTaskTtlIntegerShape(
         ] as const);
 
   for (const [name, value] of fields) {
-    if (value === undefined || value === null) continue;
-    // The era-native TYPE is `tasks-ttl-shape`'s subject, not this check's.
-    if (typeof value !== "number") continue;
+    if (value === undefined) continue;
+    if (value === null) {
+      if (name === "pollIntervalMs") {
+        violations.push("pollIntervalMs is null, which is not an integer");
+      }
+      continue;
+    }
+    if (typeof value !== "number") {
+      if (wire === "extension") {
+        violations.push(
+          `${name} is ${JSON.stringify(value)}, a ${Array.isArray(value) ? "array" : typeof value}, which is not an integer`
+        );
+      }
+      continue;
+    }
     if (!Number.isInteger(value)) {
       violations.push(`${name} is ${value}, which is not an integer`);
       continue;

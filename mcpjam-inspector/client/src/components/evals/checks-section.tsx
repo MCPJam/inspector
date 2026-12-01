@@ -1,5 +1,6 @@
 import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 import { DeclaredSchemaFields } from "./declared-schema-fields";
+import { DecisionCheckFields } from "./decision-check-fields";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 /**
  * Authoring UI for the deterministic predicate gate ("Checks" in user-facing
@@ -31,7 +32,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -1173,6 +1174,9 @@ function CheckFields({
           compact={compactGlobalGate}
         />
       );
+    case "serverAsked":
+    case "approvalDecided":
+      return <DecisionCheckFields predicate={predicate} onChange={onChange} readOnly={readOnly} />;
     case "widgetRendered":
       return (
         <div className="space-y-2">

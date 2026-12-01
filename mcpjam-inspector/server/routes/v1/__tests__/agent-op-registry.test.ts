@@ -168,6 +168,10 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "generate_publishing_pack",
+        "update_publishing_pack",
+        "save_publishing_pack_revision",
+        "verify_publishing_pack_video",
         // Stops a run. Reversible in the only sense that matters — it destroys
         // no record and spends nothing — so it needs no approval. Cancelling a
         // connection request reads the same way, and frees the slot it holds.
@@ -307,6 +311,25 @@ describe("agent op registry", () => {
     expect(study({ scenario: "st_2" })).toBe(
       "Analyze user testing on st_2 with a model",
     );
+  });
+
+  it("names what a swarm launch starts, never a count, and its swarm run", () => {
+    const launch = proposalMetaFor("launch_swarm_run");
+    expect(launch.description({ swarmRun: "sr_1" })).toBe(
+      "Launch swarm run sr_1 again",
+    );
+    expect(launch.description({ swarm: "swarm_1" })).toBe(
+      "Launch swarm swarm_1",
+    );
+    expect(
+      launch.description({ goals: [{ goalId: "g1" }, { goalId: "g2" }] }),
+    ).toBe("Launch 2 goals as a swarm run");
+    expect(launch.kind).toBe("start");
+    expect(proposalMetaFor("resume_swarm_run").kind).toBe("start");
+    expect(
+      proposalMetaFor("stop_swarm_run").description({ swarmRun: "sr_1" }),
+    ).toBe("Stop swarm run sr_1");
+    expect(proposalMetaFor("stop_swarm_run").kind).toBe("cancel");
   });
 
   it("reads only the selector the operation's schema actually declares", () => {
@@ -1890,6 +1913,13 @@ describe("tier derives from operation.risk", () => {
         "approvable, even though cancellation kills in-flight sessions " +
         "irreversibly.",
     },
+    stop_swarm_run: {
+      tier: "gated",
+      reason:
+        "The same spend-stopper as cancel_goal_run, for a whole swarm run: " +
+        "the agent can propose launch_swarm_run, so it must be able to " +
+        "propose stopping what that launched.",
+    },
     publish_study: {
       tier: "excluded",
       reason:
@@ -2041,6 +2071,38 @@ describe("tier derives from operation.risk", () => {
         "concern: nothing in a turn needs a second copy of a configuration, " +
         "and create_client covers the case where the agent genuinely needs " +
         "a new one. Available on REST, the CLI and MCP.",
+    },
+    create_export_destination: {
+      tier: "excluded",
+      reason:
+        "Exposure would derive gated, but the bucket credentials are " +
+        "ARGUMENTS, so they reach model context and the turn transcript " +
+        "before an approval card could render: create_secret's argument, " +
+        "and its answer. Available on REST/SDK/CLI.",
+    },
+    update_export_destination: {
+      tier: "excluded",
+      reason:
+        "The same argument as create_export_destination: replacing the " +
+        "credentials carries them as arguments, with the same exposure.",
+    },
+    test_export_destination: {
+      tier: "excluded",
+      reason:
+        "risk is none (one marker object, no customer content), which " +
+        "derives direct, but the rest of the export-destination surface is " +
+        "excluded, and a turn that can write into a bucket it cannot see or " +
+        "configure has nothing to act on.",
+    },
+    request_session_export: {
+      tier: "excluded",
+      reason:
+        "risk is none (a private file, deleted after a day, no credits) so " +
+        "this would derive direct, but an export is whole transcripts in " +
+        "bulk: session listings and visitor transcripts are already off " +
+        "this surface for privacy, and a ready export's bearer links would " +
+        "sit in the chat transcript. Available on REST, the SDK, the CLI " +
+        "and MCP.",
     },
     start_conformance_run: {
       tier: "gated",
@@ -2442,9 +2504,11 @@ const EXPECTED_PROMPT_NOTES = [
   "- Delivery mode matters when you reason about a workflow: a `brokered` secret is injected by the sandbox's egress proxy and is NOT an environment variable in the box (so `echo $NAME` will be empty and a CLI that reads env vars will not see it), while a `materialized` one is.",
   "- A goal run produces `targets x iterations` conversations, and that total is what spends. Read `get_goal` before proposing a launch so the number in your proposal is the real one.",
   "- After a launch is approved, poll `get_goal_run`. It leaves `running` once every attempt has settled; `canceled` and `stale` are separate booleans, so a deliberate stop and a runner that went silent do not both read as failure.",
+  "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
   "- `get_swarms_overview` is the right first read for 'how are our swarms doing'. Every rate in it is over GRADED sessions, never attempted ones, and `passRate: null` means nothing has been graded yet — it does not mean everything failed.",
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
+  "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
   "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
   "- For user testing, read `get_study_metrics` and `list_study_findings` first. They answer how a study is going without pulling real visitors' conversations into the turn, which is both the privacy-preserving move and the cheaper one.",

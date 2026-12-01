@@ -149,6 +149,21 @@ function extensionManager(overrides: Record<string, unknown> = {}) {
       if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
       return { resultType: "complete" };
     },
+    // The 2025-11-25 reads, for tests that put the run on the legacy wire.
+    // There `-32602` for an unknown id is a MUST on all three
+    // (2025-11-25 tasks.mdx:766-768).
+    getTask: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { taskId, status: "completed", ttl: 60_000 };
+    },
+    getTaskResult: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { content: [] };
+    },
+    cancelTask: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { taskId, status: "cancelled", ttl: 60_000 };
+    },
     // A conformant server refuses EVERY undeclared task request with -32021
     // (ext-tasks tasks.md:797-799), including a task-filtered
     // subscriptions/listen.
@@ -391,12 +406,12 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", status }).violations,
+        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", status: "completed" })
+      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
         .violations[0],
     ).toContain("`result`");
   });
@@ -516,7 +531,7 @@ describe("shape validators", () => {
     ).toEqual({ violations: [], warnings: [] });
   });
 
-  it("enforces era-native ttl fields; the other era's field is not judged", () => {
+  it("enforces era-native ttl fields; the other era's field neither fails nor stands in", () => {
     expect(validateTaskTtlShape("extension", { ttlMs: null })).toEqual({
       violations: [],
       warnings: [],
@@ -534,10 +549,25 @@ describe("shape validators", () => {
       violations: [],
       warnings: [],
     });
-    expect(validateTaskTtlShape("legacy", { ttlMs: 5 })).toEqual({
+    // 2025-11-25 `Task.ttl: number | null`: null is "unlimited" (schema.ts:1378).
+    expect(validateTaskTtlShape("legacy", { ttl: null })).toEqual({
       violations: [],
       warnings: [],
     });
+    for (const ttl of ["60000", true, {}]) {
+      expect(validateTaskTtlShape("legacy", { ttl }).violations).toEqual([
+        "legacy task ttl must be a number or null",
+      ]);
+    }
+    // `ttl` is required on the 2025-11-25 `Task` (schema.json lists it in
+    // `required`). A task without it fails; the other wire's `ttlMs` does not
+    // stand in for it, and is named so the report says what was sent instead.
+    expect(validateTaskTtlShape("legacy", {}).violations).toEqual([
+      "legacy task ttl is required (a number, or null for unlimited)",
+    ]);
+    expect(validateTaskTtlShape("legacy", { ttlMs: 5 }).violations).toEqual([
+      "legacy task ttl is required (a number, or null for unlimited); this task carries the extension wire's ttlMs instead",
+    ]);
   });
 });
 
@@ -781,6 +811,33 @@ describe("MCPTasksConformanceTest", () => {
       "failed"
     );
     expect(result.passed).toBe(false);
+  });
+
+  it("grades the retried undeclared call even when tools/list replied first", async () => {
+    const task = { resultType: "task", taskId: "retried-task" };
+    const manager = extensionManager({
+      executeTool: async () => {
+        const log = (direction: string, message: unknown) =>
+          activeRpcLogger?.({ direction, message, serverId: "srv" });
+        log("send", { method: "tools/call", id: 1 });
+        log("receive", { id: 1, error: { code: -32000, message: "retry" } });
+        log("send", { method: "tools/list", id: 2 });
+        log("receive", { id: 2, result: { resultType: "complete", tools: [] } });
+        log("send", { method: "tools/call", id: 3 });
+        log("receive", { id: 3, result: task });
+        return {
+          content: [],
+          _meta: { "io.mcpjam/tasks/create-task-result": task },
+        };
+      },
+    });
+    const result = await runAgainst(manager, {
+      config: {
+        toolName: "long_job",
+        checkIds: ["tasks-undeclared-creation-refused"],
+      },
+    });
+    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe("failed");
   });
 
   it("fails when an undeclared tools/call smuggles a task through the manager's _meta stash", async () => {
@@ -1072,12 +1129,6 @@ describe("MCPTasksConformanceTest", () => {
       executeTool: async () => ({
         task: { taskId: "task-1", status: "working", ttl: 60_000 },
       }),
-      getTask: async () => ({
-        taskId: "task-1",
-        status: "completed",
-        ttl: 60_000,
-      }),
-      getTaskResult: async () => ({ content: [] }),
     });
 
     const result = await runAgainst(manager, {
