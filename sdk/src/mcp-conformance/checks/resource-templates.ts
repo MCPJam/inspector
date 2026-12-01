@@ -66,8 +66,8 @@ export interface TemplateListing {
  * Walk `resources/templates/list` to its last page, under the page cap.
  * Cursors are opaque and may repeat, so only the cap bounds the walk. A
  * `-32601` answer means the server has no templates (complete). Any other
- * error, a malformed page, a thrown request or a cursor still pending at the
- * cap leaves the listing incomplete.
+ * error, a malformed page, a cursor that is not a string, a thrown request or
+ * a cursor still pending at the cap leaves the listing incomplete.
  */
 export async function walkResourceTemplates(
   request: (id: number, cursor: string | undefined) => Promise<RawHttpResult>,
@@ -91,7 +91,12 @@ export async function walkResourceTemplates(
         if (typeof uriTemplate === "string") templates.push(uriTemplate);
       }
       const next = payload?.nextCursor;
-      if (typeof next !== "string") return { templates, complete: true };
+      // Only an absent (or null) cursor ends the listing. A cursor of any
+      // other type may point to a page that was never read.
+      if (next === undefined || next === null) {
+        return { templates, complete: true };
+      }
+      if (typeof next !== "string") return { templates, complete: false };
       cursor = next;
     }
   } catch {

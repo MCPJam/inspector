@@ -29,7 +29,7 @@ interface CacheFixtureOptions {
   /** Answer every `resources/templates/list` page with the same cursor. */
   templatesCursorLoop?: boolean;
   /** Serve these `resources/templates/list` pages in request order. */
-  templatePages?: Array<{ templates: string[]; nextCursor?: string }>;
+  templatePages?: Array<{ templates: string[]; nextCursor?: unknown }>;
   /** Answer `resources/templates/list` with this JSON-RPC error code. */
   templatesErrorCode?: number;
   /** Answer a read of an unknown resource with one text content. */
@@ -618,6 +618,40 @@ describe("a made-up resource URI a listed template can match", () => {
           { templates: [], nextCursor: "same" },
           { templates: ["test://items/{id}"] },
         ],
+        emptyContentsForMissing: true,
+      },
+      CHECKS,
+    );
+    expect(verdicts(result.checks)).toEqual(
+      CHECKS.map((id) => [id, "failed", undefined]),
+    );
+  });
+
+  it.each([
+    ["a number", 42],
+    ["an object", { page: 2 }],
+  ])(
+    "could not run when the template page's nextCursor is %s",
+    async (_label, nextCursor) => {
+      // A cursor that is present but not a string may point to a page that
+      // was never read, so the listing is not known to be complete.
+      const result = await run(
+        {
+          templatePages: [{ templates: ["test://items/{id}"], nextCursor }],
+          emptyContentsForMissing: true,
+        },
+        CHECKS,
+      );
+      expect(verdicts(result.checks)).toEqual(
+        CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      );
+    },
+  );
+
+  it("ends the listing on a null nextCursor", async () => {
+    const result = await run(
+      {
+        templatePages: [{ templates: ["test://items/{id}"], nextCursor: null }],
         emptyContentsForMissing: true,
       },
       CHECKS,
