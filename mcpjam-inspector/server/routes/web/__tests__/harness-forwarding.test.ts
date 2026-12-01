@@ -74,12 +74,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("refuses a one-way suite notification before opening the upstream connection", async () => {
+it("refuses one-way suite traffic and reports the unsupported standalone HTTP stream", async () => {
   state.suite = true;
   vi.stubEnv("HARNESS_NATIVE_FORWARDING", "true");
   vi.stubEnv("HARNESS_FORWARDING_ORGANIZATION_IDS", "internal");
   const app = new Hono();
-  app.post("/:serverId", handleNativeForwarding);
+  app.all("/:serverId", handleNativeForwarding);
   const header =
     "x-mcpjam-forwarding-" +
     createHash("sha256")
@@ -87,6 +87,13 @@ it("refuses a one-way suite notification before opening the upstream connection"
       .digest("hex")
       .slice(0, 40);
   const before = state.gate.mock.calls.length;
+  for (const method of ["GET", "DELETE"]) {
+    const response = await app.request("/server", {
+      method, headers: { [header]: "test-grant" },
+    });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+  }
   const response = await app.request("/server", {
     method: "POST",
     headers: { "content-type": "application/json", [header]: "test-grant" },

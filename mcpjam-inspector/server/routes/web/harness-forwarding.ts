@@ -109,24 +109,19 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
     // A native suite can only open this endpoint after the model broker admits
     // its bounded run owner. Methods with a JSON-RPC id use the durable claim
     // below. The initialized notification is the sole one-way discovery frame.
-    if (
-      context.owner.kind === "run" &&
-      context.owner.owner.kind === "eval" &&
-      (context.delivery !== "native" ||
-        caller.turnId !== ("turnId" in context ? context.turnId : undefined) ||
-        c.req.method !== "POST" ||
-        !message?.method ||
-        (typeof message.id !== "string" &&
-          typeof message.id !== "number" &&
-          (message.method !== "notifications/initialized" ||
-            message.id !== undefined)))
-    ) {
-      return c.json(
-        {
-          error: "This operation is outside the suite’s approved native route.",
-        },
-        403,
-      );
+    if (context.owner.kind === "run" && context.owner.owner.kind === "eval") {
+      if (context.delivery !== "native" ||
+          caller.turnId !== ("turnId" in context ? context.turnId : undefined)) {
+        return c.json({ error: "The suite's native turn is no longer current." }, 403);
+      }
+      // Streamable HTTP clients probe for a standalone SSE stream. The suite
+      // accepts only request-bound traffic and never opens that upstream stream.
+      if (c.req.method !== "POST") return c.body(null, 405, { Allow: "POST" });
+      if (!message?.method ||
+          (typeof message.id !== "string" && typeof message.id !== "number" &&
+            (message.method !== "notifications/initialized" || message.id !== undefined))) {
+        return c.json({ error: "This operation is outside the suite’s approved native route." }, 403);
+      }
     }
     let waitingForInput = () => {};
     const input =
