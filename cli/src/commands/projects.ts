@@ -452,7 +452,9 @@ export function registerProjectsCommands(program: Command): void {
         })
       );
 
-      const handoffUrl = created.handoffUrl;
+      const { handoffUrl, ...createdStatus } = created;
+      const handoffRecovery =
+        "If this connection needs browser action, cancel it and run connect again without --no-wait.\n";
       let handoffShown = false;
       const showHandoff = async (status: PlatformServerConnection["status"]) => {
         if (
@@ -486,10 +488,11 @@ export function registerProjectsCommands(program: Command): void {
         if (options.wait === false && !isTerminalConnectionStatus(created.status)) {
           process.stderr.write(
             `Not waiting. Follow it with:\n  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
-              `Or stop it with:\n  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`
+              `Or stop it with:\n  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n` +
+              (handoffUrl && !handoffShown ? handoffRecovery : "")
           );
         }
-        writeResult(created, globalOptions.format);
+        writeResult(handoffShown ? created : createdStatus, globalOptions.format);
         if (isTerminalConnectionStatus(created.status)) {
           reportUnusableConnection(created);
         }
@@ -514,15 +517,9 @@ export function registerProjectsCommands(program: Command): void {
         process.stderr.write(
           `Stopped waiting; the request is still ${latest.status} and continues in the cloud.\n` +
             `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
-            `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`
+            `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n` +
+            (handoffUrl && !handoffShown ? handoffRecovery : "")
         );
-        if (handoffUrl && !handoffShown) {
-          process.stderr.write(
-            process.stderr.isTTY
-              ? `Keep this link private. Use it if the connection asks for browser action.\n  ${handoffUrl}\n`
-              : "If the connection asks for browser action, cancel it and restart with --no-wait to get a new link.\n"
-          );
-        }
         setProcessExitCode(1);
       } else {
         reportUnusableConnection(latest);

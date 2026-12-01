@@ -599,7 +599,7 @@ export const listOrganizationsOperation: PlatformOperation<
   name: "list_organizations",
   title: "List MCPJam organizations",
   description:
-    "List the organizations the caller belongs to, including any past-due payment and the action the caller can take. For billing questions, match the project’s organizationId to its row and use paymentState and paymentAction. Treat a missing paymentState as no reported issue. An organization-scoped API key only sees its own organization.",
+    "List the organizations the caller belongs to, including reported past-due payments and the action the caller can take. For billing questions, match the project’s organizationId to its row and use paymentState and paymentAction. If paymentState is absent, verify the payment status in Billing before advising that payments are current. An organization-scoped API key only sees its own organization.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.items.map((organization) => ({

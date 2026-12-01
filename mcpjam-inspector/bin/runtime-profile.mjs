@@ -675,6 +675,7 @@ export function computeInstanceEnv({
  */
 export function computeWorkerVars({ ports, profile }) {
   const serverOrigin = `http://localhost:${ports.server}`;
+  const browserOrigin = `http://localhost:${ports.client ?? ports.server}`;
   const clientId =
     nonEmpty(profile.WORKOS_CLIENT_ID) ??
     nonEmpty(profile.VITE_WORKOS_CLIENT_ID);
@@ -683,7 +684,7 @@ export function computeWorkerVars({ ports, profile }) {
     (clientId ? KNOWN_AUTHKIT_DOMAINS[clientId] : undefined);
   return {
     PLATFORM_API_URL: `${serverOrigin}/api/v1`,
-    MCPJAM_APP_ORIGIN: serverOrigin,
+    MCPJAM_APP_ORIGIN: browserOrigin,
     MCPJAM_GUEST_JWKS_URL: `${serverOrigin}/api/web/guest-jwks`,
     MCPJAM_GUEST_MINT_URL: `${serverOrigin}/api/web/guest-token`,
     ...(clientId ? { WORKOS_CLIENT_ID: clientId } : {}),

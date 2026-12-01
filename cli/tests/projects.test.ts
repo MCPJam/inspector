@@ -772,6 +772,46 @@ test("server connect rejects a URL that is not http(s) at the keyboard", async (
   }
 });
 
+test("server connect --no-wait omits the handoff while discovering", async () => {
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: "https://app.mcpjam.test/connect/server/tok",
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...projectsArgv(
+            fixture.baseUrl,
+            "servers",
+            "connect",
+            "--url",
+            "https://example.com/mcp",
+          ),
+          "--no-browser",
+          "--no-wait",
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 0);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+    });
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
+    assert.match(run.stderr, /run connect again without --no-wait/);
+    assert.equal(fixture.polls, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("server connect prints the authorization link even with --no-browser", async () => {
   const fixture = await startConnectionFixture({
     created: {
@@ -803,6 +843,7 @@ test("server connect prints the authorization link even with --no-browser", asyn
     // A browser that fails to launch, or launches on the wrong machine over
     // SSH, otherwise leaves the user with a request they cannot finish.
     assert.match(run.stderr, /connect\/server\/tok/);
+    assert.equal(JSON.parse(run.stdout).handoffUrl, "https://app.mcpjam.test/connect/server/tok");
     // `--no-wait` hands back a request id, so it must also say how to follow it
     // — and how to stop it, because a request nobody finishes holds a slot.
     assert.match(run.stderr, /connect-status --request scr_1/);
@@ -1287,7 +1328,7 @@ test("a failing command does not leave its exit code on the next main()", async 
   }
 });
 
-test("Ctrl-C during a poll returns the last status without logging the handoff", async () => {
+test("Ctrl-C during a terminal poll returns the last status without logging the handoff", async () => {
   // Waking the backoff sleep is only half of it. When the interrupt lands while
   // a status request is in flight, nothing re-reads the flag until that request
   // resolves — so the CLI printed "Stopped watching" and then sat there for up
@@ -1329,6 +1370,8 @@ test("Ctrl-C during a poll returns the last status without logging the handoff",
   const port = (server.address() as { port: number }).port;
 
   const startedAt = Date.now();
+  const originalTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+  Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
   try {
     const run = await captureProcessOutput(() =>
       main(
@@ -1360,12 +1403,17 @@ test("Ctrl-C during a poll returns the last status without logging the handoff",
     );
     assert.equal(polls, 2);
     assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
-    assert.match(run.stderr, /restart with --no-wait/);
+    assert.match(run.stderr, /run connect again without --no-wait/);
     assert.deepEqual(JSON.parse(run.stdout), {
       connectionRequestId: "scr_1",
       status: "validating",
     });
   } finally {
+    if (originalTTY) {
+      Object.defineProperty(process.stderr, "isTTY", originalTTY);
+    } else {
+      Reflect.deleteProperty(process.stderr, "isTTY");
+    }
     process.exitCode = 0;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
