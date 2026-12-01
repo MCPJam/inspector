@@ -43,8 +43,11 @@ describe("StepReplayView inline inspector", () => {
     ]);
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Expand evidence for step 1" }));
     const panel = within(rows[0]).getByTestId("step-inline-inspector");
-    expect(screen.getByTestId("step-replay-timeline")).toHaveClass("gap-[6px]");
-    expect(within(rows[0]).getByRole("button", { name: "Collapse evidence for step 1" })).toHaveClass("min-h-[39px]");
+    expect(screen.getByTestId("step-replay-timeline")).toHaveClass("ml-[6px]", "gap-[6px]", "border-l", "pl-[13px]");
+    const rowButton = within(rows[0]).getByRole("button", { name: "Collapse evidence for step 1" });
+    expect(rowButton).toHaveClass("min-h-[37px]", "gap-[7px]", "px-2", "py-[7px]");
+    expect(within(rows[0]).getByText("1")).toHaveClass("min-w-[11px]", "text-[10px]");
+    expect(within(rows[0]).getByTestId("step-inline-inspector")).toHaveClass("px-[10px]", "py-[9px]", "[overflow-wrap:anywhere]");
     expect(within(panel).queryByTestId("step-inline-missing")).toBeNull();
     expect(within(panel).getAllByText("search")).not.toHaveLength(0);
     expect(within(panel).getByText("No stored prompt evidence is available.")).toBeInTheDocument();
@@ -65,8 +68,9 @@ describe("StepReplayView inline inspector", () => {
         { label: "Tool result", value: { type: "tool-result", output: { count: 1 } } },
       ],
     };
+    const promptReason = "Stored prompt diagnostic with details that should wrap inside the expanded inspector without clipping.";
     const stepResults = [
-      { stepId: "prompt-1", stepIndex: 0, kind: "prompt" as const, status: "ok" as const },
+      { stepId: "prompt-1", stepIndex: 0, kind: "prompt" as const, status: "ok" as const, reason: promptReason },
       { stepId: "assert-1", stepIndex: 1, kind: "assert" as const, status: "fail" as const, reason: "Expected a widget render; none was recorded." },
     ];
     render(
@@ -83,6 +87,8 @@ describe("StepReplayView inline inspector", () => {
     const promptHeader = within(rows[0]).getByRole("button", { name: "Expand evidence for step 1" });
     fireEvent.click(promptHeader);
     expect(within(rows[0]).getByText("Completed")).toBeInTheDocument();
+    expect(within(rows[0]).getByText(promptReason)).toHaveClass("text-foreground");
+    expect(within(rows[0]).getByText(promptReason)).not.toHaveClass("line-clamp-1");
     expect(within(rows[0]).getAllByText("Recorded prompt")).not.toHaveLength(0);
     expect(within(rows[0]).getByText("Tool request")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Tool result")).toBeInTheDocument();
@@ -137,6 +143,12 @@ describe("StepReplayView inline inspector", () => {
     expect(within(panel).getByText("Observed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-delayed")).toBeInTheDocument();
     expect(within(panel).getByText("orbit-ready")).toBeInTheDocument();
+    expect(within(panel).getByText("orbit-delayed").closest("code")).toBeInTheDocument();
+    expect(within(panel).getByText("Expected").parentElement).toHaveClass(
+      "grid-cols-[minmax(68px,.25fr)_minmax(0,1fr)]",
+      "gap-1.5",
+      "items-baseline",
+    );
     expect(within(panel).getByText("Recorded assertion diagnostic.")).toBeInTheDocument();
   });
 

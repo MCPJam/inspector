@@ -35,7 +35,7 @@ function renderSearchMatches(segment: string, offset: number, matches: ReadonlyA
         data-search-match
         data-match-index={start === match.start ? match.index : undefined}
         data-active={String(match.active)}
-        className={match.active ? "rounded bg-primary/35 ring-2 ring-primary" : "rounded bg-primary/15"}
+        className={match.active ? "rounded bg-primary/35 text-inherit ring-2 ring-primary" : "rounded bg-primary/15 text-inherit"}
       >
         {segment.slice(start - offset, end - offset)}
       </mark>,

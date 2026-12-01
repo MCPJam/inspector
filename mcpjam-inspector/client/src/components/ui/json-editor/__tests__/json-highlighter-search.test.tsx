@@ -18,8 +18,10 @@ describe("JsonHighlighter search matches", () => {
     const matches = container.querySelectorAll("[data-match-index]");
     expect(matches).toHaveLength(2);
     expect(matches[0]).toHaveTextContent("name");
+    expect(matches[0]).toHaveClass("text-inherit");
     expect(matches[0]?.closest(".json-key")).toBeTruthy();
     expect(matches[1]).toHaveTextContent("value");
+    expect(matches[1]).toHaveClass("text-inherit");
     expect(matches[1]?.closest(".json-string")).toBeTruthy();
     expect(matches[1]).toHaveAttribute("data-active", "true");
   });

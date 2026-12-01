@@ -347,7 +347,7 @@ export function StepReplayView({
         />
       ) : null}
       <div
-        className={cn(inlineInspector ? "flex flex-col gap-[6px] pl-5" : "contents")}
+        className={cn(inlineInspector ? "ml-[6px] flex flex-col gap-[6px] border-l border-border pl-[13px]" : "contents")}
         data-testid={inlineInspector ? "step-replay-timeline" : undefined}
       >
       {steps.map((step, i) => {
@@ -416,10 +416,7 @@ export function StepReplayView({
                 active ? "border-border bg-muted/40" : "border-border/40 bg-background/40",
               )}
             >
-              {i < steps.length - 1 ? (
-                <span aria-hidden="true" className="pointer-events-none absolute -left-3 top-[19px] bottom-[-25px] w-px bg-border/60" />
-              ) : null}
-              <span aria-hidden="true" className="absolute -left-4 top-[15px] h-2 w-2 rounded-full border border-muted-foreground/50 bg-background" />
+              <span aria-hidden="true" className="pointer-events-none absolute -left-[17px] top-4 h-[7px] w-[7px] rounded-full border border-muted-foreground/50 bg-background" />
               <button
                 type="button"
                 aria-label={`${expanded ? "Collapse" : "Expand"} evidence for step ${i + 1}`}
@@ -429,16 +426,16 @@ export function StepReplayView({
                   setExpandedStepId(expanded ? null : step.id);
                   onSelectStep?.(step.id);
                 }}
-                className="flex min-h-[39px] w-full items-center gap-2 px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-[37px] w-full items-center gap-[7px] rounded-sm px-2 py-[7px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-                <meta.Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tint)} />
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                  {inlineStepTitle(step, presentation, inlineInspector)}
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="min-w-[11px] shrink-0 text-[10px] tabular-nums text-muted-foreground">{i + 1}</span>
+                  <meta.Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 text-xs font-medium leading-[1.25] text-foreground [overflow-wrap:anywhere]">{inlineStepTitle(step, presentation, inlineInspector)}</span>
                 </span>
                 <span
                   className={cn(
-                    "flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium",
+                    "flex min-w-max shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] leading-3 font-medium",
                     tone === "fail" ? "border-destructive/40 text-destructive"
                       : tone === "ok" ? "border-success/40 text-success"
                         : "border-border/50 text-muted-foreground",
@@ -449,26 +446,26 @@ export function StepReplayView({
                   {inlineStatusLabel}
                 </span>
                 <ChevronDown
-                  className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
+                  className={cn("h-[13px] w-[13px] shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
                   aria-hidden
                 />
               </button>
               {expanded ? (
                 <div
                   id={`step-evidence-${i}`}
-                  className="space-y-2 border-t border-border/30 px-3 py-2"
+                  className="space-y-2 border-t border-border/30 px-[10px] py-[9px] [overflow-wrap:anywhere]"
                   data-testid="step-inline-inspector"
                 >
                   {isAssertStep(step) ? (
                     <StepAssertionEvidence step={step} evidence={runEvidence} result={stepResult} />
                   ) : null}
                   {!isAssertStep(step) && reasonByStep.get(step.id) ? (
-                    <p className="line-clamp-1 text-[11px] text-muted-foreground">
+                    <p className="text-xs text-foreground">
                       {reasonByStep.get(step.id)}
                     </p>
                   ) : null}
-                  {isPromptStep(step) ? <StepPromptEvidence step={step} evidence={runEvidence} /> : null}
-                  {isToolCallStep(step) ? <StepToolEvidence step={step} evidence={runEvidence} /> : null}
+                  {isPromptStep(step) ? <StepPromptEvidence evidence={runEvidence} /> : null}
+                  {isToolCallStep(step) ? <StepToolEvidence evidence={runEvidence} /> : null}
                   {obs.length === 0 && ints.length === 0 && !runEvidence && !hasStepResult ? (
                     <div className="text-xs text-muted-foreground" role="status" data-testid="step-inline-missing">
                       No recorded evidence for this step.
