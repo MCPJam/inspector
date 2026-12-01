@@ -599,7 +599,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-create-flow")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
-        name: /create a swarm of your users/i,
+        name: "Create a swarm",
       }),
     ).toBeInTheDocument();
     expect(
@@ -774,9 +774,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     // untouched form no longer shows a disabled Continue with nothing on
     // screen claiming to be required.
     expect(
-      screen.getByText(
-        /describe your users and their behavior. we build the user goals based on your input/i,
-      ),
+      screen.getByRole("heading", { name: /how do you want to add users/i }),
     ).toBeVisible();
     expect(screen.queryByText(/optional/i)).not.toBeInTheDocument();
 
@@ -1207,27 +1205,11 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
   });
 
-  it("shows one Lapis golem beside the heading, not the four-golem row", () => {
-    openDescribe();
-    // BB-160: the V2 frame gives the graphic a 68px slot — one `lg` avatar is
-    // 44px wide against 188 for the row — and its PNG carries the Lapis
-    // palette, `MINERALS[3]`, which none of the row's four characters use.
-    const golems = screen
-      .getByTestId("swarm-hero-characters")
-      .querySelectorAll("[data-testid='persona-pixel-avatar']");
-    expect(golems).toHaveLength(1);
-    expect(golems[0]).toHaveAttribute("data-palette", "3");
-  });
-
-  it("shows clients and servers before the user description", () => {
+  it("puts users before targets in reading order", () => {
     openDescribe();
     expect(
-      screen.getByText(
-        /choose the clients and servers your users will interact with/i,
-      ),
+      screen.getByRole("heading", { name: /^targets/i }),
     ).toBeVisible();
-    // BB-160: the picker grounds the goals the description generates, so it
-    // comes first. jsdom has no layout, so node order is all this can assert.
     const step = screen.getByTestId("new-swarm-describe-step");
     expect(
       Array.from(
@@ -1235,7 +1217,7 @@ describe("SwarmsTab — New swarm create flow", () => {
           "[data-testid='new-swarm-target-composer'],[data-testid='new-swarm-describe-input']",
         ),
       ).map((node) => node.getAttribute("data-testid")),
-    ).toEqual(["new-swarm-target-composer", "new-swarm-describe-input"]);
+    ).toEqual(["new-swarm-describe-input", "new-swarm-target-composer"]);
   });
 
   it("shows the grounding hint for the auto-seeded environment", () => {
@@ -2727,21 +2709,11 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     openDescribe();
 
     expect(
-      screen.getByRole("heading", { name: /create a swarm of your users/i }),
+      screen.getByRole("heading", { name: "Create a swarm" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        /simulated users run through your server so you can see what breaks/i,
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        /your inputs are not final. you can edit personas and goals on the next screen/i,
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        /you will be able to compare behavior across different clients simultaneously/i,
+        "See how simulated users interact with your server.",
       ),
     ).toBeVisible();
 
@@ -3007,6 +2979,13 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
     openDescribe();
+
+    const description = screen.getByTestId("new-swarm-describe-input");
+    fireEvent.click(screen.getByRole("button", { name: "Write a description" }));
+    expect(description).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Use saved personas" }),
+    ).toBeVisible();
 
     // Nothing attached yet: the rows only exist once a persona is picked.
     expect(

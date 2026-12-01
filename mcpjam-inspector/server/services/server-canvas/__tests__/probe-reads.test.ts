@@ -81,6 +81,21 @@ describe("probes after the capture", () => {
     });
   });
 
+  it("marks the HTML content not OK when only the MIME type is wrong", async () => {
+    const { summaries } = run({
+      read: async (uri) =>
+        uri.startsWith("skill://")
+          ? skillFile(uri)
+          : { contents: [{ ...HTML, uri, mimeType: "text/html" }] },
+    });
+    const apps = byId(await summaries)["apps-ui-resources"];
+    expect(apps?.checks).toMatchObject({
+      "apps:ui-resource-mime-type-valid": "failed",
+      "apps:ui-resource-contents-valid": "passed",
+    });
+    expect(apps?.values.htmlProfileOk).toBe(false);
+  });
+
   it("does not run the Apps probe on incomplete lists, so the last good result stays", async () => {
     const doctor = doctorState();
     const { summaries, reads } = run(

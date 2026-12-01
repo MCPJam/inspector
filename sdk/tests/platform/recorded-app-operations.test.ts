@@ -136,6 +136,27 @@ describe("recorded app operations", () => {
     });
   });
 
+  it("accepts a Playground person's opening approval by its call, and refuses their other approvals", async () => {
+    const person = {
+      actor: "person", surface: "client", startedAt: 30, elapsedMs: 4, toolName: "open_form", serverName: "Forms",
+    } as const;
+    const opening = {
+      ...person, order: 1, id: "12345678-1234-4234-a234-000000000041", kind: "approval", outcome: "approved", invocationId: "open-1",
+    } as const;
+    const input = {
+      sessionId: "counted", toolCallId: "open-1", title: "Save form", caseId: "case-1", serverName: "Forms",
+      assertions: [{ kind: "textVisible" as const, toolName: "open_form", text: "Saved" }],
+    };
+    const { case: compiled } = await compileRecordedAppCaseOperation.execute(input, { client: setup([opening]).client });
+    expect(compiled.steps[0]).toMatchObject({ kind: "toolCall", approval: "approve", toolName: "open_form" });
+    const denial = {
+      ...person, order: 0, id: "12345678-1234-4234-a234-000000000042", kind: "approval", outcome: "denied",
+      invocationId: "discard-1", toolName: "discard_form",
+    } as const;
+    await expect(compileRecordedAppCaseOperation.execute(input, { client: setup([denial, opening]).client }))
+      .rejects.toThrow(/propose_eval_case/);
+  });
+
   it("counts coverage for missing and ungraded sessions without duplicating actions", async () => {
     const { client } = setup();
     const result = await summarizeRecordedAppActionsOperation.execute(

@@ -33,6 +33,9 @@ export function getCaniuseTitleTag(): string {
 
 export function getCaniuseMetaTagsHtml(): string {
   return [
+    // Paint the page black before the app loads, so there is no white flash.
+    `<meta name="color-scheme" content="dark" />`,
+    `<style>html,body{background:#000}</style>`,
     `<meta name="description" content="${CANIUSE_DESCRIPTION}" />`,
     `<meta property="og:site_name" content="Can I Use MCP" />`,
     `<meta property="og:type" content="website" />`,

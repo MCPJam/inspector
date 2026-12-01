@@ -95,6 +95,7 @@ export const EVAL_ITERATION_TERMINAL_STATUSES = [
   "timed_out",
   "setup_failed",
   "skipped",
+  "left_recording",
 ] as const satisfies readonly IterationStatus[];
 
 export type EvalIterationTerminalStatus =
@@ -138,13 +139,16 @@ export function isEvalRunNonVerdictStatus(
 /**
  * The iteration statuses that finished WITHOUT A VERDICT on the case: the
  * trial never reached its judge. `failed` is absent because a failed iteration
- * is a verdict on the case; these four say nothing about it.
+ * is a verdict on the case; these five say nothing about it. `left_recording`
+ * is here because the run left its recorded script before failing: the
+ * failure is the journey's, not a verdict on a stage.
  */
 export const EVAL_ITERATION_NON_VERDICT_STATUSES = [
   "cancelled",
   "timed_out",
   "setup_failed",
   "skipped",
+  "left_recording",
 ] as const satisfies readonly EvalIterationTerminalStatus[];
 export type EvalIterationNonVerdictStatus =
   (typeof EVAL_ITERATION_NON_VERDICT_STATUSES)[number];

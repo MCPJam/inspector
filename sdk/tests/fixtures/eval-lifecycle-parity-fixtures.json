@@ -84,6 +84,11 @@
       "status": "skipped",
       "terminal": true,
       "nonVerdict": true
+    },
+    {
+      "status": "left_recording",
+      "terminal": true,
+      "nonVerdict": true
     }
   ],
   "notStatuses": [

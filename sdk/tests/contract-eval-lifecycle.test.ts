@@ -90,6 +90,7 @@ describe("isEvalIterationTerminalStatus", () => {
       "cancelled",
       "completed",
       "failed",
+      "left_recording",
       "setup_failed",
       "skipped",
       "timed_out",
@@ -124,7 +125,7 @@ describe("no-verdict predicates", () => {
   });
 
   it("names the terminal iteration statuses that never reached a judge", () => {
-    // `failed` is a verdict on the case; the other four say nothing about it.
+    // `failed` is a verdict on the case; the other five say nothing about it.
     expect(
       EVAL_ITERATION_TERMINAL_STATUSES.filter(
         (status) => !isEvalIterationNonVerdictStatus(status)
