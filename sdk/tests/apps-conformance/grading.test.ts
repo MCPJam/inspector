@@ -162,6 +162,22 @@ describe("gradeMCPApps", () => {
     expect(grading.checks.map((check) => check.id)).not.toContain("ui-tools-present");
   });
 
+  it.each([
+    { visibility: ["model"], status: "passed" },
+    { visibility: [], status: "passed" },
+    { visibility: ["unknown"], status: "failed" },
+    { visibility: "model", status: "failed" },
+  ])("grades visibility-only metadata as $status for $visibility", ({ visibility, status }) => {
+    const result = gradeMCPApps({
+      tools: [{ name: "plain", inputSchema: { type: "object" }, _meta: { ui: { visibility } } }],
+      resources: [],
+      readOutcomes: [],
+      checkIds: ["ui-tool-metadata-valid"],
+    });
+    expect(result.checks[0]?.status).toBe(status);
+    expect(result.discovery.uiToolCount).toBe(0);
+  });
+
   it("grades only the selected checks", () => {
     const grading = gradeMCPApps({
       tools,

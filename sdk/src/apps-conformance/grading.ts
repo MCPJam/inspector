@@ -185,9 +185,9 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   } = planMCPAppsResourceReads(tools, resources);
   if (selectedCheckIds.has("ui-tool-metadata-valid")) {
     const stepStartedAt = Date.now();
-    const linkedTools = tools.filter(({ _meta }) =>
+    const metadataTools = tools.filter(({ _meta }) =>
       isPlainObject(_meta) && ("ui/resourceUri" in _meta ||
-        (isPlainObject(_meta.ui) && "resourceUri" in _meta.ui)),
+        (isPlainObject(_meta.ui) && ("resourceUri" in _meta.ui || "visibility" in _meta.ui))),
     );
     if (toolsError) {
       checks.push(
@@ -199,7 +199,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               `tools/list failed: ${errorMessage(toolsError)}`,
             ),
       );
-    } else if (linkedTools.length === 0) {
+    } else if (metadataTools.length === 0) {
       checks.push(
         skippedResult(
           "ui-tool-metadata-valid",
@@ -211,7 +211,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       const violations: string[] = [];
       const legacyFieldTools: string[] = [];
 
-      for (const tool of linkedTools) {
+      for (const tool of metadataTools) {
         const toolMeta = tool._meta;
         const nested = isPlainObject(toolMeta?.ui) ? toolMeta.ui : undefined;
         const nestedResourceUri = nested?.resourceUri;
@@ -237,10 +237,6 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           if (!Array.isArray(nested.visibility)) {
             violations.push(
               `Tool ${tool.name} _meta.ui.visibility must be an array`,
-            );
-          } else if (nested.visibility.length === 0) {
-            violations.push(
-              `Tool ${tool.name} _meta.ui.visibility must not be empty`,
             );
           } else {
             const invalidValues = nested.visibility.filter(
@@ -274,7 +270,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           details: { tools: legacyFieldTools },
           informational: true,
         });
-      } else {
+      } else if (uiTools.length > 0) {
         passedAdvice.push({
           id: "apps-readiness-deprecated-resource-uri",
           title:
@@ -293,10 +289,10 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           stepStartedAt,
           violations,
           "tool metadata",
-          { uiToolNames: linkedTools.map((tool) => tool.name) },
+          { uiToolNames: metadataTools.map((tool) => tool.name) },
           {
-            uiToolCount: linkedTools.length,
-            uiToolNames: linkedTools.map((tool) => tool.name),
+            uiToolCount: uiTools.length,
+            uiToolNames: metadataTools.map((tool) => tool.name),
           },
         ),
       );

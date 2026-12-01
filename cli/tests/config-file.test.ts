@@ -263,7 +263,7 @@ test("loadAppsSuiteConfig loads an HTTP target config file", () => {
       timeout: 15000,
     },
     defaults: {
-      checkIds: ["ui-tool-metadata-valid"],
+      checkIds: ["ui-tools-present", "ui-tool-metadata-valid"],
     },
     runs: [
       {
@@ -276,7 +276,7 @@ test("loadAppsSuiteConfig loads an HTTP target config file", () => {
     const result = loadAppsSuiteConfig(path);
     assert.equal(result.target.url, "https://mcp.example.com/mcp");
     assert.equal(result.runs[0].label, "tools");
-    assert.deepEqual(result.defaults?.checkIds, ["ui-tool-metadata-valid"]);
+    assert.deepEqual(result.defaults?.checkIds, ["ui-tools-present", "ui-tool-metadata-valid"]);
   });
 });
 
