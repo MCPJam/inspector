@@ -18,10 +18,12 @@ import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validat
 
 async function serveStatus(
   status: number,
-): Promise<{ url: string; stop: () => Promise<void> }> {
+) {
+  const requests: { method?: string; host?: string; origin?: string }[] = [];
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
+    requests.push({ method: req.method, host, origin });
     // Keyed on the ORIGIN as well as the Host: the requirement under test is
     // about a present-and-invalid `Origin`, so a fixture that rejected on Host
     // alone would stay green even if the probe stopped sending Origin at all.
@@ -39,6 +41,7 @@ async function serveStatus(
     throw new Error("Server did not bind to a port");
   }
   return {
+    requests,
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
@@ -64,6 +67,26 @@ describe("Origin rejection status by protocol version", () => {
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("fails an accepted untrusted request without sending a follow-up", async () => {
+    const server = await serveStatus(200);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion: "2025-11-25",
+      });
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED,
+      );
+      expect(results[0].status).toBe("failed");
+      expect(server.requests).toEqual([
+        { method: "POST", host: "evil.example.com", origin: "http://evil.example.com" },
+      ]);
     } finally {
       await server.stop();
     }

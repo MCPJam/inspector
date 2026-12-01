@@ -112,7 +112,6 @@ const suite = new MCPConformanceSuite({
       label: "security",
       checkIds: [
         "localhost-host-rebinding-rejected",
-        "localhost-host-valid-accepted",
       ],
     },
   ],
@@ -181,7 +180,6 @@ Check ids:
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
 - `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned
-- `localhost-host-valid-accepted`
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)

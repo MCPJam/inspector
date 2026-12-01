@@ -88,11 +88,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Local servers reject initialize requests with a non-localhost Host/Origin header.",
   },
-  "localhost-host-valid-accepted": {
-    title: "Accept Valid Local Host Header",
-    description:
-      "Local servers accept initialize requests with a valid localhost Host/Origin header.",
-  },
   "server-sse-polling-session": {
     title: "SSE Polling Session",
     description: "Server provides a streamable HTTP session id.",
