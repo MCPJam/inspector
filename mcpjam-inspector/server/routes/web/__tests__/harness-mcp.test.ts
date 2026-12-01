@@ -7,11 +7,14 @@
  * scope) and that a valid web token forwards through the bridge.
  */
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { Hono } from "hono";
 
 // vi.hoisted so the mock manager exists when the hoisted vi.mock factory runs.
 const { mockManager } = vi.hoisted(() => ({
   mockManager: {
+    executeTool: vi.fn(),
+    hasServer: vi.fn(() => true),
     listTools: vi.fn().mockResolvedValue({ tools: [{ name: "echo" }] }),
     getInitializationInfo: () => ({
       protocolVersion: "2025-06-18",
@@ -41,6 +44,7 @@ vi.mock("../auth", () => ({
   },
 }));
 
+import { HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY, subscribeHarnessScopeStepUp } from "../../../utils/harness/harness-scope-step-up.js";
 import { harnessMcp } from "../harness-mcp.js";
 import { createAuthorizedManager } from "../auth";
 import { sealHarnessProxyToken } from "../../../utils/harness/harness-proxy-policy-seal";
@@ -76,6 +80,36 @@ const post = (serverId: string, headers: Record<string, string> = {}) =>
   });
 
 describe("/api/web/harness-mcp", () => {
+  it("routes a configured 403 by its sealed originating turn and keeps Claude's vendor id separate from the RPC id", async () => {
+    const source = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const receive = vi.fn();
+    const wrongChat = vi.fn();
+    const unsubscribe = subscribeHarnessScopeStepUp(source, receive, ["srv-a"], true);
+    const stopOther = subscribeHarnessScopeStepUp(other, wrongChat, ["srv-a"], true);
+    try {
+      const token = sealHarnessProxyToken({
+        token: webToken("srv-a"), serverId: "srv-a", scopeTurn: source, expiresAtMs: Date.now() + 60_000,
+        policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+      });
+      mockManager.executeTool.mockRejectedValueOnce(new InsufficientScopeError({ requiredScope: "orders:write" }));
+      const response = await app.request(`/api/web/harness-mcp/srv-a?${HARNESS_SCOPE_STEP_UP_CORRELATION_QUERY}=${other}`, {
+        method: "POST", headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call",
+          params: { name: "cancel_order", arguments: { order: 42 }, _meta: { "claudecode/toolUseId": "toolu_order" } } }),
+      });
+      expect(await response.json()).toMatchObject({ id: 7, error: { code: -32000 } });
+      expect(receive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        boundTurnId: source, claudeToolUseId: "toolu_order", serverId: "srv-a", toolName: "cancel_order",
+        toolInput: { order: 42 }, requiredScope: "orders:write",
+      }));
+      expect(receive.mock.calls[0][0]).not.toHaveProperty("toolCallId");
+      expect(wrongChat).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      stopOther();
+    }
+  });
   it("rebuilds the saved capability declaration and connection behavior from the sealed profile", async () => {
     const profile = {
       clientCapabilities: { extensions: { "future.test/capability": {} } },

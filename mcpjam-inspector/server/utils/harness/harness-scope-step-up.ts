@@ -27,6 +27,9 @@ export function normalizeHarnessScopeStepUpCorrelationId(
 }
 
 export type HarnessScopeStepUpEvent = InsufficientScopeInfo & {
+  /** Origin confirmed by the sealed proxy, session authority, or active loopback. */
+  boundTurnId?: string;
+  claudeToolUseId?: string;
   /** Exact proxied operation, when the proxy observed a tools/call request. */
   toolName?: string;
   toolInput?: unknown;
@@ -44,6 +47,7 @@ type Listener = (info: HarnessScopeStepUpEvent) => void;
 type ScopeStepUpSubscription = {
   correlationId: string;
   listener: Listener;
+  requireTurnMatch: boolean;
   serverIds: ReadonlySet<string>;
 };
 const subscriptionsByCorrelationId = new Map<
@@ -99,38 +103,21 @@ export interface ObservedHarnessToolCall {
   input: unknown;
 }
 
-/**
- * Which observed tool call a scope challenge belongs to.
- *
- * TWO correlators, and the ID one wins whenever it can:
- *
- *  - `toolCallId`. A HOST-EXECUTED call raises its challenge inside `execute()`,
- *    where the AI SDK hands it the very `toolCallId` the stream reported for
- *    that call. That id is unique per call, so it is exact.
- *  - the (serverId, toolName, input) tuple. The NATIVE path's publisher is the
- *    signed proxy, which only ever saw an HTTP `tools/call` and has no id to
- *    give — so the tuple is all there is, and it stays the fallback.
- *
- * The tuple ALONE is wrong when a turn makes the same call twice with the same
- * arguments: `find` returns the FIRST match, so a challenge raised by the second
- * call would suspend and later resume the first, re-running a call that already
- * succeeded and leaving the failing one unresumed. When the challenge carries a
- * usable id, an id miss returns `undefined` rather than degrading to the tuple —
- * the correlator is re-run on every subsequent observed call, so a challenge
- * that lands before its own `tool-call` part still correlates, and never onto
- * the wrong call.
- */
+/** Host tools supply a vendor id. A configured MCP proxy can only match a
+ * unique outstanding vendor call by its server, tool and complete input. */
 export function matchHarnessScopeStepUpToolCall(args: {
   observed: readonly ObservedHarnessToolCall[];
   challenge: HarnessScopeStepUpEvent;
+  requireTuple?: boolean;
 }): ObservedHarnessToolCall | undefined {
   const { observed, challenge } = args;
   const toolCallId = challenge.toolCallId?.trim();
-  if (toolCallId) {
+  if (toolCallId && !args.requireTuple) {
     return observed.find((call) => call.toolCallId === toolCallId);
   }
-  return observed.find(
+  const matches = observed.filter(
     (call) =>
+      (!toolCallId || call.toolCallId === toolCallId) &&
       harnessScopeStepUpServerMatches(
         call.serverId ? [call.serverId] : [],
         challenge.serverId
@@ -139,6 +126,7 @@ export function matchHarnessScopeStepUpToolCall(args: {
       stableHarnessValue(call.input) ===
         stableHarnessValue(challenge.toolInput ?? {})
   );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function notifyListener(
@@ -173,7 +161,8 @@ function notifyInspector(info: InsufficientScopeInfo): void {
 export function subscribeHarnessScopeStepUp(
   correlationId: string,
   listener: Listener,
-  serverIds: readonly string[] = []
+  serverIds: readonly string[] = [],
+  requireTurnMatch = false,
 ): () => void {
   const normalized = normalizeHarnessScopeStepUpCorrelationId(correlationId);
   if (!normalized) return () => {};
@@ -184,6 +173,7 @@ export function subscribeHarnessScopeStepUp(
   const subscription: ScopeStepUpSubscription = {
     correlationId: normalized,
     listener,
+    requireTurnMatch,
     serverIds: normalizedServerIds,
   };
   const correlatedSubscriptions =
@@ -226,13 +216,14 @@ export function publishHarnessScopeStepUp(
     const serverId = normalizeServerId(info.serverId);
     if (
       [...correlatedSubscriptions].some((subscription) =>
-        subscription.serverIds.has(serverId)
+        !subscription.requireTurnMatch && subscription.serverIds.has(serverId)
       )
     ) {
       notifyInspector(info);
     }
     const notifiedListeners = new Set<Listener>();
     for (const subscription of correlatedSubscriptions) {
+      if (subscription.requireTurnMatch && (info.boundTurnId !== normalized || !subscription.serverIds.has(serverId))) continue;
       if (notifiedListeners.has(subscription.listener)) continue;
       notifiedListeners.add(subscription.listener);
       notifyListener(subscription.listener, info);
@@ -248,7 +239,7 @@ export function publishHarnessScopeStepUp(
   const serverSubscriptions = subscriptionsByServerId.get(
     normalizeServerId(info.serverId)
   );
-  if (serverSubscriptions?.size !== 1) return false;
+  if (serverSubscriptions?.size !== 1 || [...serverSubscriptions][0].requireTurnMatch) return false;
   notifyInspector(info);
   for (const subscription of serverSubscriptions) {
     notifyListener(subscription.listener, info);
@@ -258,12 +249,15 @@ export function publishHarnessScopeStepUp(
 
 export function publishHarnessScopeStepUpFromToolError(
   correlationId: string | undefined,
-  context: ScopeStepUpToolError
+  context: ScopeStepUpToolError,
+  boundTurnId?: string,
 ): void {
   const info = scopeStepUpInfoFromToolError(context);
   if (info) {
     publishHarnessScopeStepUp(correlationId, {
       ...info,
+      ...(boundTurnId ? { boundTurnId } : {}),
+      ...(context.claudeToolUseId ? { claudeToolUseId: context.claudeToolUseId } : {}),
       ...(context.toolName ? { toolName: context.toolName } : {}),
       ...(Object.prototype.hasOwnProperty.call(context, "toolInput")
         ? { toolInput: context.toolInput }

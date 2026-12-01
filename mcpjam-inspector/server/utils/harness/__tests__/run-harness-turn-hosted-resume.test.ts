@@ -12,12 +12,13 @@
  * a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InsufficientScopeError } from "@modelcontextprotocol/client";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
-  afterPart: undefined as (() => void) | undefined,
+  afterPart: undefined as (() => void | Promise<void>) | undefined,
   finalText: "",
   finalError: undefined as Error | undefined,
   unfinished: false,
@@ -57,7 +58,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
       fullStream: (async function* () {
         for (const part of harnessState.streamParts) {
           yield part;
-          harnessState.afterPart?.();
+          await harnessState.afterPart?.();
         }
       })(),
       get text() { return harnessState.finalError ? Promise.reject(harnessState.finalError) : Promise.resolve(harnessState.finalText); },
@@ -154,7 +155,10 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
   };
 });
 
-import { publishHarnessScopeStepUp } from "../harness-scope-step-up.js";
+import * as scopeBridge from "../harness-scope-step-up.js";
+import { parseHarnessToolName } from "../mcp-config.js";
+import { getHarnessAdapter } from "../registry.js";
+import { handleJsonRpc } from "../../../services/mcp-http-bridge.js";
 import { runHarnessTurn } from "../run-harness-turn";
 import {
   claimHarnessSessionState,
@@ -394,50 +398,86 @@ describe("runHarnessTurn hosted resume", () => {
     });
   });
 
-  it.each([true, false])("requires backend handoff support before publishing native OAuth (support=%s)", async (supported) => {
+  it.each([
+    { supported: true, metadata: true, timing: "outstanding", card: true },
+    { supported: true, metadata: false, timing: "outstanding", card: true },
+    { supported: true, metadata: false, timing: "early", card: false },
+    { supported: true, metadata: false, timing: "duplicate", card: false },
+    { supported: true, metadata: false, timing: "settled", card: false },
+    { supported: true, metadata: true, timing: "wrong-turn", card: false },
+    { supported: true, metadata: true, timing: "wrong-operation", card: false },
+    { supported: false, metadata: true, timing: "outstanding", card: false },
+  ])("binds a configured MCP 403 to the originating vendor call ($timing, metadata=$metadata, backend=$supported)", async ({ supported, metadata, timing, card }) => {
     vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
       ok: true, state: null, stateVersion: 0, fingerprintChanged: false,
       ...(supported ? { supportsScopeStepUpHandoff: true } : {}),
     });
+    const subscription = vi.spyOn(scopeBridge, "subscribeHarnessScopeStepUp");
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "executeTool").mockRejectedValueOnce(new InsufficientScopeError({ requiredScope: "orders:write" }));
+    const adapter = getHarnessAdapter("claude-code");
+    vi.mocked(getHarnessAdapter).mockReturnValueOnce({
+      ...adapter, parseToolName: (name) => parseHarnessToolName(name, { orders: "orders" }),
+    });
+    const vendorCall = {
+      type: "tool-call", toolCallId: "toolu_orders", toolName: "mcp__orders__cancel_order", input: { order: 42 },
+    };
     harnessState.streamParts = [
       { type: "tool-call", toolCallId: "lookup-1", toolName: "findOrder", input: {} },
       { type: "tool-result", toolCallId: "lookup-1", toolName: "findOrder", output: "order-42" },
-      { type: "tool-call", toolCallId: "orders-1", toolName: "orders", input: {} },
+      vendorCall,
+      ...(timing === "duplicate" ? [{ ...vendorCall, toolCallId: "toolu_twin" }] : []),
+      ...(timing === "settled" ? [{ ...vendorCall, type: "tool-result", output: "declined" }] : []),
       { type: "finish", finishReason: "tool-calls" },
     ];
     let processed = 0;
-    harnessState.afterPart = () => {
-      if (++processed === 3) publishHarnessScopeStepUp(undefined, {
-        serverId: "orders", toolName: "orders", toolCallId: "orders-1", requiredScope: "orders:read",
+    harnessState.afterPart = async () => {
+      const arrival = timing === "early" ? 2 : timing === "duplicate" || timing === "settled" ? 4 : 3;
+      if (++processed !== arrival) return;
+      const turn = subscription.mock.lastCall![0];
+      const origin = timing === "wrong-turn" ? crypto.randomUUID() : turn;
+      const frame = {
+        jsonrpc: "2.0", id: 7, method: "tools/call",
+        params: { name: "cancel_order", arguments: { order: timing === "wrong-operation" ? 99 : 42 },
+          ...(metadata ? { _meta: { "claudecode/toolUseId": "toolu_orders" } } : {}) },
+      };
+      const response = await handleJsonRpc("orders", frame, manager, "adapter", {
+        onToolCallError: context => scopeBridge.publishHarnessScopeStepUpFromToolError(origin, context, origin),
       });
+      expect(response).toMatchObject({ id: 7, error: { code: -32000 } });
     };
     harnessState.unfinished = !supported;
     const create = vi.fn(() => ({
-      version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "orders-1",
-      operation: { method: "tools/call" as const, operation: "orders" }, serverId: "orders", expiresAt: Date.now() + 60000,
+      version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "toolu_orders",
+      operation: { method: "tools/call" as const, operation: "cancel_order" }, serverId: "orders", expiresAt: Date.now() + 60000,
     }));
     const result = await runHarnessTurn({
-      ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
+      ...options(), tools: {}, mcpClientManager: manager, sourceType: "direct", harness: "claude-code",
       selectedServers: ["orders"], harnessMcpProxy: { plane: "local-mcp" },
       createHarnessScopeStepUpContinuation: create, managedScopeStepUpHistory: () => undefined,
     }, "ui");
     const wire = await result.response!.text();
-    expect(create).toHaveBeenCalledTimes(supported ? 1 : 0);
-    if (supported) {
+    subscription.mockRestore();
+    expect(create).toHaveBeenCalledTimes(card ? 1 : 0);
+    if (card) {
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        info: expect.objectContaining({ toolCallId: "toolu_orders", serverId: "orders", requiredScope: "orders:write" }),
+        toolName: "cancel_order", toolInput: { order: 42 },
+      }));
       expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({
-        awaitingApproval: false, resumeState: { type: "mcpjam-scope-step-up-handoff", continuationId: "operation-1", toolCallId: "orders-1" },
+        awaitingApproval: false, resumeState: { type: "mcpjam-scope-step-up-handoff", continuationId: "operation-1", toolCallId: "toolu_orders" },
       }));
       expect(wire).toContain("order-42");
       expect(harnessState.streamCalls).toHaveLength(1);
       const card = wire.indexOf('"type":"data-scope-step-up-required"');
       expect(card).toBeGreaterThan(-1);
       expect(wire.indexOf('"type":"finish"', card)).toBeGreaterThan(card);
-    } else {
+    } else if (!supported) {
       expect(commitHarnessSessionState).not.toHaveBeenCalled();
       expect(releaseHarnessSessionState).not.toHaveBeenCalled();
       expect(wire).not.toContain('"type":"data-scope-step-up-required"');
       expect(wire).toContain("Couldn't confirm the pending action");
-    }
+    } else expect(wire).not.toContain('"type":"data-scope-step-up-required"');
   });
 
   it("starts a new native session with recovery context only after a settled owner claim", async () => {

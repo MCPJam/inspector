@@ -495,6 +495,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
           turn: args.proxyTurn,
+          scopeTurn: scopeStepUpCorrelationId,
                 token,
                 serverId: id,
                 policy,
@@ -1355,6 +1356,8 @@ export async function runHarnessTurn(
     const hostExecutedRawResults = new Map<string, unknown>();
     const retainedResourceSources = new Map<string, RetainedResourcePresentation>();
     const retainedResourceRefusals = new Set<string>();
+    const outstandingScopeCalls = new Map<string, ObservedHarnessToolCall>();
+    let pendingConfiguredChallenge = false;
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
     const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId && !executionScope;
@@ -1371,11 +1374,9 @@ export async function runHarnessTurn(
         return;
       }
       const challenge = pendingScopeChallenge;
-      // `toolCallId` first, tuple only when the publisher had no id to give —
-      // see `matchHarnessScopeStepUpToolCall`. Two identical calls in one turn
-      // otherwise resume the FIRST one, whichever raised the challenge.
       const matchingCall = matchHarnessScopeStepUpToolCall({
-        observed: observedHarnessToolCalls,
+        observed: pendingConfiguredChallenge ? [...outstandingScopeCalls.values()] : observedHarnessToolCalls,
+        requireTuple: pendingConfiguredChallenge,
         challenge,
       });
       if (!matchingCall) return;
@@ -1427,10 +1428,11 @@ export async function runHarnessTurn(
      * against the tool-call observation is handled by `tryCreate…` being called
      * from both sides — whichever lands second completes the correlation.
      */
-    const receiveScopeStepUpChallenge = (info: HarnessScopeStepUpEvent) => {
+    const receiveScopeStepUpChallenge = (info: HarnessScopeStepUpEvent, configured = false) => {
       if (!harnessScopeStepUpServerMatches(selectedServers, info.serverId)) {
         return;
       }
+      pendingConfiguredChallenge = configured;
       pendingScopeChallenge = info;
       if (!info.toolName || !createHarnessScopeStepUpContinuation) {
         emitInsufficientScopeChunk(writer, undefined, info);
@@ -1441,8 +1443,18 @@ export async function runHarnessTurn(
     const stopScopeStepUpBridge = harnessMcpProxy
       ? subscribeHarnessScopeStepUp(
           turnId,
-          receiveScopeStepUpChallenge,
+          (info) => {
+            // Older proxy replicas published the JSON-RPC id in toolCallId.
+            // Bind only at receipt, while exactly one matching vendor call is open.
+            const challenge = { ...info, toolCallId: harnessAdapter.id === "claude-code" ? info.claudeToolUseId : undefined };
+            const callId = challenge.toolCallId ?? matchHarnessScopeStepUpToolCall({
+              observed: [...outstandingScopeCalls.values()], challenge,
+            })?.toolCallId;
+            if (callId) receiveScopeStepUpChallenge({ ...challenge, toolCallId: callId }, true);
+            else if (!managedScopeStepUp) emitInsufficientScopeChunk(writer, undefined, info);
+          },
           selectedServers,
+          managedScopeStepUp,
         )
       : () => {};
 
@@ -4062,6 +4074,9 @@ export async function runHarnessTurn(
             // Stand-in ToolSet entry so emitTraceSnapshot's collectActualToolCalls
             // can resolve this tool's serverId (the harness has no `ai` ToolSet).
             toolSetForTrace[toolName] = serverId ? { _serverId: serverId } : {};
+            if (serverId && typeof (part as { toolCallId?: unknown }).toolCallId === "string" && toolCallId) {
+              outstandingScopeCalls.set(toolCallId, { toolCallId, serverId, toolName, input });
+            }
             toolStartMs.set(toolCallId, Date.now());
             drainOpenToolCalls.add(toolCallId);
             // providerExecuted:true — the harness runs ALL tools in-sandbox
@@ -4116,6 +4131,7 @@ export async function runHarnessTurn(
               (part as { toolCallId?: unknown }).toolCallId ?? "",
             );
             drainOpenToolCalls.delete(toolCallId);
+            outstandingScopeCalls.delete(toolCallId);
             const errorEvent =
               type === "tool-error" || type === "tool-output-error";
             const savedCall = toolCallLookupFor(() => messageHistory)(

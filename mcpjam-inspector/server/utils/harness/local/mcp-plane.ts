@@ -13,8 +13,7 @@ import { handleJsonRpc, parseAndValidateJsonRpc, type ToolCallEvidenceHook } fro
 import { downstreamProtocolVersionOf } from "../../../services/bridge-protocol-version.js";
 import { evaluateHarnessProxyToolPolicy } from "../harness-proxy-policy-enforcement.js";
 import { publishHarnessPolicyBlock } from "../harness-policy-block-channel.js";
-import { publishHarnessScopeStepUp } from "../harness-scope-step-up.js";
-import { scopeStepUpInfoFromToolError } from "../../insufficient-scope-step-up.js";
+import { publishHarnessScopeStepUpFromToolError } from "../harness-scope-step-up.js";
 
 export interface LocalHarnessMcpPlaneArgs {
   manager: MCPClientManager;
@@ -78,10 +77,7 @@ export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) 
         downstreamProtocolVersion: downstreamProtocolVersionOf(parsed.body),
         failureReporter: current.failureReporter,
         ...(current.evidence ? { toolCallEvidence: current.evidence() } : {}),
-        onToolCallError: async context => {
-          const info = scopeStepUpInfoFromToolError(context);
-          if (info) publishHarnessScopeStepUp(current.turnId, info);
-        },
+        onToolCallError: context => publishHarnessScopeStepUpFromToolError(current.turnId, context, current.turnId),
       });
       // The loopback proxy lists tools but cannot relay tool-list change
       // notifications. Advertising them makes Copilot wait on subscriptions/listen.
