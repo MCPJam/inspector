@@ -357,7 +357,7 @@ export function ScoresList({
       : counted.some(isUnresolvedCodeRow)
       ? { tone: "unresolved", label: "unresolved, left out of the pass rate" }
       : counted.length === 0
-      ? { tone: "none", label: "No evaluators set to Must pass" }
+      ? { tone: "none", label: "No Must pass results to count" }
       : {
           tone: countedFailures === 0 ? "passed" : "failed",
           label: `${counted.length - countedFailures} / ${

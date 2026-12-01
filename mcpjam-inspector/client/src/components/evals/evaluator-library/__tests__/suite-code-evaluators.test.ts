@@ -107,7 +107,7 @@ describe("Required", () => {
   it("is offered only at enforce, with the reason otherwise", () => {
     expect(requiredRoleRefusal("enforce")).toBeUndefined();
     expect(requiredRoleRefusal("dual_write")).toBe(
-      "Set this suite's grading to Enforce to use Must pass.",
+      "Choose Report only for this suite. Must pass needs verdict policy v2 with grading enforced.",
     );
   });
 });

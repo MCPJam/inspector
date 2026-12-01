@@ -508,7 +508,7 @@ function StepsVerdictHeader({
       {warned > 0 ? (
         <span className={cn("text-xs", EVAL_WARN_BADGE_STRONG_CLASS)}>
           {checkTotal > 0 ? " · " : ""}
-          {warned} advisory
+          {warned} {ROLE_LEGEND.advisory.label}
         </span>
       ) : null}
     </div>

@@ -130,7 +130,7 @@ export function requiredRoleRefusal(
 ): string | undefined {
   return mode === "enforce"
     ? undefined
-    : "Set this suite's grading to Enforce to use Must pass.";
+    : "Choose Report only for this suite. Must pass needs verdict policy v2 with grading enforced.";
 }
 
 /** Why runs won't start with the evaluators the suite holds, if they won't. */

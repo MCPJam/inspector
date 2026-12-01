@@ -257,10 +257,21 @@ describe("ScoresList", () => {
     // Neither verdict is available to claim here: a green check would say a
     // threshold was cleared, a red cross would report a regression that never
     // happened. "0 / 0 passed" under either badge is the version to avoid.
-    const badge = screen.getByText("No evaluators set to Must pass");
+    const badge = screen.getByText("No Must pass results to count");
     expect(badge.className).not.toContain(EVAL_PASSED_BADGE_STRONG_CLASS);
     expect(badge.className).not.toContain(EVAL_FAILED_BADGE_STRONG_CLASS);
     expect(screen.queryByText(/passed · Must pass/)).toBeNull();
+  });
+
+  it("shows a Must pass evaluator with no result to count", () => {
+    render(
+      <ScoresList
+        scores={[notApplicableScoreResult(gate, "no refund in scope")]}
+        evaluationConfig={snapshot}
+      />,
+    );
+    expect(screen.getByText("No Must pass results to count")).toBeVisible();
+    expect(screen.getByText("N/A")).toBeVisible();
   });
 
   it("renders a row with no matching definition as unresolved, not a crash", () => {
