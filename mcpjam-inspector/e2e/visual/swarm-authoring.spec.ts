@@ -76,9 +76,10 @@ for (const theme of ["light", "dark"] as const) {
 
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(controls).toHaveCSS("grid-template-columns", /^\S+$/);
+        const progress = page.getByRole("list", { name: "New swarm progress" });
         await expect
           .poll(() =>
-            environment.evaluate((node) => node.scrollWidth <= node.clientWidth),
+            progress.evaluate((node) => node.scrollWidth <= node.clientWidth),
           )
           .toBe(true);
         expect((await environment.boundingBox())!.y).toBeLessThan(
