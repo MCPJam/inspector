@@ -1148,6 +1148,58 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       expect(/^[0-9a-f]{48}$/.test(admitted[0]!)).toBe(true);
       expect(h.viewTools.drainRecords()[0]?.followUps).toEqual(admitted);
     }, 30_000);
+
+    it("returns on abort while a held receipt is pending and does not admit it later", async () => {
+      let releaseReceipt!: () => void;
+      let resolveReceiptStarted!: () => void;
+      let resolveReceiptFinished!: () => void;
+      const held = new Promise<void>((resolve) => { releaseReceipt = resolve; });
+      const started = new Promise<void>((resolve) => { resolveReceiptStarted = resolve; });
+      const finished = new Promise<void>((resolve) => { resolveReceiptFinished = resolve; });
+      const controller = new AbortController();
+      const admitted: string[] = [];
+      const h = makeHarness({
+        hostCapabilities: { message: {} },
+        onFollowUp: async (text, signal) => {
+          resolveReceiptStarted();
+          await held;
+          if (!signal?.aborted) admitted.push(text);
+          resolveReceiptFinished();
+        },
+      });
+      const render = await h.renderWidget({
+        toolCallId: "tc-aborted-followup",
+        toolName: "show_store",
+        serverId: "store",
+        html: followupHtml,
+        keepMounted: true,
+      });
+      expect(render.status).toBe("rendered");
+
+      const action = h.runScriptedStep({
+        toolCallId: "tc-aborted-followup",
+        signal: controller.signal,
+        step: { kind: "click", target: { role: { role: "button", name: "Show cart" } } },
+      });
+      await started;
+      const wait = h.waitForFollowUpReceipts(controller.signal);
+      controller.abort(new Error("deadline exceeded"));
+      await expect(wait).resolves.toBe(false);
+      const result = await action;
+
+      releaseReceipt();
+      await finished;
+      await expect(h.waitForFollowUpReceipts()).resolves.toBe(true);
+      expect(result.followUps).toEqual([]);
+      expect(admitted).toEqual([]);
+      const laterAction = await h.runScriptedStep({
+        toolCallId: "tc-aborted-followup",
+        step: { kind: "click", target: { role: { role: "button", name: "Show cart" } } },
+      });
+      expect(laterAction.followUps).toEqual([]);
+      expect(admitted).toEqual([]);
+      await h.dispose();
+    }, 30_000);
   }
 );
 

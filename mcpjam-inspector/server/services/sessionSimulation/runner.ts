@@ -165,6 +165,7 @@ import {
 import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
 import type { HarnessSessionCommitPayload } from "../../utils/harness/harness-session-state.js";
 import { failedHarnessPersist, requirePersistedHarnessTurn } from "./harness-persistence.js";
+import { persistNativeTurnCheckpoint } from "./native-turn-checkpoint.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
 import { ranTurnSelection } from "../../utils/session-model-selection";
@@ -727,15 +728,19 @@ export async function runSyntheticHostSession(
       }
     : configuredTasks;
   const admissionBudget = new AdmissionWaitBudget();
+  let recursiveFollowUpAdmission = false;
   const admissionOptions = {
     budget: admissionBudget,
     signal: sessionSignal,
     onWait: () => {
+      const remaining = recursiveFollowUpAdmission
+        ? turnDeadline?.remainingMs() ?? 0
+        : budgets.turnTimeoutMs;
       turnDeadline?.dispose();
       return () => {
         turnDeadline = withDeadline(
           sessionSignal,
-          budgets.turnTimeoutMs,
+          remaining,
           "turn",
         );
       };
@@ -773,6 +778,7 @@ export async function runSyntheticHostSession(
   // The last turn the browser context was stamped with — the fallback bucket for
   // an artifact that somehow arrives without its own promptIndex.
   let lastPromptIndex = 0;
+  let lastPersistedTurnTrace: PersistedTurnTrace | undefined;
 
   /**
    * Persist the session row when no turn ever did. Idempotent.
@@ -846,6 +852,44 @@ export async function runSyntheticHostSession(
       chatSessionId,
     );
     sessionRowEnsured = true;
+  };
+
+  const updateLastPersistedTurnClientActions = async (
+    clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
+  ): Promise<void> => {
+    if (!lastPersistedTurnTrace || clientActions.length === 0) return;
+    const updatedTrace: PersistedTurnTrace = {
+      ...lastPersistedTurnTrace,
+      clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
+    };
+    const outcome = await persistChatSessionToConvex({
+      chatSessionId,
+      modelId: String(modelDefinition.id),
+      modelSelection: sessionModelSelection,
+      modelSource: sessionModelSource ?? "mcpjam",
+      authHeader,
+      projectId,
+      sourceType: persist.sourceType,
+      origin: persist.origin,
+      ...(persist.surface ? { surface: persist.surface } : {}),
+      ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+      sessionMessages: messageHistory,
+      startedAt: sessionStartedAt,
+      lastActivityAt: Date.now(),
+      synthetic: true,
+      ...(persist.personaId ? { personaId: persist.personaId } : {}),
+      ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+      ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+      ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+      ...(persist.hostId ? { hostId: persist.hostId } : {}),
+      ...(persist.targetId ? { targetId: persist.targetId } : {}),
+      turnTrace: updatedTrace,
+      resumeConfig,
+    }).catch(failedHarnessPersist(undefined));
+    warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
+    if (outcome.outcome === "saved" || outcome.outcome === "duplicate") {
+      lastPersistedTurnTrace = updatedTrace;
+    }
   };
 
   // Transcript so far — hoisted for `ensureSessionPersisted`, which persists
@@ -1282,8 +1326,10 @@ export async function runSyntheticHostSession(
         );
         if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
       }
-      if (recentActions.length && browserArtifacts?.enqueueClientActions) {
-        browserArtifacts.enqueueClientActions(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
+      if (recentActions.length) {
+        const clientActions = clientDriver?.takeReceipts() ?? [];
+        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
+        await updateLastPersistedTurnClientActions(clientActions);
       }
 
       if (next.endSession) {
@@ -1521,9 +1567,45 @@ export async function runSyntheticHostSession(
           return error.turn;
         }
       };
-      let latestTurn = await runAssistantTurnWithHistory(messageHistory);
+      const decorateAssistantTurn = (turn: Awaited<ReturnType<typeof runAssistantTurnWithHistory>>) => {
+        const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
+        internalComputerScreenshotToolCallIds.clear();
+        const clientActions = clientDriver?.takeReceipts();
+        if (clientActions?.length) {
+          browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
+        }
+        if (!turn.turnTrace) return turn;
+        return {
+          ...turn,
+          turnTrace: {
+            ...turn.turnTrace,
+            ...(screenshotToolCallIds.length > 0
+              ? {
+                  spans: markInternalComputerScreenshotSpans(
+                    turn.turnTrace.spans,
+                    new Set(screenshotToolCallIds),
+                  ),
+                }
+              : {}),
+            ...(clientActions?.length ? { clientActions } : {}),
+            ...(sessionSkills.skillsAtTurn
+              ? { skillsAtTurn: sessionSkills.skillsAtTurn }
+              : {}),
+            ...(pageToolsSnapshot
+              ? {
+                  pageToolsAtTurn: toMintedPageToolRecords(
+                    advertisedPageTools,
+                    pageToolsSnapshot,
+                  ),
+                }
+              : {}),
+          },
+        };
+      };
+      let latestTurn = decorateAssistantTurn(await runAssistantTurnWithHistory(messageHistory));
       const { history: updatedHistory } = latestTurn;
       let turnTrace = latestTurn.turnTrace;
+      let hasAssistantTrace = turnTrace !== undefined;
       let turnModelSource = latestTurn.modelSource;
       let harnessSessionCommit = latestTurn.harnessSessionCommit;
 
@@ -1541,47 +1623,83 @@ export async function runSyntheticHostSession(
 
           messageHistory = [...messageHistory, { role: "user", content: text } as ModelMessage];
           lastTranscript.push({ role: "user", content: text });
-          latestTurn = await runAssistantTurnWithHistory(messageHistory);
-          messageHistory = latestTurn.history;
-          turnModelSource = latestTurn.modelSource;
-          if (latestTurn.turnTrace) {
-            if (!turnTrace) {
-              turnTrace = latestTurn.turnTrace;
-            } else {
-              const previousTrace = turnTrace;
-              const nextTrace = latestTurn.turnTrace;
-              const sumUsage = (key: keyof NonNullable<PersistedTurnTrace["usage"]>) => {
-                const previous = previousTrace.usage?.[key];
-                const next = nextTrace.usage?.[key];
-                return previous !== undefined || next !== undefined
-                  ? (previous ?? 0) + (next ?? 0)
-                  : undefined;
-              };
-              const inputTokens = sumUsage("inputTokens");
-              const outputTokens = sumUsage("outputTokens");
-              const totalTokens = sumUsage("totalTokens");
-              const reasoningTokens = sumUsage("reasoningTokens");
-              const cachedInputTokens = sumUsage("cachedInputTokens");
-              const usage = {
-                ...(inputTokens !== undefined && { inputTokens }),
-                ...(outputTokens !== undefined && { outputTokens }),
-                ...(totalTokens !== undefined && { totalTokens }),
-                ...(reasoningTokens !== undefined && { reasoningTokens }),
-                ...(cachedInputTokens !== undefined && { cachedInputTokens }),
-              };
-              turnTrace = {
-                ...nextTrace,
-                turnId: previousTrace.turnId,
-                promptIndex: previousTrace.promptIndex,
-                startedAt: previousTrace.startedAt,
-                spans: [...previousTrace.spans, ...nextTrace.spans],
-                ...(Object.keys(usage).length > 0 ? { usage } : {}),
-              };
-            }
-          }
           if (latestTurn.harnessSessionCommit) {
-            harnessSessionCommit = latestTurn.harnessSessionCommit;
+            if (!latestTurn.turnTrace) throw new Error("Native harness turn is missing its trace.");
+            anyTurnPersisted = true;
+            const checkpoint = await persistNativeTurnCheckpoint({
+              options: {
+                chatSessionId,
+                modelId: String(modelDefinition.id),
+                modelSelection: sessionModelSelection,
+                modelSource: latestTurn.modelSource ?? sessionModelSource ?? "mcpjam",
+                authHeader,
+                projectId,
+                sourceType: persist.sourceType,
+                origin: persist.origin,
+                ...(persist.surface ? { surface: persist.surface } : {}),
+                ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+                ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+                ...(persist.hostId ? { hostId: persist.hostId } : {}),
+                ...(persist.targetId ? { targetId: persist.targetId } : {}),
+                startedAt: sessionStartedAt,
+                lastActivityAt: Date.now(),
+                synthetic: true,
+                ...(persist.personaId ? { personaId: persist.personaId } : {}),
+                ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+                ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+                resumeConfig,
+              },
+              sessionMessages: messageHistory,
+              turnTrace: latestTurn.turnTrace,
+              commit: latestTurn.harnessSessionCommit,
+              projectId,
+              journeyRunId: persist.journeyRunId,
+              hostId: persist.hostId,
+              bearer: authHeader,
+            });
+            warnIfSimulationPersistNotSaved(checkpoint, "turn", chatSessionId);
+            lastPersistedTurnTrace = latestTurn.turnTrace;
+          } else if (latestTurn.turnTrace) {
+            const outcome = await persistChatSessionToConvex({
+              chatSessionId,
+              modelId: String(modelDefinition.id),
+              modelSelection: sessionModelSelection,
+              modelSource: latestTurn.modelSource ?? sessionModelSource ?? "mcpjam",
+              authHeader,
+              projectId,
+              sourceType: persist.sourceType,
+              origin: persist.origin,
+              ...(persist.surface ? { surface: persist.surface } : {}),
+              ...(persist.scenarioId ? { scenarioId: persist.scenarioId } : {}),
+              ...(persist.journeyRunId ? { journeyRunId: persist.journeyRunId } : {}),
+              ...(persist.hostId ? { hostId: persist.hostId } : {}),
+              ...(persist.targetId ? { targetId: persist.targetId } : {}),
+              sessionMessages: messageHistory,
+              startedAt: sessionStartedAt,
+              lastActivityAt: Date.now(),
+              synthetic: true,
+              ...(persist.personaId ? { personaId: persist.personaId } : {}),
+              ...(persist.personaLabel ? { personaLabel: persist.personaLabel } : {}),
+              ...(persist.personaRefId ? { personaRefId: persist.personaRefId } : {}),
+              turnTrace: latestTurn.turnTrace,
+              resumeConfig,
+            }).catch(failedHarnessPersist(undefined));
+            warnIfSimulationPersistNotSaved(outcome, "turn", chatSessionId);
+            lastPersistedTurnTrace = latestTurn.turnTrace;
+            anyTurnPersisted = true;
           }
+          recursiveFollowUpAdmission = true;
+          try {
+            internalComputerScreenshotToolCallIds.clear();
+            latestTurn = decorateAssistantTurn(await runAssistantTurnWithHistory(messageHistory));
+          } finally {
+            recursiveFollowUpAdmission = false;
+          }
+          messageHistory = latestTurn.history;
+          turnTrace = latestTurn.turnTrace;
+          hasAssistantTrace ||= turnTrace !== undefined;
+          turnModelSource = latestTurn.modelSource;
+          harnessSessionCommit = latestTurn.harnessSessionCommit;
           lastTranscript.push({
             role: "assistant",
             content: extractAssistantText(messageHistory),
@@ -1614,7 +1732,7 @@ export async function runSyntheticHostSession(
       if (sessionModelSource === undefined) {
         sessionModelSource = turnModelSource;
       }
-      if (!turnTrace && !drainedTurnTimedOut) {
+      if (!hasAssistantTrace && !drainedTurnTimedOut) {
         if (failedTurn) throw failedTurn;
         if (followUpCancelled) {
           throw turnDeadline.signal.reason ?? new Error("aborted");
@@ -1638,7 +1756,17 @@ export async function runSyntheticHostSession(
         continue;
       }
 
-      const clientActions = turnTrace ? clientDriver?.takeReceipts() : undefined;
+      const clientActions = clientDriver?.takeReceipts();
+      if (clientActions?.length) {
+        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
+      }
+      const persistTurnTrace = turnTrace && clientActions?.length
+        ? {
+            ...turnTrace,
+            clientActions: [...(turnTrace.clientActions ?? []), ...clientActions],
+          }
+        : turnTrace;
+      if (harnessSessionCommit && !persistTurnTrace) throw new Error("Native harness turn is missing its trace.");
 
       // Mirror chat-v2's per-turn persistence so the Trace tab and the
       // tool-snapshot/serverInspections fan-out work identically for
@@ -1693,29 +1821,7 @@ export async function runSyntheticHostSession(
         // page tools" is a different fact from "we do not know", and only the
         // second is what an absent field means. The same holds for the skills
         // a pinned target's turn was handed.
-        turnTrace: turnTrace && {
-          ...turnTrace,
-          ...(internalComputerScreenshotToolCallIds.size > 0
-            ? {
-                spans: markInternalComputerScreenshotSpans(
-                  turnTrace.spans,
-                  internalComputerScreenshotToolCallIds,
-                ),
-              }
-            : {}),
-          ...(clientActions?.length ? { clientActions } : {}),
-          ...(sessionSkills.skillsAtTurn
-            ? { skillsAtTurn: sessionSkills.skillsAtTurn }
-            : {}),
-          ...(pageToolsSnapshot
-            ? {
-                pageToolsAtTurn: toMintedPageToolRecords(
-                  advertisedPageTools,
-                  pageToolsSnapshot,
-                ),
-              }
-            : {}),
-        },
+        turnTrace: persistTurnTrace,
         resumeConfig,
         ...(toolSnapshot ? { toolSnapshot } : {}),
         // §3: ride this turn's harness resume-state commit into /ingest-chat
@@ -1727,6 +1833,7 @@ export async function runSyntheticHostSession(
         ...(harnessSessionCommit ? { harnessSessionCommit } : {}),
       }).catch(failedHarnessPersist(harnessSessionCommit));
       warnIfSimulationPersistNotSaved(turnPersist, "turn", chatSessionId);
+      if (persistTurnTrace) lastPersistedTurnTrace = persistTurnTrace;
       // Do not retry a rejected turn from the terminal empty-session fallback.
       anyTurnPersisted = true;
       await requirePersistedHarnessTurn({

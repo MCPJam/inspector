@@ -68,9 +68,13 @@ const createBrowserSessionContextMock = vi.fn();
 const listCloudRuntimeSkillsMock = vi.fn();
 const releaseUncommittedHarnessLaneMock = vi.fn();
 let interceptFollowUpReceipt:
-  | ((text: string, admit: () => Promise<void>) => Promise<void>)
+  | ((text: string, admit: () => Promise<void>, signal?: AbortSignal) => Promise<void>)
+  | undefined;
+let interceptFollowUpBinding:
+  | ((text: string, forward: () => Promise<void>) => Promise<void>)
   | undefined;
 let notifyFollowUpDrainWait: (() => void) | undefined;
+let notifyFollowUpDrainComplete: (() => void) | undefined;
 
 vi.mock("../../../utils/mcp-app-browser-harness.js", async (importOriginal) => {
   const actual = await importOriginal<
@@ -83,10 +87,12 @@ vi.mock("../../../utils/mcp-app-browser-harness.js", async (importOriginal) => {
         const onFollowUp = options.onFollowUp;
         super({
           ...options,
-          onFollowUp: async (text) => {
-            const admit = async () => { await onFollowUp?.(text); };
+          onFollowUp: async (text, signal) => {
+            const admit = async () => {
+              if (!signal?.aborted) await onFollowUp?.(text, signal);
+            };
             if (interceptFollowUpReceipt) {
-              await interceptFollowUpReceipt(text, admit);
+              await interceptFollowUpReceipt(text, admit, signal);
             } else {
               await admit();
             }
@@ -94,9 +100,50 @@ vi.mock("../../../utils/mcp-app-browser-harness.js", async (importOriginal) => {
         });
       }
 
+      override async loadChromium() {
+        const chromium = await super.loadChromium();
+        if (!interceptFollowUpBinding) return chromium;
+        return {
+          executablePath: () => chromium.executablePath(),
+          launch: async (options) => {
+            const browser = await chromium.launch(options);
+            const newContext = browser.newContext.bind(browser);
+            vi.spyOn(browser, "newContext").mockImplementation(async (...args) => {
+              const context = await newContext(...args);
+              const newPage = context.newPage.bind(context);
+              vi.spyOn(context, "newPage").mockImplementation(async (...pageArgs) => {
+                const page = await newPage(...pageArgs);
+                const exposeBinding = page.exposeBinding.bind(page);
+                vi.spyOn(page, "exposeBinding").mockImplementation(async (name, callback, options) => {
+                  const intercept = interceptFollowUpBinding;
+                  if (name !== "__mcpjamHostFollowUp" || !intercept) {
+                    return exposeBinding(name, callback, options);
+                  }
+                  return exposeBinding(name, async (source, payload) => {
+                    const text = typeof payload === "object" && payload !== null &&
+                      "text" in payload && typeof payload.text === "string"
+                      ? payload.text
+                      : "";
+                    await intercept(text, async () => { await callback(source, payload); });
+                  }, options);
+                });
+                return page;
+              });
+              return context;
+            });
+            return browser;
+          },
+        };
+      }
+
       override async waitForFollowUpReceipts(signal?: AbortSignal): Promise<boolean> {
+        const waiting = super.waitForFollowUpReceipts(signal);
         notifyFollowUpDrainWait?.();
-        return super.waitForFollowUpReceipts(signal);
+        try {
+          return await waiting;
+        } finally {
+          notifyFollowUpDrainComplete?.();
+        }
       }
     },
   };
@@ -246,6 +293,35 @@ async function buildBWidgetHtml(): Promise<string> {
   return `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${bundle.outputFiles[0]!.text}</script></body></html>`;
 }
 
+async function captureAIssuedNonceFromPriorRun(html: string): Promise<string> {
+  const actual = await vi.importActual<typeof import("../../../utils/mcp-app-browser-harness.js")>(
+    "../../../utils/mcp-app-browser-harness.js",
+  );
+  const messages: string[] = [];
+  const harness = new actual.McpAppBrowserHarness({
+    callTool: async () => ({ content: [] }),
+    readResource: async () => ({ contents: [] }),
+    onFollowUp: (text) => { messages.push(text); },
+    hostCapabilities: { message: {} },
+  });
+  try {
+    const toolCallId = "prior-run-a";
+    const rendered = await harness.renderWidget({
+      toolCallId, toolName: "show_store", serverId: "server-1", html, keepMounted: true,
+    });
+    expect(rendered.status).toBe("rendered");
+    await harness.runScriptedStep({
+      toolCallId,
+      step: { kind: "click", target: { role: { role: "button", name: "Send follow-up" } } },
+    });
+    await harness.waitForFollowUpReceipts();
+    expect(messages).toHaveLength(1);
+    return messages[0]!;
+  } finally {
+    await harness.dispose();
+  }
+}
+
 /** Ordered call log shared by the fake browser context + engine mock. */
 let callOrder: string[] = [];
 
@@ -373,7 +449,9 @@ beforeEach(() => {
   callOrder = [];
   turnPersistedCalls = [];
   interceptFollowUpReceipt = undefined;
+  interceptFollowUpBinding = undefined;
   notifyFollowUpDrainWait = undefined;
+  notifyFollowUpDrainComplete = undefined;
   vi.stubEnv("CONVEX_URL", "https://convex.cloud");
   runAssistantTurnMock.mockReset();
   resolveSyntheticModelSourceMock.mockReset();
@@ -420,7 +498,9 @@ beforeEach(() => {
 
 afterEach(() => {
   interceptFollowUpReceipt = undefined;
+  interceptFollowUpBinding = undefined;
   notifyFollowUpDrainWait = undefined;
+  notifyFollowUpDrainComplete = undefined;
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -677,6 +757,17 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     args.nextPersonaTurn.mockReset()
       .mockResolvedValueOnce({ message: "open the form", endSession: false })
       .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => ({
+      messages: [...opts.messages, { role: "assistant", content: "done" }],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: {
+        ...TURN_TRACE,
+        turnId: "client-action-turn",
+        usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 },
+      },
+    }));
     const enqueueClientActions = vi.fn();
     expect(await runSyntheticHostSession({
       ...args,
@@ -699,9 +790,24 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
     })).toMatchObject({ outcome: "succeeded" });
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
+    const initialTrace = persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace!;
+    const updatedTrace = persistChatSessionToConvexMock.mock.calls[1]![0].turnTrace!;
+    expect(initialTrace).toMatchObject({
+      turnId: "client-action-turn",
+      usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 },
+    });
+    expect(updatedTrace).toMatchObject({
+      turnId: initialTrace.turnId,
+      usage: initialTrace.usage,
+      clientActions: [
+        expect.objectContaining({ kind: "question", outcome: "declined" }),
+      ],
+    });
     expect(enqueueClientActions).toHaveBeenCalledWith(0, [
       expect.objectContaining({ kind: "question", outcome: "declined" }),
     ]);
+    expect(initialTrace.clientActions).toBeUndefined();
   });
 
   it("rejects an empty persona message without calling the assistant", async () => {
@@ -770,6 +876,180 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     ]);
   });
 
+  it("commits native assistant checkpoints before the next claim and keeps per-turn traces", async () => {
+    const fake = buildFakeBrowserContext({ computerUse: true });
+    fake.drainFollowUps.mockResolvedValueOnce(["native follow-up"]);
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    const adapter = baseAdapter({ runtime: { harness: "claude-code" } });
+    const chatSessionId = adapter.chatSessionId;
+    const makeCommit = (version: number) => ({
+      ownerType: "swarm-chat" as const,
+      chatSessionId,
+      leaseId: "lease-" + version,
+      expectedStateVersion: version,
+      harnessId: "claude-code" as const,
+      harnessSessionId: "harness-session-" + version,
+      resumeState: { cursor: version },
+      computerId: "computer-1",
+      runtimeFingerprint: "runtime-fingerprint",
+    });
+    const makeTrace = (turnId: string, route: string, inputTokens: number, outputTokens: number) => ({
+      ...TURN_TRACE,
+      turnId,
+      requestPayloads: [{ turnId, promptIndex: 0, stepIndex: 0, payload: { route } }],
+      usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+    });
+    const firstCommit = makeCommit(1);
+    const secondCommit = makeCommit(2);
+    type CapturedIngestBody = {
+      chatSessionId?: string;
+      harnessSessionCommit?: typeof firstCommit;
+      turnTrace?: {
+        turnId?: string;
+        requestPayloads?: Array<{ payload?: unknown }>;
+      };
+    };
+    const firstTrace = makeTrace("native-turn-1", "mcp://server-a", 4, 2);
+    const secondTrace = makeTrace("native-turn-2", "mcp://server-b", 5, 3);
+    const actualIngest = await vi.importActual<
+      typeof import("../../../utils/chat-ingestion.js")
+    >("../../../utils/chat-ingestion.js");
+    let stateVersion = 1;
+    const events: string[] = [];
+    let releaseFirstResponse!: () => void;
+    let signalFirstRequest!: () => void;
+    const firstResponseGate = new Promise<void>((resolve) => { releaseFirstResponse = resolve; });
+    const firstRequestStarted = new Promise<void>((resolve) => { signalFirstRequest = resolve; });
+    const requestBodies: CapturedIngestBody[] = [];
+    const originalFetch = globalThis.fetch;
+    const fetchMock: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe("https://convex.cloud/ingest-chat");
+      const body = JSON.parse(String(init?.body)) as CapturedIngestBody;
+      requestBodies.push(body);
+      const current = body.harnessSessionCommit as typeof firstCommit | undefined;
+      if (!current) return new Response(JSON.stringify({ version: stateVersion }), { status: 200 });
+      events.push("commit:" + current.leaseId);
+      if (current.ownerType !== "swarm-chat" ||
+          current.chatSessionId !== body.chatSessionId ||
+          current.expectedStateVersion !== stateVersion ||
+          current.leaseId !== "lease-" + stateVersion) {
+        throw new Error("native lane commit contract mismatch");
+      }
+      if (current.leaseId === "lease-1") {
+        signalFirstRequest();
+        await firstResponseGate;
+      }
+      stateVersion += 1;
+      return new Response(JSON.stringify({ version: stateVersion }), { status: 200 });
+    };
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex.cloud");
+    globalThis.fetch = fetchMock;
+    persistChatSessionToConvexMock.mockImplementation(actualIngest.persistChatSessionToConvex);
+    runAssistantTurnMock
+      .mockImplementationOnce(async (options) => {
+        events.push("claim:1");
+        return {
+          messages: [...options.messages, { role: "assistant", content: "native reply one" }],
+          assistantMessages: [], toolCalls: [], toolResults: [],
+          turnTrace: firstTrace,
+          harnessSessionCommit: firstCommit,
+        };
+      })
+      .mockImplementationOnce(async (options) => {
+        expect(stateVersion).toBe(2);
+        expect(events).toEqual(["claim:1", "commit:lease-1"]);
+        events.push("claim:2");
+        return {
+          messages: [...options.messages, { role: "assistant", content: "native reply two" }],
+          assistantMessages: [], toolCalls: [], toolResults: [],
+          turnTrace: secondTrace,
+          harnessSessionCommit: secondCommit,
+        };
+      });
+
+    let result: Awaited<ReturnType<typeof runSyntheticHostSession>>;
+    const run = runSyntheticHostSession(adapter as Parameters<typeof runSyntheticHostSession>[0]);
+    try {
+      await firstRequestStarted;
+      expect(events).toEqual(["claim:1", "commit:lease-1"]);
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+      expect(requestBodies[0]?.harnessSessionCommit).toEqual(firstCommit);
+      expect(requestBodies[0]?.turnTrace?.turnId).toBe("native-turn-1");
+      expect(requestBodies[0]?.turnTrace?.requestPayloads?.[0]?.payload).toEqual({ route: "mcp://server-a" });
+      releaseFirstResponse();
+      result = await run;
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    const persisted = persistChatSessionToConvexMock.mock.calls
+      .map(([options]) => options)
+      .filter((options) => options.harnessSessionCommit);
+    expect(result.outcome).toBe("succeeded");
+    expect(events).toEqual(["claim:1", "commit:lease-1", "claim:2", "commit:lease-2"]);
+    expect(persisted).toHaveLength(2);
+    expect(persisted.map((options) => options.harnessSessionCommit)).toEqual([firstCommit, secondCommit]);
+    expect(persisted[0]?.turnTrace).toMatchObject({
+      turnId: "native-turn-1",
+      requestPayloads: [{ turnId: "native-turn-1", payload: { route: "mcp://server-a" } }],
+      usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+    });
+    expect(persisted[1]?.turnTrace).toMatchObject({
+      turnId: "native-turn-2",
+      requestPayloads: [{ turnId: "native-turn-2", payload: { route: "mcp://server-b" } }],
+      usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 },
+    });
+    expect(persisted[1]?.sessionMessages).toEqual(expect.arrayContaining([
+      { role: "assistant", content: "native reply one" },
+      { role: "user", content: "native follow-up" },
+      { role: "assistant", content: "native reply two" },
+    ]));
+    expect(requestBodies.filter((body) => body.harnessSessionCommit).map((body) => body.turnTrace.turnId))
+      .toEqual(["native-turn-1", "native-turn-2"]);
+    expect(persisted.reduce((sum, options) => ({
+      inputTokens: sum.inputTokens + (options.turnTrace?.usage?.inputTokens ?? 0),
+      outputTokens: sum.outputTokens + (options.turnTrace?.usage?.outputTokens ?? 0),
+      totalTokens: sum.totalTokens + (options.turnTrace?.usage?.totalTokens ?? 0),
+    }), { inputTokens: 0, outputTokens: 0, totalTokens: 0 })).toEqual({
+      inputTokens: 9, outputTokens: 5, totalTokens: 14,
+    });
+  });
+
+  it("does not claim a recursive native turn when its checkpoint save fails", async () => {
+    const fake = buildFakeBrowserContext({ computerUse: true });
+    fake.drainFollowUps.mockResolvedValueOnce(["native follow-up"]);
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    const adapter = baseAdapter({ runtime: { harness: "claude-code" } });
+    const commit = {
+      ownerType: "swarm-chat" as const,
+      chatSessionId: adapter.chatSessionId,
+      leaseId: "lease-1",
+      expectedStateVersion: 1,
+      harnessId: "claude-code" as const,
+      harnessSessionId: "harness-session-1",
+      resumeState: { cursor: 1 },
+      computerId: "computer-1",
+      runtimeFingerprint: "runtime-fingerprint",
+    };
+    persistChatSessionToConvexMock.mockResolvedValueOnce({
+      outcome: "failed",
+      failureKind: "http_error",
+      status: 500,
+    });
+    releaseUncommittedHarnessLaneMock.mockResolvedValue(undefined);
+    runAssistantTurnMock.mockResolvedValueOnce({
+      messages: [{ role: "user", content: "draw me a box" }, { role: "assistant", content: "native reply" }],
+      assistantMessages: [], toolCalls: [], toolResults: [],
+      turnTrace: TURN_TRACE,
+      harnessSessionCommit: commit,
+    });
+
+    const result = await runSyntheticHostSession(adapter as Parameters<typeof runSyntheticHostSession>[0]);
+    expect(result.outcome).toBe("failed");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for a held Computer Use receipt and drives it through the Swarm runner before persistence", async () => {
     const browserSession = await vi.importActual<
       typeof import("../../browser-session-context.js")
@@ -790,6 +1070,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
     const aHtml = await buildFollowUpWidgetHtml();
     const bHtml = await buildBWidgetHtml();
+    const priorRunNonce = await captureAIssuedNonceFromPriorRun(aHtml);
     vi.spyOn(manager, "readResource").mockImplementation(async (_serverId, params) => ({
       contents: [{
         uri: params.uri,
@@ -814,25 +1095,31 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(JSON.stringify(directBWithoutA)).toContain("B rejected");
 
     let releaseReceipt!: () => void;
-    let receiptReleased = false;
     let resolveReceipt!: (text: string) => void;
     let resolveAdmission!: (text: string) => void;
     let resolveDrainWait!: () => void;
+    let resolveDrainComplete!: () => void;
     const receiptHeld = new Promise<void>((resolve) => { releaseReceipt = resolve; });
     const receiptReceived = new Promise<string>((resolve) => { resolveReceipt = resolve; });
     const messageAdmitted = new Promise<string>((resolve) => { resolveAdmission = resolve; });
     const drainWaitStarted = new Promise<void>((resolve) => { resolveDrainWait = resolve; });
+    const drainWaitFinished = new Promise<void>((resolve) => { resolveDrainComplete = resolve; });
     const hostReceipts: string[] = [];
     const admittedMessages: string[] = [];
     let bAccepted = false;
     let positiveBResult: unknown;
-    let actionReturnedWhileHeld = false;
     let drainWaitCount = 0;
+    let drainWaitCompleted = false;
     let followUpModelInput: ModelMessage[] = [];
-    interceptFollowUpReceipt = async (text, admit) => {
+    let followUpTools: Record<string, unknown> = {};
+    interceptFollowUpBinding = async (text, forward) => {
       hostReceipts.push(text);
       resolveReceipt(text);
       await receiptHeld;
+      await forward();
+    };
+    interceptFollowUpReceipt = async (text, admit, signal) => {
+      if (signal?.aborted) return;
       await admit();
       admittedMessages.push(text);
       admittedANonce = text;
@@ -841,6 +1128,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     notifyFollowUpDrainWait = () => {
       drainWaitCount += 1;
       resolveDrainWait();
+    };
+    notifyFollowUpDrainComplete = () => {
+      drainWaitCompleted = true;
+      resolveDrainComplete();
     };
 
     const adapter = baseAdapter({
@@ -858,7 +1149,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     adapter.nextPersonaTurn = async (...args) => {
       personaCalls += 1;
       if (personaCalls === 2) {
-        expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+        expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
       }
       return personaTurn(...args);
     };
@@ -868,7 +1159,15 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         messages: ModelMessage[];
         tools: Record<string, unknown>;
         onToolResult?: (event: unknown) => Promise<void>;
+        onToolCall?: (event: unknown) => void;
       };
+      const assistantTurnNumber = runAssistantTurnMock.mock.calls.length;
+      const screenshotToolCallId = "computer-shot-" + assistantTurnNumber;
+      options.onToolCall?.({
+        toolCallId: screenshotToolCallId,
+        toolName: "computer",
+        input: { action: "screenshot" },
+      });
       if (runAssistantTurnMock.mock.calls.length === 1) {
         await options.onToolResult?.({
           toolCallId: "tc-widget",
@@ -881,9 +1180,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           execute: (input: unknown, execution: unknown) => Promise<unknown>;
         };
         await computer.execute({ action: "left_click", coordinate: [960, 420] }, {});
-        actionReturnedWhileHeld = !receiptReleased;
       } else {
         followUpModelInput = options.messages;
+        followUpTools = options.tools;
         const userMessage = [...options.messages].reverse().find((message) => message.role === "user");
         const nonce = userMessage?.role === "user" && typeof userMessage.content === "string"
           ? userMessage.content
@@ -907,35 +1206,60 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
           name: "accept_nonce",
           arguments: args,
         }, {});
+        const wrongCaseResult = await callB({ nonce, caseId: "case-B" });
+        expect(JSON.stringify(wrongCaseResult)).toContain("B rejected");
+       expect(bServerCalls[1]).toMatchObject({
+         caseId: "case-B",
+         nonceMatchesAdmitted: true,
+       });
+        const wrongNonceResult = await callB({ nonce: nonce + "-wrong", caseId: "case-A" });
+        expect(JSON.stringify(wrongNonceResult)).toContain("B rejected");
+        const priorRunResult = await callB({ nonce: priorRunNonce, caseId: "case-A" });
+        expect(JSON.stringify(priorRunResult)).toContain("B rejected");
+        const missingNonceResult = await callB({ caseId: "case-A" });
+        expect(JSON.stringify(missingNonceResult)).toContain("B rejected");
+        expect(consumedBNonces).toEqual(new Set());
         const positiveResult = await callB({ nonce, caseId: "case-A" });
         positiveBResult = positiveResult;
         bAccepted = JSON.stringify(positiveResult).includes("B accepted");
-        await callB({ nonce: "wrong-nonce", caseId: "case-A" });
-        await callB({ nonce: "stale-A-nonce", caseId: "case-A" });
-        await callB({ nonce, caseId: "case-B" });
-        await callB({ caseId: "case-A" });
-        await callB({ nonce, caseId: "case-A" });
+        const replayResult = await callB({ nonce, caseId: "case-A" });
+        expect(JSON.stringify(replayResult)).toContain("B rejected");
       }
       return {
         messages: [...options.messages, {
           role: "assistant",
           content: runAssistantTurnMock.mock.calls.length === 1 ? "Starting" : "Received",
         }],
-        assistantMessages: [],
-        toolCalls: [],
+       assistantMessages: [],
+       toolCalls: [],
         toolResults: [],
         turnTrace: {
           ...TURN_TRACE,
-          turnId: `turn-${runAssistantTurnMock.mock.calls.length}`,
+          turnId: "turn-" + assistantTurnNumber,
           spans: [{
-            id: `span-${runAssistantTurnMock.mock.calls.length}`,
+            id: "span-" + assistantTurnNumber,
             category: "llm",
-            name: `assistant-${runAssistantTurnMock.mock.calls.length}`,
+            name: "assistant-" + assistantTurnNumber,
             status: "ok",
             startMs: 0,
             endMs: 1,
+          }, {
+            id: "screenshot-span-" + assistantTurnNumber,
+            category: "tool",
+            name: "computer",
+            status: "ok",
+            startMs: 1,
+            endMs: 2,
+            toolCallId: screenshotToolCallId,
+            toolName: "computer",
+            toolOrigin: "unknown",
           }],
           usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+          requestPayloads: [{ method: "POST", url: "https://route-" + assistantTurnNumber + ".example" }],
+          eventAtTurn: {
+            name: "event-" + assistantTurnNumber,
+            eventId: "event-" + assistantTurnNumber,
+          },
         },
       };
     });
@@ -947,20 +1271,22 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         throw new Error(`Runner ended before host receipt: ${result.outcome}`);
       }),
     ]);
-    const actionBlockedAcrossReceipt = !actionReturnedWhileHeld;
-    const originDrainWaitedForReceipt = drainWaitCount === 0;
+    await drainWaitStarted;
+    await Promise.resolve();
+    await Promise.resolve();
+    const originDrainBlockedAtForwardingBoundary = drainWaitCount === 1 && !drainWaitCompleted;
     const assistantCallsBeforeRelease = runAssistantTurnMock.mock.calls.length;
     const personaCallsBeforeRelease = personaTurn.mock.calls.length;
     const persistsBeforeRelease = persistChatSessionToConvexMock.mock.calls.length;
-    receiptReleased = true;
     releaseReceipt();
     const admitted = await messageAdmitted;
-    await drainWaitStarted;
+    await drainWaitFinished;
     const result = await run;
 
     expect(/^[0-9a-f]{48}$/.test(receipt)).toBe(true);
-    expect(actionBlockedAcrossReceipt).toBe(true);
-    expect(originDrainWaitedForReceipt).toBe(true);
+    expect(/^[0-9a-f]{48}$/.test(priorRunNonce)).toBe(true);
+    expect(priorRunNonce).not.toBe(receipt);
+    expect(originDrainBlockedAtForwardingBoundary).toBe(true);
     expect(assistantCallsBeforeRelease).toBe(1);
     expect(personaCallsBeforeRelease).toBe(1);
     expect(persistsBeforeRelease).toBe(0);
@@ -972,6 +1298,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       (message) => message.role === "user" && message.content === receipt,
     ).length;
     expect(nonceInputCount).toBe(1);
+    expect(followUpModelInput.filter((message) => message.role !== "user")
+      .some((message) => JSON.stringify(message).includes(receipt))).toBe(false);
+    expect(JSON.stringify(followUpTools)).not.toContain(receipt);
     expect(bAccepted, JSON.stringify({ positiveBResult, bServerCalls })).toBe(true);
     expect(consumedBNonces).toEqual(new Set([receipt]));
     expect(followUpModelInput.some(
@@ -984,9 +1313,34 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     )).toHaveLength(1);
     expect(persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace).toMatchObject({
       turnId: "turn-1",
-      spans: [{ id: "span-1" }, { id: "span-2" }],
-      usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+      usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+      requestPayloads: [{ url: "https://route-1.example" }],
+      eventAtTurn: { name: "event-1", eventId: "event-1" },
     });
+    const firstPersistedTrace = persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace!;
+    expect(firstPersistedTrace.spans).toContainEqual(expect.objectContaining({ id: "span-1" }));
+    expect(firstPersistedTrace.spans).toContainEqual(expect.objectContaining({
+      id: "screenshot-span-1",
+      toolOrigin: "builtin",
+    }));
+    expect(firstPersistedTrace.spans).not.toContainEqual(expect.objectContaining({
+      toolCallId: "computer-shot-2",
+    }));
+    expect(persistChatSessionToConvexMock.mock.calls[1]![0].turnTrace).toMatchObject({
+      turnId: "turn-2",
+      usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+      requestPayloads: [{ url: "https://route-2.example" }],
+      eventAtTurn: { name: "event-2", eventId: "event-2" },
+    });
+    const secondPersistedTrace = persistChatSessionToConvexMock.mock.calls[1]![0].turnTrace!;
+    expect(secondPersistedTrace.spans).toContainEqual(expect.objectContaining({ id: "span-2" }));
+    expect(secondPersistedTrace.spans).toContainEqual(expect.objectContaining({
+      id: "screenshot-span-2",
+      toolOrigin: "builtin",
+    }));
+    expect(secondPersistedTrace.spans).not.toContainEqual(expect.objectContaining({
+      toolCallId: "computer-shot-1",
+    }));
     expect(personaTurn).toHaveBeenCalledTimes(2);
   }, 60_000);
   it("stops before the next persona when a recursive turn aborts without a trace", async () => {
@@ -1107,9 +1461,14 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(result.outcome).toBe("failed");
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
     expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(2);
     expect(persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace).toMatchObject({
       turnId: TURN_TRACE.turnId,
-      spans: [{ id: "origin-span" }, { id: "recursive-error-span" }],
+      spans: [{ id: "origin-span" }],
+    });
+    expect(persistChatSessionToConvexMock.mock.calls[1]![0].turnTrace).toMatchObject({
+      turnId: "recursive-error",
+      spans: [{ id: "recursive-error-span" }],
     });
     expect(persistChatSessionToConvexMock.mock.calls[0]![0].sessionMessages).toContainEqual({
       role: "user",
@@ -1893,6 +2252,56 @@ describe("runSyntheticHostSession — execution budgets", () => {
     expect(remaining).toEqual(expect.any(Function));
     expect(remaining()).toBeGreaterThan(0);
     expect(remaining()).toBeLessThanOrEqual(5000);
+  });
+
+  it("keeps a recursive admission retry within the originating turn's remaining deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = buildFakeBrowserContext({ computerUse: true });
+      fake.drainFollowUps.mockResolvedValueOnce(["recursive request"]);
+      createBrowserSessionContextMock.mockReturnValue(fake);
+      const adapter = baseAdapter();
+      adapter.budgets = budgetsWith({ turnTimeoutMs: 5000 });
+      let initialRemaining = 0;
+      let beforeRetryRemaining = 0;
+      let afterRetryRemaining = 0;
+      let signalRetryStarted!: () => void;
+      const retryStarted = new Promise<void>((resolve) => { signalRetryStarted = resolve; });
+      runAssistantTurnMock
+        .mockImplementationOnce(async (options) => {
+          await vi.advanceTimersByTimeAsync(4500);
+          initialRemaining = options.remainingTurnMs();
+          return {
+            messages: [...options.messages, { role: "assistant", content: "first" }],
+            assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+          };
+        })
+        .mockImplementationOnce(async (options) => {
+          beforeRetryRemaining = options.remainingTurnMs();
+          signalRetryStarted();
+          throw { refusal: { code: "user_rate_limit", refusalReason: "holds_committed", retryAfterMs: 5000 } };
+        })
+        .mockImplementationOnce(async (options) => {
+          afterRetryRemaining = options.remainingTurnMs();
+          return {
+            messages: [...options.messages, { role: "assistant", content: "retried" }],
+            assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+          };
+        });
+
+      const run = runSyntheticHostSession(adapter);
+      await retryStarted;
+      await vi.advanceTimersByTimeAsync(20_000);
+      const result = await run;
+
+      expect(result.outcome).toBe("succeeded");
+      expect(initialRemaining).toBeLessThan(1000);
+      expect(beforeRetryRemaining).toBeLessThanOrEqual(initialRemaining);
+      expect(afterRetryRemaining).toBeLessThanOrEqual(beforeRetryRemaining);
+      expect(afterRetryRemaining).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const partialOnAbort = (withTrace: boolean) => async (opts: {

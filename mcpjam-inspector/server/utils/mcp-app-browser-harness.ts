@@ -331,7 +331,7 @@ export interface McpAppBrowserHarnessOptions {
   observeWidgetNetwork?: boolean;
   onViewToolCall?: (call: ViewToolCallRecord) => void;
   /** Admit a host-accepted `ui/message` to the owning session queue. */
-  onFollowUp?: (text: string) => Promise<void> | void;
+  onFollowUp?: (text: string, signal?: AbortSignal) => Promise<void> | void;
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
   onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
@@ -504,7 +504,8 @@ export class McpAppBrowserHarness {
   private videoBytes: Buffer | null = null;
   /** SSRF guard's private-network tier (see {@link isBlockedEgressHost}). */
   private readonly blockPrivateNetworks: boolean;
-  private readonly pendingFollowUpReceipts = new Set<Promise<void>>();
+  private readonly pendingFollowUpReceipts = new Map<Promise<void>, AbortController>();
+  private followUpAdmissionsAborted = false;
 
   readonly viewTools: McpAppViewTools;
   constructor(opts: McpAppBrowserHarnessOptions) {
@@ -528,33 +529,61 @@ export class McpAppBrowserHarness {
   }
 
   async waitForFollowUpReceipts(signal?: AbortSignal): Promise<boolean> {
-    while (this.pendingFollowUpReceipts.size > 0) {
-      if (signal?.aborted) return false;
-      const pending = Promise.all([...this.pendingFollowUpReceipts]);
+    while (true) {
+      if (signal?.aborted) {
+        this.cancelPendingFollowUpReceipts(signal);
+        return false;
+      }
+      const pagePending = this.page?.evaluate(() =>
+        (globalThis as typeof globalThis & { __mcpjamHarness: HarnessPageApi })
+          .__mcpjamHarness.waitForPendingFollowUps(),
+      ) ?? Promise.resolve();
+      const pending = Promise.all([
+        pagePending,
+        ...this.pendingFollowUpReceipts.keys(),
+      ]);
       if (!signal) {
         await pending;
-        continue;
+      } else {
+        const completed = await new Promise<boolean>((resolve, reject) => {
+          const onAbort = () => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(false);
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          void pending.then(
+            () => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(true);
+            },
+            (error: unknown) => {
+              signal.removeEventListener("abort", onAbort);
+              reject(error);
+            },
+          );
+        });
+        if (!completed) {
+          this.cancelPendingFollowUpReceipts(signal);
+          return false;
+        }
       }
-      const completed = await new Promise<boolean>((resolve, reject) => {
-        const onAbort = () => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(false);
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-        void pending.then(
-          () => {
-            signal.removeEventListener("abort", onAbort);
-            resolve(true);
-          },
-          (error: unknown) => {
-            signal.removeEventListener("abort", onAbort);
-            reject(error);
-          },
-        );
-      });
-      if (!completed) return false;
+      if (signal?.aborted) {
+        this.cancelPendingFollowUpReceipts(signal);
+        return false;
+      }
+      if (this.pendingFollowUpReceipts.size === 0) return true;
     }
-    return !signal?.aborted;
+  }
+
+  private cancelPendingFollowUpReceipts(signal: AbortSignal): void {
+    this.followUpAdmissionsAborted = true;
+    for (const controller of this.pendingFollowUpReceipts.values()) {
+      controller.abort(signal.reason);
+    }
   }
 
   /** Wall-clock the replay recording started, or `null` before launch. The
@@ -1046,16 +1075,19 @@ export class McpAppBrowserHarness {
         if (!this.isHostBindingSource(source)) return;
         // Fail closed: ignore messages from a widget that isn't mounted.
         if (payload.widgetId !== this.activeWidgetId || !this.mounted.has(payload.widgetId) || this.closing || this.clientDecisionPending ||
+            this.followUpAdmissionsAborted ||
             !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
         if (text) {
           this.pendingRpcCount += 1;
+          const controller = new AbortController();
           const receipt = Promise.resolve().then(async () => {
-            await this.opts.onFollowUp?.(text);
-            this.followUpBuffer.push(text);
+            if (controller.signal.aborted) return;
+            await this.opts.onFollowUp?.(text, controller.signal);
+            if (!controller.signal.aborted) this.followUpBuffer.push(text);
           });
-          this.pendingFollowUpReceipts.add(receipt);
+          this.pendingFollowUpReceipts.set(receipt, controller);
           try {
             await receipt;
           } finally {
@@ -1725,8 +1757,8 @@ export class McpAppBrowserHarness {
     await this.settle();
     const { records: stepCalls, earlier, running } = await this.drainAfterAction(input.signal);
     const appCallWaitMs = Date.now() - actedAt;
-    // `ui/message` follow-ups land via a fire-and-forget binding; settle() +
-    // drainAfterAction give them time to arrive, then we splice this step's.
+    // The session drain waits for the in-page forwarding promise before it
+    // consumes this step's admitted follow-ups.
     const followUps = this.followUpBuffer.splice(0);
     let screenshotBase64: string | undefined;
     try {
@@ -2209,5 +2241,6 @@ interface HarnessPageApi {
   dismissWidget: (widgetId: string) => boolean;
   selectWidget: (widgetId: string) => boolean;
   isBlank: (widgetId: string) => boolean;
+  waitForPendingFollowUps: () => Promise<void>;
   updatePresentation: (value: HarnessPresentation, controlsOnly?: boolean) => void;
 }

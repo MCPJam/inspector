@@ -7,6 +7,7 @@ import {
   type StepExecutorHandlers,
 } from "../step-executor";
 import { MAX_WIDGET_FOLLOWUP_TURNS } from "../drive-hosted-eval-turn";
+import { consumeWidgetFollowUps } from "../../widget-followup-consumer";
 import type { BrowserSessionContext } from "../../browser-session-context";
 
 type BrowserMock = Pick<
@@ -155,6 +156,35 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
       handlers,
     });
     expect(onFollowUp).toHaveBeenCalledTimes(MAX_WIDGET_FOLLOWUP_TURNS);
+  });
+
+  it("carries only follow-ups emitted by the third turn into the next drain", async () => {
+    const queue = ["a", "b", "c", "d"];
+    const drainFollowUps = vi.fn(async () => queue.splice(0));
+    const firstDelivered: string[] = [];
+    const first = await consumeWidgetFollowUps({
+      drainFollowUps,
+      onFollowUp: async (text) => {
+        firstDelivered.push(text);
+        if (text === "c") queue.push("e");
+      },
+      shouldStop: () => false,
+    });
+
+    expect(firstDelivered).toEqual(["a", "b", "c"]);
+    expect(first.delivered).toBe(3);
+    expect(queue).toEqual(["e"]);
+
+    const nextDelivered: string[] = [];
+    await consumeWidgetFollowUps({
+      drainFollowUps,
+      onFollowUp: async (text) => {
+        nextDelivered.push(text);
+      },
+      shouldStop: () => false,
+    });
+    expect(nextDelivered).toEqual(["e"]);
+    expect(drainFollowUps).toHaveBeenCalledTimes(3);
   });
 
   it("fail-fasts the iteration when a follow-up turn errors", async () => {

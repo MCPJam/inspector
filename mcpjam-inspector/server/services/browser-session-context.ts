@@ -656,7 +656,8 @@ export async function createBrowserSessionContext(
         // The harness fills the record in when the call ends, so it is
         // scrubbed each time it is read rather than copied as it starts.
         onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, get call() { return secrets.scrub(call); } }),
-        onFollowUp: async (text) => {
+        onFollowUp: async (text, signal) => {
+          if (signal?.aborted) return;
           const safeText = secrets.scrub(text);
           capturedFollowUps.push(safeText);
         },
@@ -1265,7 +1266,10 @@ export async function createBrowserSessionContext(
     },
     async drainFollowUps(signal?: AbortSignal): Promise<string[]> {
       const receiptsCompleted = await widgetHarnessRef.current?.waitForFollowUpReceipts(signal);
-      if (receiptsCompleted === false) return [];
+      if (receiptsCompleted === false) {
+        capturedFollowUps.splice(0);
+        return [];
+      }
       // Truncate each message before it drives a model turn. The driven COUNT
       // is bounded downstream by MAX_WIDGET_FOLLOWUP_TURNS; this caps a single
       // oversized `ui/message` from bloating the next LLM request.

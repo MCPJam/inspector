@@ -922,8 +922,7 @@ async function runSteps(
       // real model turn — the headless analogue of Playground's
       // `useChat` auto-continue. The model runs and may call a tool (e.g.
       // `view-cart`), bucketed into THIS interact's turn so a later turn-scoped
-      // assert sees it. The drained-count log is the load-bearing observability:
-      // a click that sent NO message (e.g. a missed locator) drains empty here.
+      // assert sees it. The shared consumer is a no-op when nothing was admitted.
       const followUpResult = await runFollowUps(
         `interact "${step.toolName}"`,
         stepIndex,
