@@ -73,7 +73,7 @@ import type { AgentStepModel } from "./agent-step/model";
 import type { AgentStepSecrets } from "./agent-step/secrets";
 import type { InputAnswer } from "@mcpjam/sdk/contract";
 import { resolveCaseSecrets, withTypedSecrets } from "./case-secrets";
-import { withReplySecrets } from "./input-answers.js";
+import { scrubCaseSecrets, withReplySecrets } from "./input-answers.js";
 import type { ClientDecisionLog } from "./client-decisions.js";
 
 /** Accumulated token usage in AI-SDK-canonical shape. */
@@ -537,11 +537,12 @@ async function runAssertStep(
   }
   // Transcript-level predicate: evaluate against the state snapshot at this
   // exact position (point-in-time).
-  const [result] = evaluateWithPinnedResults(
+  // A pinned call is graded as returned; its reason, which can quote it, keeps the placeholder.
+  const [result] = scrubCaseSecrets(evaluateWithPinnedResults(
     snapshotTranscript(state, assertionScope(state, step.assertion)),
     [step.assertion],
     state.pinnedCalls,
-  );
+  ));
   state.assertionResults.push({
     stepId: step.id,
     stepIndex,

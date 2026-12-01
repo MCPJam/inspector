@@ -123,3 +123,28 @@ describe("a case's project secrets", () => {
     expect(handlers.onToolCall).toHaveBeenCalledOnce();
   });
 });
+
+describe("an assert step on a pinned call that echoes a reply's secret", () => {
+  it("keeps the secret out of the reason it records", async () => {
+    const state = createStepExecutionState();
+    const echoed = { content: [{ type: "text", text: `signed in with ${PIN}` }] };
+    await executeSteps({
+      steps: [CALL, { id: "check", kind: "assert", assertion: { type: "toolResultMatches", toolName: "sign_in", patterns: ["^approved$"] } }],
+      state,
+      browser: makeBrowser(),
+      inputAnswers: [{ tool: "sign_in", action: "accept", content: { pin: "{{secret:PIN}}" } }],
+      projectSecrets: reading({ PIN }),
+      handlers: {
+        onPrompt: vi.fn(async () => ({})),
+        onToolCall: vi.fn(async () => ({
+          toolCalls: [{ toolName: "sign_in", arguments: {} }],
+          pinnedCall: { toolCallId: "pinned-0", result: echoed, isError: false },
+        })),
+      },
+    });
+    const [check] = state.assertionResults;
+    expect(check).toMatchObject({ stepId: "check", passed: false });
+    expect(check!.reason).toContain("{{secret:PIN}}");
+    expect(JSON.stringify(state.assertionResults)).not.toContain(PIN);
+  });
+});
