@@ -28,6 +28,10 @@ icon: "circle-check"
 
 For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
 
+<Note>
+  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci). To run a check after each deploy instead, change `on: pull_request` to `push` on your default branch or to a `schedule`.
+</Note>
+
 ## Check server health
 
 Save this as `.github/workflows/mcpjam-health.yml`. Replace `https://mcp.example.com/mcp` with your server’s HTTPS endpoint.
@@ -154,9 +158,15 @@ Run `npm run test:mcp` locally, then commit the test file, `package.json`, and `
 
 ## Run a hosted eval suite
 
+Each run posts one comment on the pull request, updated on every push, with a results table and links to the runs in MCPJam. The workflow run's **Summary** has the full report.
+
+<Warning>
+  Every run spends model tokens, paid from your organization's MCPJam credits or its configured provider keys. A workflow that runs on every pull request runs the suite on every push.
+</Warning>
+
 1. Sign in to [MCPJam](https://app.mcpjam.com).
 2. [Create and run an eval suite](/evaluate/run-your-first-eval).
-3. Open [API Keys](https://app.mcpjam.com/settings/api-keys) in MCPJam and click **Create API key**. Name the key, select the organization that owns your suite, and create and copy the key.
+3. Open [API Keys](https://app.mcpjam.com/settings/api-keys) in MCPJam and click **Create API key**. Name the key, for example `github-ci`, select the organization that owns your suite, choose how long it lasts under **Expires after**, then create and copy the key.
 4. In your GitHub repository, open **Settings**, then **Secrets and variables** → **Actions**. Click **New repository secret** and save the key as `MCPJAM_API_KEY`.
 5. Save this as `.github/workflows/mcpjam-evals.yml`. Replace the project and suite names with yours.
 
@@ -165,6 +175,7 @@ name: MCPJam hosted evals
 on: pull_request
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   mcp-evals:
@@ -180,13 +191,28 @@ jobs:
           api-key: ${{ secrets.MCPJAM_API_KEY }}
           project: "My project"
           suite: "My eval suite"
+          comment: true
 ```
+
+<Note>
+  The key uses your permissions in that organization. If you lose access, or the key expires, the workflow fails with an authentication error. Create a new key and replace the `MCPJAM_API_KEY` secret.
+</Note>
 
 ## Run the workflow
 
 1. Commit the workflow and open a pull request from a branch in the repository.
 2. On the pull request, open **Checks** and select the job for the workflow you added.
 3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, open the workflow run’s **Summary** to review failed cases.
+
+<Check>
+  The job ran to completion. For hosted evals, the pull request has one MCPJam comment with a results table, and the workflow run's **Summary** lists each case.
+</Check>
+
+## Block merges on failure
+
+A failed job blocks a merge only when GitHub requires it. In your repository, open **Settings** → **Branches** (or **Settings** → **Rules** → **Rulesets**). Add a rule for your default branch, turn on **Require status checks to pass**, and add the job name, for example `mcp-evals`. The job appears in the list only after the workflow has run once.
+
+The hosted eval workflow skips pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork's pull request can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
 
 ## Good to know
 
