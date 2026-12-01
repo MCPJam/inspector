@@ -496,6 +496,7 @@ describe("buildCaseScorecard — the route question", () => {
     });
     expect(card.route.route?.kind).toBe("checks");
     expect(card.route.label).toBe("Any route — graded by the evaluators below");
+    expect(card.route.role).toBe("advisory");
     expect(card.unsetBlockReason).toBeNull();
   });
 
