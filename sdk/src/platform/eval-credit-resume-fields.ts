@@ -4,6 +4,7 @@ import {
 } from "../contract/credit-recovery.js";
 import {
   isCreditBlock,
+  parseResumeSelection,
   readEvalRunIncompleteCases,
   replayLaunchResumeInstruction,
   stoppedRunResumeInstruction,
@@ -99,6 +100,25 @@ export function resumesOnSourceTarget(input: {
 }
 
 /**
+ * The launch a refusal's resume replays, with `allAttached` replaced by the
+ * targets it resolved to. Replaying `allAttached` itself would also launch,
+ * and charge for, a target attached after the refusal. An `allAttached`
+ * launch resolves to one axis, so the targets are all environments or all
+ * hosts.
+ */
+export function pinnedReplayInput<T extends { allAttached?: boolean }>(
+  input: T,
+  targets: readonly { kind: "environment" | "host"; id: string }[]
+): Omit<T, "allAttached"> | T {
+  if (input.allAttached !== true) return input;
+  const { allAttached: _allAttached, ...rest } = input;
+  const ids = targets.map((target) => target.id);
+  return targets.some((target) => target.kind === "host")
+    ? { ...rest, hosts: ids }
+    : { ...rest, environments: ids };
+}
+
+/**
  * For a run credits stopped with a step a person must take: the call that
  * resumes it and the cases that call will run. Nothing for any other run.
  */
@@ -113,6 +133,12 @@ export async function creditStopResumeFields(
   incompleteCases?: IncompleteEvalCases;
 }> {
   if (!isCreditBlock(recovery)) return {};
+  // The backend's own selection is empty once every unfinished case has been
+  // deleted, and it refuses that resume with RESUME_NOTHING_TO_RESUME, so
+  // there is no call to offer: the empty list says nothing is left to run.
+  if (parseResumeSelection(run.resumeSelection)?.caseIds.length === 0) {
+    return { incompleteCases: { cases: [], truncated: false } };
+  }
   const incompleteCases = await readEvalRunIncompleteCases(
     client,
     signal,

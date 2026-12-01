@@ -804,6 +804,7 @@ describe("run_eval_suite compose", () => {
     ).toBeUndefined();
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toEqual({
       suiteId: SUITE.id,
+      idempotencyKey: expect.any(String),
       environmentId: ADHOC_ENVIRONMENT.id,
       ephemeralEnvironment: true,
     });
@@ -825,6 +826,7 @@ describe("run_eval_suite compose", () => {
     });
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toEqual({
       suiteId: SUITE.id,
+      idempotencyKey: expect.any(String),
       environmentId: ADHOC_ENVIRONMENT.id,
     });
     expect(result.composed?.attachment).toEqual({ attached: true });
@@ -974,6 +976,7 @@ describe("run_eval_suite compose", () => {
     ).toBeDefined();
     expect(bodyOf(fetchMock, /\/eval-runs$/)).toEqual({
       suiteId: SUITE.id,
+      idempotencyKey: expect.any(String),
       environmentId: ADHOC_ENVIRONMENT.id,
     });
   });

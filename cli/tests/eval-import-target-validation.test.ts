@@ -168,7 +168,132 @@ describe("eval validate --project checks the targeted servers", () => {
       assert.equal(found.code, "SERVER_DISABLED");
       assert.equal(found.server, "billing");
       assert.equal(found.serverId, "srv_billing");
+      assert.equal(found.pointer, "target.servers[0]");
       assert.deepEqual(fixture.toolListings, []);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a server named by name and by id is one disabled finding at its first entry", async () => {
+    const fixture = await startFixture({ disabledServers: ["billing"] });
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly(
+          "  servers:\n    - name: billing\n    - id: srv_billing\n      name: Billing\n"
+        )
+      );
+      assert.equal(run.exitCode, 1, run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+      assert.deepEqual(
+        envelope.projectValidation!.findings.map((found) => [
+          found.code,
+          found.pointer,
+        ]),
+        [["SERVER_DISABLED", "target.servers[0]"]]
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a disabled server a file host declares keeps its file location", async () => {
+    const fixture = await startFixture({ disabledServers: ["billing"] });
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly(
+          SERVERS_BILLING +
+            "  hosts:\n    - name: Claude Desktop\n      servers:\n        - name: billing\n"
+        )
+      );
+      assert.equal(run.exitCode, 1, run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+      assert.deepEqual(
+        envelope.projectValidation!.findings.map((found) => [
+          found.code,
+          found.pointer,
+        ]),
+        [["SERVER_DISABLED", "target.hosts[0].servers[0]"]]
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("several file hosts share one read of the project's servers", async () => {
+    const fixture = await startFixture();
+    try {
+      const host = (name: string) =>
+        `    - name: ${name}\n      servers:\n        - name: billing\n`;
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly(
+          SERVERS_BILLING +
+            "  hosts:\n" +
+            host("Claude Desktop") +
+            host("Cursor") +
+            host("Codex")
+        )
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      assert.equal(
+        fixture.requests.filter(
+          (request) => request === "GET /api/v1/projects/proj-alpha/servers"
+        ).length,
+        1
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a host pin is matched by id, never by a server whose name equals it", async () => {
+    const fixture = await startFixture({
+      servers: [
+        { id: "srv_billing", name: "billing" },
+        { id: "srv_other", name: "srv_retired" },
+      ],
+      hosts: { "Claude Desktop": ["retired"] },
+    });
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly(SERVERS_BILLING + "  hosts:\n    - name: Claude Desktop\n")
+      );
+      assert.notEqual(run.exitCode, 0);
+      assert.doesNotMatch(run.stdout, /"valid": ?true/);
+      assert.match(
+        run.stdout + run.stderr,
+        /pins server\(s\) srv_retired that this project no longer has/
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("an environment's host-config servers an eval launch skips are not checked", async () => {
+    const fixture = await startFixture({
+      servers: [
+        { id: "srv_billing", name: "billing" },
+        { id: "srv_legacy", name: "legacy" },
+      ],
+      environments: { prod: ["billing"] },
+      environmentHostDefaults: { prod: ["legacy"] },
+      disabledServers: ["legacy"],
+    });
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly(`${SERVERS_BILLING}  environment: prod\n`)
+      );
+      assert.equal(run.exitCode, 0, run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+      assert.deepEqual(envelope.projectValidation?.targets, [
+        "environment prod",
+      ]);
+      assert.deepEqual(envelope.projectValidation?.findings, []);
     } finally {
       await fixture.close();
     }

@@ -9,6 +9,10 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { useState } from "react";
 import {
+  formatCreditRecovery,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
+import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -60,6 +64,8 @@ interface ErrorBoxProps {
   /** Raw retry hint in milliseconds. Used by the concurrency banner to render
    * second-level granularity ("Retry in N seconds"). */
   retryAfterMs?: number;
+  /** A spend budget's raise-budget step (`FormattedError.recovery`). */
+  recovery?: CreditRecovery;
   /**
    * Open the client's MCP Protocol settings.
    *
@@ -77,6 +83,22 @@ interface ErrorBoxProps {
    * organization admin.
    */
   onManageOrgProviders?: () => void;
+}
+
+/** The recovery sentence, with its link (when it has one) clickable. */
+function RecoveryStep({ recovery }: { recovery: CreditRecovery }) {
+  const sentence = formatCreditRecovery(recovery);
+  const at = recovery.url ? sentence.lastIndexOf(recovery.url) : -1;
+  if (!recovery.url || at < 0) return <>{sentence}</>;
+  return (
+    <>
+      {sentence.slice(0, at)}
+      <a className="underline hover:no-underline" href={recovery.url}>
+        {recovery.url}
+      </a>
+      {sentence.slice(at + recovery.url.length)}
+    </>
+  );
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -105,6 +127,7 @@ export function ErrorBox({
   walletLocked,
   limitKind,
   retryAfterMs,
+  recovery,
   onChangeProtocolVersion,
   onManageOrgProviders,
 }: ErrorBoxProps) {
@@ -423,9 +446,13 @@ export function ErrorBox({
                 : "Spend budget reached"}
             </p>
             <p className="text-sm leading-6 opacity-90">
-              {isDeclinedCard
-                ? AUTO_TOPUP_DECLINED_MESSAGE
-                : SPEND_BUDGET_REACHED_MESSAGE}
+              {isDeclinedCard ? (
+                AUTO_TOPUP_DECLINED_MESSAGE
+              ) : recovery?.action === "raise_budget" ? (
+                <RecoveryStep recovery={recovery} />
+              ) : (
+                SPEND_BUDGET_REACHED_MESSAGE
+              )}
             </p>
           </div>
           {onResetChat ? (

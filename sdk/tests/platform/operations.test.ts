@@ -1036,6 +1036,7 @@ describe("runEvalSuiteOperation", () => {
     );
     expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
       suiteId: "suite-1",
+      idempotencyKey: expect.any(String),
     });
     // No project-server listing is needed when nothing is overridden.
     expect(callsTo(fetchMock, "/servers")).toHaveLength(0);
@@ -1062,6 +1063,7 @@ describe("runEvalSuiteOperation", () => {
     // that lists the suite showed an opaque id where the server name belongs.
     expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
       suiteId: "suite-1",
+      idempotencyKey: expect.any(String),
       serverIds: ["server-http", "server-disabled"],
       serverNames: ["Echo", "Retired"],
     });
@@ -1119,6 +1121,7 @@ describe("runEvalSuiteOperation", () => {
     );
     expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
       suiteId: "suite-1",
+      idempotencyKey: expect.any(String),
       environmentId: "env-stg",
     });
     expect(result.environment).toEqual({

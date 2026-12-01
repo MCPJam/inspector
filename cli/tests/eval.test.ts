@@ -1741,6 +1741,16 @@ function evalArgv(fixtureUrl: string, ...args: string[]): string[] {
   ];
 }
 
+/**
+ * A single launch body minus the idempotency key the SDK mints for a keyless
+ * launch, after checking the key is a UUID.
+ */
+function withoutMintedKey(body: unknown): Record<string, unknown> {
+  const { idempotencyKey, ...rest } = body as Record<string, unknown>;
+  assert.match(String(idempotencyKey), /^[0-9a-f-]{36}$/);
+  return rest;
+}
+
 /** Like {@link evalArgv}, but omits `--api-key` — for missing-credential tests. */
 function evalArgvNoKey(fixtureUrl: string, ...args: string[]): string[] {
   return ["node", "mcpjam", "cloud", "eval", ...args, "--api-url", fixtureUrl];
@@ -6733,7 +6743,7 @@ test("eval run --host resolves an attached host by name", async () => {
     );
 
     assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(fixture.runBodies.at(-1), {
+    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
       suiteId: "suite-1",
       namedHostId: "host-claude",
     });
@@ -6781,7 +6791,7 @@ test("eval run --client resolves an attached client by name", async () => {
     );
 
     assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(fixture.runBodies.at(-1), {
+    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
       suiteId: "suite-1",
       namedHostId: "host-claude",
     });
@@ -7046,7 +7056,7 @@ test("eval run --compose-* mints ephemerally and does not attach", async () => {
       modelId: "anthropic/claude-haiku-4.5",
     });
     assert.equal(fixture.attachBodies.length, 0);
-    assert.deepEqual(fixture.runBodies.at(-1), {
+    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
       suiteId: "suite-1",
       environmentId: "env-adhoc-anthropic-claude-haiku-4-5",
       ephemeralEnvironment: true,
@@ -7677,7 +7687,7 @@ test("eval run --save-targets attaches the composed cell", async () => {
     assert.deepEqual(fixture.attachBodies.at(-1), {
       environmentId: "env-adhoc",
     });
-    assert.deepEqual(fixture.runBodies.at(-1), {
+    assert.deepEqual(withoutMintedKey(fixture.runBodies.at(-1)), {
       suiteId: "suite-1",
       environmentId: "env-adhoc",
     });

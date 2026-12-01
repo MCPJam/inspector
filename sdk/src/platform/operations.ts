@@ -61,10 +61,11 @@ import { readEvalRunCreditRecovery } from "../eval-credit-recovery.js";
 import {
   creditStopResumeFields,
   failedTargetCreditFields,
+  pinnedReplayInput,
   resumesOnSourceTarget,
   withRefusalResume,
 } from "./eval-credit-resume-fields.js";
-import { withGroupLaunchKey } from "../eval-credit-resume.js";
+import { withLaunchKey } from "../eval-credit-resume.js";
 import type {
   EvalResumeInstruction,
   IncompleteEvalCases,
@@ -4376,6 +4377,14 @@ export const runEvalSuiteOperation: PlatformOperation<
     // the spelling the caller used; the fold has already erased it.
     assertNoServerOverrideWithEnvironment(input);
     assertRunTargetSelectorsCoherent(input, rawInput);
+    // A resume runs on the source run's own target, and compose writes
+    // environments and suite attachments before the launch that would refuse
+    // the combination, so it is refused here while refusing is still free.
+    if (input.resumeFromRunId !== undefined && input.compose) {
+      throw operationInputError(
+        "Pass resumeFromRunId or compose, not both — a resume runs on the stopped run's own target, so composing a new one would create environments for a launch that cannot use them."
+      );
+    }
 
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
@@ -4597,6 +4606,13 @@ export const runEvalSuiteOperation: PlatformOperation<
     if (isMultiTargetHostLaunch) {
       disclosureFailureReason =
         "not derivable for a multi-target launch that includes a host — the disclosure contract answers for one launch plan, and a group spanning hosts has no single engine or model set to disclose";
+    } else if (inheritTarget) {
+      // The backend picks the source run's target, which may be detached or
+      // differ from every current attachment, and the disclosure contract
+      // takes no source run, so a suite-base disclosure would describe a
+      // different model, provider or sandbox than the one that runs.
+      disclosureFailureReason =
+        "not derivable for a resume that names no target — it runs on the stopped run's own target, which the suite's current attachments may not describe";
     } else {
       // BOUNDED INDEPENDENTLY of the caller's own signal/deadline. This
       // request is awaited BEFORE the launch, so sharing the caller's signal
@@ -4654,13 +4670,20 @@ export const runEvalSuiteOperation: PlatformOperation<
       );
     }
 
-    const launchInput = plan.kind === "group" ? withGroupLaunchKey(input) : input;
+    const launchInput = withLaunchKey(input);
     const knobs = runKnobBody(launchInput, caseIds);
     const projectInfo = toSelectedProjectInfo(project);
     const suiteInfo = { id: suite.id, name: suite.name };
+    const refused = {
+      projectId: project.id,
+      suiteId: suite.id,
+      input: pinnedReplayInput(
+        launchInput,
+        plan.kind === "group" ? plan.targets : plan.target ? [plan.target] : []
+      ),
+    };
 
     if (plan.kind === "single") {
-      const refused = { projectId: project.id, suiteId: suite.id, input };
       const created = await createEvalRunOrReportCompose(composed, () =>
         withRefusalResume(refused, () => client.createEvalRun(
           {
@@ -4778,11 +4801,7 @@ export const runEvalSuiteOperation: PlatformOperation<
                 },
               }
             : {}),
-          ...failedTargetCreditFields(entry.error, {
-            projectId: project.id,
-            suiteId: suite.id,
-            input: launchInput,
-          }),
+          ...failedTargetCreditFields(entry.error, refused),
         };
       }
       return {
