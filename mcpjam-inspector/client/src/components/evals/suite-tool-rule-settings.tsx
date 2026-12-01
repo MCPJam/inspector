@@ -42,7 +42,7 @@ export function SuiteToolRuleSettings({
     if (rule.revokedAt !== undefined) state = "Revoked";
     else if (expired) state = "Expired";
     else if (!rule.connectionMatches)
-      state = "Connection changed. Replace this rule.";
+      state = "The selected client or server changed. Replace this rule.";
     else if (!rule.authorAuthorized)
       state =
         "The rule author no longer has administrator access. Replace this rule.";
@@ -312,7 +312,7 @@ function RuleDialog({
               {caseId ? (
                 <>
                   <p className="text-muted-foreground">
-                    Enter the server’s exact form and the reply saved in the
+                    Enter the server’s exact question and the reply saved in the
                     case. Allow at least two calls for the question and answer.
                   </p>
                   <label>
