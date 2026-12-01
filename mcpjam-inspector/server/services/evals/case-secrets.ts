@@ -36,7 +36,8 @@ function replyTo(answer: InputAnswer): string {
 }
 
 /**
- * The values of every project secret the case's typing and replies name, or
+ * The values of every project secret the case's typing, replies and agent
+ * steps name, read up front so every record is scrubbed of them from the start, or
  * the one plain reason it can't run: a `{{secret:?}}` nobody named, a secret
  * this run can't read, or a reply a harness would answer, since a harness's
  * own connection can't read project secrets. No placeholders, no read.
@@ -63,7 +64,8 @@ export async function resolveCaseSecrets(args: {
       }
     }
   }
-  const names = [...new Set([...typed.map((action) => action.text), ...answers.flatMap(replyTexts)].flatMap(secretNamesIn))];
+  const instructions = args.steps.flatMap((step) => (step.kind === "agent" ? [step.instruction] : []));
+  const names = [...new Set([...typed.map((action) => action.text), ...answers.flatMap(replyTexts), ...instructions].flatMap(secretNamesIn))];
   const resolved = await resolveSecretNames(names, args.secrets, CASE);
   return "failure" in resolved ? resolved : { values: resolved.values };
 }
