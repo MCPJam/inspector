@@ -122,9 +122,9 @@ describe("describeSwarmAttemptFailure", () => {
     );
 
     expect(error).toMatchObject({
-      title: "Session failed",
+      title: "Unfinished turn",
       oneLine:
-        "The session stopped with an unfinished turn. This view cannot resume it.",
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
       nextSteps: [],
       rawMessage,
       rawCode: "session_failed",

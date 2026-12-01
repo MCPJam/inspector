@@ -301,9 +301,9 @@ export function describeSwarmAttemptFailure(
     return {
       ...base,
       slug: "swarm/attempt_failed",
-      title: "Session failed",
+      title: "Unfinished turn",
       oneLine:
-        "The session stopped with an unfinished turn. This view cannot resume it.",
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
       likelyCauses: [],
       nextSteps: [],
       rawMessage: rawMessage ?? info.message,

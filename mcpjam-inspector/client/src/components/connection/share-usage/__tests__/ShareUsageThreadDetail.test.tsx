@@ -1287,7 +1287,7 @@ describe("ShareUsageThreadDetail — a swarm session that never ran", () => {
     ).toBeInTheDocument();
     const failure = screen.getByTestId("swarm-session-attempt-failure");
     expect(failure).toHaveTextContent(
-      "The session stopped with an unfinished turn. This view cannot resume it.",
+      "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
     );
     fireEvent.click(
       within(failure).getByRole("button", { name: /show details/i }),
