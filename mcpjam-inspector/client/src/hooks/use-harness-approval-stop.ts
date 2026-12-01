@@ -30,7 +30,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
   if (owner && member !== false) {
     if (error) reason = "Couldn't check whether this chat can continue. Refresh the page to try again.";
     else if (data === undefined) reason = "Checking whether this chat can continue.";
-    else if (data) reason = "The last action may have completed. Check its result before trying it again in a new chat.";
+    else if (data) reason = "MCPJam couldn't confirm whether the last action completed. Check its result before running it again in a new chat.";
   }
   const currentReason = useRef(reason);
   currentReason.current = reason;
