@@ -2072,46 +2072,7 @@ describe("useEvalHandlers", () => {
         expect(runUrls()).toHaveLength(2);
       });
 
-      it("shows an execution error and keeps both saved Quick results", async () => {
-        mockEnvironmentBackend();
-        const message = "Couldn't set up the quick run. Open the iteration for details.";
-        const failed = {
-          success: false,
-          message,
-          iteration: { _id: "iter-setup", status: "setup_failed", result: "failed" },
-        };
-        const graded = {
-          success: true,
-          iteration: { _id: "iter-graded", status: "completed", result: "failed" },
-        };
-        mockAuthFetch
-          .mockResolvedValueOnce(createFetchResponse(failed))
-          .mockResolvedValueOnce(createFetchResponse(graded));
-        const { result } = renderHook(() => useEvalHandlers(defaultProps));
-        let response: unknown;
-        await act(async () => {
-          response = await result.current.handleRunTestCase(envSuite, envCase);
-        });
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
-        expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
-      });
 
-      it("keeps replayed pending and running rows out of the completed count", async () => {
-        mockEnvironmentBackend();
-        for (const status of ["pending", "running"]) {
-          mockAuthFetch.mockResolvedValueOnce(createFetchResponse({
-            success: true, replayed: true, iteration: { _id: status, status },
-          }));
-        }
-        const { result } = renderHook(() => useEvalHandlers(defaultProps));
-        await act(async () => {
-          await result.current.handleRunTestCase(envSuite, envCase);
-        });
-        expect(toast.info).toHaveBeenCalledWith("0 completed, 2 in progress, 0 failed.");
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).not.toHaveBeenCalled();
-      });
     });
   });
 
@@ -2398,6 +2359,47 @@ describe("useEvalHandlers", () => {
           "/api/web/evals/run-test-case",
           "/api/web/evals/run-test-case",
         ]);
+      });
+
+      it("shows an execution error and keeps both saved Quick results", async () => {
+        mockEnvironmentBackend();
+        const message = "Couldn't set up the quick run. Open the iteration for details.";
+        const failed = {
+          success: false,
+          message,
+          iteration: { _id: "iter-setup", status: "setup_failed", result: "failed" },
+        };
+        const graded = {
+          success: true,
+          iteration: { _id: "iter-graded", status: "completed", result: "failed" },
+        };
+        mockAuthFetch
+          .mockResolvedValueOnce(createFetchResponse(failed))
+          .mockResolvedValueOnce(createFetchResponse(graded));
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        let response: unknown;
+        await act(async () => {
+          response = await result.current.handleRunTestCase(envSuite, envCase);
+        });
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
+        expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
+      });
+
+      it("keeps replayed pending and running rows out of the completed count", async () => {
+        mockEnvironmentBackend();
+        for (const status of ["pending", "running"]) {
+          mockAuthFetch.mockResolvedValueOnce(createFetchResponse({
+            success: true, replayed: true, iteration: { _id: status, status },
+          }));
+        }
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        await act(async () => {
+          await result.current.handleRunTestCase(envSuite, envCase);
+        });
+        expect(toast.info).toHaveBeenCalledWith("0 completed, 2 in progress, 0 failed.");
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalled();
       });
     });
 
