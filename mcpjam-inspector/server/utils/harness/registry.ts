@@ -360,6 +360,8 @@ type HarnessRuntimeAdapterBase = {
    * rather than answer the pending call.
    */
   liveApprovalRuntime?: boolean;
+  /** Pin qualified for a customer API decision after replacing the Inspector worker. */
+  durableApiApprovalVersion?: string;
   /**
    * The adapter applies `HarnessCreateArgs.sandboxPolicy` to its runtime. An
    * adapter without this flag cannot contain an unattended local turn, so the
@@ -945,6 +947,7 @@ const claudeCodeAdapter: HarnessRuntimeAdapter = {
     refresh: withClaudeForwardingResume,
   },
   liveApprovalRuntime: true,
+  durableApiApprovalVersion: "2.1.290",
   supportsSkills: true,
   skills: HARNESS_SKILLS["claude-code"],
   conversationState: HARNESS_CONVERSATION_STATE["claude-code"],
@@ -1309,6 +1312,7 @@ const copilotCliAdapter: HarnessRuntimeAdapter = {
   defaultPermissionMode: "allow-all",
   approvalPermissionMode: "allow-reads",
   liveApprovalRuntime: true,
+  durableApiApprovalVersion: "1.0.92",
   // Only registered host tools, forwarded servers and the built-in `skill`
   // tool are exposed. The CLI denies any other request.
   supportsNativeToolApproval: true,
@@ -1420,6 +1424,11 @@ export function getHarnessAdapter(id: string): HarnessRuntimeAdapter {
     throw new Error(`Unsupported harness: ${id}`);
   }
   return HARNESS_ADAPTERS[id];
+}
+
+export function supportsDurableApiApprovals(adapter: HarnessRuntimeAdapter): boolean {
+  return adapter.durableApiApprovalVersion !== undefined &&
+    adapter.durableApiApprovalVersion === adapter.pinnedRuntimeVersion;
 }
 
 /** The registered harness ids (for parity assertions against the SDK list). */

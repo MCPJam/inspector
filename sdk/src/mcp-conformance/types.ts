@@ -42,7 +42,6 @@ export const MCP_CHECK_IDS = [
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
   "server-sse-polling-session",
   "server-sse-streams-functional",
   // Streamable HTTP transport MUSTs stated verbatim by the 2025 revisions:
@@ -223,7 +222,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // The response-Content-Type MUST is stated identically by every revision.
   "post-response-content-type": ["legacy", "modern"],
   "localhost-host-rebinding-rejected": ["legacy"],
-  "localhost-host-valid-accepted": ["legacy"],
   "tools-list": ["legacy", "modern"],
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
@@ -568,6 +566,8 @@ export type RetiredMCPCheckId = keyof typeof RETIRED_MCP_CHECK_IDS;
  * streams that come back.
  */
 export const REMOVED_MCP_CHECK_IDS = {
+  "localhost-host-valid-accepted":
+    "MCP requires Origin validation and leaves the allowed origins to the server.",
   "server-accepts-multiple-post-streams":
     "It graded a rule that binds the client, not the server: the 2025 revisions only say the client MAY remain connected to multiple SSE streams.",
 } as const satisfies Record<string, string>;
@@ -735,6 +735,8 @@ export interface MCPClientCheckContext {
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
+  /** Argument names each listed prompt declares, keyed by prompt name. */
+  promptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

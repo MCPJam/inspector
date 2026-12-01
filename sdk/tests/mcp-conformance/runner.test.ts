@@ -56,7 +56,7 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       expect(result.categorySummary.resources.passed).toBe(1);
-      expect(result.categorySummary.security.passed).toBe(2);
+      expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
       // The run stamps WHICH questions it asked. Every check in today's pool is

@@ -166,6 +166,7 @@ export type PlatformSessionBrowserOperationResult =
   | { ok: boolean };
 import type { CaseSource } from "../contract/case-source.js";
 import type { InputAnswer } from "../contract/input-answers.js";
+import type { ToolApproval } from "../contract/tool-approvals.js";
 /**
  * Wire DTOs for the MCPJam Platform API (`/api/v1`).
  *
@@ -2501,6 +2502,8 @@ export interface PlatformEvalCaseBase {
   source?: CaseSource;
   /** What the run answers when a server asks a question mid-run. */
   inputAnswers?: InputAnswer[];
+  /** What the run decides when the model calls a tool that needs approval. */
+  toolApprovals?: ToolApproval[];
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -3714,13 +3717,15 @@ export interface PlatformEvalIteration {
   iterationNumber: number;
   /**
    * LIFECYCLE, not verdict: `pending`, `running`, `completed`, `failed`,
-   * `cancelled`, `timed_out`, `setup_failed`, `skipped`.
+   * `cancelled`, `timed_out`, `setup_failed`, `skipped`, `left_recording`.
    *
    * A normally-executed trial that graded badly is `completed` with
    * `result: "failed"` — reading `status === "failed"` as "the case failed"
    * counts harness noise as server defects. `setup_failed` (environment never
    * came up) and `skipped` (deliberately not run) are the two states an older
-   * deployment cannot emit.
+   * deployment cannot emit. `left_recording` failed after the run met a
+   * question or approval its recording didn't cover; its `result` is `failed`,
+   * but no rate or gate counts it.
    */
   status: string;
   /** Task verdict once terminal: `"passed" | "failed" | null`. */
