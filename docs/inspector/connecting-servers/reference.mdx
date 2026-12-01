@@ -40,8 +40,8 @@ In the sidebar, select **Connect**, then **Servers**. Signed out, the sidebar it
 | **Config** | The connection settings from the **Add MCP Server** dialog. Edit them and save. |
 | **Overview** | Server name and title, MCP protocol version, transport, capabilities (tools, prompts, resources), instructions, and the raw server and client capabilities. A **Visit documentation** link appears if the server provides one. |
 | **Tools** | Tool metadata, including OpenAI Apps metadata such as read/write hints and widget settings. Servers with OpenAI Apps metadata show the OpenAI logo next to their name. |
-| **Settings** | Settings for this server. |
-| **Auth** | The authentication in use, OAuth tokens, and [connected accounts](#several-oauth-accounts). |
+| **Settings** | Settings for this server. Shown only when the server provides settings. |
+| **Auth** | The authentication in use, OAuth tokens, and [connected accounts](#several-oauth-accounts). HTTP servers only. |
 | **Clients** | How each client is expected to handle this server. |
 | **History** | [Revision history](#revision-history). Shown when you're signed in and the server is saved in a project. |
 
@@ -56,7 +56,7 @@ Select a row to expand it:
 
 Switch between **Diff** and **Snapshot** at the top of the expanded row. Revision 1 opens in **Snapshot**, because there is nothing to compare it with.
 
-**Diff** always compares a revision with the one just before it. To compare two revisions that aren't next to each other, such as last week's and the current one, use the CLI: `mcpjam cloud projects servers revision-diff --server <name> --revision <later> --from <earlier>`.
+**Diff** always compares a revision with the one just before it. To compare two revisions that aren't next to each other, such as last week's and the current one, use the CLI: `mcpjam cloud projects servers revision-diff --project <name> --server <name> --revision <later> --from <earlier>`.
 
 Scripts and agents can read the same revisions without opening MCPJam. These read stored revisions and never connect to the server, so they work for STDIO servers too:
 
@@ -66,7 +66,7 @@ Scripts and agents can read the same revisions without opening MCPJam. These rea
 
 ## Several OAuth accounts
 
-A server that uses OAuth can have more than one connected account. They're listed under **Connected accounts** in the server's **Auth** tab.
+A server that uses OAuth can have more than one connected account. They're listed under **Connected accounts** in the server's **Auth** tab (**Project accounts** if the server's accounts are shared with the project).
 
 Each row shows the account's email or name, and below it the name you gave the account, **Default** for the account chat uses, or **Needs reconnect** when its tokens expired or were revoked.
 
@@ -92,7 +92,7 @@ Tunnels aren't available in the web app. You need the desktop app or `npx @mcpja
 ### Create a tunnel
 
 1. In the sidebar, select **Connect**, then **Servers**.
-2. On the server's card, select **Create tunnel**.
+2. On the server's card, select **Create tunnel**. The first time, select **Create tunnel** again in the dialog that explains tunnels.
 3. Copy the tunnel URL from the card and paste it into your MCP client, for example as a ChatGPT connector URL.
 
 The tunnel's domain stays the same across sessions. If you close a tunnel and create one again for the same server, you get the same domain with a new secret key.
