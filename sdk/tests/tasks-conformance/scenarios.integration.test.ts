@@ -452,6 +452,28 @@ describe("tasks-ttl-integer-shape", () => {
     );
   });
 
+  it("fails a ttlMs sent as a string, which is not an integer either", async () => {
+    // The extension schema types `ttlMs` as integer or null: "60000" is
+    // neither, even though it spells a whole number.
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { ttlMs: "60000" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'ttlMs is "60000", a string, which is not an integer',
+    );
+  });
+
+  it("fails a pollIntervalMs sent as a string", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: "5" } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain(
+      'pollIntervalMs is "5", a string, which is not an integer',
+    );
+  });
+
   it("fails a whole number beyond the schema's safe-integer range", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, ttlMs: Number.MAX_SAFE_INTEGER + 1 };
