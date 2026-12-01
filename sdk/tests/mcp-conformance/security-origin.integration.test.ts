@@ -15,8 +15,13 @@ import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js"
 import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
-async function serveStatus(status: number, denyAll = false) {
+async function serveStatus(
+  status: number,
+  denyAll = false,
+  urlHost = "127.0.0.1"
+) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
+  const closedSessions: (string | string[] | undefined)[] = [];
   const bodies: { rpcMethod?: string; mcpMethod?: string; version?: string }[] =
     [];
   const server = http.createServer(async (req, res) => {
@@ -30,8 +35,13 @@ async function serveStatus(status: number, denyAll = false) {
       mcpMethod: req.headers["mcp-method"] as string | undefined,
       version: req.headers["mcp-protocol-version"] as string | undefined,
     });
-    if (host !== `127.0.0.1:${req.socket.localPort}`) {
+    if (host !== `${urlHost}:${req.socket.localPort}`) {
       res.writeHead(421).end();
+      return;
+    }
+    if (req.method === "DELETE") {
+      closedSessions.push(req.headers["mcp-session-id"]);
+      res.writeHead(405).end();
       return;
     }
     if (status !== 200 && (denyAll || origin === "http://evil.example.com")) {
@@ -62,8 +72,9 @@ async function serveStatus(status: number, denyAll = false) {
   }
   return {
     requests,
+    closedSessions,
     bodies,
-    url: `http://127.0.0.1:${address.port}/mcp`,
+    url: `http://${urlHost}:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))
@@ -431,5 +442,100 @@ describe("Origin probe whose answer has headers but no end", () => {
     } finally {
       await server.stop();
     }
+  });
+});
+
+/**
+ * "Servers MUST validate the Origin header on all incoming connections" names
+ * no kind of server, so a remote one is probed too. What differs is the 2xx:
+ * each server decides which origins it allows, and a public server may allow
+ * any, so a remote server that serves the foreign Origin is a Warning
+ * (could-not-run), not a Fail. A refusal is graded as on localhost.
+ *
+ * The IPv4-mapped loopback address reaches the local fixture while exercising
+ * the same hostname branch as a remote target.
+ */
+const REMOTE_HOST = "[::ffff:7f00:1]";
+
+describe("Origin rejection on a remote server", () => {
+  async function runRemote(
+    status: number,
+    protocolVersion: string,
+    denyAll = false
+  ) {
+    const server = await serveStatus(status, denyAll, REMOTE_HOST);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion,
+        checkTimeout: 3_000,
+      });
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED
+      );
+      expect(results).toHaveLength(1);
+      return { result: results[0], server };
+    } finally {
+      await server.stop();
+    }
+  }
+
+  it.each(["2025-11-25", "2026-07-28"])(
+    "passes a remote server that refuses the foreign Origin with 403 on %s",
+    async (protocolVersion) => {
+      const { result, server } = await runRemote(403, protocolVersion);
+      expect(result).toMatchObject({
+        status: "passed",
+        details: { statusCode: 403, controlStatusCode: 200 },
+      });
+      // The probe, then the control. On 2025-11-25 the handshake the control
+      // opened is closed after it.
+      expect(
+        server.requests.slice(0, 2).map(({ origin }) => origin)
+      ).toEqual(["http://evil.example.com", ""]);
+    }
+  );
+
+  it.each(["2025-11-25", "2026-07-28"])(
+    "fails a remote server that refuses with another status on %s",
+    async (protocolVersion) => {
+      const { result } = await runRemote(400, protocolVersion);
+      expect(result.status).toBe("failed");
+      expect(result.error?.message).toMatch(/403 Forbidden/);
+    }
+  );
+
+  it("accepts any 4xx from a remote server on 2025-06-18", async () => {
+    const { result } = await runRemote(400, "2025-06-18");
+    expect(result.status).toBe("passed");
+  });
+
+  it.each(["2025-11-25", "2026-07-28"])(
+    "reports a remote server that serves the foreign Origin as could not run on %s",
+    async (protocolVersion) => {
+      const { result, server } = await runRemote(200, protocolVersion);
+      expect(result).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        details: { statusCode: 200 },
+      });
+      expect(result.error?.message).toMatch(/which origins it allows/);
+      if (protocolVersion === "2025-11-25") {
+        expect(server.requests.map(({ method }) => method)).toEqual(["POST", "DELETE"]);
+        expect(server.closedSessions).toEqual(["origin-test-session"]);
+        expect(result.details?.handshake).toMatchObject({ sessionCloseStatus: 405 });
+      } else {
+        expect(server.requests).toHaveLength(1);
+      }
+    }
+  );
+
+  it("reports a remote blanket 401 as inconclusive", async () => {
+    const { result } = await runRemote(401, "2026-07-28", true);
+    expect(result).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
   });
 });
