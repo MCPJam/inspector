@@ -25,4 +25,29 @@ describe("JsonHighlighter search matches", () => {
     expect(matches[1]?.closest(".json-string")).toBeTruthy();
     expect(matches[1]).toHaveAttribute("data-active", "true");
   });
+
+  it("renders many sorted matches across JSON tokens", () => {
+    const content = JSON.stringify(
+      Array.from({ length: 64 }, (_, index) => ({ needle: `needle-${index}` })),
+    );
+    const searchMatches = [];
+    let start = 0;
+    while ((start = content.indexOf("needle", start)) >= 0) {
+      searchMatches.push({
+        start,
+        end: start + "needle".length,
+        index: searchMatches.length,
+        active: false,
+      });
+      start += "needle".length;
+    }
+
+    const { container } = render(
+      <JsonHighlighter content={content} searchMatches={searchMatches} />,
+    );
+
+    expect(container.querySelectorAll("[data-search-match]")).toHaveLength(
+      searchMatches.length,
+    );
+  });
 });
