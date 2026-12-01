@@ -42,7 +42,9 @@ export function SuiteToolRuleSettings({
     if (rule.revokedAt !== undefined) state = "Revoked";
     else if (expired) state = "Expired";
     else if (!rule.connectionMatches)
-      state = "The selected client or server changed. Replace this rule.";
+      state = editor.targets.length
+        ? "The selected client or server changed. Replace this rule."
+        : "The selected client or server changed. Attach an eligible client to replace this rule.";
     else if (!rule.authorAuthorized)
       state =
         "The rule author no longer has administrator access. Replace this rule.";
@@ -60,7 +62,7 @@ export function SuiteToolRuleSettings({
         <p className="text-sm">
           {state} · {rule.tool}
           {target && ` on ${target.serverName} (${target.hostName})`} ·{" "}
-          {rule.maxCalls} calls per run ·{" "}
+          {rule.maxCalls} {rule.maxCalls === 1 ? "call" : "calls"} per run ·{" "}
           {rule.hasForm ? "Includes a form reply" : "Tool only"} · Expires{" "}
           {new Date(rule.expiresAt).toLocaleString()}
         </p>
@@ -235,7 +237,7 @@ function RuleDialog({
           <DialogDescription>
             {revoking
               ? `Future calls to ${rule?.tool} under this rule will be refused. A call already sent may still finish.`
-              : "Only this client, server and exact set of arguments can use the rule. Use nonsecret test data."}
+              : "This rule applies to the selected client and server when the tool and arguments match exactly. Use nonsecret test data."}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>

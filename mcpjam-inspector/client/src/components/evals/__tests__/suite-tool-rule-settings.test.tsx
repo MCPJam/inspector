@@ -150,7 +150,7 @@ it("requires the saved case's exact form and sends only its digest", async () =>
 
 it("shows a changed connection and keeps revocation available", () => {
   state.view = {
-    targets: [target],
+    targets: [],
     rule: {
       revisionId: "rev",
       hostId: "host",
@@ -164,6 +164,8 @@ it("shows a changed connection and keeps revocation available", () => {
   };
   render(<SuiteToolRuleSettings suiteId="suite" cases={[]} />);
   expect(screen.getByText(/selected client or server changed/)).toBeVisible();
+  expect(screen.getByText(/Attach an eligible client/)).toBeVisible();
+  expect(screen.queryByRole("button", {name:"Replace rule"})).toBeNull();
   expect(screen.getByRole("button", { name: "Revoke rule" })).toBeEnabled();
 });
 it("shows expiry while the settings page remains open", () => {
