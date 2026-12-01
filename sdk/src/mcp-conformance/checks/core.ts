@@ -2,7 +2,17 @@ import type {
   MCPClientCheckContext,
   MCPClientCheckDefinition,
 } from "../types.js";
-import { caughtErrorResult, failedResult, passedResult } from "./helpers.js";
+import {
+  gradeDeclaredListings,
+  askUndeclaredListings,
+  firstUnanswered,
+} from "./capability-listings.js";
+import {
+  caughtErrorResult,
+  couldNotRunResult,
+  failedResult,
+  passedResult,
+} from "./helpers.js";
 
 function selectCompletionReference(ctx: Parameters<
   MCPClientCheckDefinition["run"]
@@ -233,7 +243,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     category: "core",
     title: "Modern Client Handshake",
     description:
-      "The official client negotiates the modern revision and receives the server identity and capabilities.",
+      "The official client negotiates the modern revision and receives the server's capabilities.",
     async run(ctx) {
       const startedAt = Date.now();
       const info = ctx.initializationInfo;
@@ -258,9 +268,12 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       if (!info.serverCapabilities) {
         problems.push("server capabilities are missing");
       }
-      if (!info.serverVersion?.name) {
-        problems.push("server identity (name) is missing");
-      }
+      // The server's name is NOT one of them. On 2026-07-28 the identity rides
+      // in `_meta` as `io.modelcontextprotocol/serverInfo`, which servers
+      // SHOULD include and the schema types optional (basic/index.mdx:397-403,
+      // schema.ts:157). A server that leaves it out completed the handshake.
+      // The Server Identity advice says so; a malformed one fails Server
+      // Discover.
 
       if (problems.length > 0) {
         return failedResult(
@@ -278,7 +291,12 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         protocolVersion: info.protocolVersion,
         transport: info.transport,
         serverCapabilities: info.serverCapabilities as Record<string, unknown>,
-        serverVersion: info.serverVersion as Record<string, unknown>,
+        // `null` when the server sent none, so a silent server is visible in
+        // the report without being scored as a failure.
+        serverVersion: (info.serverVersion ?? null) as Record<
+          string,
+          unknown
+        > | null,
       });
     },
   },
@@ -287,7 +305,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
     category: "core",
     title: "Capabilities Consistent",
     description:
-      "Advertised server capabilities match the features actually exposed.",
+      "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing, and on 2026-07-28 a declared listing answers.",
     async run(ctx) {
       const startedAt = Date.now();
       const caps = ctx.initializationInfo?.serverCapabilities;
@@ -301,19 +319,41 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
 
       const mismatches: string[] = [];
       checkCapabilityConsistency(caps, ctx, mismatches);
+      const undeclared = await askUndeclaredListings(ctx, caps);
+      mismatches.push(...undeclared.mismatches);
+      const declared = gradeDeclaredListings(ctx, caps);
+      mismatches.push(...declared.mismatches);
+      const details = {
+        advertisedCapabilities: Object.keys(caps),
+        undeclaredListings: undeclared.answers,
+        ...(Object.keys(declared.answers).length > 0
+          ? { declaredListings: declared.answers }
+          : {}),
+      };
 
       if (mismatches.length > 0) {
         return failedResult(
           this,
           Date.now() - startedAt,
           `Capability mismatches: ${mismatches.join("; ")}`,
-          { mismatches },
+          { mismatches, ...details },
         );
       }
 
-      return passedResult(this, Date.now() - startedAt, {
-        advertisedCapabilities: Object.keys(caps),
+      // Without a usable list, a declaration alone cannot establish a pass.
+      const unanswered = firstUnanswered({
+        ...undeclared.answers,
+        ...declared.answers,
       });
+      if (unanswered) {
+        return couldNotRunResult(
+          this,
+          `${unanswered.method} got no usable list to compare with the declaration (${unanswered.message}), so this check could not run`,
+          details,
+        );
+      }
+
+      return passedResult(this, Date.now() - startedAt, details);
     },
   },
 ];

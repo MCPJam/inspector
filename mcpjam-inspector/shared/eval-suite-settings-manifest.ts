@@ -62,6 +62,8 @@ export type EvalSuiteSettingRow = {
   | { excluded: string; api?: never; op?: never }
 );
 
+export const EVAL_SETUP_CLEANUP_SCRIPTS_LABEL = "Setup and cleanup scripts";
+
 export const EVAL_SUITE_SETTINGS_MANIFEST = [
   {
     key: "name",
@@ -81,9 +83,9 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
   },
   {
     key: "minimumIterations",
-    // A FLOOR that raises a case's own count, not a default that replaces it.
+    // A FLOOR that raises a case's own count, not a default the case overrides.
     // The word "minimum" is the whole difference and is never dropped: a case
-    // at 7 resolves to 7 under a floor of 3 and to 3 under a default of 3.
+    // at 2 resolves to 3 under a floor of 3 and to 2 under a default of 3.
     label: EVAL_ITERATION_RULE_LABELS.caseCountWithFloor,
     api: "settings.minimumIterations",
   },
@@ -94,7 +96,7 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
   },
   {
     key: "environments",
-    label: "Where it runs",
+    label: "Clients and models",
     api: "environmentIds",
   },
   {
@@ -278,6 +280,21 @@ export const EVAL_SUITE_SETTINGS_MANIFEST = [
     api: "settings.qualityGate.noGatingScoreErrors",
   },
   {
+    // Bash before and after the run and each iteration, keyed as the suite
+    // stores it so revision history labels it with this row's name.
+    key: "scripts",
+    label: EVAL_SETUP_CLEANUP_SCRIPTS_LABEL,
+    api: "settings.scripts",
+  },
+  {
+    // What the box that runs code evaluators gets: files copied from the
+    // agent's box, and the web. Not the `grading` GROUP of rows, which is the
+    // pass criteria; this row sits on the Default evaluators tab.
+    key: "grading",
+    label: "Grading",
+    api: "settings.grading",
+  },
+  {
     key: "schedule",
     settingsPage: "hidden",
     label: "Schedule",
@@ -380,6 +397,8 @@ export const SAMPLE_BY_PATH: Readonly<Record<string, unknown>> = {
   "settings.qualityGate.noDeterministicRegressions": true,
   "settings.qualityGate.maximumP95LatencyIncreaseMs": 0,
   "settings.qualityGate.noGatingScoreErrors": true,
+  "settings.scripts": { runSetup: "echo seed", iterationCleanup: "rm -rf out" },
+  "settings.grading": { files: ["/home/user/app/report.json"], network: "web" },
   "environment.computerEnvironment": "Playwright",
   environmentIds: ["env_1"],
 };
