@@ -361,16 +361,17 @@ test("reads each run's stop from its record and lists its unfinished cases", asy
             { testCaseId: "c0", title: "Search", status: "completed" },
             { testCaseId: "c1", title: "Refund flow", status: "skipped" },
           ],
-          complete: true,
         },
       ],
     ]),
   );
   assert.equal(stops.length, 1);
   assert.equal(stops[0]!.run.id, "run_1");
+  // Without the backend's selection the trials cannot list a case that never
+  // got one, so the preview says there may be more.
   assert.deepEqual(stops[0]!.incompleteCases, {
     cases: [{ testCaseId: "c1", title: "Refund flow" }],
-    truncated: false,
+    truncated: true,
   });
   assert.deepEqual(reads, []);
 });

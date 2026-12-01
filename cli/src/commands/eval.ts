@@ -4268,10 +4268,7 @@ export function registerEvalCommands(program: Command): void {
                   .filter((input) => input.iterationError === undefined)
                   .map((input) => [
                     input.run.id,
-                    {
-                      iterations: input.iterations,
-                      complete: input.iterationsComplete,
-                    },
+                    { iterations: input.iterations },
                   ])
               )
             );

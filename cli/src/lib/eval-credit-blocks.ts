@@ -181,7 +181,6 @@ export async function readRunCreditStops(
         PlatformEvalIteration,
         "status" | "infraError" | "caseId" | "testCaseId" | "title"
       >[];
-      complete: boolean;
     }
   > = new Map(),
 ): Promise<RunCreditStop[]> {
@@ -196,7 +195,7 @@ export async function readRunCreditStops(
       if (!recovery) return undefined;
       if (!isCreditBlock(recovery)) return { run, recovery };
       const incompleteCases = trials
-        ? incompleteCasesOfRun(run, trials.iterations, !trials.complete)
+        ? incompleteCasesOfRun(run, trials.iterations)
         : await readEvalRunIncompleteCases(client, signal, projectId, run);
       return { run, recovery, ...(incompleteCases ? { incompleteCases } : {}) };
     }),
