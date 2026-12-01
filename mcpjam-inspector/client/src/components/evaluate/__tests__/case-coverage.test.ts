@@ -187,7 +187,7 @@ describe("coverageDetail", () => {
 
   it("names the judge alongside the checks", () => {
     expect(coverageDetail({ ...empty, required: 1, judge: true }, 0).label).toBe(
-      "1 required · judge",
+      "1 must pass · judge",
     );
   });
 

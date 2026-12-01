@@ -543,7 +543,7 @@ describe("every change can be read", () => {
     // GOAL_COMPLETION_DEFAULTS to an ENABLED advisory judge that never
     // auto-runs, so calling it off described a change that was not happening.
     expect(judge!.before).toBe("Not configured");
-    expect(judge!.after).toContain("Advisory");
+    expect(judge!.after).toContain("Report only");
     expect(judge!.after).toContain("80%");
   });
 

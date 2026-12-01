@@ -19,9 +19,10 @@ import {
   PERMISSION_REASON_COPY,
 } from "./capability-reasons";
 import { normalizeDraftGatePolicy } from "./suite-settings-draft";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 
 export const QUALITY_GATE_ROLE_LEGEND =
-  "Required and Advisory describe how an evaluator is configured, not a run result.";
+  `${ROLE_LEGEND.required.label}: ${ROLE_LEGEND.required.meaning} ${ROLE_LEGEND.advisory.label}: ${ROLE_LEGEND.advisory.meaning}`;
 
 export const QUALITY_GATE_CLI_ENFORCEMENT =
   "Applied by mcpjam cloud eval gate.";

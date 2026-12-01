@@ -27,6 +27,7 @@ import type { Predicate } from "@mcpjam/sdk/predicates";
 import type { ModelDefinition } from "@/shared/types";
 import type { SuiteCapabilities } from "@/hooks/use-suite-capabilities";
 import { SuiteScorerTable } from "./suite-scorer-table";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import type { SuiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import type { GroundednessRunEvidence } from "./suite-judge-card";
 import type { EvalJudgeConfig, EvalJudgeRubric } from "./types";
@@ -39,7 +40,7 @@ export const PASS_OR_FAIL_HINT =
   "Evaluators grade the evidence available for each iteration.";
 
 export const JUDGE_HINT =
-  "A judge scores iteration evidence from 0–1. Set goal completion to Required to let it fail a run.";
+  `A judge scores each iteration from 0–1. Choose ${ROLE_LEGEND.required.label} if the iteration should fail when the goal is missed.`;
 
 export function SuitePassOrFailSection({
   matchOptions,

@@ -136,7 +136,7 @@ describe("TrialScorecard inspector and chain views", () => {
       `${options.length} evaluator ${options.length === 1 ? "result" : "results"}`,
     );
     const requiredStates = options
-      .filter((option) => option.textContent?.includes("Required"))
+      .filter((option) => option.textContent?.includes("Must pass"))
       .map((option) => option.getAttribute("data-result-state"));
     const countedRequired = requiredStates.filter((state) =>
       ["passed", "failed", "error"].includes(state ?? ""),
@@ -151,13 +151,11 @@ describe("TrialScorecard inspector and chain views", () => {
         `${passedRequired.length} / ${countedRequired.length} passed · Must pass`,
       );
     } else {
-      expect(requiredCount).toHaveTextContent(
-        "No measured Must pass results",
-      );
+      expect(requiredCount).toHaveTextContent("No measured Must pass results");
     }
     expect(notMeasuredRequired.length).toBeGreaterThan(0);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
-      `${notMeasuredRequired.length} required not measured`,
+      `${notMeasuredRequired.length} not measured (Must pass)`,
     );
     const selectedOption = options[options.length - 1];
     fireEvent.click(selectedOption);

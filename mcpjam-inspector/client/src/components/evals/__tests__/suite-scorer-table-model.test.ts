@@ -489,7 +489,7 @@ describe("cards", () => {
       predicates,
     });
     const selection = cards.find((card) => card.stage === "selection");
-    expect(selection?.detail?.label).toMatch(/required/);
+    expect(selection?.detail?.label).toMatch(/must pass/);
     expect(selection?.detail?.label).not.toMatch(/%/);
     expect(selection?.chip.label.toLowerCase()).not.toContain("not measured");
   });

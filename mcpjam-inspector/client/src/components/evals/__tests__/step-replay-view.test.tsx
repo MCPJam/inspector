@@ -327,7 +327,7 @@ describe("StepReplayView — scorecard presentation", () => {
     const row = container.querySelector(
       '[data-step-id="a3"]',
     ) as HTMLElement;
-    expect(within(row).getByText("Advisory")).toBeTruthy();
+    expect(within(row).getByText("Report only")).toBeTruthy();
   });
 
   it("uses the page's verdict word rather than deriving a second one", () => {
