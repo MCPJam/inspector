@@ -3,7 +3,8 @@
  * steps editor at full width under its title row, with no past-results pane.
  * Test Case Evaluators, suite settings, runs and delete go through the suite
  * view's own routes and handlers. A New case (Add manually) opens here too;
- * Save case creates it and opens its page.
+ * Save case creates it and opens its page. So does a case proposed from a
+ * recorded session (`session-draft-page.tsx`).
  */
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
   NewCaseHeader,
 } from "./case-steps-header";
 import { caseStepsSuiteFacts } from "./case-steps-suite";
+import { SessionDraftPage } from "./session-draft-page";
 import { useCaseStepsDraft } from "./use-case-steps-draft";
 import { useCaseTools } from "./use-case-tools";
 
@@ -64,7 +66,7 @@ export function opensInStepsEditor(route: {
     !route.openCompare &&
     !route.iteration &&
     !route.fromEvalServer &&
-    (draftKind === null || draftKind === "prompt")
+    (draftKind === null || draftKind === "prompt" || draftKind === "session")
   );
 }
 
@@ -118,7 +120,15 @@ function MissingCase({
   );
 }
 
-export function CaseStepsPage({
+export function CaseStepsPage(props: CaseStepsPageProps) {
+  return parseDraftTestCaseId(props.testCaseId) === "session" ? (
+    <SessionDraftPage {...props} />
+  ) : (
+    <CasePage {...props} />
+  );
+}
+
+function CasePage({
   suiteId,
   testCaseId,
   projectId,

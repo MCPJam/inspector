@@ -1,6 +1,5 @@
 import { useConvex } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { useState } from "react";
 import type { ClientActionReceipt } from "@mcpjam/sdk/contract";
 import { MAX_APP_STEPS_PER_WRITE, type PersonAppStep } from "@/lib/app-step-recording";
 import {
@@ -26,6 +25,13 @@ const recordBrowserArtifacts = makeFunctionReference<
 >("chatSessions:recordBrowserArtifacts");
 
 /**
+ * One outbox for the page, so "Save as test case" can wait on the decisions
+ * any chat on it queued. The app has one Convex client, so the first one
+ * writes for every chat.
+ */
+let pageOutbox: DecisionReceiptOutbox | undefined;
+
+/**
  * The receipt outbox for a signed-in Playground while the flag is on, or
  * `undefined`. A chat that isn't saved to the account has nowhere to keep
  * its decisions, so it records none.
@@ -33,11 +39,28 @@ const recordBrowserArtifacts = makeFunctionReference<
 export function useDecisionRecording(signedIn: boolean): DecisionReceiptOutbox | undefined {
   const enabled = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true && signedIn;
   const convex = useConvex();
-  const [outbox] = useState(() => createDecisionReceiptOutbox({
+  pageOutbox ??= createDecisionReceiptOutbox({
     write: (args) => convex.mutation(recordBrowserArtifacts, args),
     onDropped: (reason, batch) => console.warn("[recording] decisions not saved", reason, batch),
-  }));
-  return enabled ? outbox : undefined;
+  });
+  return enabled ? pageOutbox : undefined;
+}
+
+/** The page's outbox for app steps, for the same reason. */
+let pageAppStepOutbox: TurnOutbox<PersonAppStep> | undefined;
+
+/**
+ * Whether every decision and app step recorded in the chat is written onto
+ * its turn. Writes what is still queued first. The chat queues a turn's
+ * records until that turn is saved, so `false` means the last turn is still
+ * running or not saved yet; the caller asks again once it is.
+ */
+export async function decisionReceiptsWritten(chatSessionId: string): Promise<boolean> {
+  const waiting = [pageOutbox, pageAppStepOutbox].filter(
+    (outbox): outbox is TurnOutbox<unknown> => Boolean(outbox?.pending(chatSessionId)),
+  );
+  await Promise.all(waiting.map((outbox) => outbox.flush()));
+  return waiting.every((outbox) => outbox.pending(chatSessionId) === 0);
 }
 
 /**
@@ -48,11 +71,13 @@ export function useDecisionRecording(signedIn: boolean): DecisionReceiptOutbox |
 export function useAppStepRecording(signedIn: boolean): TurnOutbox<PersonAppStep> | undefined {
   const enabled = useFeatureFlagEnabled(EVAL_RECORDED_CASES_FLAG) === true && signedIn;
   const convex = useConvex();
-  const [outbox] = useState(() => createTurnOutbox<PersonAppStep>({
-    maxPerWrite: MAX_APP_STEPS_PER_WRITE,
-    write: (chatSessionId, promptIndex, browserInteractionSteps) =>
-      convex.mutation(recordBrowserArtifacts, { chatSessionId, promptIndex, browserInteractionSteps }),
-    onDropped: (reason, batch) => console.warn("[recording] app steps not saved", reason, batch),
-  }));
-  return enabled ? outbox : undefined;
+  if (!pageAppStepOutbox) {
+    pageAppStepOutbox = createTurnOutbox<PersonAppStep>({
+      maxPerWrite: MAX_APP_STEPS_PER_WRITE,
+      write: (chatSessionId, promptIndex, browserInteractionSteps) =>
+        convex.mutation(recordBrowserArtifacts, { chatSessionId, promptIndex, browserInteractionSteps }),
+      onDropped: (reason, batch) => console.warn("[recording] app steps not saved", reason, batch),
+    });
+  }
+  return enabled ? pageAppStepOutbox : undefined;
 }
