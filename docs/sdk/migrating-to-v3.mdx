@@ -17,6 +17,9 @@ Most projects upgrade without code changes. This guide upgrades from SDK 2.
   grep -rn "expectedToolCalls\|predicates\|precision()\|recall()\|truePositiveRate()\|falsePositiveRate()" .
   ```
 
+<span id="why-this-changed" />
+<span id="breaking-changes" />
+
 ## What changes
 
 | Area | SDK 2 | SDK 3 |
@@ -27,6 +30,8 @@ Most projects upgrade without code changes. This guide upgrades from SDK 2.
 | Predicates | Hosted runs only. | Also run in your test file. |
 
 Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly as in SDK 2.
+
+<span id="upgrade-checklist" />
 
 ## Upgrade
 
@@ -41,6 +46,8 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     </Check>
   </Step>
   <Step title="Run your suite" id="run-your-suite">
+    <span id="expectedtoolcalls-is-enforced-locally" />
+
     Run the suite and compare the results with SDK 2. A test that now fails usually declares an expected tool call that doesn't match what the model did. For each one, read the iteration's tool-match details and predicate results to see which check failed:
 
     ```typescript
@@ -59,6 +66,8 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     </Check>
   </Step>
   <Step title="Fix each newly failing test" id="fix-failing-tests">
+    <span id="matchoptions" />
+
     For each test in the list, pick the case that applies:
 
     - **The expectation is wrong or out of date** (the tool was renamed, or the agent now solves the task another way): fix or delete the expectation.
@@ -77,6 +86,9 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     </Check>
   </Step>
   <Step title="Replace the old metrics" id="replace-the-old-metrics">
+    <span id="precision-and-recall-return-real-values" />
+    <span id="falsepositiverate-is-deprecated" />
+
     Make these replacements where your code reads metrics:
 
     | If you call | And you wanted | Call instead |
@@ -92,6 +104,9 @@ Tests that declare neither `expectedToolCalls` nor `predicates` behave exactly a
     </Check>
   </Step>
 </Steps>
+
+<span id="new-in-30" />
+<span id="predicates-work-code-first" />
 
 ## Optional: move transcript checks into predicates
 

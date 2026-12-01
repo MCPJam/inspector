@@ -19,6 +19,8 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
   grep -rn "from \"ai\"\|from \"@ai-sdk/\|\"media\"\|\"image-data\"\|@mcpjam/chat-ui" --include=*.ts --include=*.tsx .
   ```
 
+<span id="breaking-changes" />
+
 ## What changes
 
 | Area | SDK 8 | SDK 9 |
@@ -28,10 +30,14 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
 | Tool image parts | `{ type: "media", … }` | `{ type: "file", mediaType, data }`, read with `readModelOutputImage()` |
 | `@mcpjam/chat-ui` | 0.4 | 0.5, with `ai@7` and `@ai-sdk/react` 4 |
 
+<span id="upgrade-checklist" />
+
 ## Upgrade
 
 <Steps titleSize="h3">
   <Step title="Check your Node.js version" id="check-node">
+    <span id="nodejs-22-or-later-required" />
+
     ```bash
     node --version
     ```
@@ -52,6 +58,8 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     </Check>
   </Step>
   <Step title="Update AI SDK packages you import directly" id="update-ai-sdk">
+    <span id="ai-sdk-7-ai7" />
+
     Skip this step if your code doesn't import from `ai` or `@ai-sdk/*`. Otherwise, update them to the releases built for AI SDK 7. For example:
 
     ```bash
@@ -65,6 +73,8 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     </Check>
   </Step>
   <Step title="Read tool images with readModelOutputImage" id="read-tool-images">
+    <span id="mcp-tool-image-parts-changed-shape" />
+
     Skip this step if your code doesn't read image parts. Tool images now arrive as AI SDK 7 `file` parts:
 
     ```typescript
@@ -110,6 +120,8 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     </Check>
   </Step>
   <Step title="Update @mcpjam/chat-ui" id="update-chat-ui">
+    <span id="mcpjamchat-ui-peer-dependency" />
+
     Skip this step if you don't use `@mcpjam/chat-ui`.
 
     ```bash
@@ -128,6 +140,8 @@ This guide upgrades from SDK 8. The next guide is [Migrating to SDK 10](/sdk/mig
     </Check>
   </Step>
 </Steps>
+
+<span id="what-did-not-change" />
 
 ## Unchanged
 
