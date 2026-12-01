@@ -28,10 +28,6 @@ const harnessState = vi.hoisted(() => ({
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     hasUnfinishedTurn: () => harnessState.unfinished,
-    suspendTurn: vi.fn(async () => ({
-      type: "continue-turn", specificationVersion: "v1", harnessId: "claude-code",
-      turnSettings: {}, data: { bridge: {}, claudeSessionId: "vendor-session" },
-    })),
     suspendTurn: vi.fn(async () => ({ type: "continue-turn", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
