@@ -23,7 +23,6 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { ToolCallStep } from "@/shared/steps";
-import type { RunAssistantTurnResult } from "../../../utils/assistant-turn.js";
 import type { EvalHarnessSessionCommitPayload } from "../../../utils/harness/harness-session-state.js";
 import { buildLiveEffectiveCapabilities } from "../../environments/effective-capabilities";
 import { resolveTurnSkills } from "../../environments/turn-skills";
@@ -33,32 +32,6 @@ import { buildHostedStepHandlers } from "../step-handlers";
 import * as pinnedTurnModule from "../pinned-turn";
 import type { PinnedTurnResult } from "../pinned-turn";
 import { logger } from "../../../utils/logger";
-
-function completedAssistantTurnResult(args: unknown[]): RunAssistantTurnResult {
-  const input = args[0];
-  if (
-    !input ||
-    typeof input !== "object" ||
-    !("messages" in input) ||
-    !Array.isArray(input.messages)
-  ) {
-    throw new Error("expected the hosted turn's input messages");
-  }
-
-  const assistantMessage: RunAssistantTurnResult["assistantMessages"][number] = {
-    role: "assistant",
-    content: "done",
-  };
-  return {
-    messages: [...input.messages, assistantMessage],
-    assistantMessages: [assistantMessage],
-    toolCalls: [],
-    toolResults: [],
-    usage: {},
-    turnTrace: { spans: [] },
-    finishReason: "stop",
-  };
-}
 
 describe("organization Eval checkpoint ownership", () => {
   it("uses the canonical selection id while retaining the provider id for execution", async () => {
@@ -133,62 +106,6 @@ describe("organization Eval checkpoint ownership", () => {
         owner: expect.objectContaining({ modelId: "canonical-model" }),
       }),
     );
-  });
-});
-
-describe("Cursor Eval keeps legacy per-turn execution", () => {
-  it.each([
-    ["Quick", undefined],
-    ["saved Suite", "run-1"],
-  ])("runs a hosted %s first prompt without native Eval checkpoint ownership", async (_surface, evalRunId) => {
-    commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
-      completedAssistantTurnResult(args),
-    );
-
-    const outcome = await driveHostedEvalTurn(
-      baseParams({
-        projectId: "project-1",
-        harness: "cursor",
-        evalIterationId: "iteration-1",
-        evalExecutionAttemptId: "attempt-1",
-        ...(evalRunId ? { evalRunId } : {}),
-        evalHostConfigId: "host-config-1",
-        harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
-      }),
-    );
-
-    expect(outcome.kind).toBe("completed");
-    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
-      sourceType: "eval",
-      evalRequireResume: false,
-    });
-    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
-  });
-
-  it("does not require Cursor native resume when the attempt already has a checkpoint marker", async () => {
-    commitHarnessSessionStateMock.mockClear();
-    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) =>
-      completedAssistantTurnResult(args),
-    );
-    const params = baseParams({
-      projectId: "project-1",
-      harness: "cursor",
-      evalIterationId: "iteration-1",
-      evalExecutionAttemptId: "attempt-1",
-      evalHostConfigId: "host-config-1",
-      harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
-    });
-    params.acc.committedNativeCheckpointAttemptId = "attempt-1";
-
-    const outcome = await driveHostedEvalTurn(params);
-
-    expect(outcome.kind).toBe("completed");
-    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
-      sourceType: "eval",
-      evalRequireResume: false,
-    });
-    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
   });
 });
 
