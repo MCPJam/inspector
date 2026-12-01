@@ -49,6 +49,34 @@ export class TaskOperations {
   }
 
   /**
+   * Whether the probe tool makes a task when the tasks extension IS declared.
+   * `known` is what the run's own declared creation call already showed;
+   * without it, one declared call is sent. A call that fails makes no task.
+   */
+  async toolMakesTaskWhenDeclared(
+    manager: MCPClientManager,
+    serverId: string,
+    toolName: string,
+    known: boolean | undefined
+  ): Promise<boolean> {
+    if (known !== undefined) return known;
+    this.config.signal?.throwIfAborted();
+    try {
+      const result = await manager.executeTool(
+        serverId,
+        toolName,
+        this.config.toolArguments ?? {},
+        { allowTaskResult: true }
+      );
+      return this.extractTaskId("extension", result) !== undefined;
+    } catch {
+      // A cancelled run stops here; any other failure made no task.
+      this.config.signal?.throwIfAborted();
+      return false;
+    }
+  }
+
+  /**
    * Runs a `tools/call` WITHOUT the extension declaration (`allowTaskResult`
    * omitted, so the manager sends no capability envelope) and reports what the
    * server did.

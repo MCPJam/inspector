@@ -559,6 +559,24 @@ export class TaskGroupRunner extends TaskOperations {
                     { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
                   )
                 );
+              } else if (
+                creation.outcome === "answered" &&
+                !(await this.toolMakesTaskWhenDeclared(
+                  manager,
+                  serverId,
+                  probeTool.name,
+                  needsTask ? createdTaskId !== undefined : undefined
+                ))
+              ) {
+                // A plain answer only shows the server kept a task back if the
+                // tool makes one when the extension IS declared (catalog T4.W1).
+                checks.push(
+                  couldNotRun(
+                    "tasks-undeclared-creation-refused",
+                    `${JSON.stringify(probeTool.name)} never makes a task, even with the tasks extension declared, so there was no task for the server to keep from an undeclared client; pass --tool-name (SDK: toolName) with a tool that creates a task`,
+                    { tool: probeTool.name, outcome: creation.outcome }
+                  )
+                );
               } else {
                 checks.push(
                   passed("tasks-undeclared-creation-refused", stepDurationMs, {
