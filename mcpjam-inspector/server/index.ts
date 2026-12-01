@@ -74,7 +74,6 @@ import {
   startRevokedSessionCache,
   stopRevokedSessionCache,
 } from "./services/revoked-session-cache.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser";
 import { vanityDomainLandingMiddleware } from "./middleware/vanity-domain-landing";
 import { startLocalBrowserRenderingSetupInBackground } from "./utils/browser-rendering-setup";
 import { startLocalHarnessJanitor } from "./utils/harness/local/scratch-janitor.js";
@@ -842,9 +841,6 @@ if (process.env.NODE_ENV === "production") {
   // Serve static assets (JS, CSS, images) - no token injection needed
   app.use("/assets/*", serveStatic({ root: clientRoot }));
 
-  // In-app browser redirect (before SPA fallback)
-  app.use("/*", inAppBrowserMiddleware);
-
   app.use("/*", vanityDomainLandingMiddleware);
 
   // Serve all static files from client root (images, svgs, etc.)
@@ -989,8 +985,7 @@ if (process.env.NODE_ENV === "production") {
     }
   });
 } else {
-  // Development mode - in-app browser redirect + API
-  app.use("/*", inAppBrowserMiddleware);
+  // Development mode - API only
   app.get("/", (c) => {
     return c.json({
       message: "MCPJam API Server",
