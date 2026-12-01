@@ -4070,15 +4070,22 @@ function isTerminalIteration(iteration: unknown): boolean {
 /** The runner options an environment quick run adds (none for legacy). */
 function environmentExecutionOptions(prepared: PreparedSingleCaseExecution): {
   committedQuickRunIterationIds?: string[];
+  evalHostConfigId?: string;
   projectEnvironmentId?: string;
   pinnedSkillSource?: PinnedSkillSource;
 } {
   const environment = prepared.environment;
-  if (!environment) return prepared.accountCommit ? {
-    committedQuickRunIterationIds: prepared.accountCommit.iterationIds,
-  } : {};
+  const evalHostConfigId = environment?.committed.execution.hostConfigId;
+  if (!environment) {
+    return {
+      ...(prepared.accountCommit
+        ? { committedQuickRunIterationIds: prepared.accountCommit.iterationIds }
+        : {}),
+    };
+  }
   return {
     committedQuickRunIterationIds: environment.committed.iterationIds,
+    ...(evalHostConfigId ? { evalHostConfigId } : {}),
     projectEnvironmentId: environment.resolved.environmentRef.environmentId,
     ...(environment.frozenSkills?.pinnedSkillSource
       ? { pinnedSkillSource: environment.frozenSkills.pinnedSkillSource }

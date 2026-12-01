@@ -162,7 +162,10 @@ import {
   sanitizeWidgetForBackend,
 } from "@/shared/widget-snapshot";
 import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
-import type { HarnessSessionCommitPayload } from "../../utils/harness/harness-session-state.js";
+import {
+  assertChatHarnessSessionCommit,
+  type HarnessSessionCommitPayload,
+} from "../../utils/harness/harness-session-state.js";
 import { failedHarnessPersist, requirePersistedHarnessTurn } from "./harness-persistence.js";
 import { resolveBrowserSecrets } from "../../utils/secrets/browser-secrets.js";
 import { markRuntimeSecretsDelivered } from "../../utils/harness/runtime-secrets.js";
@@ -2608,12 +2611,15 @@ export async function drainAssistantTurn(
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
+      const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+        result.harnessSessionCommit,
+      );
       const error = new RecordedAssistantTurnError(message, {
         history: result.messages,
         turnTrace: result.turnTrace,
         modelSource: rt.modelSource,
-        ...(result.harnessSessionCommit
-          ? { harnessSessionCommit: result.harnessSessionCommit }
+        ...(chatHarnessSessionCommit
+          ? { harnessSessionCommit: chatHarnessSessionCommit }
           : {}),
       });
       // Keep classification even mid-turn, but retry only when no evidence was produced.
@@ -2649,14 +2655,17 @@ export async function drainAssistantTurn(
   }
 
   await rt.finalizeUsage(result); // no-op for hosted engines
+  const chatHarnessSessionCommit = assertChatHarnessSessionCommit(
+    result.harnessSessionCommit,
+  );
   return {
     history: result.messages,
     turnTrace: result.turnTrace,
     modelSource: rt.modelSource,
     // Surfaced from the harness turn (undefined for the emulated engine) so the
     // caller can ride it into its transcript persist.
-    ...(result.harnessSessionCommit
-      ? { harnessSessionCommit: result.harnessSessionCommit }
+    ...(chatHarnessSessionCommit
+      ? { harnessSessionCommit: chatHarnessSessionCommit }
       : {}),
   };
 }

@@ -1,5 +1,7 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
+import type { ModelMessage } from "ai";
+import { getHarnessAdapter } from "../../utils/harness/registry.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -239,8 +241,7 @@ export type HostedStepHandlerContext = Omit<
  * toolsCalledByPrompt}`) and returns a `completed`/`cancelled`/`failed` outcome;
  * the bridge reports the per-step delta. Pinned (`toolCall`) steps never touch
  * the backend: `runPinnedTurn` is model-free, so `onToolCall` executes it
- * inspector-side and injects the resulting plain-text message pair into
- * `messageHistory` for the next model turn to carry through `/stream`.
+ * inspector-side and stores the pinned turn's messages in the Eval transcript.
  */
 export function buildHostedStepHandlers(
   ctx: HostedStepHandlerContext,
@@ -405,21 +406,61 @@ export function buildHostedStepHandlers(
         expectedQuestions: step.expectedQuestions,
       });
       const accounting = buildPinnedTurnAccounting(pinned, result);
-      // messageHistory invariant: append only a COMPLETE plain-TEXT
-      // user+assistant pair. The next driveHostedEvalTurn snapshots the full
-      // history as `/stream` input; text-only messages round-trip the backend
-      // untouched — tool-call parts would NOT.
-      acc.messageHistory.push(
+      let recordedMessages: ModelMessage[] = [
         accounting.userMessage,
         accounting.assistantMessage,
-      );
+      ];
+      if (
+        ctx.harness &&
+        getHarnessAdapter(ctx.harness).mcpNativeDelivery !== "web-connector" &&
+        result.toolCall &&
+        result.toolCallId &&
+        result.toolResult !== undefined
+      ) {
+        const toolName = result.toolCall.toolName;
+        const toolCallMessage: ModelMessage = {
+          role: "assistant",
+          content: [
+            { type: "text", text: accounting.summary },
+            {
+              type: "tool-call",
+              toolCallId: result.toolCallId,
+              toolName,
+              input: result.toolCall.arguments,
+            },
+          ],
+        };
+        const resultText =
+          typeof result.toolResult === "string"
+            ? result.toolResult
+            : JSON.stringify(result.toolResult) ?? "";
+        (acc.pendingNativeToolResults ??= []).push({
+          server: step.serverName,
+          tool: toolName,
+          callId: result.toolCallId,
+          output: resultText,
+          isError: result.toolResultIsError === true,
+        });
+        const toolResultMessage: ModelMessage = {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: result.toolCallId,
+              toolName,
+              output: result.toolResultIsError
+                ? { type: "error-text", value: resultText }
+                : { type: "text", value: resultText },
+            },
+          ],
+        };
+        recordedMessages = [accounting.userMessage, toolCallMessage, toolResultMessage];
+      }
+      acc.messageHistory.push(...recordedMessages);
       // The trace transcript moves at every site the model transcript does; a
       // pinned turn is inspector-executed (no harness narration to enrich), so
       // its slice is identical in both.
-      acc.traceMessageHistory.push(
-        accounting.userMessage,
-        accounting.assistantMessage,
-      );
+      acc.traceMessageHistory.push(...recordedMessages);
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );
@@ -442,7 +483,7 @@ export function buildHostedStepHandlers(
           : {}),
       });
       return {
-        messages: [accounting.userMessage, accounting.assistantMessage],
+        messages: recordedMessages,
         ...(accounting.toolCalls.length
           ? { toolCalls: accounting.toolCalls }
           : {}),

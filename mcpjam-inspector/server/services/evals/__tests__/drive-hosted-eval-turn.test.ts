@@ -7,6 +7,8 @@ const runAssistantTurnMock = vi.fn<(...args: unknown[]) => Promise<unknown>>(asy
 });
 vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+  runUnifiedAssistantTurn: (...args: unknown[]) =>
+    runAssistantTurnMock(...args),
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
@@ -530,6 +532,7 @@ describe("the turn's MCP routing record", () => {
       const { messages } = args[0] as { messages: unknown[] };
       return {
         messages: [...messages, { role: "assistant", content: "Done." }],
+        newMessages: [{ role: "assistant", content: "Done." }],
         usage: {},
         // The engine's own turn counter, not the eval's prompt index.
         turnTrace: { promptIndex: 0, spans: [], harnessMcpAtTurn },

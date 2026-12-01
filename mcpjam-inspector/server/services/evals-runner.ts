@@ -171,6 +171,8 @@ import {
 } from "./browserd/hosted-recording.js";
 import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-seed.js";
 import { logger } from "../utils/logger";
+import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
+import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
   platformExecutionBudgetCeilings,
   platformExecutionBudgetDefaults,
@@ -647,6 +649,8 @@ export type RunEvalSuiteOptions = {
   mcpClientManager: MCPClientManager;
   accountManagerForCase?: (caseId: string | undefined) => MCPClientManager;
   recorder?: SuiteRunRecorder | null;
+  /** Authoritative frozen host config id for a committed quick execution. */
+  evalHostConfigId?: string;
   testCaseId?: string; // For quick runs, associate iterations with a specific test case
   compareRunId?: string; // For quick compare runs, group related iterations in metadata
   /**
@@ -2394,9 +2398,10 @@ type RunIterationBaseParams = {
    *
    * Optional so quick-run paths that don't load a suite hostConfig keep
    * working — the resolver treats `null`/`undefined` as "no host opinion;
-   * use overrides as-is."
-   */
+  * use overrides as-is."
+  */
   suiteHostConfig?: Record<string, unknown> | null;
+  evalHostConfigId?: string;
   harnessRuntimeVenue?: "local" | "hosted";
   /**
    * Run environment snapshot (servers + serverBindings). Consulted to resolve
@@ -3210,6 +3215,8 @@ const executeTestCase = async (params: {
    * case before any model or tool call instead of creating an unpinned row.
    */
   committedIterationIds?: string[];
+  /** Authoritative frozen host config id for a committed quick execution. */
+  evalHostConfigId?: string;
   /**
    * Told the attempt index each time an attempt takes ownership of its
    * committed row (see `executeCommittedTestCase`). An entered attempt
@@ -3292,6 +3299,7 @@ const executeTestCase = async (params: {
     setupSpans,
     setupAudit,
     suiteHostConfig,
+    evalHostConfigId,
     harnessRuntimeVenue,
     environment,
     projectEnvironmentId,
@@ -3526,6 +3534,7 @@ const executeTestCase = async (params: {
         setupSpans,
         setupAudit,
         suiteHostConfig,
+        evalHostConfigId,
         harnessRuntimeVenue,
         environment,
         pinnedSkillSource,
@@ -3885,6 +3894,7 @@ const executeTestCase = async (params: {
         setupSpans,
         setupAudit,
         suiteHostConfig,
+        evalHostConfigId,
         harnessRuntimeVenue,
         environment,
         // A `projectEnvironments` doc id, not the servers snapshot above and
@@ -3961,6 +3971,7 @@ const executeTestCase = async (params: {
         setupSpans,
         setupAudit,
         suiteHostConfig,
+        evalHostConfigId,
         harnessRuntimeVenue,
         environment,
         // A `projectEnvironments` doc id, not the servers snapshot above and
@@ -4029,6 +4040,7 @@ const executeTestCase = async (params: {
       setupSpans,
       setupAudit,
       suiteHostConfig,
+      evalHostConfigId,
       harnessRuntimeVenue,
       // `environment` resolves a pinned turn's server (local hybrids); harmless
       // for prompt-only cases.
@@ -4121,6 +4133,7 @@ export const runEvalSuiteWithAiSdk = async ({
   executionBudgets,
   suiteId,
   runId,
+  evalHostConfigId,
   committedQuickRunIterationIds,
   config,
   modelApiKeys,
@@ -4548,6 +4561,7 @@ export const runEvalSuiteWithAiSdk = async ({
           : {}),
         ...(resolvedSetupAudit ? { setupAudit: resolvedSetupAudit } : {}),
         suiteHostConfig,
+        ...(evalHostConfigId ? { evalHostConfigId } : {}),
         harnessRuntimeVenue,
         environment: config.environment,
         // The run's PROJECT ENVIRONMENT id — unrelated to `config.environment`
@@ -5304,6 +5318,12 @@ const runLocalIteration = async ({
       : resolvedExecution.harness
         ? ("harness" as const)
         : ("model" as const),
+    ...(caseNeedsModel && resolvedExecution.harness &&
+    isHarnessId(resolvedExecution.harness) &&
+    getHarnessAdapter(resolvedExecution.harness).mcpNativeDelivery !==
+      "web-connector"
+      ? { requireRuntimeStartAck: true }
+      : {}),
   };
   // A frozen run's case keeps a row per model, so it pairs on its model.
   const shouldOmitSnapshotForPairing =
@@ -6654,6 +6674,7 @@ const runHostedIterationWithBrowser = async (
     setupSpans,
     setupAudit,
     suiteHostConfig,
+    evalHostConfigId,
     harnessRuntimeVenue,
     orgModelConfigTarget,
     // Pinned reproducible-env id lives on the run environment; drives per-
@@ -6853,6 +6874,12 @@ const runHostedIterationWithBrowser = async (
     executionType: resolvedExecution.harness
       ? ("harness" as const)
       : ("model" as const),
+    ...(resolvedExecution.harness &&
+    isHarnessId(resolvedExecution.harness) &&
+    getHarnessAdapter(resolvedExecution.harness).mcpNativeDelivery !==
+      "web-connector"
+      ? { requireRuntimeStartAck: true }
+      : {}),
   };
 
   const iterationId = precreatedIterationId
@@ -7104,11 +7131,26 @@ const runHostedIterationWithBrowser = async (
     // Stops the turn heartbeat, then runs `releaseEvalBox` above.
     await box?.release();
   };
+  const startRefusal = iterationId ? recorder?.nativeStartRefusalFor?.(iterationId) : undefined;
+  const nativeAttemptId = iterationId && (recorder
+    ? recorder.executionAttemptIdFor?.(iterationId)
+    : runId === null ? iterationId : undefined);
+  let nativeHostConfigId: string | undefined;
   let prepared: PrepareChatV2Result;
   let evalAuthContext: RunAssistantTurnAuthContext;
   try {
     // First, so the failed read records as this iteration's setup failure
     // before anything is provisioned and before any turn reaches the vendor.
+    if (startRefusal) throw startRefusal;
+    if (iterationParams.requireRuntimeStartAck) {
+      nativeHostConfigId = await admitNativeEvalIteration({
+        convexClient,
+        iterationId,
+        executionAttemptId: nativeAttemptId,
+        hostConfigId: iterationId && recorder ? recorder.hostConfigIdFor?.(iterationId) : evalHostConfigId,
+        localTarget: harnessExecutionTarget,
+      });
+    }
     if (webClientRunUnread) throw new Error(webClientRunUnread);
     throwIfDescriptionOverrideOnHarness(
       toolDescriptionOverride,
@@ -7463,7 +7505,8 @@ const runHostedIterationWithBrowser = async (
         false,
       );
     }
-    await persistSetupFailedIteration({
+    // The epoch-checked backend settlement already owns a refused native start.
+    if (!startRefusal) await persistSetupFailedIteration({
       iterationId,
       runStartedAt,
       errorMessage,
@@ -7709,6 +7752,9 @@ const runHostedIterationWithBrowser = async (
     ...(resolvedExecution.harness && iterationId
       ? {
           evalIterationId: String(iterationId),
+          evalExecutionAttemptId: nativeAttemptId,
+          ...(runId ? { evalRunId: String(runId) } : {}),
+          evalHostConfigId: nativeHostConfigId,
           onHarnessEvidenceDecision: (decision) => {
             harnessEvidenceDecision = decision;
           },
