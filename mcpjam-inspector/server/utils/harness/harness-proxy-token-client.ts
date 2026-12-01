@@ -36,6 +36,7 @@ export type HarnessProxyTokensResult =
       ok: true;
       tokens: Record<string, string>;
       harnessEvidence?: HarnessEvidenceDecision;
+      boundedToolPolicy?: true;
     }
   | { ok: false; status: number; error: string };
 
@@ -98,7 +99,9 @@ export async function fetchHarnessProxyTokens(args: {
       body: JSON.stringify({
         projectId: args.projectId,
         serverIds: args.serverIds,
-        ...(args.evalToolBinding ? { evalToolBinding: args.evalToolBinding } : {}),
+        ...(args.evalToolBinding
+          ? { evalToolBinding: args.evalToolBinding }
+          : {}),
         ...(args.evalScope ? { iterationId: args.evalScope.iterationId } : {}),
       }),
       ...(args.signal ? { signal: args.signal } : {}),
@@ -152,6 +155,9 @@ export async function fetchHarnessProxyTokens(args: {
   return {
     ok: true,
     tokens: tokens as Record<string, string>,
+    ...(args.evalToolBinding && payload?.boundedToolPolicy === true
+      ? { boundedToolPolicy: true as const }
+      : {}),
     ...(harnessEvidence ? { harnessEvidence } : {}),
   };
 }

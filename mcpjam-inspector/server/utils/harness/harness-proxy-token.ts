@@ -117,13 +117,24 @@ export function verifyHarnessProxyToken(
 ): HarnessMcpProxyClaims | null {
   const payload = verifiedPayload(token);
   if (!payload) return null;
-  const bounded = opts.configuredEval === true && payload.purpose === "harness-mcp-eval-bounded-v1";
-  if (payload.iss !== ISSUER || (!bounded && payload.purpose !== PURPOSE)) return null;
+  const bounded =
+    opts.configuredEval === true &&
+    payload.purpose === "harness-mcp-eval-bounded-v1";
+  if (payload.iss !== ISSUER || (!bounded && payload.purpose !== PURPOSE))
+    return null;
   const grant = payload.evalToolGrant;
-  const boundedEvalTools = bounded && grant && typeof grant === "object" &&
-    "runId" in grant && typeof grant.runId === "string" && grant.runId &&
-    "iterationId" in grant && typeof grant.iterationId === "string" && grant.iterationId
-      ? { runId: grant.runId, iterationId: grant.iterationId } : undefined;
+  const boundedEvalTools =
+    bounded &&
+    grant &&
+    typeof grant === "object" &&
+    "runId" in grant &&
+    typeof grant.runId === "string" &&
+    grant.runId &&
+    "iterationId" in grant &&
+    typeof grant.iterationId === "string" &&
+    grant.iterationId
+      ? { runId: grant.runId, iterationId: grant.iterationId }
+      : undefined;
   if (bounded && !boundedEvalTools) return null;
   for (const k of ["sub", "ext", "org", "projectId", "serverId"] as const) {
     if (typeof payload[k] !== "string" || (payload[k] as string).length === 0) {

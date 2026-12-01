@@ -1,3 +1,4 @@
+import { boundedTurnVerification } from "../../services/evals/bounded-tool-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
@@ -441,6 +442,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
 
   const inputs: HarnessProxyServerInput[] = [];
   let mintedHarnessEvidence: HarnessEvidenceDecision | undefined;
+  let verifyToolReceipts: ReturnType<typeof boundedTurnVerification> | undefined;
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     inputs.push(...(await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}) })));
@@ -476,6 +478,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           `Harness MCP proxy: no token minted for selected serverId=${id} — refusing to run with missing MCP tools`,
         );
       }
+      if (minted.boundedToolPolicy) verifyToolReceipts = boundedTurnVerification(token, id);
       const url = await resolveHarnessProxyUrl({
         strategy,
         serverId: id,
@@ -558,6 +561,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
     // What the MINT said this run froze, when a scope was asked for. The
     // caller reads it rather than the flag: this is the run's decision as the
     // control plane recorded it at creation, not today's flag value.
+    ...(verifyToolReceipts ? { verifyToolReceipts } : {}),
     ...(mintedHarnessEvidence
       ? { harnessEvidence: mintedHarnessEvidence }
       : {}),
@@ -4676,6 +4680,7 @@ export async function runHarnessTurn(
           Promise.resolve(res.text).catch(() => {});
         } else {
           finalText = await res.text;
+          if ("verifyToolReceipts" in proxyConfig) await proxyConfig.verifyToolReceipts?.(observedHarnessToolCalls);
         }
         closeReasoning();
 
