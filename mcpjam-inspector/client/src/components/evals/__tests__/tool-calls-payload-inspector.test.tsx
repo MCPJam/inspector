@@ -348,4 +348,57 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(cards[1]).getByText("Expected arguments · No expectation")).toBeInTheDocument();
     expect(within(cards[1]).getByText("No expectation recorded for this call.")).toBeInTheDocument();
   });
+
+  it("keeps retries paired and preserves unmatched expected calls", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[
+          { toolName: "foo", arguments: { id: 1 } },
+          { toolName: "bar", arguments: {} },
+          { toolName: "baz", arguments: {} },
+        ]}
+        actual={[
+          { toolName: "foo", arguments: { id: 1 }, toolCallId: "failed", failed: true },
+          { toolName: "foo", arguments: { id: 1 }, toolCallId: "retry" },
+          { toolName: "bar", arguments: {}, toolCallId: "bar" },
+        ]}
+        traceMessages={[
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "failed", toolName: "foo", input: { id: 1 } }] },
+          { role: "tool", content: [{ type: "tool-result", toolCallId: "failed", isError: true, error: "failed" }] },
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "retry", toolName: "foo", input: { id: 1 } }] },
+          { role: "tool", content: [{ type: "tool-result", toolCallId: "retry", output: { ok: true } }] },
+          { role: "assistant", content: [{ type: "tool-call", toolCallId: "bar", toolName: "bar", input: {} }] },
+          { role: "tool", content: [{ type: "tool-result", toolCallId: "bar", output: { ok: true } }] },
+        ]}
+      />,
+    );
+
+    const cards = screen.getAllByTestId("tool-call-payload-card");
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toHaveAttribute("aria-label", "Call 1: expected foo, actual foo");
+    expect(cards[1]).toHaveAttribute("aria-label", "Call 2: expected foo, actual foo");
+    expect(cards[2]).toHaveAttribute("aria-label", "Call 3: expected bar, actual bar");
+    expect(cards[3]).toHaveAttribute("aria-label", "Call 4: expected baz, actual Not recorded");
+    expect(within(cards[3]).getByText("Expected call was not recorded.")).toBeInTheDocument();
+  });
+
+  it("does not reuse an expectation for an unmatched actual retry", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "foo", arguments: { id: 1 } }]}
+        actual={[
+          { toolName: "foo", arguments: { id: 1 }, toolCallId: "foo" },
+          { toolName: "bar", arguments: { id: 2 }, toolCallId: "failed-bar", failed: true },
+          { toolName: "bar", arguments: { id: 2 }, toolCallId: "retry-bar" },
+        ]}
+        traceMessages={[]}
+      />,
+    );
+
+    const cards = screen.getAllByTestId("tool-call-payload-card");
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toHaveAttribute("aria-label", "Call 1: expected foo, actual foo");
+    expect(cards[1]).toHaveAttribute("aria-label", "Call 2: expected No expectation, actual bar");
+    expect(cards[2]).toHaveAttribute("aria-label", "Call 3: expected No expectation, actual bar");
+  });
 });

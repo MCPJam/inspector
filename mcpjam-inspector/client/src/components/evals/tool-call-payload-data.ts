@@ -1,3 +1,5 @@
+import { findToolCallRetries, type EvalToolCall } from "@mcpjam/sdk/matchers";
+
 export type ToolCallPayloadSource = {
   toolName: string;
   arguments: unknown;
@@ -114,7 +116,23 @@ export function resolveToolCallPayloads({
     (result) =>
       typeof result.toolCallId !== "string" || !excludedIds.has(result.toolCallId),
   );
-  const callCount = Math.max(actual.length, expected.length);
+  const retries = findToolCallRetries(
+    actual.map((call): EvalToolCall => ({
+      toolName: call.toolName,
+      arguments: asRecord(call.arguments) ?? {},
+      failed: call.failed,
+    })),
+  );
+  const retryIndices = new Set(retries.map(({ actualIndex }) => actualIndex));
+  let expectedIndex = 0;
+  const matchedExpected = actual.map((_, index) => {
+    if (retryIndices.has(index)) return undefined;
+    return expected[expectedIndex++];
+  });
+  for (const { actualIndex, retriedByIndex } of [...retries].reverse()) {
+    matchedExpected[actualIndex] = matchedExpected[retriedByIndex];
+  }
+  const callCount = Math.max(actual.length, expected.length + retries.length);
   const resultsHaveIds = traceResults.some(
     (result) => typeof result.toolCallId === "string",
   );
@@ -132,7 +150,10 @@ export function resolveToolCallPayloads({
         ? ordinal
         : -1;
     const traceCall = traceCalls[traceIndex];
-    const expectedCall = expected[ordinal];
+    const expectedCall =
+      ordinal < actual.length
+        ? matchedExpected[ordinal]
+        : expected[ordinal - retries.length];
     const identity =
       typeof traceCall?.toolCallId === "string"
         ? traceCall.toolCallId
