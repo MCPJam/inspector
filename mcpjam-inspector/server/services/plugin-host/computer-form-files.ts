@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
+import { pathToFileURL } from "node:url";
 import { FORM_FILE_RETENTION_MS } from "./form-file-journal.js";
 import { PluginInvocationError } from "./invocation.js";
 import type { PluginFormFileStore } from "./form-file-grants.js";
@@ -139,10 +140,9 @@ export function createComputerFormFileStore(
       await fs.write(path, data);
     },
     join: (...parts) => posix.join(...parts),
-    // A VM path, whatever this machine's own path flavour. Built by hand
-    // because pathToFileURL's { windows: false } needs Node 22.1 and the
-    // Inspector allows 22.0.
-    fileUrl: (path) =>
-      `file://${path.split("/").map(encodeURIComponent).join("/")}`,
+    // A VM path, whatever this machine's own path flavour. On a POSIX host
+    // this is the same URL pathToFileURL(path) gave before. Node 22.0 ignores
+    // { windows: false }, so a Windows host on 22.0 still gets a drive URL.
+    fileUrl: (path) => pathToFileURL(path, { windows: false }).href,
   };
 }

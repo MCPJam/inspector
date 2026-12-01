@@ -174,6 +174,13 @@ describe("form uploads on the project's Computer", () => {
     ).rejects.toMatchObject({ code: "FORM_FILE_UNAVAILABLE" });
   });
 
+  it("spells the delivered file: URL the POSIX way on any host", () => {
+    const store = createComputerFormFileStore(async () => fakeComputerFiles());
+    expect(
+      store.fileUrl(`${COMPUTER_FORM_UPLOAD_ROOT}/x/files/a&+:@ b#.stl`),
+    ).toBe(`file://${COMPUTER_FORM_UPLOAD_ROOT}/x/files/a&+:@%20b%23.stl`);
+  });
+
   it("keeps local placement for local stdio sources", async () => {
     const registry = new PluginFormFileGrants();
     registries.push(registry);
