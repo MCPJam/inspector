@@ -385,6 +385,47 @@ describe("environment quick runs", () => {
   });
 
   it.each([
+    { kind: "buffered", failed: true },
+    { kind: "buffered", failed: false },
+    { kind: "streamed", failed: true },
+    { kind: "streamed", failed: false },
+  ])("preserves an ID-less %s repetition without reporting it as a pass", async ({ kind, failed }) => {
+    const request = baseRequest({ environmentId: undefined, serverIds: ["srv-1"], model: "openai/gpt-5", provider: "openai" });
+    const outcomes = [
+      { iterationId: "iter-1", evaluation: { passed: true } },
+      { evaluation: { passed: !failed } },
+    ];
+    runEvalSuiteMock.mockResolvedValue({ quickRunIterationOutcomes: outcomes });
+    streamTestCaseMock.mockResolvedValue(outcomes);
+    const expectedSummary = {
+      total: 2, completed: failed ? 2 : 1, failed: 0, inProgress: failed ? 0 : 1,
+      repetitions: [
+        { iterationId: "iter-1", status: "completed", result: "passed" },
+        failed ? { status: "completed", result: "failed" } : { status: "in_progress" },
+      ],
+    };
+
+    if (kind === "buffered") {
+      const response = await runEvalTestCaseWithManager(clientManager as never, request);
+      expect(response).toMatchObject({
+        executionSummary: expectedSummary,
+        message: failed ? "The quick run completed with a failed verdict." : "The quick run is still in progress.",
+      });
+    } else {
+      const stream = await streamEvalTestCaseWithManager(clientManager as never, request);
+      const text = await drain(stream);
+      const complete = text
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => JSON.parse(line.replace(/^data:\s*/, "")))
+        .find((event) => event.type === "complete");
+      expect(complete.executionSummary).toEqual(expectedSummary);
+    }
+    expect(queryMock).toHaveBeenCalledWith("testSuites:getTestIteration", { iterationId: "iter-1" });
+    expect(queryMock).not.toHaveBeenCalledWith("testSuites:listTestIterations", expect.anything());
+  });
+
+  it.each([
     { status: "setup_failed", replayed: false, success: false },
     { status: "setup_failed", replayed: true, success: false },
     { status: "completed", replayed: false, success: true },

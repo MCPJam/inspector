@@ -32,6 +32,18 @@ export function summarizeQuickRunIterations(
   return { total: iterations.length, completed, failed, inProgress, repetitions: summarized };
 }
 
+export function quickRunUnavailableIteration(outcome?: {
+  evaluation?: { passed?: boolean };
+  infraError?: unknown;
+  leftRecording?: boolean;
+}) {
+  return outcome?.evaluation?.passed === false &&
+    !outcome.infraError &&
+    !outcome.leftRecording
+    ? { status: "completed", result: "failed" }
+    : { status: "running" };
+}
+
 /** A completed case has a verdict even when its assertions failed. A setup
  * failure has a saved iteration too, but the case never ran. */
 export function quickRunResponse(

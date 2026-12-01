@@ -45,6 +45,7 @@ import {
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { trackCaseLaunchTarget } from "../evaluate/case-workspace/pending-case-launches";
 import type { ModelDefinition } from "@/shared/types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 import {
   buildEvalConvexAuthPayload,
   getEvalApiEndpoints,
@@ -1612,7 +1613,8 @@ export function useEvalHandlers({
                 skipLastMessageRunUpdate: isMultiModelRun || undefined,
               });
               const iteration = data?.iteration;
-              const executionSummary = data?.executionSummary;
+              const executionSummary: QuickRunExecutionSummary | undefined =
+                data?.executionSummary;
               const repetitions = executionSummary?.repetitions;
               const completionSettled = executionSummary
                 ? executionSummary.total > 0 &&

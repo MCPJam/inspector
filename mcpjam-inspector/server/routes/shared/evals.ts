@@ -5,6 +5,7 @@ import type {
 } from "../../services/evals/suite-account-choices.js";
 import { makeFunctionReference } from "convex/server";
 import {
+  quickRunUnavailableIteration,
   quickRunResponse,
   summarizeQuickRunIterations,
 } from "./quick-run-response.js";
@@ -4186,14 +4187,22 @@ export async function runEvalTestCaseWithManager(
   // An environment run answers with ITS committed row, never "the latest
   // iteration of this case" — which could be another run's, and would report
   // a rejected or crashed execution as this one's success.
-  const expectedIterationIds = committed?.iterationIds ??
-    quickResult?.quickRunIterationOutcomes?.flatMap(({ iterationId }) =>
-      iterationId ? [iterationId] : [],
-    ) ?? [];
+  const outcomes = quickResult?.quickRunIterationOutcomes ?? [];
+  const expectedIterations = committed
+    ? committed.iterationIds.map((iterationId, index) => ({
+        iterationId,
+        outcome: outcomes[index],
+      }))
+    : outcomes.map((outcome) => ({ iterationId: outcome.iterationId, outcome }));
   const latestIterations = await Promise.all(
-    expectedIterationIds.map((iterationId) =>
-      convexClient.query("testSuites:getTestIteration" as any, { iterationId }),
-    ),
+    expectedIterations.map(async ({ iterationId, outcome }) => {
+      if (!iterationId) return quickRunUnavailableIteration(outcome);
+      const iteration = await convexClient.query(
+        "testSuites:getTestIteration" as any,
+        { iterationId },
+      );
+      return iteration ?? quickRunUnavailableIteration(outcome);
+    }),
   );
   const latestIteration = latestIterations[0] ?? null;
 
@@ -4680,10 +4689,18 @@ export async function streamEvalTestCaseWithManager(
 
         // Finalization may race the first read. Wait briefly for this attempt's
         // terminal row, then report its actual status when the stream closes.
-        const expectedIterationIds = committed?.iterationIds ??
-          outcomes.flatMap(({ iterationId }) => iterationId ? [iterationId] : []);
+        const expectedIterations = committed
+          ? committed.iterationIds.map((iterationId, index) => ({
+              iterationId,
+              outcome: outcomes[index],
+            }))
+          : outcomes.map((outcome) => ({
+              iterationId: outcome.iterationId,
+              outcome,
+            }));
         const latestIterations = await Promise.all(
-          expectedIterationIds.map(async (iterationId) => {
+          expectedIterations.map(async ({ iterationId, outcome }) => {
+            if (!iterationId) return quickRunUnavailableIteration(outcome);
             let latestIteration: unknown = null;
             for (let attempt = 0; attempt < 6; attempt++) {
               latestIteration = await convexClient.query(
@@ -4695,12 +4712,12 @@ export async function streamEvalTestCaseWithManager(
                 await new Promise((resolve) => setTimeout(resolve, 150));
               }
             }
-            return latestIteration;
+            return latestIteration ?? quickRunUnavailableIteration(outcome);
           }),
         );
-        const expectedIterationId = expectedIterationIds[0];
+        const expectedIterationId = expectedIterations[0]?.iterationId;
         const latestIteration = latestIterations[0] ?? null;
-        if (!latestIteration) {
+        if (latestIterations.length === 0) {
           throw new Error(quickRunResponse(null).message);
         }
 
