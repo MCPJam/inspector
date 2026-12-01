@@ -127,4 +127,16 @@ describe("step-executor agent steps", () => {
       setupFailure: false,
     });
   });
+
+  it("keeps a failed model call's typed evidence for the runner's infra check", async () => {
+    // As the hosted adapter throws it, with the backend's evidence on it.
+    const infra = { source: "backend_model" as const, code: "provider_error", httpStatus: 503 };
+    const result = await executeSteps({
+      steps: STEPS,
+      state: createStepExecutionState(),
+      browser: makeBrowser(),
+      handlers: handlers(vi.fn<AgentStepModel>().mockRejectedValue(Object.assign(new Error("Model unavailable"), { infra }))),
+    });
+    expect(result).toMatchObject({ errorSource: "model", errorInfra: infra });
+  });
 });

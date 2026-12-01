@@ -6,6 +6,7 @@ import {
   modelDefinitionSupportsTemperature,
   modelSupportsTemperature,
 } from "@/shared/types";
+import type { InfraFailureEvidence } from "../../../utils/infra-failure-evidence";
 import { runUnifiedAssistantTurn } from "../../../utils/turn-execution";
 import type {
   HostedStepHandlerContext,
@@ -78,7 +79,7 @@ export function hostedAgentStepModel(
   ctx: HostedStepHandlerContext,
 ): AgentStepModel {
   return async ({ system, prompt, signal }) => {
-    let engineError: string | undefined;
+    let engineError: { message: string; infra?: InfraFailureEvidence } | undefined;
     const turn = await runUnifiedAssistantTurn({
       runtime: {
         kind: "hosted",
@@ -105,11 +106,12 @@ export function hostedAgentStepModel(
       approvalMode: engineApprovalMode("eval"),
       abortSignal: anySignal(signal, ctx.abortSignal),
       maxSteps: 1,
-      onEngineError: (event: { message: string }) => {
-        engineError = event.message;
+      onEngineError: (event: { message: string; infra?: InfraFailureEvidence }) => {
+        engineError = event;
       },
     });
-    if (engineError) throw new Error(engineError);
+    // With the backend's typed evidence, which the runner's infra check reads.
+    if (engineError) throw Object.assign(new Error(engineError.message), { infra: engineError.infra });
     const usage = turn.usage;
     addUsageTotals(ctx.acc.accumulatedUsage, usage);
     return {
