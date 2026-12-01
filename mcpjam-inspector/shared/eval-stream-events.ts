@@ -30,16 +30,70 @@ export type QuickRunExecutionSummary = {
   completed: number;
   failed: number;
   inProgress: number;
-  repetitions?: Array<{
+  skipped?: number;
+  unavailable?: number;
+  iterations?: Array<{
     iterationId?: string;
-    status: "completed" | "in_progress" | "failed";
+    status:
+      | "completed"
+      | "in_progress"
+      | "failed"
+      | "timed_out"
+      | "setup_failed"
+      | "left_recording"
+      | "cancelled"
+      | "skipped"
+      | "unavailable";
     result?: string;
   }>;
 };
 
 export function formatQuickRunExecutionFailure(failed: number): string {
-  const repetitions = failed === 1 ? "repetition" : "repetitions";
-  return `Couldn't execute ${failed} ${repetitions}. Open the iteration for details.`;
+  const iterations = failed === 1 ? "iteration" : "iterations";
+  return `Couldn't complete ${failed} ${iterations}. Check the case history.`;
+}
+
+export const QUICK_RUN_INCOMPLETE_MESSAGE =
+  "Couldn't complete the quick run. Check the case history.";
+
+export function isQuickRunExecutionSummary(
+  value: unknown,
+): value is QuickRunExecutionSummary {
+  if (!value || typeof value !== "object") return false;
+  const summary = value as Record<string, unknown>;
+  const iterationStatuses = new Set([
+    "completed",
+    "in_progress",
+    "failed",
+    "timed_out",
+    "setup_failed",
+    "left_recording",
+    "cancelled",
+    "skipped",
+    "unavailable",
+  ]);
+  const iterationsAreValid =
+    summary.iterations === undefined ||
+    (Array.isArray(summary.iterations) &&
+      summary.iterations.every((iteration) => {
+        if (!iteration || typeof iteration !== "object") return false;
+        const item = iteration as Record<string, unknown>;
+        return (
+          (item.iterationId === undefined ||
+            typeof item.iterationId === "string") &&
+          typeof item.status === "string" &&
+          iterationStatuses.has(item.status) &&
+          (item.result === undefined || typeof item.result === "string")
+        );
+      }));
+  return typeof summary.total === "number" &&
+    typeof summary.completed === "number" &&
+    typeof summary.failed === "number" &&
+    typeof summary.inProgress === "number" &&
+    (summary.skipped === undefined || typeof summary.skipped === "number") &&
+    (summary.unavailable === undefined ||
+      typeof summary.unavailable === "number") &&
+    iterationsAreValid;
 }
 
 export type EvalStreamEvent =

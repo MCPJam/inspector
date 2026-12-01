@@ -7,6 +7,7 @@ import { makeFunctionReference } from "convex/server";
 import {
   quickRunUnavailableIteration,
   quickRunResponse,
+  quickRunPrimaryIteration,
   summarizeQuickRunIterations,
 } from "./quick-run-response.js";
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
@@ -4189,10 +4190,16 @@ export async function runEvalTestCaseWithManager(
   // a rejected or crashed execution as this one's success.
   const outcomes = quickResult?.quickRunIterationOutcomes ?? [];
   const expectedIterations = committed
-    ? committed.iterationIds.map((iterationId, index) => ({
-        iterationId,
-        outcome: outcomes[index],
-      }))
+    ? [
+        ...committed.iterationIds.map((iterationId, index) => ({
+          iterationId,
+          outcome: outcomes[index],
+        })),
+        ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+          iterationId: undefined,
+          outcome,
+        })),
+      ]
     : outcomes.map((outcome) => ({ iterationId: outcome.iterationId, outcome }));
   const latestIterations = await Promise.all(
     expectedIterations.map(async ({ iterationId, outcome }) => {
@@ -4204,7 +4211,7 @@ export async function runEvalTestCaseWithManager(
       return iteration ?? quickRunUnavailableIteration(outcome);
     }),
   );
-  const latestIteration = latestIterations[0] ?? null;
+  const latestIteration = quickRunPrimaryIteration(latestIterations);
 
   if (
     !options?.skipLastMessageRunUpdate &&
@@ -4690,10 +4697,16 @@ export async function streamEvalTestCaseWithManager(
         // Finalization may race the first read. Wait briefly for this attempt's
         // terminal row, then report its actual status when the stream closes.
         const expectedIterations = committed
-          ? committed.iterationIds.map((iterationId, index) => ({
-              iterationId,
-              outcome: outcomes[index],
-            }))
+          ? [
+              ...committed.iterationIds.map((iterationId, index) => ({
+                iterationId,
+                outcome: outcomes[index],
+              })),
+              ...outcomes.slice(committed.iterationIds.length).map((outcome) => ({
+                iterationId: undefined,
+                outcome,
+              })),
+            ]
           : outcomes.map((outcome) => ({
               iterationId: outcome.iterationId,
               outcome,
@@ -4715,8 +4728,7 @@ export async function streamEvalTestCaseWithManager(
             return latestIteration ?? quickRunUnavailableIteration(outcome);
           }),
         );
-        const expectedIterationId = expectedIterations[0]?.iterationId;
-        const latestIteration = latestIterations[0] ?? null;
+        const latestIteration = quickRunPrimaryIteration(latestIterations);
         if (latestIterations.length === 0) {
           throw new Error(quickRunResponse(null).message);
         }
@@ -4738,7 +4750,7 @@ export async function streamEvalTestCaseWithManager(
           controller.enqueue(
             sseEncode({
               type: "complete",
-              iterationId: expectedIterationId,
+              iterationId: latestIteration?._id,
               iteration: latestIteration,
               executionSummary: summarizeQuickRunIterations(latestIterations),
             }),

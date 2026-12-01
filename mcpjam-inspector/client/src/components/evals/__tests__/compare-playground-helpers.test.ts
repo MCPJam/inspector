@@ -14,6 +14,10 @@ import {
   resolveLatestCompareRunId,
   resolveTraceModel,
 } from "../compare-playground-helpers";
+import {
+  buildQuickRunNavigationState,
+  readQuickRunCompareState,
+} from "../quick-run-summary";
 import type { CompareRunRecord } from "../types";
 
 describe("compare-playground-helpers", () => {
@@ -854,6 +858,259 @@ describe("compare-playground-helpers", () => {
     });
 
     expect(records["openai/gpt-5-nano"]?.iteration?._id).toBe("suite-only");
+  });
+
+  it("applies the buffered aggregate failure to the preferred Quick iteration", () => {
+    const preferredIteration = makeIteration({
+      id: "quick-primary",
+      modelValue: "openai/gpt-5-nano",
+      createdAt: 300,
+      result: "passed",
+    });
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-5-nano"],
+      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
+      iterations: [],
+      preferredIteration,
+      quickRunExecutionSummary: {
+        total: 2,
+        completed: 1,
+        failed: 1,
+        inProgress: 0,
+        iterations: [
+          { status: "completed", result: "passed" },
+          { status: "failed", result: "failed" },
+        ],
+      },
+      quickRunExecutionMessage:
+        "Couldn't complete 1 iteration. Check the case history.",
+    });
+
+    expect(records["openai/gpt-5-nano"]).toMatchObject({
+      iteration: { _id: "quick-primary" },
+      status: "failed",
+      result: "failed",
+      error: "Couldn't complete 1 iteration. Check the case history.",
+    });
+  });
+
+  it("marks a primary passing row unavailable when aggregate verdict details are missing", () => {
+    const preferredIteration = makeIteration({
+      id: "quick-primary",
+      modelValue: "openai/gpt-5-nano",
+      createdAt: 300,
+      result: "passed",
+    });
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-5-nano"],
+      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
+      iterations: [],
+      preferredIteration,
+      quickRunExecutionSummary: {
+        total: 1,
+        completed: 1,
+        failed: 0,
+        inProgress: 0,
+      },
+    });
+
+    expect(records["openai/gpt-5-nano"]).toMatchObject({
+      status: "unavailable",
+      result: null,
+      error: "Couldn't complete the quick run. Check the case history.",
+    });
+  });
+
+  it("keeps timeout and credit-skipped outcomes distinct from assertion results", () => {
+    const preferredIteration = makeIteration({
+      id: "quick-primary",
+      modelValue: "openai/gpt-5-nano",
+      createdAt: 300,
+      result: "passed",
+    });
+    const timeoutRecords = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-5-nano"],
+      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
+      iterations: [],
+      preferredIteration,
+      quickRunExecutionSummary: {
+        total: 2,
+        completed: 1,
+        failed: 1,
+        inProgress: 0,
+        iterations: [
+          { status: "completed", result: "passed" },
+          { status: "timed_out", result: "failed" },
+        ],
+      },
+    });
+    const skippedRecords = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-5-nano"],
+      modelLabelByValue: { "openai/gpt-5-nano": "GPT-5 Nano" },
+      iterations: [],
+      preferredIteration,
+      quickRunExecutionSummary: {
+        total: 2,
+        completed: 1,
+        failed: 0,
+        inProgress: 0,
+        skipped: 1,
+        iterations: [
+          { status: "completed", result: "passed" },
+          { status: "skipped", result: "failed" },
+        ],
+      },
+    });
+
+    expect(timeoutRecords["openai/gpt-5-nano"]).toMatchObject({
+      status: "timed_out",
+      result: "timed_out",
+    });
+    expect(skippedRecords["openai/gpt-5-nano"]).toMatchObject({
+      status: "skipped",
+      result: "skipped",
+    });
+  });
+
+  it("carries each buffered model summary to its matching Compare row", () => {
+    const primaryIteration = makeIteration({
+      id: "quick-openai",
+      modelValue: "openai/gpt-5-nano",
+      createdAt: 300,
+      compareRunId: "quick-compare",
+    });
+    const secondaryIteration = makeIteration({
+      id: "quick-claude",
+      modelValue: "anthropic/anthropic/claude-haiku-4.5",
+      createdAt: 300,
+      compareRunId: "quick-compare",
+    });
+    const navigationState = buildQuickRunNavigationState(
+      {
+        iteration: primaryIteration,
+        runs: [
+          {
+            modelValue: "openai/gpt-5-nano",
+            iteration: primaryIteration,
+            executionSummary: {
+              total: 2,
+              completed: 1,
+              failed: 1,
+              inProgress: 0,
+              iterations: [
+                { status: "completed", result: "passed" },
+                { status: "failed", result: "failed" },
+              ],
+            },
+          },
+          {
+            modelValue: "anthropic/anthropic/claude-haiku-4.5",
+            iteration: secondaryIteration,
+            executionSummary: {
+              total: 1,
+              completed: 1,
+              failed: 0,
+              inProgress: 0,
+              iterations: [{ status: "completed", result: "passed" }],
+            },
+          },
+        ],
+      },
+      primaryIteration._id,
+    );
+    const routeState = readQuickRunCompareState(
+      navigationState,
+      primaryIteration._id,
+    );
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: [
+        "openai/gpt-5-nano",
+        "anthropic/anthropic/claude-haiku-4.5",
+      ],
+      modelLabelByValue: {
+        "openai/gpt-5-nano": "GPT-5 Nano",
+        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
+      },
+      iterations: [primaryIteration, secondaryIteration],
+      preferredIteration: primaryIteration,
+      quickRunExecutionSummaries: routeState?.executions,
+    });
+
+    expect(routeState?.executions).toHaveLength(2);
+    expect(records["openai/gpt-5-nano"]).toMatchObject({
+      iteration: { _id: "quick-openai" },
+      status: "failed",
+      result: "failed",
+    });
+    expect(
+      records["anthropic/anthropic/claude-haiku-4.5"],
+    ).toMatchObject({
+      iteration: { _id: "quick-claude" },
+      status: "completed",
+      result: "passed",
+    });
+  });
+
+  it("fails closed for malformed summaries without borrowing another model row", () => {
+    const primaryIteration = makeIteration({
+      id: "quick-openai",
+      modelValue: "openai/gpt-5-nano",
+      createdAt: 300,
+    });
+    const routeState = readQuickRunCompareState(
+      {
+        quickRunIterationId: primaryIteration._id,
+        quickRunExecutionSummaries: [
+          {
+            iterationId: primaryIteration._id,
+            modelValue: "openai/gpt-5-nano",
+            summary: {
+              total: 1,
+              completed: 1,
+              failed: 0,
+              inProgress: 0,
+              iterations: [{ status: "completed", result: "passed" }],
+            },
+          },
+          {
+            modelValue: "anthropic/anthropic/claude-haiku-4.5",
+            summary: {
+              total: 1,
+              completed: 1,
+              failed: 0,
+              inProgress: 0,
+              iterations: [null],
+            },
+          },
+        ],
+      },
+      primaryIteration._id,
+    );
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: [
+        "openai/gpt-5-nano",
+        "anthropic/anthropic/claude-haiku-4.5",
+      ],
+      modelLabelByValue: {
+        "openai/gpt-5-nano": "GPT-5 Nano",
+        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
+      },
+      iterations: [primaryIteration],
+      preferredIteration: primaryIteration,
+      quickRunExecutionSummaries: routeState?.executions,
+    });
+
+    expect(records["openai/gpt-5-nano"]).toMatchObject({
+      iteration: { _id: "quick-openai" },
+      result: "passed",
+    });
+    expect(
+      records["anthropic/anthropic/claude-haiku-4.5"],
+    ).toMatchObject({
+      iteration: null,
+      status: "unavailable",
+      result: null,
+    });
   });
 });
 

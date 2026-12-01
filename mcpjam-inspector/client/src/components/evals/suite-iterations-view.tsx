@@ -240,6 +240,7 @@ export interface SuiteNavigation {
       replace?: boolean;
       iteration?: string;
       fromEvalServer?: string;
+      state?: unknown;
     },
   ) => void;
   toSuiteEdit: (

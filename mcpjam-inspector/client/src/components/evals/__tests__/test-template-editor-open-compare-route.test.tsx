@@ -371,18 +371,50 @@ describe("TestTemplateEditor run view from route", () => {
     };
   }
 
-  function summarizeRepetitions(
-    repetitions: NonNullable<QuickRunExecutionSummary["repetitions"]>,
+  function summarizeIterations(
+    iterations: NonNullable<QuickRunExecutionSummary["iterations"]>,
   ): QuickRunExecutionSummary {
     return {
-      total: repetitions.length,
-      completed: repetitions.filter((row) => row.status === "completed")
+      total: iterations.length,
+      completed: iterations.filter((row) => row.status === "completed")
         .length,
-      failed: repetitions.filter((row) => row.status === "failed").length,
-      inProgress: repetitions.filter((row) => row.status === "in_progress")
+      failed: iterations.filter(
+        (row) =>
+          row.status === "failed" ||
+          row.status === "timed_out" ||
+          row.status === "setup_failed" ||
+          row.status === "left_recording",
+      ).length,
+      inProgress: iterations.filter((row) => row.status === "in_progress")
         .length,
-      repetitions,
+      skipped: iterations.filter((row) => row.status === "skipped").length,
+      unavailable: iterations.filter(
+        (row) => row.status === "unavailable" || row.status === "cancelled",
+      ).length,
+      iterations,
     };
+  }
+
+  function summarizeIteration(iteration: EvalIteration): QuickRunExecutionSummary {
+    const status =
+      iteration.status === "pending" || iteration.status === "running"
+        ? "in_progress"
+        : iteration.status === "completed" ||
+            iteration.status === "failed" ||
+            iteration.status === "timed_out" ||
+            iteration.status === "setup_failed" ||
+            iteration.status === "cancelled" ||
+            iteration.status === "skipped" ||
+            iteration.status === "left_recording"
+          ? iteration.status
+          : "unavailable";
+    return summarizeIterations([
+      {
+        iterationId: iteration._id,
+        status,
+        result: iteration.result,
+      },
+    ]);
   }
 
   function getCompareCard(modelLabel: string): HTMLElement {
@@ -507,6 +539,7 @@ describe("TestTemplateEditor run view from route", () => {
   }
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     activeCaseDoc = caseDoc;
     vi.clearAllMocks();
     flagMock.mockReturnValue(false);
@@ -556,28 +589,31 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         const iterationId = `iter-${request.provider}-${request.model}`;
+        const iteration: EvalIteration = {
+          ...baseIteration,
+          _id: iterationId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          startedAt: Date.now(),
+          suiteRunId: undefined,
+          metadata: request.compareRunId
+            ? { compareRunId: request.compareRunId }
+            : undefined,
+          testCaseSnapshot: {
+            ...baseIteration.testCaseSnapshot!,
+            provider: request.provider,
+            model: request.model,
+          },
+        };
         onEvent({
           type: "complete",
           iterationId,
-          iteration: {
-            ...baseIteration,
-            _id: iterationId,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            startedAt: Date.now(),
-            suiteRunId: undefined,
-            metadata: request.compareRunId
-              ? { compareRunId: request.compareRunId }
-              : undefined,
-            testCaseSnapshot: {
-              ...baseIteration.testCaseSnapshot!,
-              provider: request.provider,
-              model: request.model,
-            },
-          },
+          iteration,
+          executionSummary: summarizeIteration(iteration),
         });
       },
     );
@@ -1213,6 +1249,79 @@ describe("TestTemplateEditor run view from route", () => {
         clickedIteration._id,
       );
     });
+  });
+
+  it("applies buffered Quick aggregate state to the primary Compare row", async () => {
+    const quickIteration: EvalIteration = {
+      ...baseIteration,
+      _id: "iter-buffered-quick",
+      suiteRunId: undefined,
+      result: "passed",
+    };
+    const errorMessage =
+      "Couldn't complete 1 iteration. Check the case history.";
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:listTestCases") {
+        return [{ ...caseDoc, lastMessageRun: quickIteration._id }];
+      }
+      if (name === "testSuites:getTestSuite") {
+        return { _id: "suite-1", environment: { servers: ["srv"] } };
+      }
+      if (name === "hostConfigsV2:getSuiteConfig") return null;
+      if (
+        name === "testSuites:getTestIteration" &&
+        typeof args === "object" &&
+        args !== null &&
+        (args as { iterationId?: string }).iterationId === quickIteration._id
+      ) {
+        return quickIteration;
+      }
+      return undefined;
+    });
+    window.history.replaceState(
+      {
+        quickRunIterationId: quickIteration._id,
+        quickRunExecutionSummary: {
+          total: 2,
+          completed: 1,
+          failed: 1,
+          inProgress: 0,
+          iterations: [
+            { status: "completed", result: "passed" },
+            { status: "failed", result: "failed" },
+          ],
+        },
+        quickRunExecutionMessage: errorMessage,
+      },
+      "",
+      "/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=iter-buffered-quick",
+    );
+
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[quickIteration]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[
+          {
+            provider: "openai",
+            model: "gpt-4",
+            label: "GPT-4",
+          } as any,
+        ]}
+        openCompareFromRoute
+        openCompareIterationId={quickIteration._id}
+      />,
+    );
+
+    const card = getCompareCard("GPT-4");
+    await waitFor(() => {
+      expect(within(card).getByLabelText("Failed")).toBeInTheDocument();
+      expect(within(card).getByRole("alert")).toHaveTextContent(errorMessage);
+    });
+    expect(within(card).queryByLabelText("Passed")).not.toBeInTheDocument();
   });
 
   it("renders the flat step-list editor for a single-turn case", async () => {
@@ -2440,6 +2549,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         onEvent({
@@ -2472,6 +2582,9 @@ describe("TestTemplateEditor run view from route", () => {
               stageAnalyzerVersion: STAGE_ANALYZER_VERSION,
             },
           },
+          executionSummary: summarizeIterations([
+            { status: "completed", result: "passed" },
+          ]),
         });
       },
     );
@@ -2525,6 +2638,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         onEvent({
@@ -2554,6 +2668,9 @@ describe("TestTemplateEditor run view from route", () => {
               stageAnalyzerVersion: STAGE_ANALYZER_VERSION,
             },
           },
+          executionSummary: summarizeIterations([
+            { status: "completed", result: "passed" },
+          ]),
         });
       },
     );
@@ -3215,7 +3332,10 @@ describe("TestTemplateEditor run view from route", () => {
       expect(screen.getByText("Failed")).toBeInTheDocument();
     });
     expect(runEvalTestCaseMock).not.toHaveBeenCalled();
-    expect(screen.getByText("Pinned stream failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't complete the quick run. Check the case history.",
+    );
+    expect(screen.queryByText("Pinned stream failed")).not.toBeInTheDocument();
   });
 
   it("renders running status in the preview card header while a compare run is in flight", async () => {
@@ -3233,6 +3353,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         const complete = (params: {
@@ -3251,6 +3372,7 @@ describe("TestTemplateEditor run view from route", () => {
             type: "complete",
             iterationId: iteration._id,
             iteration,
+            executionSummary: summarizeIteration(iteration),
           });
         };
 
@@ -3362,6 +3484,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         const complete = (params: {
@@ -3380,6 +3503,7 @@ describe("TestTemplateEditor run view from route", () => {
             type: "complete",
             iterationId: iteration._id,
             iteration,
+            executionSummary: summarizeIteration(iteration),
           });
         };
 
@@ -3491,6 +3615,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         const complete = (params: {
@@ -3509,6 +3634,7 @@ describe("TestTemplateEditor run view from route", () => {
             type: "complete",
             iterationId: iteration._id,
             iteration,
+            executionSummary: summarizeIteration(iteration),
           });
         };
 
@@ -3615,6 +3741,7 @@ describe("TestTemplateEditor run view from route", () => {
           type: "complete";
           iterationId: string;
           iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
         }) => void,
       ) => {
         const complete = (params: {
@@ -3635,6 +3762,7 @@ describe("TestTemplateEditor run view from route", () => {
             type: "complete",
             iterationId: iteration._id,
             iteration,
+            executionSummary: summarizeIteration(iteration),
           });
         };
 
@@ -3728,17 +3856,17 @@ describe("TestTemplateEditor run view from route", () => {
     expect(within(failedCard).queryByText("Latency")).not.toBeInTheDocument();
   });
 
-  it("uses streamed repetition verdicts for Compare status and analytics", async () => {
+  it("uses streamed iteration verdicts for Compare status and analytics", async () => {
     const summariesByModel: Record<string, QuickRunExecutionSummary> = {
-      "gpt-4": summarizeRepetitions([
+      "gpt-4": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "completed", result: "passed" },
       ]),
-      "claude-4.5-sonnet": summarizeRepetitions([
+      "claude-4.5-sonnet": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "in_progress" },
       ]),
-      "gemini-2.5-pro": summarizeRepetitions([
+      "gemini-2.5-pro": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "completed", result: "failed" },
       ]),
@@ -3780,17 +3908,17 @@ describe("TestTemplateEditor run view from route", () => {
     );
   });
 
-  it("reports a later repetition execution failure as failed in streamed Compare", async () => {
+  it("reports a later iteration execution failure as failed in streamed Compare", async () => {
     const summariesByModel: Record<string, QuickRunExecutionSummary> = {
-      "gpt-4": summarizeRepetitions([
+      "gpt-4": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "completed", result: "passed" },
       ]),
-      "claude-4.5-sonnet": summarizeRepetitions([
+      "claude-4.5-sonnet": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "completed", result: "passed" },
       ]),
-      "gemini-2.5-pro": summarizeRepetitions([
+      "gemini-2.5-pro": summarizeIterations([
         { status: "completed", result: "passed" },
         { status: "failed", result: "failed" },
       ]),
@@ -3820,5 +3948,41 @@ describe("TestTemplateEditor run view from route", () => {
         result: "passed",
       }),
     );
+  });
+
+  it("shows timeout and unavailable iterations without presenting a pass or active spinner", async () => {
+    const summariesByModel: Record<string, QuickRunExecutionSummary> = {
+      "gpt-4": summarizeIterations([
+        { status: "completed", result: "passed" },
+        { status: "completed", result: "passed" },
+      ]),
+      "claude-4.5-sonnet": summarizeIterations([
+        { status: "completed", result: "passed" },
+        { status: "timed_out", result: "failed" },
+      ]),
+      "gemini-2.5-pro": summarizeIterations([
+        { status: "completed", result: "passed" },
+        { status: "unavailable", result: "unavailable" },
+      ]),
+    };
+    await runCompareWithSummaries(summariesByModel);
+
+    const timedOutCard = getCompareCard("Claude 4.5 Sonnet");
+    const unavailableCard = getCompareCard("Gemini 2.5 Pro");
+    await waitFor(() => {
+      expect(within(timedOutCard).getByRole("alert")).toHaveTextContent(
+        "Couldn't complete 1 iteration. Check the case history.",
+      );
+      expect(within(unavailableCard).getByRole("alert")).toHaveTextContent(
+        "Couldn't complete the quick run. Check the case history.",
+      );
+    });
+    expect(
+      within(timedOutCard).queryByLabelText("Passed"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(unavailableCard).queryByLabelText("Passed"),
+    ).not.toBeInTheDocument();
+    expect(getMetricRunningSpinnerCount(unavailableCard)).toBe(0);
   });
 });

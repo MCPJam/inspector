@@ -10,6 +10,7 @@ import {
   type TestStep,
 } from "@/shared/steps";
 import { computeIterationResult } from "./pass-criteria";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 import {
   comparisonKey,
   selectionConfigKey,
@@ -24,6 +25,10 @@ import type {
 } from "./types";
 import type { TraceEnvelope } from "./trace-viewer-adapter";
 import { modelTarget, modelTargetKey } from "@/lib/model-target";
+import {
+  applyQuickRunExecutionSummary,
+  type QuickRunExecutionSummaryEntry,
+} from "./quick-run-summary";
 
 /**
  * The provider names a trace's snapshot may legitimately carry.
@@ -546,6 +551,9 @@ export function buildHistoricalCompareRunRecords(params: {
   testCase?: Pick<EvalCase, "models"> | null;
   existingRecords?: Record<string, CompareRunRecord>;
   preferredIteration?: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunExecutionMessage?: string;
+  quickRunExecutionSummaries?: QuickRunExecutionSummaryEntry[];
   /** The picker value a saved entry reads back as (default `provider/model`). */
   entryValue?: (entry: CompareCaseModelEntry) => string;
 }) {
@@ -556,6 +564,9 @@ export function buildHistoricalCompareRunRecords(params: {
     testCase,
     existingRecords = {},
     preferredIteration = null,
+    quickRunExecutionSummary,
+    quickRunExecutionMessage,
+    quickRunExecutionSummaries,
     entryValue = defaultCaseEntryValue,
   } = params;
 
@@ -578,7 +589,7 @@ export function buildHistoricalCompareRunRecords(params: {
     }
   }
 
-  if (iterations.length === 0) {
+  if (iterations.length === 0 && !preferredIteration) {
     return hadKeysNotInSelection ? nextRecords : existingRecords;
   }
 
@@ -660,6 +671,44 @@ export function buildHistoricalCompareRunRecords(params: {
       modelLabel: resolveModelOptionLabel(modelValue, modelLabelByValue),
       iteration,
     });
+    changed = true;
+  }
+
+  const executionSummaries = quickRunExecutionSummaries ??
+    (preferredIteration && quickRunExecutionSummary
+      ? [
+          {
+            iterationId: preferredIteration._id,
+            summary: quickRunExecutionSummary,
+            message: quickRunExecutionMessage,
+          },
+        ]
+      : []);
+  for (const execution of executionSummaries) {
+    const iteration = sourceIterations.find(
+      (candidate) => candidate._id === execution.iterationId,
+    );
+    const iterationModelValue =
+      iteration && resolveIterationModelValue(iteration, testCase, entryValue);
+    const modelValue = execution.modelValue ?? iterationModelValue;
+    if (!modelValue || !selectedSet.has(modelValue)) continue;
+    if (
+      execution.modelValue && iterationModelValue &&
+      execution.modelValue !== iterationModelValue
+    ) continue;
+
+    const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
+    const existing = nextRecords[modelValue];
+    const record = iteration
+      ? existing?.iteration?._id === iteration._id
+        ? existing
+        : buildCompareRunRecord({ modelValue, modelLabel, iteration })
+      : buildCompareRunRecord({ modelValue, modelLabel, iteration: null });
+    nextRecords[modelValue] = applyQuickRunExecutionSummary(
+      record,
+      execution.summary,
+      execution.message ?? quickRunExecutionMessage,
+    );
     changed = true;
   }
 

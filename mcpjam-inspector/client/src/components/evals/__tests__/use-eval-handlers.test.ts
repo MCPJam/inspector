@@ -2680,9 +2680,15 @@ describe("useEvalHandlers", () => {
       expect(response).toMatchObject({
         iteration: { _id: "iter-openai" },
         runs: [
-          { iteration: { _id: "iter-openai" } },
-          { iteration: { _id: "iter-anthropic" } },
-          { iteration: { _id: "iter-google" } },
+          { modelValue: "openai/gpt-4o", iteration: { _id: "iter-openai" } },
+          {
+            modelValue: "anthropic/claude-3-5-sonnet",
+            iteration: { _id: "iter-anthropic" },
+          },
+          {
+            modelValue: "google/gemini-2.5-pro",
+            iteration: { _id: "iter-google" },
+          },
         ],
       });
     });
@@ -2725,6 +2731,7 @@ describe("useEvalHandlers", () => {
               completed: 1,
               failed: 0,
               inProgress: 0,
+              iterations: [{ status: "completed", result: "passed" }],
             },
           }),
         );
@@ -2744,7 +2751,7 @@ describe("useEvalHandlers", () => {
       expect(completionEvents[0]?.[1]).toMatchObject({ result: "passed" });
     });
 
-    it("uses buffered repetition verdicts for settled completion analytics", async () => {
+    it("uses buffered iteration verdicts for settled completion analytics", async () => {
       const responseFor = (executionFailed: boolean) => ({
         success: !executionFailed,
         iteration: { _id: "iter-first", result: "passed" },
@@ -2753,7 +2760,7 @@ describe("useEvalHandlers", () => {
           completed: executionFailed ? 1 : 2,
           failed: executionFailed ? 1 : 0,
           inProgress: 0,
-          repetitions: [
+          iterations: [
             { status: "completed", result: "passed" },
             {
               status: executionFailed ? "failed" : "completed",
@@ -2780,6 +2787,83 @@ describe("useEvalHandlers", () => {
           .filter(([eventName]) => eventName === "eval_test_case_run_completed")
           .map(([, properties]) => properties.result),
       ).toEqual(["failed", "execution_failed"]);
+    });
+
+    it("reports buffered timeouts as execution failures", async () => {
+      mockAuthFetch.mockResolvedValueOnce(
+        createFetchResponse({
+          success: false,
+          iteration: { _id: "iter-timeout", status: "timed_out" },
+          executionSummary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [{ status: "timed_out", result: "failed" }],
+          },
+        }),
+      );
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      await act(async () => {
+        await result.current.handleRunTestCase(quickRunSuite, quickRunCase, {
+          selectedModel: "openai/gpt-4o",
+        });
+      });
+
+      expect(mockTrack).toHaveBeenCalledWith(
+        "eval_test_case_run_completed",
+        expect.objectContaining({ result: "execution_failed" }),
+      );
+    });
+
+    it("does not infer a pass from the primary row without aggregate verdict details", async () => {
+      mockAuthFetch.mockResolvedValueOnce(
+        createFetchResponse({
+          success: true,
+          iteration: { _id: "iter-first", result: "passed" },
+          executionSummary: {
+            total: 1,
+            completed: 1,
+            failed: 0,
+            inProgress: 0,
+          },
+        }),
+      );
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      await act(async () => {
+        await result.current.handleRunTestCase(quickRunSuite, quickRunCase, {
+          selectedModel: "openai/gpt-4o",
+        });
+      });
+
+      expect(mockTrack).toHaveBeenCalledWith(
+        "eval_test_case_run_completed",
+        expect.objectContaining({ result: "unknown" }),
+      );
+    });
+
+    it("does not report completion from a primary row without an aggregate summary", async () => {
+      mockAuthFetch.mockResolvedValueOnce(
+        createFetchResponse({
+          success: true,
+          iteration: { _id: "iter-first", status: "completed", result: "passed" },
+        }),
+      );
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      await act(async () => {
+        await result.current.handleRunTestCase(quickRunSuite, quickRunCase, {
+          selectedModel: "openai/gpt-4o",
+        });
+      });
+
+      expect(
+        mockTrack.mock.calls.filter(
+          ([eventName]) => eventName === "eval_test_case_run_completed",
+        ),
+      ).toHaveLength(0);
     });
 
     it("keeps the single-model path when a model is explicitly selected", async () => {

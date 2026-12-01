@@ -46,6 +46,7 @@ import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { trackCaseLaunchTarget } from "../evaluate/case-workspace/pending-case-launches";
 import type { ModelDefinition } from "@/shared/types";
 import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
+import { summarizeQuickRunExecution } from "./quick-run-summary";
 import {
   buildEvalConvexAuthPayload,
   getEvalApiEndpoints,
@@ -1615,11 +1616,12 @@ export function useEvalHandlers({
               const iteration = data?.iteration;
               const executionSummary: QuickRunExecutionSummary | undefined =
                 data?.executionSummary;
-              const repetitions = executionSummary?.repetitions;
-              const completionSettled = executionSummary
-                ? executionSummary.total > 0 &&
-                  executionSummary.inProgress === 0
-                : Boolean(iteration && !quickRunInProgress(iteration.status));
+              const aggregate = executionSummary
+                ? summarizeQuickRunExecution(executionSummary)
+                : null;
+              const completionSettled = aggregate
+                ? aggregate.settled
+                : data?.success === false;
 
               if (completionSettled) {
                 const startedAt = iteration?.startedAt ?? iteration?.createdAt;
@@ -1629,25 +1631,8 @@ export function useEvalHandlers({
                   startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
                     : 0;
-                const result = executionSummary
-                  ? executionSummary.failed > 0
-                    ? "execution_failed"
-                    : repetitions?.some(
-                        (repetition) =>
-                          repetition.status === "completed" &&
-                          repetition.result === "failed",
-                      )
-                      ? "failed"
-                      : repetitions
-                        ? repetitions.length === executionSummary.total &&
-                          repetitions.every(
-                            (repetition) =>
-                              repetition.status === "completed" &&
-                              repetition.result === "passed",
-                          )
-                          ? "passed"
-                          : "unknown"
-                        : iteration?.result || "unknown"
+                const result = aggregate
+                  ? aggregate.analyticsResult
                   : data?.success === false
                     ? "execution_failed"
                     : iteration?.result || "unknown";
@@ -1701,7 +1686,12 @@ export function useEvalHandlers({
           return (
             run.data?.success !== false &&
             (summary
-              ? summary.inProgress === 0 && summary.failed === 0
+              ? summary.total > 0 &&
+                summary.inProgress === 0 &&
+                summary.failed === 0 &&
+                (summary.skipped ?? 0) === 0 &&
+                (summary.unavailable ?? 0) === 0 &&
+                summary.completed === summary.total
               : !quickRunInProgress(run.data?.iteration?.status))
           );
         });
@@ -1782,7 +1772,10 @@ export function useEvalHandlers({
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: savedRuns.map((result) => result.data),
+            runs: savedRuns.map((result) => ({
+              ...result.data,
+              modelValue: result.modelValue,
+            })),
           };
         }
 

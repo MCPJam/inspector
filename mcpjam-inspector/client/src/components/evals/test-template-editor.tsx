@@ -46,7 +46,6 @@ import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-edito
 import { useEvalsStartRecordingEnabled } from "@/hooks/useEvalsStartRecordingEnabled";
 import { mintCaseId } from "@mcpjam/sdk/contract";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
-import { formatQuickRunExecutionFailure } from "@/shared/eval-stream-events";
 import {
   Circle,
   Code2,
@@ -117,6 +116,7 @@ import {
   type MultiModelCardSummary,
 } from "@/components/chat-v2/model-compare-card-header";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { useCurrentLocationState } from "@/lib/app-navigation";
 import {
   CASE_SAVE_FAILURE_MESSAGE,
   refuseCaseSave,
@@ -240,6 +240,10 @@ import {
   quickRunKey,
   quickRunModelValue,
 } from "./compare-playground-helpers";
+import {
+  applyQuickRunExecutionSummary,
+  readQuickRunCompareState,
+} from "./quick-run-summary";
 import { modelTarget } from "@/lib/model-target";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type {
@@ -268,7 +272,10 @@ import {
   mergeStreamingTrace,
 } from "./eval-stream-reducer";
 import { hasReplayArtifacts } from "./browser-step-replay";
-import type { EvalStepStatus } from "@/shared/eval-stream-events";
+import {
+  QUICK_RUN_INCOMPLETE_MESSAGE,
+  type EvalStepStatus,
+} from "@/shared/eval-stream-events";
 import { TraceViewer } from "./trace-viewer";
 import { useEvalTraceToolContext } from "./use-eval-trace-tool-context";
 import { useEvalTraceBlob } from "./use-eval-trace-blob";
@@ -1001,6 +1008,7 @@ export function TestTemplateEditor({
   checksPage = false,
   onOpenCaseChecks,
 }: TestTemplateEditorProps) {
+  const currentLocationState = useCurrentLocationState();
   // Resolves the WorkOS token for signed-in users and the guest bearer for
   // guests (project-owning guests included). See use-convex-access-token.
   const getAccessToken = useConvexAccessToken();
@@ -1090,6 +1098,14 @@ export function TestTemplateEditor({
   }, [liveStatusRecord]);
   const [routeCompareAnchorIterationId, setRouteCompareAnchorIterationId] =
     useState<string | null>(openCompareIterationId);
+  const routeQuickRunState = useMemo(
+    () =>
+      readQuickRunCompareState(
+        currentLocationState,
+        routeCompareAnchorIterationId,
+      ),
+    [currentLocationState, routeCompareAnchorIterationId],
+  );
   const [activeCompareRunId, setActiveCompareRunId] = useState<string | null>(
     null,
   );
@@ -3132,6 +3148,7 @@ export function TestTemplateEditor({
         testCase: currentTestCase,
         existingRecords: current,
         preferredIteration: routeCompareAnchorIteration ?? null,
+        quickRunExecutionSummaries: routeQuickRunState?.executions,
         entryValue: caseEntryValue,
       }),
     );
@@ -3142,6 +3159,7 @@ export function TestTemplateEditor({
     recentIterations,
     routeCompareAnchorIteration,
     routeCompareAnchorIterationId,
+    routeQuickRunState,
     selectedModelValues,
   ]);
 
@@ -3680,29 +3698,10 @@ export function TestTemplateEditor({
                     iteration: (event.iteration as EvalIteration) ?? null,
                     completedAt: Date.now(),
                   });
-                  const failureCount = event.executionSummary?.failed ?? 0;
-                  const inProgressCount = event.executionSummary?.inProgress ?? 0;
-                  const failedVerdict = event.executionSummary?.repetitions?.some(
-                    (repetition) =>
-                      repetition.status === "completed" &&
-                      repetition.result === "failed",
-                  ) ?? false;
-                  const completionRecord = failureCount > 0
-                    ? {
-                        ...record,
-                        status: "failed" as const,
-                        result: "failed" as const,
-                        error: formatQuickRunExecutionFailure(failureCount),
-                      }
-                    : inProgressCount > 0
-                      ? {
-                          ...record,
-                          status: "running" as const,
-                          result: failedVerdict ? "failed" as const : null,
-                        }
-                      : failedVerdict
-                        ? { ...record, result: "failed" as const }
-                        : record;
+                  const completionRecord = applyQuickRunExecutionSummary(
+                    record,
+                    event.executionSummary,
+                  );
                   setCompareRunRecords((previous) => ({
                     ...previous,
                     [modelValue]: {
@@ -3750,12 +3749,12 @@ export function TestTemplateEditor({
                         modelValue,
                         modelLabel,
                         iteration: null,
-                        error: event.message,
+                        error: QUICK_RUN_INCOMPLETE_MESSAGE,
                         startedAt: existing?.startedAt ?? Date.now(),
                         completedAt: Date.now(),
                       }),
                       status: "failed",
-                      error: event.message,
+                      error: QUICK_RUN_INCOMPLETE_MESSAGE,
                       streamingTrace: existing?.streamingTrace,
                       streamingDraftMessages: existing?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -6618,7 +6617,14 @@ function RunColumn({
     if (r.status === "running") return "running";
     if (r.status === "cancelled" || r.result === "cancelled")
       return "cancelled";
-    if (r.status === "failed" || r.result === "failed") return "error";
+    if (
+      r.status === "failed" ||
+      r.status === "timed_out" ||
+      r.status === "setup_failed" ||
+      r.status === "unavailable" ||
+      r.status === "skipped" ||
+      r.result === "failed"
+    ) return "error";
     if (r.iteration != null || r.status === "completed") return "ready";
     return "idle";
   };
@@ -6781,11 +6787,23 @@ function RunColumn({
           </p>
         </div>
       </div>
-    ) : record.status === "failed" && !record.iteration ? (
+    ) : (record.status === "failed" ||
+        record.status === "timed_out" ||
+        record.status === "setup_failed" ||
+        record.status === "unavailable" ||
+        record.status === "skipped") &&
+      !record.iteration ? (
       <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-destructive/30 bg-destructive/5 px-6 py-10">
         <div className="max-w-sm text-center">
           <div className="text-sm font-medium text-destructive">
-            {record.modelLabel} failed
+            {record.modelLabel}{" "}
+            {record.status === "failed"
+              ? "failed"
+              : record.status === "timed_out"
+                ? "timed out"
+                : record.status === "setup_failed"
+                  ? "couldn't start"
+                  : record.status}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
             {record.error || "No run data is available for this model."}
@@ -6890,6 +6908,14 @@ function RunColumn({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pb-3 pt-1.5">
         {trialChainSlot}
+        {record.error ? (
+          <div
+            role="alert"
+            className="mb-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          >
+            {record.error}
+          </div>
+        ) : null}
         {showScorecard ? (
           <div className="min-h-0 flex-1 overflow-y-auto">{scorecardSlot}</div>
         ) : shouldRenderChatShell ? (
