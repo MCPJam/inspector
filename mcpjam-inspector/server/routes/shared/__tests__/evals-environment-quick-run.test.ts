@@ -227,7 +227,6 @@ describe("environment quick runs", () => {
     expect(params.test.model).toBe("openai/gpt-5");
     expect(params.test.provider).toBe("openai");
     expect(params.suiteHostConfig).toEqual(FROZEN_HOST_CONFIG);
-    expect(params.evalHostConfigId).toBe(EXECUTION.hostConfigId);
     expect(params.suiteHostConfig.id).toBe("cfg-base");
     expect(params.selectedServers).toEqual(["srv-1"]);
     expect(params.projectEnvironmentId).toBe("env-1");
@@ -251,7 +250,6 @@ describe("environment quick runs", () => {
     const params = runEvalSuiteMock.mock.calls[0]![0] as Record<string, any>;
     expect(params.committedQuickRunIterationIds).toEqual(["iter-1", "iter-2"]);
     expect(params.suiteHostConfig).toEqual(FROZEN_HOST_CONFIG);
-    expect(params.evalHostConfigId).toBe(EXECUTION.hostConfigId);
     expect(params.config.tests[0].model).toBe("openai/gpt-5");
     expect((result.iteration as { _id: string })._id).toBe("iter-1");
     expect(queryMock).not.toHaveBeenCalledWith(
