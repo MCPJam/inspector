@@ -27856,6 +27856,55 @@
           }
         }
       },
+      "SwarmMcpTrafficInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional MCP request settings for this launch's HTTP servers.",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "Request starts per minute, shared by all goals using the same MCP server account in this launch."
+          },
+          "backoff": {
+            "type": "boolean",
+            "description": "Pause new requests after HTTP 429 or HTTP 503 with a valid Retry-After. Defaults to true when a request rate is supplied and false otherwise."
+          }
+        }
+      },
+      "SwarmMcpTraffic": {
+        "type": "object",
+        "description": "The effective MCP request settings for this launch.",
+        "required": ["backoff"],
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "backoff": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SwarmMcpTrafficServer": {
+        "type": "object",
+        "description": "An MCP server that returned a cooldown or payment refusal during the launch.",
+        "required": ["serverId", "serverName", "resumeAt", "paymentRequired"],
+        "properties": {
+          "serverId": { "type": "string" },
+          "serverName": { "type": "string" },
+          "resumeAt": {
+            "type": "number",
+            "description": "Cooldown deadline in epoch milliseconds. Zero means no cooldown was recorded."
+          },
+          "paymentRequired": {
+            "type": "boolean",
+            "description": "Whether this MCP server returned HTTP 402 during the launch."
+          }
+        }
+      },
       "SwarmRunLaunch": {
         "type": "object",
         "description": "The launch that started a swarm run, goal by goal.",
@@ -27903,6 +27952,15 @@
           "retryAfterAt": {
             "type": "number",
             "description": "Epoch milliseconds."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
+          },
+          "mcpTrafficServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SwarmMcpTrafficServer"
+            }
           },
           "goals": {
             "type": "array",
@@ -28061,6 +28119,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           }
         }
       },
@@ -28113,6 +28174,9 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many conversations you expect to be sponsored (paid from MCPJam's allowance instead of your organization's credits). The launch answers 409 with `details.code: \"swarm_funding_changed\"`, starting nothing, when fewer would be."
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           },
           "idempotencyKey": {
             "type": "string",
@@ -28224,6 +28288,7 @@
               "not_found",
               "environment",
               "model_policy",
+              "mcp_traffic",
               "bounds",
               "empty"
             ]
@@ -28321,6 +28386,9 @@
           },
           "sessionTotal": {
             "type": "integer"
+          },
+          "mcpTraffic": {
+            "$ref": "#/components/schemas/SwarmMcpTraffic"
           },
           "funding": {
             "$ref": "#/components/schemas/SwarmRunFunding"
