@@ -40,6 +40,7 @@ import {
   isProviderNotAllowlistedCode,
 } from "@/lib/provider-not-allowlisted";
 import { getProviderDisplayName } from "@/lib/provider-registry";
+import { isContextLengthExceededCode } from "@/lib/context-length-exceeded";
 import {
   describeOrgKeysRefusal,
   isRetryableOrgKeysRefusal,
@@ -335,6 +336,16 @@ export function describeSwarmAttemptFailure(
   // sign-in's own instead and keeps its own sentence.
   const xaaSignInFailure = isXaaConnectFailureReason(code);
   const described = describeError(info.message);
+  // A chat too long for the model can be identified by its code or message.
+  if (
+    isContextLengthExceededCode(code) ||
+    described.slug === "provider/context_length_exceeded"
+  ) {
+    return {
+      ...describeAsSlug("provider/context_length_exceeded"),
+      ...diagnostics,
+    };
+  }
   let presentation = described.slug === "internal/unknown" ? fallback : described;
   if (described.slug === "provider/quota") {
     if (xaaSignInFailure) {
