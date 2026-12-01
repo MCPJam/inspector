@@ -22,6 +22,9 @@ beforeEach(async () => {
     await mkdir(dirname(fullPath), { recursive: true });
     await writeFile(fullPath, file.content);
   }
+  const installed = join(root, recipe.bootstrapDir, "mcpjam-plugin-config", "node_modules", "@opencode-ai", "plugin");
+  await mkdir(installed, { recursive: true });
+  await writeFile(join(installed, "package.json"), JSON.stringify({ version: "1.18.34" }));
   moduleFile = join(root, recipe.bootstrapDir, "mcpjam-seed-config.mjs");
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -43,19 +46,31 @@ it("publishes the pinned plugin into an empty config under concurrent starts", a
   expect(await readdir(configRoot)).toEqual(["opencode"]);
 });
 
-it("leaves a member's existing configuration in place", async () => {
+it("seeds a member's ordinary settings without changing their contents", async () => {
   const target = join(configRoot, "opencode");
   await mkdir(target, { recursive: true });
   await writeFile(join(target, "opencode.json"), "{}");
   await seed();
-  expect(await readdir(target)).toEqual(["opencode.json"]);
+  expect(await readFile(join(target, "opencode.json"), "utf8")).toBe("{}");
+  const installed = JSON.parse(await readFile(join(target, "node_modules/@opencode-ai/plugin/package.json"), "utf8"));
+  expect(installed.version).toBe("1.18.34");
 });
 
-it("leaves a linked config directory alone", async () => {
+it("refuses incompatible member package metadata without changing it", async () => {
+  const target = join(configRoot, "opencode");
+  await mkdir(target, { recursive: true });
+  const existing = '{"dependencies":{"member-plugin":"1.0.0"}}';
+  await writeFile(join(target, "package.json"), existing);
+  await expect(seed()).rejects.toThrow(/Install and lock that dependency/);
+  expect(await readFile(join(target, "package.json"), "utf8")).toBe(existing);
+  expect(await readdir(target)).toEqual(["package.json"]);
+});
+
+it("refuses an unprepared linked config without writing through it", async () => {
   const linked = join(root, "member-config");
   await mkdir(linked);
   await mkdir(configRoot);
   await symlink(linked, join(configRoot, "opencode"), "dir");
-  await seed();
+  await expect(seed()).rejects.toThrow(/Install and lock that dependency/);
   expect(await readdir(linked)).toEqual([]);
 });

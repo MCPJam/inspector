@@ -50,7 +50,7 @@
     {
       "harnessId": "opencode",
       "bootstrapDir": ".harness-bootstrap/opencode",
-      "identity": "6ed59dfe9a0dea27",
+      "identity": "c2585960ebcb0a67",
       "runtimeVersion": "1.18.34"
     }
   ]

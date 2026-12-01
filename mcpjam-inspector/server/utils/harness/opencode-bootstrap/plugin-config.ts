@@ -7,33 +7,92 @@ const dependencyDir = "mcpjam-plugin-config";
 
 // OpenCode uses npm Arborist inside the vendor process to install this plugin
 // when its config is empty. The first approval can exhaust a 2 GiB guest.
-// Publish a complete install only into an absent or still-empty config folder.
+// An existing configuration keeps its files and must have compatible dependencies.
 const seedConfig = `import { constants } from 'node:fs';
-import { cp, lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { access, cp, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')) {
-  const target = join(configRoot, 'opencode');
-  await mkdir(configRoot, { recursive: true });
+const plugin = '@opencode-ai/plugin';
+const version = '${pluginManifest.dependencies["@opencode-ai/plugin"]}';
+const kit = '.mcpjam-api-plugin-' + version;
+const entries = ['package.json', 'package-lock.json', 'node_modules'];
+const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'));
+async function missing(path) {
+  try { await lstat(path); return false; }
+  catch (error) { if (error.code === 'ENOENT') return true; throw error; }
+}
+function conflict() {
+  throw new Error('OpenCode approvals require @opencode-ai/plugin@' + version + ' in the existing OpenCode configuration. Install and lock that dependency before starting a new chat.');
+}
+async function verifyManaged(dir) {
   try {
-    if (!(await lstat(target)).isDirectory() || (await readdir(target)).length > 0) return;
+    const manifest = await readJson(join(dir, entries[0]));
+    const lock = await readJson(join(dir, entries[1]));
+    const installed = await readJson(join(dir, 'node_modules', plugin, 'package.json'));
+    const names = (pkg) => ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
+      .flatMap((key) => Object.keys(pkg[key] || {}));
+    const locked = new Set(names(lock.packages['']));
+    if (installed.version === version && lock.packages['node_modules/' + plugin]?.version === version &&
+      [plugin, ...names(manifest)].every((name) => locked.has(name))) return;
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError) && !(error instanceof TypeError)) throw error;
   }
-  const stage = await mkdtemp(join(configRoot, '.opencode-seed-'));
-  try {
-    const source = fileURLToPath(new URL('./${dependencyDir}/', import.meta.url));
-    await cp(source, stage, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+  conflict();
+}
+async function seedDirectory(dir) {
+  const entryPaths = entries.map((name) => join(dir, name));
+  for (const [index, path] of entryPaths.entries()) {
+    if (await missing(path)) continue;
+    const info = await lstat(path);
+    if (!info.isSymbolicLink() || await readlink(path) !== join(kit, entries[index]))
+      return verifyManaged(dir);
+  }
+  // The private copy lets a later member install update its own dependencies.
+  // Each published symlink is exclusive. An interrupted first start can finish
+  // the remaining links, and a concurrent custom manifest always wins.
+  const prepared = join(dir, kit);
+  if (await missing(prepared)) {
+    const stage = await mkdtemp(join(dir, '.mcpjam-api-plugin-stage-'));
     try {
-      await rename(stage, target);
-    } catch (error) {
-      // A concurrent setup or a member populated the target first.
-      if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
+      const source = fileURLToPath(new URL('./${dependencyDir}/', import.meta.url));
+      await cp(source, stage, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+      try { await rename(stage, prepared); }
+      catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error; }
+    } finally { await rm(stage, { recursive: true, force: true }); }
+  }
+  if (!(await lstat(prepared)).isDirectory()) conflict();
+  await verifyManaged(prepared);
+  for (const [index, path] of entryPaths.entries()) {
+    const link = join(kit, entries[index]);
+    try { await symlink(link, path); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (!(await lstat(path)).isSymbolicLink() || await readlink(path) !== link) conflict();
     }
-  } finally {
-    await rm(stage, { recursive: true, force: true });
+  }
+  await verifyManaged(dir);
+}
+export async function seedConfig(configRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), workdir) {
+  const globalDir = join(configRoot, 'opencode');
+  await mkdir(globalDir, { recursive: true });
+  const dirs = new Set([globalDir]);
+  if (workdir && !['1', 'true'].includes(process.env.OPENCODE_DISABLE_PROJECT_CONFIG?.toLowerCase())) {
+    for (let dir = workdir; ; dir = dirname(dir)) {
+      const projectConfig = join(dir, '.opencode');
+      if (!await missing(projectConfig)) dirs.add(projectConfig);
+      if (dirname(dir) === dir || !await missing(join(dir, '.git'))) break;
+    }
+  }
+  const homeConfig = join(homedir(), '.opencode');
+  if (!await missing(homeConfig)) dirs.add(homeConfig);
+  if (process.env.OPENCODE_CONFIG_DIR && !await missing(process.env.OPENCODE_CONFIG_DIR)) dirs.add(process.env.OPENCODE_CONFIG_DIR);
+  for (const dir of dirs) {
+    if ((await lstat(dir)).isSymbolicLink()) { await verifyManaged(dir); continue; }
+    try { await access(dir, constants.W_OK); }
+    catch (error) { if (error.code === 'EACCES' || error.code === 'EROFS') continue; throw error; }
+    await seedDirectory(dir);
   }
 }
 `;
@@ -49,7 +108,7 @@ export function withOpenCodePluginConfig(recipe: HarnessV1Bootstrap): HarnessV1B
     return {
       ...file,
       content: replaceInRegion(file.content, "src/bridge/index.ts", bridgeAnchor,
-        'if (env.MCPJAM_OPENCODE_API_APPROVAL === "1") await (await import("./mcpjam-seed-config.mjs")).seedConfig();\n\t\t' + bridgeAnchor),
+        'if (env.MCPJAM_OPENCODE_API_APPROVAL === "1") await (await import("./mcpjam-seed-config.mjs")).seedConfig(undefined, workdir);\n\t\t' + bridgeAnchor),
     };
   });
   files.push(
