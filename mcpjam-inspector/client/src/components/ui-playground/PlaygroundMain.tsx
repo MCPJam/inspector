@@ -146,6 +146,7 @@ import { useBrowserToolIds } from "@/hooks/useBrowserToolIds";
  */
 import { useConversationTargetRestoration } from "@/hooks/use-conversation-target-restoration";
 import { playgroundSelection, usePlaygroundClientSession } from "@/hooks/use-playground-client-session";
+import { useDecisionRecording } from "@/hooks/use-decision-recording";
 
 import {
   FormEvent,
@@ -1256,7 +1257,11 @@ export function PlaygroundMain({
   const currentUserForSender = useQuery(
     "users:getCurrentUser" as any,
     isConvexAuthenticated ? ({} as any) : "skip",
-  ) as { _id?: string } | undefined;
+  ) as { _id?: string; isAnonymous?: boolean } | null | undefined;
+  // Guests hold a Convex identity too, so only a loaded, non-anonymous user
+  // counts as a signed-in member.
+  const isSignedInMember =
+    isConvexAuthenticated && currentUserForSender != null && currentUserForSender.isAnonymous !== true;
 
   // ── Local Claude Code execution ──────────────────────────────────────────
   //
@@ -1578,6 +1583,9 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    // Read when called: the adapter is created further down this component.
+    onMrtrRoundAnswered: (round, responses, origin) =>
+      playgroundSession.recordQuestionRound(round, responses, origin),
     pluginWorkspace: extensionWorkspaceForSession,
     pluginContextReferences: currentExtensionContext,
     pluginGlobalContext: currentGlobalExtensionContext,
@@ -2470,16 +2478,17 @@ export function PlaygroundMain({
   // before any in-flight response's continuation can observe it.
   const activeMultiHostProjectIdRef = useRef(multiHostProjectId);
   const playgroundSession = usePlaygroundClientSession();
+  const decisionRecording = useDecisionRecording(isSignedInMember);
   const decisionSelection = playgroundSelection(chatSessionId, multiHostProjectId, previewedHostId);
   useLayoutEffect(() => {
     activeMultiHostProjectIdRef.current = multiHostProjectId;
     playgroundSession.update({
       sessionId: chatSessionId, projectId: multiHostProjectId, profileId: previewedHostId,
       profile: previewedHost?.config, messages, status, pendingElicitations,
-      respondToElicitation, addToolApprovalResponse,
+      respondToElicitation, addToolApprovalResponse, toolServerMap, decisionRecorder: decisionRecording,
     });
-  }, [addToolApprovalResponse, chatSessionId, messages, multiHostProjectId, pendingElicitations,
-    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status]);
+  }, [addToolApprovalResponse, chatSessionId, decisionRecording, messages, multiHostProjectId, pendingElicitations,
+    playgroundSession, previewedHost?.config, previewedHostId, respondToElicitation, status, toolServerMap]);
   const resolveFallbackHostId = useCallback(
     (hosts: HostListItem[]): string | null => {
       const mcpjamHost = hosts.find((host) => host.name === "MCPJam");

@@ -175,11 +175,25 @@ const EMAIL_LIKE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
  */
 const URL_LIKE = () => /\b(?:https?|wss?):\/\/[^\s"'`<>(){}]+/gi;
 
+function compactKey(key: string): string {
+  return key.toLowerCase().replace(/[-_\s]/g, "");
+}
+
+/**
+ * Whether a key names a credential (`password`, `apiKey`, `X-MCP-Session-Auth`).
+ * Narrower than what logs redact by key: an address is not a credential, and a
+ * recorded answer keeps one.
+ */
+export function namesCredential(key: string): boolean {
+  const compact = compactKey(key);
+  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+}
+
 function isForbiddenKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[-_\s]/g, "");
+  const compact = compactKey(key);
   if (ALLOWLISTED_KEYS.has(compact)) return false;
   if (compact.endsWith("email")) return true;
-  return FORBIDDEN_KEY_SUBSTRINGS.some((s) => compact.includes(s));
+  return namesCredential(key);
 }
 
 /** `toolArgs` → `["tool", "args"]`, `request_body` → `["request", "body"]`. */
