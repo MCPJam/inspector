@@ -1,12 +1,10 @@
 {
   "server/index.ts": 1,
-  "server/routes/mcp/chat-v2.ts": 1,
   "server/routes/mcp/elicitation.ts": 1,
   "server/routes/mcp/skills.ts": 1,
   "server/routes/shared/conformance-runs.ts": 1,
   "server/routes/v1/agent-op-registry.ts": 3,
   "server/routes/v1/agent.ts": 1,
-  "server/routes/v1/catalog.ts": 1,
   "server/routes/v1/environments.ts": 1,
   "server/routes/v1/evals.ts": 2,
   "server/routes/v1/goals.ts": 4,
@@ -29,7 +27,6 @@
   "server/services/sessionSimulation/swarm-runner.ts": 1,
   "server/utils/built-in-tools/mcpjam.ts": 1,
   "server/utils/guest-spend-ip.ts": 1,
-  "server/utils/harness/local/inspector-layer-files.ts": 1,
   "server/utils/harness/run-harness-turn.ts": 2,
   "server/utils/local-server-resolver.ts": 1
 }
