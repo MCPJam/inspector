@@ -56,7 +56,7 @@ import {
   type ToolCallStep,
 } from "@/shared/steps";
 import type { BrowserSessionContext, WidgetStepOutcome } from "../browser-session-context";
-import { MAX_WIDGET_FOLLOWUP_TURNS } from "./drive-hosted-eval-turn.js";
+import { consumeWidgetFollowUps } from "../widget-followup-consumer.js";
 import {
   assertionScope,
   evaluateWithPinnedResults,
@@ -453,8 +453,8 @@ async function runInteractStep(
  * that emits a message during a prompt turn (auto-send on render) is driven the
  * same as one from an interact click.
  *
- * Bounded by {@link MAX_WIDGET_FOLLOWUP_TURNS} **per authored step** (the budget
- * resets each call). Each turn's outcome is folded into the *spawning* step's
+ * Bounded to three assistant follow-up turns per drain invocation (the budget
+ * resets at the existing step and agent-action boundaries). Each turn's outcome is folded into the *spawning* step's
  * `turn` via {@link applyOutcome}, so its tool calls land in
  * `state.toolCallsByTurn[turn]` — where a turn-scoped `toolCalledWith` assert
  * reads them. Returns an iteration error string on the first failed follow-up
@@ -472,43 +472,40 @@ async function drainAndDriveFollowUps(
   browser: Pick<BrowserSessionContext, "drainFollowUps">,
   handlers: StepExecutorHandlers,
   state: StepExecutionState,
+  isAborted?: () => boolean,
+  abortSignal?: AbortSignal,
   // The failing OUTCOME, not just its message. Reducing it to a string here
   // discarded the layer attribution, so a provider failure on a widget
   // follow-up turn stayed uncategorised even once the hosted bridge carried it.
 ): Promise<StepEngineOutcome | undefined> {
   if (!handlers.onFollowUp) return undefined;
-  let remaining = MAX_WIDGET_FOLLOWUP_TURNS;
-  while (remaining > 0) {
-    const followUps = browser.drainFollowUps();
-    // Observability: a non-empty drain proves a `ui/message` was sent; an empty
-    // drain after a 🛒-style click means the locator hit a non-interactive node
-    // (no message sent) — the real bug then is the locator, not the runner.
-    logger.info(
-      `[evals] ${stepLabel} (step ${stepIndex}) drained ${followUps.length} widget ui/message follow-up(s)`,
-    );
-    if (followUps.length === 0) break;
-    for (const text of followUps) {
-      if (remaining <= 0) {
-        logger.warn(
-          `[evals] widget follow-up budget exhausted at step ${stepIndex}; dropping further ui/message follow-ups`,
-        );
-        return undefined;
-      }
-      remaining -= 1;
+  const result = await consumeWidgetFollowUps({
+    drainFollowUps: (signal) => browser.drainFollowUps(signal),
+    signal: abortSignal,
+    isAborted,
+    onDrained: (count) => {
+      logger.info(
+        `[evals] ${stepLabel} (step ${stepIndex}) drained ${count} widget ui/message follow-up(s)`,
+      );
+    },
+    onBudgetExhausted: () => {
+      logger.warn(
+        `[evals] widget follow-up budget exhausted at step ${stepIndex}; dropping further ui/message follow-ups`,
+      );
+    },
+    onFollowUp: async (text) => {
       const outcome = await handlers.onFollowUp!({
         text,
         stepIndex,
         turnOrdinal: turn,
       });
       applyOutcome(state, outcome, turn);
-      // `cancelled` as well as `iterationError`: a follow-up turn the engine
-      // saw cancelled carries no error, so returning only on `iterationError`
-      // applied the outcome and then dropped the one fact that mattered —
-      // the caller marked the source step `ok` and the run finished without
-      // ever reporting that it had been stopped.
-      if (outcome.cancelled || outcome.iterationError) return outcome;
-    }
-  }
+      return outcome;
+    },
+    shouldStop: (outcome) => outcome.cancelled === true || !!outcome.iterationError,
+  });
+  if (result.status === "terminal") return result.outcome;
+  if (result.status === "cancelled") return { cancelled: true };
   return undefined;
 }
 
@@ -629,6 +626,7 @@ export type ExecuteStepsArgs = {
   resolveDeniedToolServer?: (step: Extract<TestStep, { kind: "toolCall" }>) => string | undefined;
   /** Aborted check — when true at a step boundary the executor stops early. */
   isAborted?: () => boolean;
+  abortSignal?: AbortSignal;
   /**
    * Per-step status hook (PR5): fires `running` when a step starts, then
    * `ok`/`fail` on completion, and `skipped` for every step fail-fast never ran.
@@ -648,7 +646,7 @@ async function runSteps(
   args: ExecuteStepsArgs,
   secretValues: ReadonlyMap<string, string>,
 ): Promise<StepExecutorResult> {
-  const { steps, state, browser, handlers, isAborted, onStepStatus } = args;
+  const { steps, state, browser, handlers, isAborted, abortSignal, onStepStatus } = args;
   const startedAt = Date.now();
 
   // Bind the state's render-observation field to the browser session's live
@@ -702,6 +700,8 @@ async function runSteps(
       browser,
       handlers,
       state,
+      isAborted,
+      abortSignal,
     );
     if (!failed) return undefined;
     emitStatus(sIdx, "fail");

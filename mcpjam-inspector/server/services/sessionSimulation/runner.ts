@@ -17,6 +17,7 @@ import {
   pageToolsSnapshotFrom,
 } from "../browserd/page-tools-peek.js";
 import { webmcpPageToolsMode } from "../../config.js";
+import { consumeWidgetFollowUps } from "../widget-followup-consumer.js";
 import {
   deadlineClockOf,
   withDeadline,
@@ -1327,19 +1328,16 @@ export async function runSyntheticHostSession(
 
       let failedTurn: RecordedAssistantTurnError | undefined;
       const internalComputerScreenshotToolCallIds = new Set<string>();
-      const {
-        history: updatedHistory,
-        turnTrace,
-        modelSource: turnModelSource,
-        harnessSessionCommit,
-      } = await withAdmissionRetry(
-        () => withNativeMcpApprovalDriver(
+      const runAssistantTurnWithHistory = async (messages: ModelMessage[]) => {
+        try {
+          return await withAdmissionRetry(
+            () => withNativeMcpApprovalDriver(
           harness && presentClientDecisions && clientDriver
             ? ({ serverId, toolName, invocationId, signal, input }) =>
                 clientDriver.approve(toolName, serverId, invocationId, signal, input)
             : undefined,
           () => drainAssistantTurn({
-            messages: messageHistory,
+            messages,
             modelId: String(modelDefinition.id),
             modelDefinition,
             chatSessionId,
@@ -1514,15 +1512,91 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
-        ),
-        admissionOptions,
-      ).catch((error: unknown) => {
-        if (!(error instanceof RecordedAssistantTurnError)) throw error;
-        // Like evals, save the failed turn's evidence before terminating the
-        // session. Do not ask the persona to react to an absent reply.
-        failedTurn = error;
-        return error.turn;
+            ),
+            admissionOptions,
+          );
+        } catch (error) {
+          if (!(error instanceof RecordedAssistantTurnError)) throw error;
+          failedTurn = error;
+          return error.turn;
+        }
+      };
+      let latestTurn = await runAssistantTurnWithHistory(messageHistory);
+      const { history: updatedHistory } = latestTurn;
+      let turnTrace = latestTurn.turnTrace;
+      let turnModelSource = latestTurn.modelSource;
+      let harnessSessionCommit = latestTurn.harnessSessionCommit;
+
+      messageHistory = updatedHistory;
+      lastTranscript.push({
+        role: "assistant",
+        content: extractAssistantText(updatedHistory),
       });
+      const followUpConsumption = await consumeWidgetFollowUps({
+        drainFollowUps: (signal) => browser!.drainFollowUps(signal),
+        signal: turnDeadline!.signal,
+        isAborted: () => turnDeadline!.signal.aborted,
+        onFollowUp: async (text) => {
+          if (failedTurn) return { failed: true, aborted: false };
+
+          messageHistory = [...messageHistory, { role: "user", content: text } as ModelMessage];
+          lastTranscript.push({ role: "user", content: text });
+          latestTurn = await runAssistantTurnWithHistory(messageHistory);
+          messageHistory = latestTurn.history;
+          turnModelSource = latestTurn.modelSource;
+          if (latestTurn.turnTrace) {
+            if (!turnTrace) {
+              turnTrace = latestTurn.turnTrace;
+            } else {
+              const previousTrace = turnTrace;
+              const nextTrace = latestTurn.turnTrace;
+              const sumUsage = (key: keyof NonNullable<PersistedTurnTrace["usage"]>) => {
+                const previous = previousTrace.usage?.[key];
+                const next = nextTrace.usage?.[key];
+                return previous !== undefined || next !== undefined
+                  ? (previous ?? 0) + (next ?? 0)
+                  : undefined;
+              };
+              const inputTokens = sumUsage("inputTokens");
+              const outputTokens = sumUsage("outputTokens");
+              const totalTokens = sumUsage("totalTokens");
+              const reasoningTokens = sumUsage("reasoningTokens");
+              const cachedInputTokens = sumUsage("cachedInputTokens");
+              const usage = {
+                ...(inputTokens !== undefined && { inputTokens }),
+                ...(outputTokens !== undefined && { outputTokens }),
+                ...(totalTokens !== undefined && { totalTokens }),
+                ...(reasoningTokens !== undefined && { reasoningTokens }),
+                ...(cachedInputTokens !== undefined && { cachedInputTokens }),
+              };
+              turnTrace = {
+                ...nextTrace,
+                turnId: previousTrace.turnId,
+                promptIndex: previousTrace.promptIndex,
+                startedAt: previousTrace.startedAt,
+                spans: [...previousTrace.spans, ...nextTrace.spans],
+                ...(Object.keys(usage).length > 0 ? { usage } : {}),
+              };
+            }
+          }
+          if (latestTurn.harnessSessionCommit) {
+            harnessSessionCommit = latestTurn.harnessSessionCommit;
+          }
+          lastTranscript.push({
+            role: "assistant",
+            content: extractAssistantText(messageHistory),
+          });
+          return {
+            failed: failedTurn !== undefined,
+            aborted: turnDeadline!.signal.aborted,
+          };
+        },
+        shouldStop: (outcome) => outcome.failed || outcome.aborted,
+      });
+      const followUpCancelled =
+        followUpConsumption.status === "cancelled" ||
+        (followUpConsumption.status === "terminal" &&
+          followUpConsumption.outcome.aborted);
 
       // Keep a successfully rendered app available for the next persona decision.
       // The start of the next assistant turn still dismisses the carried app.
@@ -1540,12 +1614,11 @@ export async function runSyntheticHostSession(
       if (sessionModelSource === undefined) {
         sessionModelSource = turnModelSource;
       }
-
-      messageHistory = updatedHistory;
-      const assistantText = extractAssistantText(updatedHistory);
-      lastTranscript.push({ role: "assistant", content: assistantText });
       if (!turnTrace && !drainedTurnTimedOut) {
         if (failedTurn) throw failedTurn;
+        if (followUpCancelled) {
+          throw turnDeadline.signal.reason ?? new Error("aborted");
+        }
         // No-trace turns outside a timeout skip transcript persistence. Their
         // browser artifacts must still leave the context's "new" window now: a
         // later turn's drain would otherwise sweep them up (CodeRabbit,
@@ -1685,6 +1758,7 @@ export async function runSyntheticHostSession(
           errorReason: "turn_timeout",
         };
       }
+      if (followUpCancelled) throw turnDeadline.signal.reason ?? new Error("aborted");
 
       // MCP App widget snapshots so the Sessions viewer renders the actual
       // widget instead of a collapsed tool pill. Best-effort — a failure here

@@ -330,6 +330,8 @@ export interface McpAppBrowserHarnessOptions {
   enableViewTools?: boolean;
   observeWidgetNetwork?: boolean;
   onViewToolCall?: (call: ViewToolCallRecord) => void;
+  /** Admit a host-accepted `ui/message` to the owning session queue. */
+  onFollowUp?: (text: string) => Promise<void> | void;
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
   onWorkspaceIntent?: (intent: RunWorkspaceIntent) => Promise<void>;
@@ -502,6 +504,7 @@ export class McpAppBrowserHarness {
   private videoBytes: Buffer | null = null;
   /** SSRF guard's private-network tier (see {@link isBlockedEgressHost}). */
   private readonly blockPrivateNetworks: boolean;
+  private readonly pendingFollowUpReceipts = new Set<Promise<void>>();
 
   readonly viewTools: McpAppViewTools;
   constructor(opts: McpAppBrowserHarnessOptions) {
@@ -522,6 +525,36 @@ export class McpAppBrowserHarness {
 
   hasRenderedWidget(): boolean {
     return this.mounted.size > 0;
+  }
+
+  async waitForFollowUpReceipts(signal?: AbortSignal): Promise<boolean> {
+    while (this.pendingFollowUpReceipts.size > 0) {
+      if (signal?.aborted) return false;
+      const pending = Promise.all([...this.pendingFollowUpReceipts]);
+      if (!signal) {
+        await pending;
+        continue;
+      }
+      const completed = await new Promise<boolean>((resolve, reject) => {
+        const onAbort = () => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(false);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void pending.then(
+          () => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(true);
+          },
+          (error: unknown) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          },
+        );
+      });
+      if (!completed) return false;
+    }
+    return !signal?.aborted;
   }
 
   /** Wall-clock the replay recording started, or `null` before launch. The
@@ -1016,7 +1049,20 @@ export class McpAppBrowserHarness {
             !(this.opts.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES).message) return;
         const text =
           typeof payload.text === "string" ? payload.text.trim() : "";
-        if (text) this.followUpBuffer.push(text);
+        if (text) {
+          this.pendingRpcCount += 1;
+          const receipt = Promise.resolve().then(async () => {
+            await this.opts.onFollowUp?.(text);
+            this.followUpBuffer.push(text);
+          });
+          this.pendingFollowUpReceipts.add(receipt);
+          try {
+            await receipt;
+          } finally {
+            this.pendingFollowUpReceipts.delete(receipt);
+            this.pendingRpcCount -= 1;
+          }
+        }
       },
     );
 

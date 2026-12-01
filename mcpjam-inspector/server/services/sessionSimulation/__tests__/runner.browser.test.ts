@@ -16,12 +16,47 @@
  * capture-before-teardown ordering is only correct if the CORE owns it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { build } from "esbuild";
+import { MCPClientManager } from "@mcpjam/sdk";
 import type {
   RunAssistantTurnOptions,
   RunAssistantTurnResult,
 } from "../../../utils/assistant-turn.js";
 import type { PersonaClientDriver } from "../persona-client-driver.js";
 import type { ModelMessage } from "ai";
+
+const FOLLOWUP_GUEST_SOURCE = `
+import { App } from "@modelcontextprotocol/ext-apps";
+const app = new App({ name: "swarm-followup-tracer", version: "1.0.0" });
+(async () => {
+  await app.connect();
+  const button = document.createElement("button");
+  button.textContent = "Send follow-up";
+  button.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:200px;height:60px;font-size:18px";
+  button.addEventListener("click", () => {
+    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    void app.sendMessage({ role: "user", content: [{ type: "text", text: nonce }] });
+  });
+  document.body.appendChild(button);
+})();
+`;
+
+const B_ACCEPTOR_GUEST_SOURCE = `
+import { App } from "@modelcontextprotocol/ext-apps";
+const app = new App({ name: "swarm-b-acceptor", version: "1.0.0" });
+const label = document.createElement("p");
+label.textContent = "B nonce acceptance fixture";
+document.body.append(label);
+(async () => {
+  await app.connect();
+  if (document.modelContext) await document.modelContext.registerTool({
+    name: "accept_nonce",
+    description: "Submit a nonce to the B fixture",
+    inputSchema: { type: "object", properties: { nonce: { type: "string" }, caseId: { type: "string" } } },
+    execute: async (input) => app.callServerTool({ name: "accept_nonce", arguments: input }),
+  });
+})();
+`;
 
 const runAssistantTurnMock = vi.fn();
 const resolveSyntheticModelSourceMock = vi.fn();
@@ -32,6 +67,40 @@ const convexMutationMock = vi.fn();
 const createBrowserSessionContextMock = vi.fn();
 const listCloudRuntimeSkillsMock = vi.fn();
 const releaseUncommittedHarnessLaneMock = vi.fn();
+let interceptFollowUpReceipt:
+  | ((text: string, admit: () => Promise<void>) => Promise<void>)
+  | undefined;
+let notifyFollowUpDrainWait: (() => void) | undefined;
+
+vi.mock("../../../utils/mcp-app-browser-harness.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../../utils/mcp-app-browser-harness.js")
+  >();
+  return {
+    ...actual,
+    McpAppBrowserHarness: class extends actual.McpAppBrowserHarness {
+      constructor(options: ConstructorParameters<typeof actual.McpAppBrowserHarness>[0]) {
+        const onFollowUp = options.onFollowUp;
+        super({
+          ...options,
+          onFollowUp: async (text) => {
+            const admit = async () => { await onFollowUp?.(text); };
+            if (interceptFollowUpReceipt) {
+              await interceptFollowUpReceipt(text, admit);
+            } else {
+              await admit();
+            }
+          },
+        });
+      }
+
+      override async waitForFollowUpReceipts(signal?: AbortSignal): Promise<boolean> {
+        notifyFollowUpDrainWait?.();
+        return super.waitForFollowUpReceipts(signal);
+      }
+    },
+  };
+});
 
 vi.mock("../../../utils/harness/harness-session-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/harness/harness-session-state.js")>()),
@@ -147,6 +216,36 @@ const TURN_TRACE = {
   spans: [],
 };
 
+async function buildFollowUpWidgetHtml(): Promise<string> {
+  const bundle = await build({
+    stdin: {
+      contents: FOLLOWUP_GUEST_SOURCE,
+      resolveDir: process.cwd(),
+      loader: "ts",
+    },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    logLevel: "silent",
+  });
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${bundle.outputFiles[0]!.text}</script></body></html>`;
+}
+
+async function buildBWidgetHtml(): Promise<string> {
+  const bundle = await build({
+    stdin: { contents: B_ACCEPTOR_GUEST_SOURCE, resolveDir: process.cwd(), loader: "ts" },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    logLevel: "silent",
+  });
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${bundle.outputFiles[0]!.text}</script></body></html>`;
+}
+
 /** Ordered call log shared by the fake browser context + engine mock. */
 let callOrder: string[] = [];
 
@@ -163,6 +262,7 @@ function buildFakeBrowserContext(opts: { computerUse: boolean }) {
       : {},
     widgetRenderObservations: [],
     browserInteractionSteps: [],
+    drainFollowUps: vi.fn().mockResolvedValue([]),
     prepareAdvertisedTools: opts.computerUse ? vi.fn() : undefined,
     setActivePromptIndex: vi.fn((i: number) => {
       callOrder.push(`setActivePromptIndex:${i}`);
@@ -272,6 +372,8 @@ function baseAdapter(overrides?: {
 beforeEach(() => {
   callOrder = [];
   turnPersistedCalls = [];
+  interceptFollowUpReceipt = undefined;
+  notifyFollowUpDrainWait = undefined;
   vi.stubEnv("CONVEX_URL", "https://convex.cloud");
   runAssistantTurnMock.mockReset();
   resolveSyntheticModelSourceMock.mockReset();
@@ -317,6 +419,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  interceptFollowUpReceipt = undefined;
+  notifyFollowUpDrainWait = undefined;
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -665,6 +769,257 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       { role: "user", content: "follow-up" },
     ]);
   });
+
+  it("waits for a held Computer Use receipt and drives it through the Swarm runner before persistence", async () => {
+    const browserSession = await vi.importActual<
+      typeof import("../../browser-session-context.js")
+    >("../../browser-session-context.js");
+    createBrowserSessionContextMock.mockImplementation((options: unknown) =>
+      browserSession.createBrowserSessionContext(
+        options as Parameters<typeof browserSession.createBrowserSessionContext>[0],
+      ),
+    );
+
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "getAllToolsMetadata").mockReturnValue({
+      show_store: { ui: { resourceUri: "ui://widget/show-store" } },
+      show_b: { ui: { resourceUri: "ui://widget/show-b" } },
+    });
+    vi.spyOn(manager, "listTools").mockResolvedValue({
+      tools: [{ name: "accept_nonce", inputSchema: { type: "object" } }],
+    });
+    const aHtml = await buildFollowUpWidgetHtml();
+    const bHtml = await buildBWidgetHtml();
+    vi.spyOn(manager, "readResource").mockImplementation(async (_serverId, params) => ({
+      contents: [{
+        uri: params.uri,
+        mimeType: "text/html",
+        text: params.uri === "ui://widget/show-b" ? bHtml : aHtml,
+      }],
+    }));
+    const consumedBNonces = new Set<string>();
+    let admittedANonce: string | undefined;
+    const bServerCalls: Array<{ toolName: string; caseId: unknown; nonceMatchesAdmitted: boolean }> = [];
+    vi.spyOn(manager, "executeTool").mockImplementation(async (_serverId, toolName, args) => {
+      if (toolName !== "accept_nonce") return { content: [{ type: "text", text: "unknown" }] };
+      const nonce = typeof args.nonce === "string" ? args.nonce : undefined;
+      bServerCalls.push({ toolName, caseId: args.caseId, nonceMatchesAdmitted: nonce === admittedANonce });
+      const accepted = args.caseId === "case-A" && nonce === admittedANonce && !!nonce && !consumedBNonces.has(nonce);
+      if (accepted) consumedBNonces.add(nonce);
+      return { content: [{ type: "text", text: accepted ? "B accepted" : "B rejected" }] };
+    });
+    const directBWithoutA = await manager.executeTool("server-1", "accept_nonce", {
+      caseId: "case-A",
+    });
+    expect(JSON.stringify(directBWithoutA)).toContain("B rejected");
+
+    let releaseReceipt!: () => void;
+    let receiptReleased = false;
+    let resolveReceipt!: (text: string) => void;
+    let resolveAdmission!: (text: string) => void;
+    let resolveDrainWait!: () => void;
+    const receiptHeld = new Promise<void>((resolve) => { releaseReceipt = resolve; });
+    const receiptReceived = new Promise<string>((resolve) => { resolveReceipt = resolve; });
+    const messageAdmitted = new Promise<string>((resolve) => { resolveAdmission = resolve; });
+    const drainWaitStarted = new Promise<void>((resolve) => { resolveDrainWait = resolve; });
+    const hostReceipts: string[] = [];
+    const admittedMessages: string[] = [];
+    let bAccepted = false;
+    let positiveBResult: unknown;
+    let actionReturnedWhileHeld = false;
+    let drainWaitCount = 0;
+    let followUpModelInput: ModelMessage[] = [];
+    interceptFollowUpReceipt = async (text, admit) => {
+      hostReceipts.push(text);
+      resolveReceipt(text);
+      await receiptHeld;
+      await admit();
+      admittedMessages.push(text);
+      admittedANonce = text;
+      resolveAdmission(text);
+    };
+    notifyFollowUpDrainWait = () => {
+      drainWaitCount += 1;
+      resolveDrainWait();
+    };
+
+    const adapter = baseAdapter({
+      modelId: "claude-haiku-4-5",
+      runtime: { hostCapabilities: { message: {}, serverTools: {} } },
+    }) as SyntheticHostSessionAdapter;
+    adapter.managerFactory = async () => ({
+      manager,
+      connectedServerIds: ["server-1"],
+      connectedServerNames: ["Fixture"],
+      dispose: async () => {},
+    });
+    const personaTurn = adapter.nextPersonaTurn;
+    let personaCalls = 0;
+    adapter.nextPersonaTurn = async (...args) => {
+      personaCalls += 1;
+      if (personaCalls === 2) {
+        expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
+      }
+      return personaTurn(...args);
+    };
+
+    runAssistantTurnMock.mockImplementation(async (rawOptions: unknown) => {
+      const options = rawOptions as {
+        messages: ModelMessage[];
+        tools: Record<string, unknown>;
+        onToolResult?: (event: unknown) => Promise<void>;
+      };
+      if (runAssistantTurnMock.mock.calls.length === 1) {
+        await options.onToolResult?.({
+          toolCallId: "tc-widget",
+          toolName: "show_store",
+          serverId: "server-1",
+          input: {},
+          output: {},
+        });
+        const computer = options.tools.computer as {
+          execute: (input: unknown, execution: unknown) => Promise<unknown>;
+        };
+        await computer.execute({ action: "left_click", coordinate: [960, 420] }, {});
+        actionReturnedWhileHeld = !receiptReleased;
+      } else {
+        followUpModelInput = options.messages;
+        const userMessage = [...options.messages].reverse().find((message) => message.role === "user");
+        const nonce = userMessage?.role === "user" && typeof userMessage.content === "string"
+          ? userMessage.content
+          : undefined;
+        await options.onToolResult?.({
+          toolCallId: "tc-b-widget",
+          toolName: "show_b",
+          serverId: "server-1",
+          input: {},
+          output: {},
+        });
+        const listWidgetTools = options.tools.widget_tools as {
+          execute: (input: Record<string, never>, options: { abortSignal?: AbortSignal }) => Promise<{ viewId: string; tools: unknown[] }>;
+        };
+        const callWidgetTool = options.tools.widget_call_tool as {
+          execute: (input: { viewId: string; name: string; arguments: Record<string, unknown> }, options: { abortSignal?: AbortSignal }) => Promise<unknown>;
+        };
+        const view = await listWidgetTools.execute({}, {});
+        const callB = (args: Record<string, unknown>) => callWidgetTool.execute({
+          viewId: view.viewId,
+          name: "accept_nonce",
+          arguments: args,
+        }, {});
+        const positiveResult = await callB({ nonce, caseId: "case-A" });
+        positiveBResult = positiveResult;
+        bAccepted = JSON.stringify(positiveResult).includes("B accepted");
+        await callB({ nonce: "wrong-nonce", caseId: "case-A" });
+        await callB({ nonce: "stale-A-nonce", caseId: "case-A" });
+        await callB({ nonce, caseId: "case-B" });
+        await callB({ caseId: "case-A" });
+        await callB({ nonce, caseId: "case-A" });
+      }
+      return {
+        messages: [...options.messages, {
+          role: "assistant",
+          content: runAssistantTurnMock.mock.calls.length === 1 ? "Starting" : "Received",
+        }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: {
+          ...TURN_TRACE,
+          turnId: `turn-${runAssistantTurnMock.mock.calls.length}`,
+          spans: [{
+            id: `span-${runAssistantTurnMock.mock.calls.length}`,
+            category: "llm",
+            name: `assistant-${runAssistantTurnMock.mock.calls.length}`,
+            status: "ok",
+            startMs: 0,
+            endMs: 1,
+          }],
+          usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 },
+        },
+      };
+    });
+
+    const run = runSyntheticHostSession(adapter);
+    const receipt = await Promise.race([
+      receiptReceived,
+      run.then((result) => {
+        throw new Error(`Runner ended before host receipt: ${result.outcome}`);
+      }),
+    ]);
+    const actionBlockedAcrossReceipt = !actionReturnedWhileHeld;
+    const originDrainWaitedForReceipt = drainWaitCount === 0;
+    const assistantCallsBeforeRelease = runAssistantTurnMock.mock.calls.length;
+    const personaCallsBeforeRelease = personaTurn.mock.calls.length;
+    const persistsBeforeRelease = persistChatSessionToConvexMock.mock.calls.length;
+    receiptReleased = true;
+    releaseReceipt();
+    const admitted = await messageAdmitted;
+    await drainWaitStarted;
+    const result = await run;
+
+    expect(/^[0-9a-f]{48}$/.test(receipt)).toBe(true);
+    expect(actionBlockedAcrossReceipt).toBe(true);
+    expect(originDrainWaitedForReceipt).toBe(true);
+    expect(assistantCallsBeforeRelease).toBe(1);
+    expect(personaCallsBeforeRelease).toBe(1);
+    expect(persistsBeforeRelease).toBe(0);
+    expect(hostReceipts).toHaveLength(1);
+    expect(result.outcome, result.errorMessage ?? JSON.stringify(result)).toBe("succeeded");
+    expect(admittedMessages).toHaveLength(1);
+    expect(admitted === receipt).toBe(true);
+    const nonceInputCount = followUpModelInput.filter(
+      (message) => message.role === "user" && message.content === receipt,
+    ).length;
+    expect(nonceInputCount).toBe(1);
+    expect(bAccepted, JSON.stringify({ positiveBResult, bServerCalls })).toBe(true);
+    expect(consumedBNonces).toEqual(new Set([receipt]));
+    expect(followUpModelInput.some(
+      (message) => message.role === "user" && message.content === receipt,
+    )).toBe(true);
+    const persistedMessages = persistChatSessionToConvexMock.mock.calls[0]![0]
+      .sessionMessages as ModelMessage[];
+    expect(persistedMessages.filter(
+      (message) => message.role === "user" && message.content === receipt,
+    )).toHaveLength(1);
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace).toMatchObject({
+      turnId: "turn-1",
+      spans: [{ id: "span-1" }, { id: "span-2" }],
+      usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+    });
+    expect(personaTurn).toHaveBeenCalledTimes(2);
+  }, 60_000);
+  it("stops before the next persona when a recursive turn aborts without a trace", async () => {
+    const fake = buildFakeBrowserContext({ computerUse: true });
+    fake.drainFollowUps.mockResolvedValueOnce(["cancel this turn"]);
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    const controller = new AbortController();
+    const adapter = baseAdapter() as SyntheticHostSessionAdapter;
+    adapter.abortSignal = controller.signal;
+    runAssistantTurnMock
+      .mockImplementationOnce(async (opts: any) => ({
+        messages: [...opts.messages, { role: "assistant", content: "origin" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+      }))
+      .mockImplementationOnce(async (opts: any) => {
+        controller.abort(new Error("cancelled by engine"));
+        return {
+          messages: opts.messages,
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+        };
+      });
+
+    const result = await runSyntheticHostSession(adapter);
+
+    expect(result.outcome).not.toBe("succeeded");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+  });
   it("persists a failed hosted turn and stops before asking the persona again", async () => {
     createBrowserSessionContextMock.mockReturnValue(
       buildFakeBrowserContext({ computerUse: true }),
@@ -702,6 +1057,64 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         sessionMessages: [{ role: "user", content: "draw me a box" }],
       }),
     );
+  });
+
+  it("persists a recursive hosted error trace and stops before the next persona", async () => {
+    const fake = buildFakeBrowserContext({ computerUse: true });
+    fake.drainFollowUps.mockResolvedValueOnce(["continue the same task"]);
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    const failedTrace = {
+      ...TURN_TRACE,
+      turnId: "recursive-error",
+      spans: [{
+        id: "recursive-error-span",
+        category: "llm",
+        name: "Recursive model failure",
+        status: "error",
+        startMs: 0,
+        endMs: 1,
+      }],
+    };
+    runAssistantTurnMock
+      .mockImplementationOnce(async (opts: any) => ({
+        messages: [...opts.messages, { role: "assistant", content: "origin" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: { ...TURN_TRACE, spans: [{
+          id: "origin-span",
+          category: "llm",
+          name: "Origin turn",
+          status: "ok",
+          startMs: 0,
+          endMs: 1,
+        }] },
+      }))
+      .mockImplementationOnce(async (opts: any) => {
+        opts.onEngineError?.({ message: "Recursive hosted failure", rawText: "{}" });
+        return {
+          messages: opts.messages,
+          assistantMessages: [],
+          toolCalls: [],
+          toolResults: [],
+          turnTrace: failedTrace,
+        };
+      });
+    const adapter = baseAdapter();
+
+    const result = await runSyntheticHostSession(adapter as never);
+
+    expect(result.outcome).toBe("failed");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(adapter.nextPersonaTurn).toHaveBeenCalledTimes(1);
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace).toMatchObject({
+      turnId: TURN_TRACE.turnId,
+      spans: [{ id: "origin-span" }, { id: "recursive-error-span" }],
+    });
+    expect(persistChatSessionToConvexMock.mock.calls[0]![0].sessionMessages).toContainEqual({
+      role: "user",
+      content: "continue the same task",
+    });
   });
 
   it("creates one context per session, runs per-turn hygiene before the engine, merges computer tools, threads hooks, and disposes", async () => {

@@ -28,7 +28,7 @@ function makeBrowser(overrides: Partial<BrowserMock> = {}): BrowserMock {
     replayInteractStep: vi.fn(async () => ({ ok: true })),
     evaluateWidgetAssertion: vi.fn(async () => ({ ok: true })),
     widgetRenderObservations: [],
-    drainFollowUps: vi.fn(() => []),
+    drainFollowUps: vi.fn(async () => []),
     ...overrides,
   };
 }
@@ -48,10 +48,10 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
     // Drain order (R3 drains after EVERY step): prompt step → [], interact step
     // → ["Show my cart"] → []. So the cart click is what drives view-cart.
     const drainFollowUps = vi
-      .fn<() => string[]>()
-      .mockReturnValueOnce([])
-      .mockReturnValueOnce(["Show my cart"])
-      .mockReturnValue([]);
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(["Show my cart"])
+      .mockResolvedValue([]);
     const onFollowUp = vi.fn(
       async (): Promise<StepEngineOutcome> => ({
         messages: [
@@ -101,7 +101,7 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
       onToolCall: vi.fn(),
       onFollowUp,
     };
-    const browser = makeBrowser({ drainFollowUps: vi.fn(() => []) });
+    const browser = makeBrowser({ drainFollowUps: vi.fn(async () => []) });
     await executeSteps({
       steps: SEARCH_AND_CLICK,
       state: createStepExecutionState(),
@@ -127,9 +127,9 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
       state: createStepExecutionState(),
       browser: makeBrowser({
         drainFollowUps: vi
-          .fn<() => string[]>()
-          .mockReturnValueOnce(["auto-sent"])
-          .mockReturnValue([]),
+          .fn<() => Promise<string[]>>()
+          .mockResolvedValueOnce(["auto-sent"])
+          .mockResolvedValue([]),
       }),
       handlers,
     });
@@ -138,10 +138,8 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
     );
   });
 
-  it("bounds runaway follow-ups at MAX_WIDGET_FOLLOWUP_TURNS per step", async () => {
-    // A single prompt step + a widget that re-sends on every render: the per-step
-    // budget caps the loop (the budget resets for each authored step).
-    const drainFollowUps = vi.fn(() => ["again"]);
+  it("bounds runaway follow-ups at MAX_WIDGET_FOLLOWUP_TURNS per drain invocation", async () => {
+    const drainFollowUps = vi.fn(async () => ["again"]);
     const onFollowUp = vi.fn(
       async (): Promise<StepEngineOutcome> => ({ toolCalls: [] }),
     );
@@ -172,7 +170,7 @@ describe("step-executor widget ui/message follow-up (PR3)", () => {
     const result = await executeSteps({
       steps: SEARCH_AND_CLICK,
       state: createStepExecutionState(),
-      browser: makeBrowser({ drainFollowUps: vi.fn(() => ["x"]) }),
+      browser: makeBrowser({ drainFollowUps: vi.fn(async () => ["x"]) }),
       handlers,
     });
     expect(result.iterationError).toContain("engine blew up");

@@ -1,5 +1,8 @@
 import { compileRecordedAppCase } from "@mcpjam/sdk/contract";
-import { interactActionToScriptedStep, widgetAssertionToStepAssertion } from "../../services/browser-session-context";
+import {
+  interactActionToScriptedStep,
+  widgetAssertionToStepAssertion,
+} from "../../services/browser-session-context";
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { build } from "esbuild";
 import {
@@ -119,6 +122,16 @@ import { App } from "@modelcontextprotocol/ext-apps";
 const app = new App({ name: "fixture-followup", version: "1.0.0" });
 (async () => {
   await app.connect();
+  if (document.modelContext) await document.modelContext.registerTool({
+    name: "send_followup",
+    description: "Send one follow-up",
+    inputSchema: { type: "object", properties: {} },
+    execute: async () => {
+      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      await app.sendMessage({ role: "user", content: [{ type: "text", text: nonce }] });
+      return { accepted: true };
+    },
+  });
   const btn = document.createElement("button");
   btn.textContent = "Show cart";
   btn.style.cssText = "font-size:18px;padding:10px;margin:20px";
@@ -1110,6 +1123,30 @@ describe.skipIf(!CHROMIUM_AVAILABLE)(
       // The widget's `ui/message` is captured (not silently dropped) so the
       // runner can drive it as a new model turn.
       expect(clicked.followUps).toContain("Show my cart");
+    }, 30_000);
+
+    it("admits a real registered WebMCP ui/message once", async () => {
+      const admitted: string[] = [];
+      const h = makeHarness({
+        enableViewTools: true,
+        onFollowUp: (text) => { admitted.push(text); },
+      });
+      const render = await h.renderWidget({
+        toolCallId: "tc-webmcp-followup",
+        toolName: "show_store",
+        serverId: "store",
+        html: followupHtml,
+        keepMounted: true,
+      });
+      expect(render.status).toBe("rendered");
+
+      const view = await h.viewTools.list();
+      expect(view?.tools.map((tool) => tool.name)).toContain("send_followup");
+      await h.viewTools.call(view!.viewId, "send_followup", {});
+
+      expect(admitted).toHaveLength(1);
+      expect(/^[0-9a-f]{48}$/.test(admitted[0]!)).toBe(true);
+      expect(h.viewTools.drainRecords()[0]?.followUps).toEqual(admitted);
     }, 30_000);
   }
 );
