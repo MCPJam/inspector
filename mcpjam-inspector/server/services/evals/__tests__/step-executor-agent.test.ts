@@ -27,6 +27,7 @@ function makeBrowser(overrides: Record<string, unknown> = {}) {
     })),
     typeInAppControl: vi.fn(async () => ({ ok: true })),
     protectSecrets: vi.fn(),
+    scrubSecrets: vi.fn((text: string) => text),
     runAppToolCallsIn: vi.fn(),
     ...overrides,
   };

@@ -158,6 +158,22 @@ describe("approval rules by tool", () => {
       .toEqual([["Saved client approval denied", "error"]]);
   });
 
+  it("leaves no off-recording mark for a call whose card never showed, so its failure still counts", async () => {
+    const f = fixture();
+    f.performClientAction.mockRejectedValueOnce(new Error("Expired"));
+    // No rule fits, so the run would deny it off the recording, but the card
+    // that should have shown the denial never did.
+    const results = await iteration(f, [{ tool: "load", action: "approve" }], [{ item: "a" }]);
+
+    expect(results).toEqual([DENIED]);
+    expect(f.decisions.decisions).toEqual([
+      { kind: "approval", server: "parts", tool: "save", outcome: "denied" },
+    ]);
+    expect(f.decisions.details.map((detail) => detail.mark)).toEqual([undefined]);
+    expect(f.onDecision.mock.calls.map(([span]) => [span.name, span.status]))
+      .toEqual([["Saved client approval denied", "error"]]);
+  });
+
   it("lets the rules decide on their own where the workspace has no approval card", async () => {
     const f = fixture();
     const results = await iteration(f, [
@@ -198,6 +214,22 @@ describe("approval rules by tool", () => {
     }, async () => {
       expect(bindEvalModelToolApprovals(f.tools, 0)).toBe(f.tools);
     });
+  });
+  it("asks on the card for a case with no rules when an agent step of its can approve, and only there", async () => {
+    const f = fixture();
+    const run = (browser: typeof f | undefined) => withModelToolApprovals({
+      rules: undefined,
+      selectedServerIds: ["srv-1"],
+      serverName: () => "parts",
+      requireToolApproval: true,
+      browser,
+      agentCanApprove: true,
+    }, async () => bindEvalModelToolApprovals(f.tools, 0));
+    // No rule fits, so the running agent step is asked; with none running, the call is refused.
+    expect(await (await run(f)).save.execute!({ item: "bolt" }, { toolCallId: "call-0", messages: [], context: {} })).toEqual(DENIED);
+    expect(f.execute).not.toHaveBeenCalled();
+    // Without a card the agent can't decide, so the tools are left as they were.
+    expect(await run(undefined)).toBe(f.tools);
   });
   it("asks for a tool a rule names even when the client doesn't ask, and leaves other tools alone", async () => {
     const f = fixture();

@@ -90,8 +90,9 @@ describe("a frozen run in the runner", () => {
     delete process.env.CONVEX_HTTP_URL;
   });
 
-  function run(steps: unknown[], extra: Record<string, unknown> = {}) {
+  function run(steps: unknown[], extra: Record<string, unknown> = {}, options: Record<string, unknown> = {}) {
     return runEvalSuiteWithAiSdk({
+      ...options,
       mode: "frozen",
       suiteId: "suite-1",
       runId: null,
@@ -174,6 +175,67 @@ describe("a frozen run in the runner", () => {
       expect.arrayContaining([
         expect.objectContaining({ stepId: "a2", status: "ok" }),
         expect.objectContaining({ stepId: "a1", status: "skipped" }),
+      ]),
+    );
+  });
+
+  it("grades a check on a tool the prompt called twice over both recorded results", async () => {
+    mcpClientManager.executeTool
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "LA2045 to Lima" }] })
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "LA2046 to Lima" }] });
+    const twoSearches = {
+      id: "p1",
+      kind: "prompt",
+      prompt: "Find flights to Lima, then try again for tomorrow",
+      recordedToolCalls: [
+        { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+        { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM", day: "tomorrow" } },
+      ],
+    };
+    await run(
+      [
+        twoSearches,
+        { id: "both", kind: "assert", assertion: { type: "toolResultMatches", toolName: "list_flights", patterns: ["LA\\d+"], min: 2 } },
+        { id: "first", kind: "assert", assertion: { type: "toolResultContains", toolName: "list_flights", needle: "LA2045" } },
+      ],
+      { toolApprovals: [{ tool: "list_flights", action: "approve" }] },
+    );
+
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(2);
+    const finish = finalized();
+    expect(finish.metadata.stepResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ stepId: "both", status: "ok" }),
+        expect.objectContaining({ stepId: "first", status: "ok" }),
+      ]),
+    );
+    expect(finish.result).toBe("passed");
+  });
+
+  it("reports missing evidence, never a pass, when one of the prompt's calls returned nothing to grade", async () => {
+    mcpClientManager.executeTool
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "no flights" }] })
+      .mockRejectedValueOnce(new Error("connection reset"));
+    await run(
+      [
+        {
+          id: "p1",
+          kind: "prompt",
+          prompt: "Find flights to Lima, then try again",
+          recordedToolCalls: [
+            { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+            { serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } },
+          ],
+        },
+        { id: "none", kind: "assert", assertion: { type: "toolResultMatches", toolName: "list_flights", patterns: ["LA\\d+"], min: 0, max: 0 } },
+      ],
+      { toolApprovals: [{ tool: "list_flights", action: "approve" }] },
+    );
+
+    // Grading only the call that answered would pass: "no flights" matches nothing.
+    expect(finalized().metadata.stepResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ stepId: "none", status: "fail", reason: expect.stringContaining("no tool results captured") }),
       ]),
     );
   });
@@ -276,5 +338,88 @@ describe("a frozen run in the runner", () => {
       }),
     ]);
     expect(mcpClientManager.executeTool).not.toHaveBeenCalled();
+  });
+
+  it("settles a quick run's committed rows with the refusal", async () => {
+    const result = await run(
+      [{ id: "g1", kind: "agent", instruction: "Pick the cheapest flight" }],
+      {},
+      { committedQuickRunIterationIds: ["committed-1"] },
+    );
+    expect(result?.quickRunIterationOutcomes).toEqual([]);
+    expect(convexClient.action).toHaveBeenCalledWith(
+      "testSuites:updateTestIteration",
+      expect.objectContaining({
+        iterationId: "committed-1",
+        status: "setup_failed",
+        error: "A frozen run can't carry out agent steps. Run it live.",
+      }),
+    );
+  });
+
+  it("runs a recorded case when a refused case's servers can't connect", async () => {
+    convexClient.query.mockImplementation(async (name: string) =>
+      name === "testSuites:getTestSuiteRunDetails"
+        ? {
+            iterations: [
+              { _id: "row-recorded", status: "pending", testCaseId: "case-1", iterationNumber: 1, testCaseSnapshot: { model: "gpt-4-turbo", provider: "openai" } },
+              { _id: "row-agent", status: "pending", testCaseId: "case-agent", iterationNumber: 1 },
+            ],
+          }
+        : { status: "running" },
+    );
+    const unreachable = {
+      ...mcpClientManager,
+      getToolsForAiSdk: vi.fn(async () => {
+        throw new Error("connect ECONNREFUSED");
+      }),
+      getConnectionStatus: vi.fn(() => "disconnected"),
+    };
+    const entry = { runs: 1, ...LOCAL_EVAL_MODEL, expectedToolCalls: [] };
+    await runEvalSuiteWithAiSdk({
+      mode: "frozen",
+      suiteId: "suite-1",
+      runId: "run-1",
+      config: {
+        tests: [
+          {
+            ...entry,
+            title: "Recorded case",
+            query: "List flights",
+            testCaseId: "case-1",
+            steps: [{ id: "p1", kind: "prompt", prompt: "List flights", recordedToolCalls: [{ serverName: "Flights", toolName: "list_flights", arguments: {} }] }],
+          },
+          {
+            ...entry,
+            title: "Agent case",
+            query: "",
+            testCaseId: "case-agent",
+            steps: [{ id: "g1", kind: "agent", instruction: "Pick the cheapest flight" }],
+          },
+        ],
+        environment: {
+          servers: ["Flights"],
+          serverBindings: [{ serverName: "Flights", projectServerId: "srv-1" }],
+        },
+      },
+      convexClient: convexClient as any,
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: mcpClientManager as any,
+      accountManagerForCase: (caseId: string | undefined) =>
+        (caseId === "case-agent" ? unreachable : mcpClientManager) as any,
+    } as any);
+
+    expect(unreachable.getToolsForAiSdk).not.toHaveBeenCalled();
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
+    const writes = [...convexClient.action.mock.calls, ...convexClient.mutation.mock.calls];
+    expect(writes).toContainEqual([
+      expect.any(String),
+      expect.objectContaining({
+        iterationId: "row-agent",
+        status: "setup_failed",
+        error: "A frozen run can't carry out agent steps. Run it live.",
+      }),
+    ]);
   });
 });

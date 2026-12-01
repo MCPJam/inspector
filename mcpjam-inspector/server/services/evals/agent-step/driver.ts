@@ -42,6 +42,7 @@ export type AgentStepBrowser = Pick<
   | "clickPersonaAppControl"
   | "typeInAppControl"
   | "protectSecrets"
+  | "scrubSecrets"
   | "runAppToolCallsIn"
 >;
 
@@ -121,11 +122,15 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
   const outOfTime: LoopEnd = {
     failure: `The agent step ran out of time after ${timeoutMs / 1000} s without finishing its instruction.`,
   };
-  // Everything the model reads is scrubbed of the secrets' values.
+  // Everything the model reads or the trace keeps is scrubbed of the
+  // secrets' values: this step's, and the session's, which knows the values
+  // an earlier step or the case typed and the app can still show, such as in
+  // a control's name.
+  const scrub = (text: string) => browser.scrubSecrets(secrets.scrub(text));
   const ask = async (system: string, prompt: string, signal: AbortSignal) => {
     const reply = await model({
-      system: secrets.scrub(system),
-      prompt: secrets.scrub(prompt),
+      system: scrub(system),
+      prompt: scrub(prompt),
       signal,
     });
     addUsageTotals(result.usage, reply.usage);
@@ -134,7 +139,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
   const trace = (name: string, ok: boolean, startMs: number, usage?: UsageTotals) =>
     run.onSpan({
       id: randomUUID(),
-      name: secrets.scrub(name),
+      name: scrub(name),
       category: "step",
       authoredStepId: step.id,
       promptIndex: run.turnOrdinal,
@@ -181,7 +186,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       } catch (error) {
         if (deadline.aborted) return outOfTime;
         if (run.isAborted?.()) return { stopped: true };
-        return { modelError: secrets.scrub(errorText(error)) };
+        return { modelError: scrub(errorText(error)) };
       }
       const action = parseAgentAction(reply.text);
       if (!action) {
@@ -195,7 +200,7 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       }
       if (action.action === "give_up") {
         trace(`Agent step gave up: ${action.reason}`, false, startMs, reply.usage);
-        return { failure: `The agent gave up: ${secrets.scrub(action.reason)}` };
+        return { failure: `The agent gave up: ${scrub(action.reason)}` };
       }
       const control = controls[action.target - 1];
       const verb = action.action === "click" ? "clicked" : `typed ${JSON.stringify(action.text)} into`;
