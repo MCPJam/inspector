@@ -104,13 +104,18 @@ export function PersonaPickerPopover({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-1">
+      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-1">
         <div
           role="group"
           aria-label={groupLabel}
           className="max-h-72 space-y-0.5 overflow-y-auto"
           data-testid={listTestId}
         >
+          {personas.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">
+              This project has no saved personas yet.
+            </p>
+          ) : null}
           {personas.map((persona) => {
             const selected =
               mode.kind === "toggle" && mode.selectedIds.includes(persona._id);

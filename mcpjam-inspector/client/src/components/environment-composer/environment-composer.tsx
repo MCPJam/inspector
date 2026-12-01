@@ -22,6 +22,7 @@
  */
 import { Fragment, useCallback, useMemo, type ReactNode } from "react";
 import { useConvexAuth } from "convex/react";
+import { Button } from "@mcpjam/design-system/button";
 import { toast } from "@/lib/toast";
 import { EnvironmentPicker } from "@/components/project-environments/environment-picker";
 import { ServerPicker } from "@/components/hosts/server-picker";
@@ -120,6 +121,7 @@ export function EnvironmentComposer({
   showTargetCount = true,
   layout = "strip",
   lockedSlots,
+  onReplaceSavedSetup,
 }: {
   projectId: string;
   /** Selectable saved environments. Archived rows are filtered out here. */
@@ -161,6 +163,8 @@ export function EnvironmentComposer({
    * left.
    */
   lockedSlots?: Partial<Record<"clients" | "servers" | "environments", string>>;
+  /** Let a caller without an environment picker replace a locked selection. */
+  onReplaceSavedSetup?: () => void;
   /** Evaluate calls the saved-environment picker Clients. */
   environmentsVocabulary?: "environment" | "client";
   /** A caller rendering its own execution plan can hide the inline count. */
@@ -239,12 +243,15 @@ export function EnvironmentComposer({
    * Only while `customized` is false: once the stack is authoritative there is
    * no saved selection left to lose.
    */
-  const stackEditBlock = useMemo<"pins" | "collapse" | "models" | null>(() => {
+  const canReplaceSavedSetup = onReplaceSavedSetup !== undefined;
+  const stackEditBlock = useMemo(() => {
     if (value.customized || value.environmentIds.length === 0) return null;
     const selected = value.environmentIds
       .map((id) => liveEnvironments.find((e) => e.environmentId === id))
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
-    if (selected.length !== value.environmentIds.length) return null;
+    if (selected.length !== value.environmentIds.length) {
+      return canReplaceSavedSetup ? "missing" : null;
+    }
     if (environmentsCarryPluginPins(selected)) return "pins";
     if (!modelsEnabled && environmentsCarryModels(selected)) return "models";
     return environmentsExceedOneStack(selected, {
@@ -255,6 +262,7 @@ export function EnvironmentComposer({
       ? "collapse"
       : null;
   }, [
+    canReplaceSavedSetup,
     liveEnvironments,
     modelsEnabled,
     sandboxImagesEnabled,
@@ -596,7 +604,7 @@ export function EnvironmentComposer({
           — folding in `environmentsEnabled` would leave a viewer without the
           environments flag staring at a fully greyed-out strip with nothing
           explaining why. */}
-      {stackEditBlock && !disabled && environmentsSlotRequested ? (
+      {stackEditBlock && !disabled && environmentsSlotRequested && !canReplaceSavedSetup ? (
         <p
           className="text-[11px] text-muted-foreground"
           data-testid={testId("collapse-hint")}
@@ -607,6 +615,30 @@ export function EnvironmentComposer({
             ? "This selection pins a model override, which this strip can't carry — editing the stack would run the client default instead. Change the environment selection instead."
             : "These environments don't share one setup — they differ by client or by their server group, skills or image — so editing the stack would change what some of them run. Change the environment selection instead."}
         </p>
+      ) : null}
+      {stackEditBlock && !disabled && onReplaceSavedSetup ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid={testId("collapse-hint")}
+          >
+            {stackEditBlock === "missing"
+              ? "A saved environment is no longer available. Edit the setup to pick its replacements."
+              : stackEditBlock === "pins"
+                ? "Editing this setup removes its pinned plugin versions."
+                : stackEditBlock === "models"
+                  ? "Editing this setup uses the client’s default model."
+                  : "Editing this setup applies one configuration across its clients."}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onReplaceSavedSetup}
+          >
+            Edit setup
+          </Button>
+        </div>
       ) : null}
       {modelsEnabled &&
       slots.includes("models") &&

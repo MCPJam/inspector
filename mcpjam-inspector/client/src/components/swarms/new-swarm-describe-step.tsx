@@ -71,7 +71,7 @@ export function NewSwarmDescribeStep({
         >
           <h3
             id="new-swarm-users-heading"
-            className="text-base font-medium leading-tight text-card-foreground"
+            className="text-lg font-medium leading-tight text-card-foreground"
           >
             How do you want to add users?
             <RequiredMark />
@@ -95,31 +95,27 @@ export function NewSwarmDescribeStep({
                 </span>
               </span>
             </Button>
-            {personas.length > 0 ? (
-              <PersonaPickerPopover
-                personas={personas}
-                open={personaPickerOpen}
-                onOpenChange={setPersonaPickerOpen}
-                groupLabel="Choose personas"
-                triggerLabel="Use saved personas"
-                triggerDescription="Pick from this project"
-                triggerVariant="outline"
-                triggerIcon={
-                  <Users aria-hidden className="text-muted-foreground" />
-                }
-                triggerClassName={cn(
-                  SOURCE_BUTTON_CLASS,
-                  selectedPersonas.length > 0 && SELECTED_SOURCE_CLASS,
-                )}
-                triggerTestId="new-swarm-add-existing-personas"
-                listTestId="new-swarm-existing-personas"
-                mode={{
-                  kind: "toggle",
-                  selectedIds: selectedPersonas.map((persona) => persona._id),
-                  onToggle: onTogglePersona,
-                }}
-              />
-            ) : null}
+            <PersonaPickerPopover
+              personas={personas}
+              open={personaPickerOpen}
+              onOpenChange={setPersonaPickerOpen}
+              groupLabel="Choose personas"
+              triggerLabel="Use saved personas"
+              triggerDescription="Pick from this project"
+              triggerVariant="outline"
+              triggerIcon={<Users aria-hidden className="text-muted-foreground" />}
+              triggerClassName={cn(
+                SOURCE_BUTTON_CLASS,
+                selectedPersonas.length > 0 && SELECTED_SOURCE_CLASS,
+              )}
+              triggerTestId="new-swarm-add-existing-personas"
+              listTestId="new-swarm-existing-personas"
+              mode={{
+                kind: "toggle",
+                selectedIds: selectedPersonas.map((persona) => persona._id),
+                onToggle: onTogglePersona,
+              }}
+            />
           </div>
           <Textarea
             ref={descriptionInput}

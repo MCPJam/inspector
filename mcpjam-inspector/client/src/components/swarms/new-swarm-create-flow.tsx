@@ -999,9 +999,7 @@ export function NewSwarmCreateFlow({
             ? "Finishing account setup…"
             : "Account setup did not finish — refresh and try again.";
         }
-        return environmentsEnabled
-          ? "Pick an environment or clients to generate against."
-          : "Pick clients to generate against.";
+        return "Pick clients to generate against.";
       }
       if (personaList.length > 0) {
         return "Describe your users, or pick a persona you already have.";
@@ -1016,10 +1014,6 @@ export function NewSwarmCreateFlow({
   const materializeArgs = useCallback(
     () => ({
       projectId,
-      // The same source `SwarmTargetComposer` gets as `draftNameHint`. Built
-      // from the description, one setup landed under two different names
-      // depending on whether the user saved a draft or let launch materialize
-      // it — and a prose paragraph is a poor environment name either way.
       stackName: swarmName.trim() || draft.trim() || "Swarm setup",
       legos: targetState.stack,
       hostName: hostNameById,
@@ -2250,7 +2244,6 @@ export function NewSwarmCreateFlow({
                 environmentsLoading={environments === undefined}
                 value={targetState}
                 onChange={handleTargetChange}
-                draftNameHint={swarmName.trim() || undefined}
                 disabled={generating || materializing}
                 serverBlock={serverBlock}
                 required

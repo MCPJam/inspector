@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import {
+  composerStateFromEnvironments,
   emptyComposerState,
   type EnvironmentComposerState,
 } from "@/components/environment-composer/environment-stack";
@@ -74,34 +75,6 @@ vi.mock("@/components/hosts/CreateHostDialog", () => ({
   CreateHostDialog: ({ isOpen }: { isOpen: boolean }) =>
     isOpen ? <div data-testid="create-host-dialog" /> : null,
 }));
-vi.mock("@/components/project-environments/environment-picker", () => ({
-  EnvironmentPicker: ({
-    value,
-    onChange,
-    triggerTestId,
-  }: {
-    value: string[];
-    onChange: (next: string[]) => void;
-    triggerTestId?: string;
-  }) => (
-    <>
-      <button
-        type="button"
-        data-testid={triggerTestId}
-        onClick={() => onChange(value.length ? [] : ["env-1"])}
-      >
-        {value.length ? `${value.length} environment` : "pick environment"}
-      </button>
-      {/* Adds a SECOND environment without clearing the first, so the
-          seed-from-the-whole-selection contract is drivable. */}
-      <button
-        type="button"
-        data-testid="mock-add-second-environment"
-        onClick={() => onChange([...value, "env-2"])}
-      />
-    </>
-  ),
-}));
 vi.mock(
   "@/components/project-environments/ProjectEnvironmentSkillsPicker",
   () => ({
@@ -127,7 +100,6 @@ vi.mock("@/lib/toast", () => ({
 
 import { SwarmTargetComposer } from "../swarm-target-composer";
 import { severityStyles } from "@/components/ui/error-card";
-import { listTentativeCastles } from "@/lib/tentative-castle-drafts";
 
 function Harness({
   environments = [
@@ -143,6 +115,7 @@ function Harness({
   ],
   onChange,
   serverBlock,
+  resume = false,
 }: {
   environments?: Array<{
     environmentId: string;
@@ -156,9 +129,10 @@ function Harness({
   }>;
   onChange?: (next: EnvironmentComposerState) => void;
   serverBlock?: CloudServerBlockCopy | null;
+  resume?: boolean;
 }) {
   const [value, setValue] = useState<EnvironmentComposerState>(
-    emptyComposerState
+    () => resume ? composerStateFromEnvironments(environments) : emptyComposerState(),
   );
   return (
     <SwarmTargetComposer
@@ -169,7 +143,6 @@ function Harness({
         setValue(next);
         onChange?.(next);
       }}
-      draftNameHint="Billing"
       serverBlock={serverBlock}
     />
   );
@@ -208,12 +181,10 @@ describe("SwarmTargetComposer", () => {
 
   it("seeds stack from a selected environment and marks custom after client edits", () => {
     let latest: EnvironmentComposerState | null = null;
-    render(<Harness onChange={(next) => (latest = next)} />);
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
+    render(<Harness resume onChange={(next) => (latest = next)} />);
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /claude/i
     );
-    expect(latest?.customized).toBe(false);
 
     fireEvent.click(screen.getByTestId("new-swarm-clients-picker"));
     // Toggle off the seeded client to mark customized.
@@ -223,10 +194,10 @@ describe("SwarmTargetComposer", () => {
 
   it("blocks stack edits when a selected environment pins plugin versions", () => {
     // The stack has no plugin slot and the resolver never reuses a pinned named
-    // row, so an edit would silently run without the pins. The picker stays
-    // usable — changing the selection is the way out.
+    // row, so an edit needs an explicit choice to replace it.
     render(
       <Harness
+        resume
         environments={[
           {
             environmentId: "env-1",
@@ -241,24 +212,20 @@ describe("SwarmTargetComposer", () => {
         ]}
       />
     );
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
     expect(screen.getByTestId("new-swarm-clients-picker")).toBeDisabled();
     expect(screen.getByTestId("new-swarm-collapse-hint")).toHaveTextContent(
-      /pins plugin versions/i
+      /removes its pinned plugin versions/i
     );
-    expect(screen.getByTestId("new-swarm-environments-picker")).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Edit setup" }));
+    expect(screen.getByTestId("new-swarm-clients-picker")).toBeEnabled();
   });
 
-  it("saves a tentative draft from the lego strip", () => {
-    render(<Harness environments={[]} />);
+  it("omits the saved environment picker and save action when the flag is on", () => {
+    render(<Harness />);
     fireEvent.click(screen.getByTestId("new-swarm-clients-picker"));
     fireEvent.click(screen.getByRole("checkbox", { name: /^claude$/i }));
-    fireEvent.click(screen.getByTestId("new-swarm-save-draft"));
-    expect(listTentativeCastles("proj-1")).toHaveLength(1);
-    expect(listTentativeCastles("proj-1")[0]).toMatchObject({
-      name: "Billing",
-      hostIds: ["host-1"],
-    });
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
   });
 
   it("hides the models pill so New Swarm does not change product", () => {
@@ -411,20 +378,14 @@ describe("SwarmTargetComposer — multi-environment seeding", () => {
       { ...twoEnvironments[0], serverAttachmentId: "grp-1" },
       { ...twoEnvironments[1], serverAttachmentId: "grp-2" },
     ];
-    render(<Harness environments={differentGroups as never} />);
-
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    fireEvent.click(screen.getByTestId("mock-add-second-environment"));
+    render(<Harness resume environments={differentGroups} />);
 
     expect(screen.getByTestId("new-swarm-collapse-hint")).toBeVisible();
     expect(screen.getByTestId("new-swarm-clients-picker")).toBeDisabled();
   });
 
   it("keeps EVERY selected environment's client in the stack", () => {
-    render(<Harness environments={twoEnvironments as never} />);
-
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    fireEvent.click(screen.getByTestId("mock-add-second-environment"));
+    render(<Harness resume environments={twoEnvironments} />);
 
     // Both clients, not just the one added last.
     const clients = screen.getByTestId("new-swarm-clients-picker");
@@ -432,11 +393,8 @@ describe("SwarmTargetComposer — multi-environment seeding", () => {
     expect(clients).toHaveTextContent(/cursor/i);
   });
 
-  it("drops a removed environment's client from the stack", () => {
-    render(<Harness environments={twoEnvironments as never} />);
-
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    fireEvent.click(screen.getByTestId("mock-add-second-environment"));
+  it("drops a removed client from the restored stack", () => {
+    render(<Harness resume environments={twoEnvironments} />);
     // Customize, so the stack — not the selection — is what resolves.
     fireEvent.click(screen.getByTestId("new-swarm-clients-picker"));
     fireEvent.click(screen.getByRole("checkbox", { name: /^cursor$/i }));
@@ -444,9 +402,7 @@ describe("SwarmTargetComposer — multi-environment seeding", () => {
       /claude/i,
     );
 
-    // Detach every environment. Resolution goes through `hostIds`, so keeping
-    // them would mean the detach did nothing and both clients still ran.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^claude$/i }));
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /no clients/i,
     );
@@ -457,18 +413,13 @@ describe("SwarmTargetComposer — multi-environment seeding", () => {
       { ...twoEnvironments[0] },
       { ...twoEnvironments[1], hostId: "host-1" },
     ];
-    render(<Harness environments={sameHost as never} />);
-
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    fireEvent.click(screen.getByTestId("mock-add-second-environment"));
+    render(<Harness resume environments={sameHost} />);
 
     // One host for two environments: an edit would resolve them to ONE row.
     expect(screen.getByTestId("new-swarm-collapse-hint")).toBeVisible();
     expect(screen.getByTestId("new-swarm-clients-picker")).toBeDisabled();
-    // The way out stays open — the SELECTION is still editable.
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Edit setup" }));
+    expect(screen.getByTestId("new-swarm-clients-picker")).toBeEnabled();
   });
 });
 
