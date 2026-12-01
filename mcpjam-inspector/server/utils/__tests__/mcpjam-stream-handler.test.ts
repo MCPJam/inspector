@@ -541,9 +541,10 @@ describe("mcpjam-stream-handler", () => {
         endedAt: expect.any(Number),
         spans: expect.any(Array),
         modelId: expect.any(String),
+        finishReason: "error",
       }),
       undefined,
-      { state: "finished", dispatch: "not-started" },
+      { state: "failed", dispatch: "not-started" },
     );
   });
 
@@ -3845,6 +3846,12 @@ describe("mcpjam-stream-handler", () => {
       });
 
       it("ends with stop, not length, when the last step writes the reply", async () => {
+        vi.mocked(global.fetch).mockResolvedValueOnce(createSseResponse([
+          { type: "text-start", id: "reply" },
+          { type: "text-delta", id: "reply", delta: "The work is complete." },
+          { type: "text-end", id: "reply" },
+          { type: "finish", finishReason: "stop" },
+        ]));
         await runAtStep(5, { maxSteps: 6 });
 
         expect(sentBodies()).toHaveLength(1);
