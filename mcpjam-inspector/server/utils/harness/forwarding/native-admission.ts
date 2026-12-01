@@ -1,6 +1,6 @@
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelVisibleMcpToolResults } from "@mcpjam/sdk/host-config";
-import { isNativeElicitationProfile } from "./native-elicitation-profile.js";
+import { isNativeTurnFormProfile } from "./native-elicitation-profile.js";
 import { isEnhancedModelPolicy } from "../harness-connection-profile.js";
 import { canonicalJson } from "../../tool-approval-token.js";
 import type { NativeClientHandshake } from "./runtime-contract.js";
@@ -25,6 +25,7 @@ type Candidate = {
   hostCapabilities?: HarnessHostCapabilityQualification;
   /** Set only with a live owned elicitation handler for this pinned runtime. */
   elicitationRuntimeVersion?: string;
+  boundedSuiteInput?: boolean;
   /** The qualified runtime's measured handshake, if it has one. */
   nativeClient?: NativeClientHandshake;
 };
@@ -84,7 +85,8 @@ export function nativeForwardingGaps(candidate: Candidate): string[] {
     // Missing is not an empty declaration: manager defaults and runtime
     // handlers can add capabilities that the native client cannot fulfil.
     const elicitationProfile =
-      isNativeElicitationProfile(capabilities, candidate.elicitationRuntimeVersion) &&
+      isNativeTurnFormProfile(capabilities, candidate.elicitationRuntimeVersion,
+        candidate.boundedSuiteInput ? config.clientCapabilities : undefined) &&
       initialized?.protocolVersion === "2025-11-25";
     // The runtime's own client declares the same set. A turn hands a
     // server's elicitation to its live handler only for the profile above, so

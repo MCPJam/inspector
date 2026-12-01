@@ -9,6 +9,7 @@ import { bridgeRequestMetadata } from "../bridge-request-metadata.js";
 import { serviceCredentialHeaders } from "../service-credential.js";
 import { resolveBridgeToolCallTarget } from "../mcp-tool-call-target.js";
 import { approvalArgsDigest } from "../../utils/harness/forwarding/approval-bindings.js";
+import type { HarnessInputHandler } from "../../utils/harness/input-host.js";
 
 type Call = { id?: string | number | null; method?: string; params?: unknown };
 type RecordValue = Record<string, unknown>;
@@ -227,6 +228,17 @@ export async function boundedToolDispatch<T>(args: {
       );
   }
   return reply;
+}
+
+/** This native rule authorizes a tool call only. An elicitation stops the case. */
+export function boundedNativeInput(token: string, serverId: string): HarnessInputHandler {
+  const control = boundedToolControl(token, serverId);
+  return async (request) => {
+    if (request.serverId !== serverId)
+      throw new Error("The input request does not belong to the approved suite server.");
+    await control({ action: "refuse", reason: "operation_unsupported" });
+    throw new Error("This suite's native tool rule cannot answer a server input request.");
+  };
 }
 
 export function boundedTurnVerification(token: string, serverId: string) {

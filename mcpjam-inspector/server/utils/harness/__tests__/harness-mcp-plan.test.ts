@@ -74,6 +74,25 @@ function facts(overrides: Partial<Facts> = {}): Facts {
 }
 
 const NATIVE = (): Admission => ({ delivery: "native", gaps: [] });
+it("admits the scoped hosted suite only when its runtime, venue and organization also qualify", () => {
+  const suite = { evalIterationId: "case-1", boundedSuiteForwarding: true };
+  expect(resolveHarnessMcpPlan(facts(suite)).forwardingKind).toBe(
+    "pass-through",
+  );
+  for (const closed of [
+    { boundedSuiteForwarding: false },
+    { localExecution: true },
+    { scenarioId: "s" },
+    { journeyRunId: "journey" },
+    { forwardingEnabled: false },
+    { forwardingOrganization: false },
+    { forwardingRuntime: undefined },
+  ]) {
+    expect(
+      resolveHarnessMcpPlan(facts({ ...suite, ...closed })).forwardingKind,
+    ).toBeUndefined();
+  }
+});
 const BRIDGE = (): Admission => ({
   delivery: "bridge",
   gaps: ["app-host-capabilities", "unqualified-protocol"],

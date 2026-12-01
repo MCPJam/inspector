@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  boundedNativeInput,
   refuseBoundedForm,
   boundedToolDispatch,
   boundedToolError,
@@ -92,6 +93,26 @@ describe("bounded configured Eval tool dispatch", () => {
       },
     });
     expect(wire).not.toHaveBeenCalled();
+  });
+
+  it("refuses a native input request against its server and never transmits the requested content", async () => {
+    const handle = boundedNativeInput(token, serverId);
+    const request = {
+      requestId: "input-A",
+      serverId,
+      message: "A private input question",
+      schema: {},
+      mode: "form" as const,
+    };
+    const signal = new AbortController().signal;
+    await expect(handle({ ...request, serverId: "other" }, signal)).rejects.toThrow(
+      "does not belong",
+    );
+    expect(actions).toEqual([]);
+    await expect(handle(request, signal)).rejects.toThrow("cannot answer");
+    expect(actions).toEqual([
+      { action: "refuse", reason: "operation_unsupported", serverId, proxyToken: token },
+    ]);
   });
 
   it("refuses an ordinary saved reply without a frozen form and sends no answer", async () => {

@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   gate: vi.fn(),
   disconnect: vi.fn(),
   report: vi.fn(),
+  suite: false,
 }));
 const owner = {
   kind: "chat",
@@ -20,8 +21,17 @@ const owner = {
 vi.mock("../../../utils/harness/harness-proxy-policy-seal.js", () => ({
   unsealHarnessProxyToken: () => ({
     token: JSON.stringify({
-      owner,
-      turnId: "turn",
+      owner: state.suite
+        ? {
+            kind: "run",
+            userId: "user",
+            serverId: "server",
+            sandboxRowId: "box",
+            owner: { kind: "eval", iterationId: "case" },
+          }
+        : owner,
+      turnId: state.suite ? "current-lease-turn" : "turn",
+      ...(state.suite ? { delivery: "native" } : {}),
       policyDigest: "a".repeat(64),
     }),
   }),
@@ -59,7 +69,43 @@ vi.mock("../../../utils/harness/forwarding/execution-gate.js", () => ({
 }));
 
 vi.mock("../../../utils/route-error-report.js", () => ({ reportRouteFailure: state.report }));
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  state.suite = false;
+  vi.unstubAllEnvs();
+});
+
+it("refuses one-way suite traffic and reports the unsupported standalone HTTP stream", async () => {
+  state.suite = true;
+  vi.stubEnv("HARNESS_NATIVE_FORWARDING", "true");
+  vi.stubEnv("HARNESS_FORWARDING_ORGANIZATION_IDS", "internal");
+  const app = new Hono();
+  app.all("/:serverId", handleNativeForwarding);
+  const header =
+    "x-mcpjam-forwarding-" +
+    createHash("sha256")
+      .update(JSON.stringify(["server", "server:server"]))
+      .digest("hex")
+      .slice(0, 40);
+  const before = state.gate.mock.calls.length;
+  for (const method of ["GET", "DELETE"]) {
+    const response = await app.request("/server", {
+      method, headers: { [header]: "test-grant" },
+    });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+  }
+  const response = await app.request("/server", {
+    method: "POST",
+    headers: { "content-type": "application/json", [header]: "test-grant" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: "other" },
+    }),
+  });
+  expect(response.status).toBe(403);
+  expect(state.gate.mock.calls).toHaveLength(before);
+});
 
 it("passes the authorized lease deadline to the gate without a five-minute cap", async () => {
   vi.stubEnv("HARNESS_NATIVE_FORWARDING", "true");
