@@ -109,6 +109,76 @@ describe("organization Eval checkpoint ownership", () => {
   });
 });
 
+describe("Cursor Eval keeps legacy per-turn execution", () => {
+  it.each([
+    ["Quick", undefined],
+    ["saved Suite", "run-1"],
+  ])("runs a hosted %s first prompt without native Eval checkpoint ownership", async (_surface, evalRunId) => {
+    commitHarnessSessionStateMock.mockClear();
+    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
+      const input = args[0] as { messages: unknown[] };
+      return {
+        messages: [...input.messages, { role: "assistant", content: "done" }],
+        usage: { inputTokens: 1, outputTokens: 1 },
+        turnResult: { state: "finished", dispatch: "not-started" },
+        turnTrace: { spans: [] },
+        harnessSessionCommit: { shouldNotCommit: true },
+      } as never;
+    });
+
+    const outcome = await driveHostedEvalTurn(
+      baseParams({
+        projectId: "project-1",
+        harness: "cursor",
+        evalIterationId: "iteration-1",
+        evalExecutionAttemptId: "attempt-1",
+        ...(evalRunId ? { evalRunId } : {}),
+        evalHostConfigId: "host-config-1",
+        harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
+      }),
+    );
+
+    expect(outcome.kind).toBe("completed");
+    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      sourceType: "eval",
+      evalRequireResume: false,
+    });
+    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not require Cursor native resume when the attempt already has a checkpoint marker", async () => {
+    commitHarnessSessionStateMock.mockClear();
+    runAssistantTurnMock.mockImplementationOnce(async (...args: unknown[]) => {
+      const input = args[0] as { messages: unknown[] };
+      return {
+        messages: [...input.messages, { role: "assistant", content: "done" }],
+        usage: { inputTokens: 1, outputTokens: 1 },
+        turnResult: { state: "finished", dispatch: "not-started" },
+        turnTrace: { spans: [] },
+        harnessSessionCommit: { shouldNotCommit: true },
+      } as never;
+    });
+    const params = baseParams({
+      projectId: "project-1",
+      harness: "cursor",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalHostConfigId: "host-config-1",
+      harnessSandboxBinding: { sandboxRowId: "row-1", sandboxId: "sandbox-1" },
+    });
+    params.acc.committedNativeCheckpointAttemptId = "attempt-1";
+
+    const outcome = await driveHostedEvalTurn(params);
+
+    expect(outcome.kind).toBe("completed");
+    expect(runAssistantTurnMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      sourceType: "eval",
+      evalRequireResume: false,
+    });
+    expect(commitHarnessSessionStateMock).not.toHaveBeenCalled();
+  });
+});
+
 /** A run that froze no skills, planned for a harness: it clears the box. */
 const FROZEN_EMPTY_PLAN = resolveTurnSkills({
   source: {

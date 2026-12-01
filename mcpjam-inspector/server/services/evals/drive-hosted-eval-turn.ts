@@ -618,6 +618,7 @@ export async function driveHostedEvalTurn(
     params.harness !== undefined &&
     isHarnessId(params.harness) &&
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
+  const cursorEvalContinuityDeferred = deferCursorEvalContinuity("eval", params.harness);
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
   const nativePrompt = pinned.length
     ? [
@@ -967,7 +968,7 @@ export async function driveHostedEvalTurn(
                       : {}),
                     evalRequireResume:
                       nativeSdkHarness &&
-                      !deferCursorEvalContinuity("eval", params.harness) &&
+                      !cursorEvalContinuityDeferred &&
                       params.evalExecutionAttemptId !== undefined &&
                       params.acc.committedNativeCheckpointAttemptId ===
                         params.evalExecutionAttemptId,
@@ -1262,12 +1263,7 @@ export async function driveHostedEvalTurn(
     );
   }
 
-  if (
-    nativeSdkHarness &&
-    params.evalIterationId &&
-    params.harness &&
-    !deferCursorEvalContinuity("eval", params.harness)
-  ) {
+  if (nativeSdkHarness && params.evalIterationId && params.harness && !cursorEvalContinuityDeferred) {
     try {
       const expectedOwner = createEvalHarnessOwnerRef({
         projectId: params.projectId,

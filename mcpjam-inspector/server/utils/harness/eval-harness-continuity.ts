@@ -18,12 +18,8 @@ export type EvalHarnessTurnOptions = {
   evalRequireResume?: boolean;
 };
 
-export function deferCursorEvalContinuity(
-  sourceType: string | undefined,
-  harnessId: string | undefined,
-): boolean {
-  return sourceType === "eval" && harnessId === "cursor";
-}
+export const deferCursorEvalContinuity = (sourceType?: string, harnessId?: string) =>
+  sourceType === "eval" && harnessId === "cursor";
 
 export function evalHarnessTurnOptionsFrom(options: EvalHarnessTurnOptions) {
   return {
