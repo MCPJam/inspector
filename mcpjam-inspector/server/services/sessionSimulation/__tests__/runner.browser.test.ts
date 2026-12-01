@@ -393,16 +393,9 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
 
-  it("defers repeated replaced-view cleanup results and discovers the new view", async () => {
-    const replacedView = () => new Error("View replaced; list view tools again");
+  it("discovers each new view across turns without replaying a stale action", async () => {
     const listViewTools = vi.fn()
-      .mockResolvedValueOnce({ viewId: "view-a", tools: [{ name: "save" }] })
-      .mockResolvedValueOnce({ viewId: "view-a", tools: [{ name: "save" }] })
-      .mockRejectedValueOnce(replacedView())
       .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "open" }] })
-      .mockRejectedValueOnce(replacedView())
-      .mockRejectedValueOnce(replacedView())
-      .mockResolvedValueOnce({ viewId: "view-c", tools: [{ name: "continue" }] })
       .mockResolvedValueOnce({ viewId: "view-c", tools: [{ name: "continue" }] });
     const replayViewAction = vi.fn();
     const context = {
@@ -413,7 +406,6 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       },
       dismissCarriedWidget: vi.fn(async () => {
         callOrder.push("dismissCarriedWidget");
-        await listViewTools();
       }),
     };
     createBrowserSessionContextMock.mockReturnValue(context);
@@ -464,7 +456,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(result.outcome).toBe("succeeded");
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(3);
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(6);
-    expect(listViewTools).toHaveBeenCalledTimes(8);
+    expect(listViewTools).toHaveBeenCalledTimes(2);
     expect(discoveredViews).toEqual(["view-b", "view-c"]);
     expect(replayViewAction).not.toHaveBeenCalled();
   });

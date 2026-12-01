@@ -1407,7 +1407,25 @@ export async function createBrowserSessionContext(
       if (workspaceId) return;
       const carriedWidgetId =
         widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      if (carriedWidgetId && params.enableViewTools && (await widgetHarnessRef.current!.viewTools.list())?.tools.length) return;
+      if (carriedWidgetId && params.enableViewTools) {
+        try {
+          if ((await widgetHarnessRef.current!.viewTools.list())?.tools.length)
+            return;
+        } catch (error) {
+          if (
+            typeof error !== "object" ||
+            error === null ||
+            !("message" in error) ||
+            error.message !== "View replaced; list view tools again"
+          ) {
+            throw error;
+          }
+          logger.debug(
+            `[${scope}] deferred carried widget cleanup after view replacement`,
+          );
+          return;
+        }
+      }
       if (carriedWidgetId) {
         await widgetHarnessRef.current!.dismissWidget(carriedWidgetId);
       }
