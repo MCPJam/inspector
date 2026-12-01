@@ -297,6 +297,19 @@ export function describeSwarmAttemptFailure(
           severity: "warning" as const,
         }
       : described;
+  if (info.code === "unfinished_turn") {
+    return {
+      ...base,
+      slug: "swarm/attempt_failed",
+      title: "Session failed",
+      oneLine:
+        "The session stopped with an unfinished turn. This view cannot resume it.",
+      likelyCauses: [],
+      nextSteps: [],
+      rawMessage: rawMessage ?? info.message,
+      rawCode: code,
+    };
+  }
   if (
     base.slug === "provider/quota" &&
     !isAccountLimit(info.message, errorCode ?? info.code)
