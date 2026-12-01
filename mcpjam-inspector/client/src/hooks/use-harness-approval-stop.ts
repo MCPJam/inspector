@@ -28,6 +28,7 @@ export function useStoppedTurnSendBlock(owner: Owner | null, member: boolean | u
   const { data, error } = useSoftQuery<boolean>(
     "harnessApprovalCancellation:stoppedTurnBlocksSend", owner && member ? owner : "skip",
   );
+  if (data !== undefined || error) check.blocked = undefined;
   const status = () => {
     if (!owner || member === false) return null;
     if (error) return "Couldn't check whether this chat can continue. Refresh the page to try again.";
