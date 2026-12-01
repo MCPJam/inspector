@@ -40,6 +40,15 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run sdk:build -w @mcpjam/inspector
+      - name: Add a regional Ubuntu mirror for browser packages
+        if: runner.os == 'Linux'
+        run: |
+          # Keep the runner's signed indexes and fallback mirrors. The regional
+          # archive serves package downloads when the default route stalls on fonts.
+          if test -f /etc/apt/apt-mirrors.txt; then
+            printf '%s\tpriority:0 type:deb\n' https://us-east-1.ec2.archive.ubuntu.com/ubuntu/ |
+              sudo tee -a /etc/apt/apt-mirrors.txt
+          fi
       - name: Install shipping Playwright browser
         working-directory: mcpjam-inspector
         run: npx playwright install --with-deps chromium
