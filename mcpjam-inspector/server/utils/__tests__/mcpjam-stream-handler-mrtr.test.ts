@@ -188,6 +188,17 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     expect(onConversationComplete.mock.calls[0]?.[3]).toEqual(turnResult);
   });
 
+  it("marks a non-abort checkpoint error as failed even when a step asked for approval", async () => {
+    global.fetch = vi.fn().mockResolvedValue(createSseResponse(toolCallStep));
+    const { turnResult } = await runChatEngineLoop({
+      messages: [{ role: "user", content: "do it" }], modelId: "openai/gpt-5-mini",
+      systemPrompt: "sys", tools: {do_thing: {inputSchema: z.object({}), needsApproval: true}},
+      mcpClientManager: managerStub(),
+      durableCheckpoint: async ({phase}) => {if (phase === "complete") throw new Error("checkpoint failed");},
+    }, "none");
+    expect(turnResult?.state).toBe("failed");
+  });
+
   it("keeps the finished provider call's llm span and cost when a tool suspends", async () => {
     const cost = {
       calculationVersion: 1,

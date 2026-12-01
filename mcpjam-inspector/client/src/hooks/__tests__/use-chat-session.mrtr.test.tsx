@@ -560,6 +560,26 @@ it.each(["same", "different"])("shows a failed stopped save only in the %s chat"
   }
 });
 
+it("accepts the interrupted startup ID for its own turn and refuses it on a later turn", async () => {
+  const rendered = renderHook(() => useChatSession({ selectedServers: [], hostedContext: { projectId: "project" } }));
+  await waitFor(() => expect(rendered.result.current.isSessionBootstrapComplete).toBe(true));
+  const chatSessionId = rendered.result.current.chatSessionId;
+  const start = (turnId: string) => {
+    const id = mockState.chatBody?.().harnessStartupRequestId;
+    act(() => mockState.chatOnData?.({type: "data-trace-event", data: {type: "turn_start", turnId, promptIndex: 0, startedAtMs: 10}}));
+    return id;
+  };
+  const requestId = start("vendor-start");
+  expect(requestId).toEqual(expect.any(String));
+  const saved = {outcome: "saved", chatSessionId, turnId: requestId, version: 2};
+  const receive = () => act(() => mockState.chatOnData?.({type: "data-persist-receipt", data: saved}));
+  receive();
+  expect(rendered.result.current.consumePersistReceipt()).toEqual(saved);
+  expect(start("next-turn")).not.toBe(requestId);
+  receive();
+  expect(rendered.result.current.consumePersistReceipt()).toBeNull();
+});
+
 it("recovers only persistence from a failed receipt, deduplicates chunks and preserves the chat turn", async () => {
   vi.mocked(authFetch).mockResolvedValue(Response.json({ outcome: "saved", chatSessionId: "unused", turnId: "turn", version: 4 }));
   const rendered = renderHook(() => useChatSession({ selectedServers: [], hostedContext: { projectId: "project" } }));
