@@ -6,6 +6,7 @@ import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
+import { useSuiteAccountSelectionDraft } from "./use-suite-account-selection-draft";
 import type { ReactNode } from "react";
 import { Input } from "@mcpjam/design-system/input";
 import {
@@ -1003,6 +1004,17 @@ export function SuiteIterationsView({
       }),
   );
   const { commit, isCommitting } = useSuiteSettingsCommit();
+  const accountSelections = useSuiteAccountSelectionDraft(suite._id);
+  const {
+    value: accountSelectionDraft,
+    changeCount: accountSelectionChangeCount,
+    isSaving: isSavingAccountSelections,
+    changeServerSelection,
+    changeWebClientSelection,
+    discard: discardAccountSelections,
+    save: saveAccountSelections,
+  } = accountSelections;
+  const isSavingSettings = isCommitting || isSavingAccountSelections;
   const draftDefaultPredicates = draft.current.defaultPredicates;
   const setDraftDefaultPredicates = useCallback(
     // Both forms, matching the `useState` setter this replaced — `AddCheckMenu`
@@ -1035,7 +1047,13 @@ export function SuiteIterationsView({
       areRubricChecksValid(draft.current.judgeConfig?.rubricChecks),
     [draft],
   );
-  const hasUnsavedSettings = draftChanges.length > 0;
+  const hasUnsavedSettings =
+    draftChanges.length > 0 ||
+    (!editingDisabled && accountSelectionChangeCount > 0);
+  const discardSettings = useCallback(() => {
+    dispatchDraft({ type: "discard" });
+    discardAccountSelections();
+  }, [discardAccountSelections]);
   // A save that lands while this suite is being deleted writes to a suite that
   // is about to be gone, so saving waits for the delete to settle.
   const deletingThisSuite = deletingSuiteId === suite._id;
@@ -1091,16 +1109,16 @@ export function SuiteIterationsView({
     suiteId: suite._id,
     toSuiteEdit: navigation.toSuiteEdit,
     hasUnsavedChanges: hasUnsavedSettings,
-    isCommitting,
-    onDiscard: () => dispatchDraft({ type: "discard" }),
+    isCommitting: isSavingSettings,
+    onDiscard: discardSettings,
   });
   useUnsavedChangesGuard(
     // Evaluate's settings delete: the navigation to the list after it must
     // not ask about edits to a suite that is gone. Other mounts keep the guard.
     hasUnsavedSettings && !(evaluateSettingsDelete && deletingThisSuite),
-    () => dispatchDraft({ type: "discard" }),
+    discardSettings,
     undefined,
-    isCommitting,
+    isSavingSettings,
     settingsTabs.isSamePage,
   );
 
@@ -1125,73 +1143,89 @@ export function SuiteIterationsView({
   }, [liveSettingsKey]);
 
   const handleCommitSettings = useCallback(async () => {
-    if (!draftCanCommit || isCommitting || editingDisabled || deletingThisSuite)
+    const hasSuiteChanges = draftChanges.length > 0;
+    const hasAccountChanges = accountSelectionChangeCount > 0;
+    if (
+      (!hasSuiteChanges && !hasAccountChanges) ||
+      (hasSuiteChanges && (!draftCanCommit || editingDisabled)) ||
+      isSavingSettings ||
+      deletingThisSuite
+    )
       return;
-    const runsEnvironments = Boolean(suite.environmentIds?.length);
-    const imageBlock = environmentImageSaveBlock({
-      runsEnvironments,
-      dirtyKeys: dirtySettingKeys,
-      capabilities: environmentCapabilities,
-    });
-    if (imageBlock) {
-      toast.error(imageBlock);
-      return;
-    }
-    const outcome = await commit({
-      draft,
-      suiteId: suite._id,
-      // Keep the required gate-policy audit note without a blocking prompt.
-      note: dirtySettingKeys.has("gatePolicy")
-        ? `Updated suite settings: ${draftChanges
-            .map((change) => change.label)
-            .join(", ")}.`
-        : undefined,
-      expectedRevisionNumber: suite.revisionNumber,
-      liveEnvironment: suite.environment,
-      environmentSuite:
-        runsEnvironments &&
-        environmentCapabilities?.environmentSuiteSettings === true,
-    });
-    if (outcome.status === "saved") {
-      // What the save actually WROTE: the normalized form of the keys it
-      // carried, and the untouched keys exactly as they were. `toUpdateArgs`
-      // trims a dirty name, so rebasing onto the raw draft would leave the
-      // person looking at their own whitespace — and normalizing a name this
-      // save never sent would make the draft disagree with the database.
-      //
-      // `retained` keeps the keys a legacy deployment could not carry dirty,
-      // so the toast's promise that they are still there to save holds.
-      // `suiteId` is the save's OWN suite, so a mutation that resolves after
-      // the person navigated cannot land on the suite they moved to.
-      dispatchDraft({
-        type: "commitSucceeded",
-        suiteId: suite._id,
-        live: committedSuiteSettingsValues(draft),
-        retained: outcome.droppedKeys,
+    if (hasSuiteChanges) {
+      const runsEnvironments = Boolean(suite.environmentIds?.length);
+      const imageBlock = environmentImageSaveBlock({
+        runsEnvironments,
+        dirtyKeys: dirtySettingKeys,
+        capabilities: environmentCapabilities,
       });
-    } else if (outcome.status === "conflict") {
-      // The draft SURVIVES. Throwing away someone's edits because a
-      // colleague saved first is the outcome the precondition exists to
-      // prevent, not one to implement on its refusal.
-      toast.error(
-        "This suite changed since you opened it. Your edits are still here — review them against the new values and save again.",
-      );
-      // No rebase here on purpose. `suite` is still the document we already
-      // had — the one the server just told us is stale — so rebasing onto it
-      // would compare the draft against the same values and mark nothing.
-      // The subscription delivers the newer document a moment later, and the
-      // rebase effect above does the real comparison then.
+      if (imageBlock) {
+        toast.error(imageBlock);
+        return;
+      }
+      const outcome = await commit({
+        draft,
+        suiteId: suite._id,
+        // Keep the required gate-policy audit note without a blocking prompt.
+        note: dirtySettingKeys.has("gatePolicy")
+          ? `Updated suite settings: ${draftChanges
+              .map((change) => change.label)
+              .join(", ")}.`
+          : undefined,
+        expectedRevisionNumber: suite.revisionNumber,
+        liveEnvironment: suite.environment,
+        environmentSuite:
+          runsEnvironments &&
+          environmentCapabilities?.environmentSuiteSettings === true,
+      });
+      if (outcome.status === "saved") {
+        // What the save actually WROTE: the normalized form of the keys it
+        // carried, and the untouched keys exactly as they were. `toUpdateArgs`
+        // trims a dirty name, so rebasing onto the raw draft would leave the
+        // person looking at their own whitespace — and normalizing a name this
+        // save never sent would make the draft disagree with the database.
+        //
+        // `retained` keeps the keys a legacy deployment could not carry dirty,
+        // so the toast's promise that they are still there to save holds.
+        // `suiteId` is the save's OWN suite, so a mutation that resolves after
+        // the person navigated cannot land on the suite they moved to.
+        dispatchDraft({
+          type: "commitSucceeded",
+          suiteId: suite._id,
+          live: committedSuiteSettingsValues(draft),
+          retained: outcome.droppedKeys,
+        });
+      } else {
+        if (outcome.status === "conflict") {
+          // The draft SURVIVES. Throwing away someone's edits because a
+          // colleague saved first is the outcome the precondition exists to
+          // prevent, not one to implement on its refusal.
+          toast.error(
+            "This suite changed since you opened it. Your edits are still here — review them against the new values and save again.",
+          );
+          // No rebase here on purpose. `suite` is still the document we already
+          // had — the one the server just told us is stale — so rebasing onto it
+          // would compare the draft against the same values and mark nothing.
+          // The subscription delivers the newer document a moment later, and the
+          // rebase effect above does the real comparison then.
+        }
+        return;
+      }
     }
+    if (hasAccountChanges) await saveAccountSelections();
   }, [
+    accountSelectionChangeCount,
     commit,
     draft,
     suite,
     draftCanCommit,
-    isCommitting,
+    isSavingSettings,
+    editingDisabled,
     dirtySettingKeys,
     draftChanges,
     environmentCapabilities,
     deletingThisSuite,
+    saveAccountSelections,
   ]);
 
   // Save the same validated draft from the button or keyboard shortcut.
@@ -2182,14 +2216,21 @@ export function SuiteIterationsView({
             }
             settingsActions={
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                {editingDisabled ? null : draftChanges.length > 0 ? (
+                {editingDisabled ? null : hasUnsavedSettings ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
-                    changeCount={draftChanges.length}
+                    changeCount={
+                      draftChanges.length + accountSelectionChangeCount
+                    }
                     conflictCount={draft.conflicts.length}
-                    canCommit={draftCanCommit && !deletingThisSuite}
-                    isCommitting={isCommitting}
-                    onDiscard={() => dispatchDraft({ type: "discard" })}
+                    canCommit={
+                      !deletingThisSuite &&
+                      (draftChanges.length === 0
+                        ? accountSelectionChangeCount > 0
+                        : !editingDisabled && draftCanCommit)
+                    }
+                    isCommitting={isSavingSettings}
+                    onDiscard={discardSettings}
                     onSave={() => void handleCommitSettings()}
                     revisionNumber={suite.revisionNumber}
                     blockingErrors={[
@@ -3286,6 +3327,12 @@ export function SuiteIterationsView({
               <SuiteAccountsRow
                 suite={suite}
                 projectId={projectId}
+                accountSelectionDraft={accountSelectionDraft}
+                onServerSelectionChange={changeServerSelection}
+                onWebClientSelectionChange={
+                  changeWebClientSelection
+                }
+                savingAccountSelections={isSavingSettings || editingDisabled}
                 sharedDefaults={{
                   value: draft.current.accounts,
                   onChange: (accounts) => dispatchDraft({ type: "edit", key: "accounts", value: accounts }),
