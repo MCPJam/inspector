@@ -513,6 +513,7 @@ export function MCPJamLimitDialog() {
                 : creditDescription
           }
           isSwarm={isSwarmWall}
+          contactSupport={limitRecovery?.action === "contact_support"}
           isKnownNonManager={isKnownNonManager}
           showRequestUpgrade={showCreditsUpgradeRequest}
           // Empty until billing resolves: the draft's wording depends on the

@@ -79,6 +79,12 @@ export type FixtureOptions = {
   /** Environment name → the server names it resolves to. */
   environments?: Record<string, string[]>;
   /**
+   * Environment name → server names the generic resolve adds from the host
+   * config because the environment has no server group. An eval launch does
+   * not connect these.
+   */
+  environmentHostDefaults?: Record<string, string[]>;
+  /**
    * Host name → the server NAMES its own config pins.
    *
    * A host runs against its own configured set, never the file's — so a host
@@ -322,18 +328,25 @@ export async function startFixture(
       const name =
         Object.keys(environments)[Number(environmentId.split("_")[1] ?? "0")] ??
         environmentId;
+      const serverId = (serverName: string) =>
+        servers.find((entry) => entry.name === serverName)?.id ??
+        `srv_${serverName}`;
+      const hostDefaults = (options.environmentHostDefaults?.[name] ?? []).map(
+        serverId
+      );
       json({
         environment: { id: environmentId, name, revision: 1 },
         hostId: "host_1",
         hostName: "Claude Desktop",
         hostConfigId: "hc_1",
-        selectedServerIds: [],
-        effectiveServerIds: [],
+        selectedServerIds: hostDefaults,
+        effectiveServerIds: hostDefaults,
         pluginVersions: [],
-        servers: (environments[name] ?? []).map((serverName) => ({
-          serverId:
-            servers.find((entry) => entry.name === serverName)?.id ??
-            `srv_${serverName}`,
+        servers: [
+          ...(options.environmentHostDefaults?.[name] ?? []),
+          ...(environments[name] ?? []),
+        ].map((serverName) => ({
+          serverId: serverId(serverName),
           name: serverName,
         })),
       });

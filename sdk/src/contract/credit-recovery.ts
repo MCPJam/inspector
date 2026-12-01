@@ -55,7 +55,10 @@ export type CreditRecovery = {
   url?: string;
   /** The plan tier to upgrade to, e.g. `pro`. */
   plan?: string;
-  /** Epoch ms when the allowance resets. */
+  /**
+   * Epoch ms when the allowance resets, or for `holds_committed`, when the
+   * in-flight requests should have released their holds.
+   */
   resetAt?: number;
 };
 
@@ -102,8 +105,8 @@ function mcpjamAppUrl(value: string): string | undefined {
 /**
  * The recovery, or `undefined` for anything that is not a v1 recovery. Never
  * throws: an old backend sends none, and a malformed one must not cost the
- * caller the refusal it came with. A URL off an MCPJam app origin is dropped
- * and the step kept.
+ * caller the refusal it came with. A URL off an MCPJam app origin, or a
+ * `resetAt` no `Date` can hold, is dropped and the step kept.
  */
 export function parseCreditRecovery(
   value: unknown
@@ -112,6 +115,7 @@ export function parseCreditRecovery(
   if (!parsed.success) return undefined;
   const { version, reason, action, actor, url, plan, resetAt } = parsed.data;
   const appUrl = url === undefined ? undefined : mcpjamAppUrl(url);
+  const representableResetAt = validResetAt(resetAt);
   return {
     version,
     reason,
@@ -119,7 +123,9 @@ export function parseCreditRecovery(
     actor,
     ...(appUrl !== undefined ? { url: appUrl } : {}),
     ...(plan !== undefined ? { plan } : {}),
-    ...(resetAt !== undefined ? { resetAt } : {}),
+    ...(representableResetAt !== undefined
+      ? { resetAt: representableResetAt }
+      : {}),
   };
 }
 
@@ -143,23 +149,36 @@ function envelopeOf(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The `recovery` on MCPJam's refusal envelope, read from its top level only:
- * the envelope itself, or the envelope one `details` or `message` down when
- * that field is wholly one (an error carrying the response body, or
- * `{ message, details }` holding the raw body). Never searched for in nested
- * values or in free-form error text, where a third party's body could plant
- * one. Callers pass only a refusal already known to be MCPJam's own.
+ * Where a refusal's `recovery` may sit, outermost first: the envelope itself,
+ * or the envelope one `details` or `message` down when that field is wholly
+ * one (an error carrying the response body, or `{ message, details }` holding
+ * the raw body). Never nested values or free-form error text, where a third
+ * party's body could plant one.
+ */
+export function refusalEnvelopes(
+  refusal: unknown
+): Record<string, unknown>[] {
+  const envelope = envelopeOf(refusal);
+  if (!envelope) return [];
+  return [
+    envelope,
+    envelopeOf(envelope.details),
+    envelopeOf(envelope.message),
+  ].filter((value) => value !== undefined);
+}
+
+/**
+ * The `recovery` on MCPJam's refusal envelope, from {@link refusalEnvelopes}.
+ * Callers pass only a refusal already known to be MCPJam's own.
  */
 export function creditRecoveryOfRefusal(
   refusal: unknown
 ): CreditRecovery | undefined {
-  const envelope = envelopeOf(refusal);
-  if (!envelope) return undefined;
-  return (
-    parseCreditRecovery(envelope.recovery) ??
-    parseCreditRecovery(envelopeOf(envelope.details)?.recovery) ??
-    parseCreditRecovery(envelopeOf(envelope.message)?.recovery)
-  );
+  for (const envelope of refusalEnvelopes(refusal)) {
+    const recovery = parseCreditRecovery(envelope.recovery);
+    if (recovery) return recovery;
+  }
+  return undefined;
 }
 
 /**
@@ -219,18 +238,27 @@ function stepSentence(recovery: CreditRecovery): string {
   }
 }
 
+/** The latest epoch ms a `Date` can hold; past it, `toISOString` throws. */
+const MAX_DATE_MS = 8.64e15;
+
 function validResetAt(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isFinite(value) && value > 0
+  return value !== undefined &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= MAX_DATE_MS
     ? value
     : undefined;
 }
 
 /**
  * An absolute time, not "in 17 hours": this text is stored on the run and
- * read long after it was written.
+ * read long after it was written. Rounded up to the unit shown, so the
+ * printed time is never before the real one.
  */
-function formatResetAt(resetAt: number): string {
-  return `${new Date(resetAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+function formatResetAt(resetAt: number, unitMs: 1_000 | 60_000): string {
+  const shown = Math.ceil(resetAt / unitMs) * unitMs;
+  const length = unitMs === 1_000 ? 19 : 16;
+  return `${new Date(shown).toISOString().slice(0, length).replace("T", " ")} UTC`;
 }
 
 /**
@@ -244,10 +272,18 @@ export function formatCreditRecovery(
   options: { resetAt?: number } = {}
 ): string {
   const resetAt = validResetAt(recovery.resetAt ?? options.resetAt);
+  // Requests still in flight hold the credits for a few seconds; nothing is
+  // reset, and a minute-precision time could already be past.
+  if (recovery.action === "wait" && recovery.reason === "holds_committed") {
+    const held = "In-flight MCPJam requests are holding the remaining credits.";
+    return resetAt === undefined
+      ? `${held} Retry in a few seconds.`
+      : `${held} Retry after ${formatResetAt(resetAt, 1_000)}.`;
+  }
   if (recovery.action === "wait") {
     return resetAt === undefined
       ? stepSentence(recovery)
-      : `Retry after the MCPJam allowance resets at ${formatResetAt(resetAt)}.`;
+      : `Retry after the MCPJam allowance resets at ${formatResetAt(resetAt, 60_000)}.`;
   }
   return stepSentence(recovery);
 }

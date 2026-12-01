@@ -92,12 +92,14 @@ export function replayLaunchResumeInstruction(launch: {
 }
 
 /**
- * The launch input a fan-out sends, with an idempotency key minted when the
- * caller gave none. Without a key the server picks a random group id and no
- * per-target keys, so a refused target's replay could not tell which siblings
- * already started; a fresh key per launch keeps every launch distinct.
+ * The launch input, with an idempotency key minted when the caller gave none.
+ * Without a key the server picks a random group id and no per-target keys, so
+ * a refused target's replay could not tell which siblings already started,
+ * and a refused single launch's replay could start a second paid run once the
+ * backend's short window for unkeyed starts has passed. A fresh key per launch
+ * keeps every launch distinct.
  */
-export function withGroupLaunchKey<T extends { idempotencyKey?: string }>(
+export function withLaunchKey<T extends { idempotencyKey?: string }>(
   input: T
 ): T {
   return input.idempotencyKey
@@ -115,7 +117,11 @@ export interface IncompleteEvalCase {
 /** The cases a credit stop left unfinished, bounded. */
 export interface IncompleteEvalCases {
   cases: IncompleteEvalCase[];
-  /** More unfinished cases exist than are listed (or than one page read). */
+  /**
+   * More unfinished cases may exist than are listed: past the limit, past the
+   * one page read, or, without the backend's selection, cases that never got
+   * a trial at all.
+   */
   truncated: boolean;
 }
 
@@ -198,15 +204,16 @@ export function parseResumeSelection(
  * The cases a resume of this run will rerun. The backend's own selection wins
  * when the run read carries one, because it is the list the resume launches;
  * trials only supply titles then. Without it (an older deployment) the
- * preview falls back to the trials a credit stop left unfinished.
+ * preview falls back to the trials a credit stop left unfinished and is
+ * always marked truncated: the resume also reruns snapshot cases that never
+ * got a trial, and no trial read can list those.
  */
 export function incompleteCasesOfRun(
   run: { resumeSelection?: unknown },
-  iterations: Parameters<typeof incompleteCasesOfIterations>[0],
-  pageTruncated = false
+  iterations: Parameters<typeof incompleteCasesOfIterations>[0]
 ): IncompleteEvalCases {
   const selection = parseResumeSelection(run.resumeSelection);
-  if (!selection) return incompleteCasesOfIterations(iterations, pageTruncated);
+  if (!selection) return incompleteCasesOfIterations(iterations, true);
   const titles = new Map<string, string | null>();
   for (const iteration of iterations) {
     if (iteration.testCaseId) titles.set(iteration.testCaseId, iteration.title);
@@ -238,7 +245,7 @@ export async function readEvalRunIncompleteCases(
       { projectId, runId: run.id, limit: INCOMPLETE_CASES_PAGE_LIMIT },
       { signal }
     );
-    return incompleteCasesOfRun(run, page.items, Boolean(page.nextCursor));
+    return incompleteCasesOfRun(run, page.items);
   } catch {
     // Safe to drop: the caller still has the recovery and the resume
     // instruction, which are what unblock the run. The selection, when the

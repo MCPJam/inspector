@@ -250,9 +250,17 @@ const SPEND_LIMIT_RECOVERY: Readonly<
 export const isSpendLimitCode = (code: string): boolean =>
   SPEND_LIMIT_CODE.test(code);
 
+const spendLimitOfCode = (code: unknown): SpendLimit | undefined => {
+  if (typeof code !== "string") return undefined;
+  const key = code.trim().toLowerCase();
+  return Object.hasOwn(SPEND_LIMIT_BY_CODE, key)
+    ? SPEND_LIMIT_BY_CODE[key]
+    : undefined;
+};
+
 /**
  * Which spend limit a refusal names, if any. A structured `refusalReason`
- * decides alone; without one, MCPJam's code anywhere in the refusal does. A
+ * decides alone; without one, MCPJam's code at any depth does. A
  * provider's own error (a `provider_` code) is never MCPJam's limit.
  */
 const spendLimitOf = (value: unknown): SpendLimit | undefined => {
@@ -272,12 +280,15 @@ const spendLimitOf = (value: unknown): SpendLimit | undefined => {
       ? SPEND_LIMIT_BY_REASON[reason]
       : undefined;
   }
-  let limit: SpendLimit | undefined;
+  // Only a `code` field, or a bare code, names the limit. The same token inside
+  // a sentence (a configured tool named `wallet_locked` that is missing) is an
+  // ordinary error and must not stop the run.
+  let limit = spendLimitOfCode(value);
+  if (limit) return limit;
   someNested(value, (item) => {
-    const code = typeof item === "string" ? SPEND_LIMIT_CODE.exec(item) : null;
-    if (!code) return false;
-    limit = SPEND_LIMIT_BY_CODE[code[0].toLowerCase()];
-    return true;
+    if (!item || typeof item !== "object") return false;
+    limit = spendLimitOfCode((item as Record<string, unknown>).code);
+    return limit !== undefined;
   });
   return limit;
 };
