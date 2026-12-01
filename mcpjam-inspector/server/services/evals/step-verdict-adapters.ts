@@ -134,7 +134,7 @@ function buildStepVerdicts(
       // surface it as pending rather than a false pass.
       return { ...base, status: "pending" };
     }
-    if (step.kind === "interact") {
+    if (step.kind === "interact" || step.kind === "agent") {
       const f = interactFails.get(step.id);
       return f
         ? { ...base, status: "fail", reason: f.reason }

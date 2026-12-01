@@ -103,6 +103,145 @@
     }
   ],
   "paths": {
+    "/chat-sessions/turns/{turnId}/approvals": {
+      "get": {
+        "operationId": "getChatTurnApprovals",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Read API turn approvals",
+        "description": "Read the current state and sanitized arguments using the initiating project API key.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approval state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "respondToChatTurnApproval",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Respond to an API turn approval",
+        "description": "Use the initiating project API key. A duplicate response returns the recorded state. A conflicting answer receives HTTP 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turnId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatTurnApprovalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The current approval state or completed turn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatTurnApprovalState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChatTurn"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The turn is waiting for decisions or is continuing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`details.reason` is one of `TURN_IN_PROGRESS` (another turn holds this session's lease; retry after `details.retryAfterMs`), `CONTINUATION_NOT_ALLOWED`, or `SESSION_VERSION_CONFLICT`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
       "/projects/{projectId}/eval-ingest/pay-iteration": {
         "post": {
           "operationId": "payEvalIteration",
@@ -11912,6 +12051,16 @@
           }
         },
         "responses": {
+          "202": {
+            "description": "The turn is waiting for decisions or is continuing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnApprovalState"
+                }
+              }
+            }
+          },
           "200": {
             "description": "The turn ran. `persisted.outcome` reports whether the transcript landed: a turn that ran but failed to persist still spent, so this is a 200 with an honest `persisted` block rather than an error.",
             "content": {
@@ -13501,6 +13650,114 @@
       }
     },
     "schemas": {
+      "ChatTurnApprovalDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approvalId",
+          "argumentsDigest",
+          "responseKey",
+          "decision"
+        ],
+        "properties": {
+          "approvalId": {
+            "type": "string"
+          },
+          "argumentsDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "responseKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          }
+        }
+      },
+      "ChatTurnApprovalState": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "turnId",
+          "sessionId",
+          "status",
+          "expiresAt",
+          "calls"
+        ],
+        "properties": {
+          "projectId": { "type": "string" },
+          "turnId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active",
+              "completed",
+              "failed",
+              "unknown",
+              "expired"
+            ]
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiry time in Unix milliseconds."
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "approvalId",
+                "toolCallId",
+                "toolName",
+                "argumentsDigest",
+                "argumentsPreview",
+                "decision"
+              ],
+              "properties": {
+                "approvalId": {
+                  "type": "string"
+                },
+                "toolCallId": {
+                  "type": "string"
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "argumentsDigest": {
+                  "type": "string"
+                },
+                "argumentsPreview": {
+                  "type": "string"
+                },
+                "decision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "allow",
+                    "deny",
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": ["code", "message"],
@@ -19007,6 +19264,11 @@
             "pattern": "^[a-f0-9]{64}$",
             "description": "SHA-256 hex of the suite-file bytes that launched this run. Lowercase, 64 characters. Set by `eval run --file`; a UI or API launch that did not come from a file omits it."
           },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "How the run executes its cases, stored on the run. `live` (the default) sends each prompt to the model. `frozen` replays the tool calls each prompt recorded instead, with no model: checks on the model's reply or its choice of tools are skipped, and a case with an agent step or with nothing recorded is refused."
+          },
           "importApprovals": {
             "type": "array",
             "minItems": 1,
@@ -19164,6 +19426,11 @@
           "ephemeralEnvironment": {
             "type": "boolean",
             "description": "When true, each environment target may be a project-scoped, non-archived environment that is NOT attached to the suite. The launch never mutates the suite. Absent / false keeps the membership check. Probe `GET /environments/capabilities` (`ephemeralEnvironmentLaunch`) before sending: older servers reject the unknown field."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["live", "frozen"],
+            "description": "Every target runs in this mode. Same values as `POST /eval-runs`."
           },
           "importApprovals": {
             "type": "array",
@@ -30282,6 +30549,13 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "interactionMode": {
+            "type": "string",
+            "enum": [
+              "durable"
+            ],
+            "description": "Pause before a gated tool call. Requires a project API key and a saved hosted Claude Code or GitHub Copilot CLI client on a public HTTPS Inspector with a matching backend session-grant origin. Respond with the key that initiated the turn."
+          },
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,

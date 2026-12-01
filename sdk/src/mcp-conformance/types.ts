@@ -180,11 +180,9 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     `x-mcp-header` has no meaning before 2026-07-28, so asserting it on a
  *     2025 run would invent a requirement the revision never stated.
  *
- * The two `localhost-host-*` security checks are deliberately legacy-only for
- * now: their raw modern host-header probe could not be validated against the
- * dual-era fixture (which leaves DNS-rebinding protection disabled), so per
- * the Phase 3 safety valve they are downgraded to a safe skip on a modern run
- * rather than shipped as a fragile probe.
+ * `localhost-host-rebinding-rejected` runs on BOTH eras: 2026-07-28 states the
+ * Origin MUST and its 403 in the same words as 2025-11-25. On a modern run its
+ * probe is a stateless `server/discover` instead of `initialize`.
  *
  * Phase 7 additions:
  *   - The `modern-*` checks are modern-only. On a legacy run they era-skip, so
@@ -221,7 +219,8 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
   "post-response-content-type": ["legacy", "modern"],
-  "localhost-host-rebinding-rejected": ["legacy"],
+  // Every revision, 2026-07-28 included, says servers MUST validate Origin.
+  "localhost-host-rebinding-rejected": ["legacy", "modern"],
   "tools-list": ["legacy", "modern"],
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],

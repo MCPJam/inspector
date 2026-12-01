@@ -18,6 +18,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { modelDefinitionForId } from "@/lib/model-definition-for-id";
 import { useHostSnapshotForSession } from "@/hooks/use-host-snapshot";
+import { hostSnapshotFromStyle } from "@/lib/host-snapshot";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { hydrateMessageTimestamps } from "@mcpjam/chat-ui";
 import { artifactStableKey, fetchArtifact } from "@/lib/artifact-urls";
@@ -315,6 +316,12 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  hideInternalScreenshotCalls?: boolean;
+  /**
+   * The host style to show the chat in when the session saved no host
+   * configuration, as a Playground chat doesn't.
+   */
+  fallbackHostStyle?: string;
 }
 
 /**
@@ -347,8 +354,12 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  hideInternalScreenshotCalls = false,
+  fallbackHostStyle,
 }: ShareUsageThreadDetailProps) {
-  const host = useHostSnapshotForSession(threadId);
+  const savedHost = useHostSnapshotForSession(threadId);
+  const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
+  const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
   const { thread } = useSharedChatThread({
     threadId,
     includeRecordedContext: true,
@@ -559,15 +570,27 @@ export function ShareUsageThreadDetail({
   const adaptedTrace = useMemo(() => {
     if (!messages) return null;
     const adapted = adaptTraceToUiMessages({
-      trace: { messages: messages as any, widgetSnapshots },
+      trace: {
+        messages: messages as any,
+        widgetSnapshots,
+        spans: hydratedSpans,
+      },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      hideInternalScreenshotCalls,
     });
     return {
       ...adapted,
       messages: hydrateMessageTimestamps(adapted.messages, turnTraces),
     };
-  }, [messages, thread?.sourceType, turnTraces, widgetSnapshots]);
+  }, [
+    messages,
+    thread?.sourceType,
+    turnTraces,
+    widgetSnapshots,
+    hydratedSpans,
+    hideInternalScreenshotCalls,
+  ]);
 
   const resolvedModel = useMemo(
     () => modelDefinitionForId(thread?.modelId),
