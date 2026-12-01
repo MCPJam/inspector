@@ -271,9 +271,21 @@ export function validateTaskTtlIntegerShape(
         ] as const);
 
   for (const [name, value] of fields) {
-    if (value === undefined || value === null) continue;
-    // The era-native TYPE is `tasks-ttl-shape`'s subject, not this check's.
-    if (typeof value !== "number") continue;
+    if (value === undefined) continue;
+    if (value === null) {
+      if (name === "pollIntervalMs") {
+        violations.push("pollIntervalMs is null, which is not an integer");
+      }
+      continue;
+    }
+    if (typeof value !== "number") {
+      if (wire === "extension") {
+        violations.push(
+          `${name} is ${JSON.stringify(value)}, a ${Array.isArray(value) ? "array" : typeof value}, which is not an integer`
+        );
+      }
+      continue;
+    }
     if (!Number.isInteger(value)) {
       violations.push(`${name} is ${value}, which is not an integer`);
       continue;

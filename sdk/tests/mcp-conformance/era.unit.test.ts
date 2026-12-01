@@ -112,7 +112,6 @@ describe("CHECK_ERAS map", () => {
       "get-stream-or-405",
       "session-id-visible-ascii",
       "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
@@ -443,16 +442,13 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
 
   it("localhost security checks skip before any socket is opened", async () => {
     const config = normalize({ protocolVersion: "2026-07-28" });
-    const selected = new Set<MCPCheckId>([
-      "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
-    ]);
+    const selected = new Set<MCPCheckId>(["localhost-host-rebinding-rejected"]);
     const results = await runSecurityChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
       selected
     );
 
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(1);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(/Not applicable to the modern era/);

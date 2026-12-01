@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import { EVAL_FAILED_BADGE_CLASS } from "./constants";
 import { computeIterationResult } from "./pass-criteria";
+import { outcomeLabel } from "./iteration-outcome";
 import type { EvalIteration } from "./types";
 
 /** Shared layout for suite / iteration result pills (see {@link IterationListItem}). */
@@ -32,10 +33,9 @@ export function getIterationResultDisplayLabel(iteration: EvalIteration) {
   if (result === "pending") {
     return iteration.status === "running" ? "Running" : "Pending";
   }
-  if (result === "timed_out") {
-    return "Timed out";
-  }
-  return result.charAt(0).toUpperCase() + result.slice(1);
+  // The shared words, so `left_recording` reads "Left the recording" here as
+  // everywhere else rather than a capitalised wire value.
+  return outcomeLabel(result);
 }
 
 /** Badge colors for suite-style iteration rows. */

@@ -27,7 +27,7 @@ import type {
 
 /** Title and subtitle per step kind, shared by the step cards and the editor. */
 export const STEP_COPY: Record<
-  "prompt" | "interact" | "toolCall",
+  "prompt" | "interact" | "toolCall" | "agent",
   { title: string; subtitle: string }
 > = {
   prompt: {
@@ -41,6 +41,10 @@ export const STEP_COPY: Record<
   toolCall: {
     title: "Call tool",
     subtitle: "MCPJam calls the tool directly. No model.",
+  },
+  agent: {
+    title: "Agent",
+    subtitle: "An agent follows your instruction in the view.",
   },
 };
 

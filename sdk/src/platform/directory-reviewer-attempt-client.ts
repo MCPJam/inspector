@@ -2,7 +2,7 @@
  * The reviewer sign-in attempt methods of `PlatformApiClient`, kept out of
  * `client.ts` like the submission methods they extend.
  */
-import { DirectorySubmissionClient } from "./directory-submission-client.js";
+import { PublishingPackClient } from "./publishing-pack-client.js";
 import {
   reviewerAttemptsPath as path,
   type PlatformReviewerAttempt,
@@ -15,7 +15,7 @@ type Submission = { projectId: string; submissionId: string };
 type Attempt = Submission & { attemptId: string };
 type RequestOptions = { signal?: AbortSignal };
 
-export abstract class DirectoryReviewerAttemptClient extends DirectorySubmissionClient {
+export abstract class DirectoryReviewerAttemptClient extends PublishingPackClient {
   /** Start an attempt with secret names, and the run that signs in. */
   createDirectoryReviewerAttempt(
     params: Submission & PlatformReviewerAttemptCreateBody,

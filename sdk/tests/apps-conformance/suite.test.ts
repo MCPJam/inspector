@@ -13,10 +13,10 @@ function createAppsResult(
     target: "node mock-server.js",
     checks: [
       {
-        id: "ui-tools-present",
+        id: "ui-tool-metadata-valid",
         category: "tools",
-        title: "UI Tools Present",
-        description: "At least one UI tool exists.",
+        title: "UI Tool Metadata Valid",
+        description: "UI tool metadata is valid.",
         status: "passed",
         durationMs: 5,
       },
@@ -62,7 +62,7 @@ describe("MCPAppsConformanceSuite", () => {
           timeout: 10_000,
         },
         defaults: {
-          checkIds: ["ui-tools-present"],
+          checkIds: ["ui-tool-metadata-valid"],
         },
         runs: [
           {},
@@ -81,7 +81,7 @@ describe("MCPAppsConformanceSuite", () => {
       expect(result.results).toHaveLength(2);
       expect(result.results[0].label).toBe("Run 1");
       expect(result.results[0].checks).toHaveLength(1);
-      expect(result.results[0].checks[0]?.id).toBe("ui-tools-present");
+      expect(result.results[0].checks[0]?.id).toBe("ui-tool-metadata-valid");
       expect(result.results[1].label).toBe("resources");
       expect(result.results[1].checks).toHaveLength(1);
       expect(result.results[1].checks[0]?.id).toBe("ui-resources-readable");
@@ -102,10 +102,10 @@ describe("MCPAppsConformanceSuite", () => {
           target: config.target,
           checks: [
             {
-              id: config.checkIds?.[0] ?? "ui-tools-present",
+              id: config.checkIds?.[0] ?? "ui-tool-metadata-valid",
               category: "tools",
-              title: "UI Tools Present",
-              description: "At least one UI tool exists.",
+              title: "UI Tool Metadata Valid",
+              description: "UI tool metadata is valid.",
               status: "passed",
               durationMs: 5,
             },
@@ -121,7 +121,7 @@ describe("MCPAppsConformanceSuite", () => {
           timeout: 20_000,
         },
         defaults: {
-          checkIds: ["ui-tools-present"],
+          checkIds: ["ui-tool-metadata-valid"],
         },
         runs: [
           {},
@@ -135,7 +135,7 @@ describe("MCPAppsConformanceSuite", () => {
 
       expect(result.passed).toBe(true);
       expect(result.target).toBe("node");
-      expect(result.results[0]?.checks[0]?.id).toBe("ui-tools-present");
+      expect(result.results[0]?.checks[0]?.id).toBe("ui-tool-metadata-valid");
       expect(result.results[1]?.checks[0]?.id).toBe("ui-resource-meta-valid");
       expect(runSpy).toHaveBeenCalledTimes(2);
     } finally {

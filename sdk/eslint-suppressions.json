@@ -17,6 +17,11 @@
       "count": 1
     }
   },
+  "src/contract/session-case.ts": {
+    "prettier/prettier": {
+      "count": 30
+    }
+  },
   "src/error-describer/describe.ts": {
     "no-useless-assignment": {
       "count": 1

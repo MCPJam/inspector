@@ -51,7 +51,6 @@ describe("Apps discovery after the client refuses a tool entry", () => {
       ],
     });
 
-    expect(verdict(result, "ui-tools-present")).toBe("passed");
     expect(verdict(result, "ui-tool-metadata-valid")).toBe("passed");
     expect(result.discovery.uiToolCount).toBe(1);
   });
@@ -60,7 +59,6 @@ describe("Apps discovery after the client refuses a tool entry", () => {
     const result = await runApps({ tools: [{ name: "plain" }, rawUiTool()] });
 
     expect(verdict(result, "ui-tool-metadata-valid")).toBe("passed");
-    expect(verdict(result, "ui-tools-present")).toBe("passed");
   });
 
   it("keeps the first page's UI tool when the second page has a malformed tool", async () => {
@@ -72,7 +70,6 @@ describe("Apps discovery after the client refuses a tool entry", () => {
 
     expect(result.discovery.toolCount).toBe(2);
     expect(result.discovery.uiToolCount).toBe(1);
-    expect(verdict(result, "ui-tools-present")).toBe("passed");
   });
 
   it("reports incomplete when a refused page points to an unread page", async () => {
@@ -84,20 +81,15 @@ describe("Apps discovery after the client refuses a tool entry", () => {
     });
 
     expect(result.outcome).toBe("incomplete");
-    expect(verdict(result, "ui-tools-present")).toBe("passed");
     expect(verdict(result, "ui-tool-metadata-valid")).toBe("could-not-run");
     expect(verdict(result, "ui-resources-readable")).toBe("could-not-run");
     expect(verdict(result, "ui-listed-resources-valid")).toBe("passed");
   });
 
-  it("still reports tools/list as failed when the refusal is not about a tool entry", async () => {
+  it("skips UI tool metadata grading when tools/list is malformed", async () => {
     const result = await runApps({ tools: "not a list" });
 
-    expect(verdict(result, "ui-tools-present")).toBe("failed");
-    expect(
-      result.checks.find((entry) => entry.id === "ui-tools-present")?.error
-        ?.message
-    ).toContain("tools/list failed");
+    expect(verdict(result, "ui-tool-metadata-valid")).toBe("could-not-run");
   });
 
   it("still hands every message to the caller's rpcLogger", async () => {

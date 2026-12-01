@@ -499,14 +499,10 @@ export async function runReadChecks(context: TaskCheckContext) {
       }
     }
     if (wire !== "extension") {
-      // "integer milliseconds" is the EXTENSION's `Task` interface
-      // talking. The legacy wire's `ttl`/`pollInterval` carry no such
-      // statement, so grading them here would fail a legacy server
-      // against a requirement its revision never made.
       checks.push(
         notApplicable(
           "tasks-ttl-integer-shape",
-          "the integer-milliseconds statement belongs to the tasks extension; the legacy wire states no such bound"
+          "this check currently grades only the tasks extension"
         )
       );
     } else if (!integerTaskId) {

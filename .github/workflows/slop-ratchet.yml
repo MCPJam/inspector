@@ -47,6 +47,15 @@ jobs:
           npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/slop" "typescript@$version"
           echo "NODE_PATH=$RUNNER_TEMP/slop/node_modules" >> "$GITHUB_ENV"
 
+      # Some rules read a syntax tree (scripts/slop/parse.mjs). Only the
+      # typescript package is installed, at the lockfile's version, not the
+      # workspace tree.
+      - name: Install TypeScript for the rules
+        run: |
+          version="$(node -p "require('./package-lock.json').packages['node_modules/typescript'].version")"
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/slop" "typescript@$version"
+          echo "NODE_PATH=$RUNNER_TEMP/slop/node_modules" >> "$GITHUB_ENV"
+
       - name: Test the ratchet
         run: node --test scripts/slop/slop.test.mjs scripts/slop/eslint-suppressions.test.mjs scripts/git-hooks/git-hooks.test.mjs
 

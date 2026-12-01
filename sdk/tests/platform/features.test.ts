@@ -206,9 +206,9 @@ describe("disabledOperations", () => {
     expect(disabled).toContain("create_directory_submission");
     expect(disabled).toContain("list_directory_flows");
     expect(disabled).toContain("get_reviewer_attempt");
-    expect(disabled.every((name) => /directory|reviewer/.test(name))).toBe(
-      true
-    );
+    expect(
+      disabled.every((name) => /directory|reviewer|publishing_pack/.test(name))
+    ).toBe(true);
     // A server's own readiness runs are released.
     expect(operationFeature("start_claude_readiness_run")).toBeNull();
   });

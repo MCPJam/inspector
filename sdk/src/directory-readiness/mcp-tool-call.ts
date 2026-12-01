@@ -102,7 +102,8 @@ export async function dialToolCall(
   sessionId?: string,
   id = 900,
   args: Record<string, unknown> = {},
-  capture: readonly string[] = []
+  capture: readonly string[] = [],
+  observeResult?: (result: Record<string, unknown>) => void
 ): Promise<DirectoryToolCallEvidence> {
   const call = await callJsonRpc(
     options,
@@ -157,6 +158,7 @@ export async function dialToolCall(
     return { ...base, error: "tools/call returned no result" };
   }
   const isError = result.isError === true;
+  if (!isError) observeResult?.(result);
   return {
     ...base,
     result: {

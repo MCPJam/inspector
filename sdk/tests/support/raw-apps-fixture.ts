@@ -27,8 +27,11 @@ export interface ServedRawAppsFixture {
 
 export type RawToolList =
   Record<string, unknown> | ((cursor?: string) => Record<string, unknown>);
+/** JSON-RPC errors to answer instead of the normal result, by method. */
+export type RawMethodErrors = Record<string, { code: number; message: string }>;
 export async function serveRawAppsFixture(
-  toolsListResult: RawToolList
+  toolsListResult: RawToolList,
+  methodErrors: RawMethodErrors = {}
 ): Promise<ServedRawAppsFixture> {
   const resultFor = (
     method: string,
@@ -89,19 +92,21 @@ export async function serveRawAppsFixture(
         res.writeHead(202).end();
         return;
       }
-      const result = resultFor(String(message.method), message.params?.cursor);
+      const method = String(message.method);
+      const result = resultFor(method, message.params?.cursor);
+      const error =
+        methodErrors[method] ??
+        (result === undefined
+          ? { code: -32601, message: "Method not found" }
+          : undefined);
       res.writeHead(200, {
         "content-type": "application/json",
         "mcp-protocol-version": "2025-11-25",
       });
       res.end(
         JSON.stringify(
-          result === undefined
-            ? {
-                jsonrpc: "2.0",
-                id: message.id,
-                error: { code: -32601, message: "Method not found" },
-              }
+          error !== undefined
+            ? { jsonrpc: "2.0", id: message.id, error }
             : { jsonrpc: "2.0", id: message.id, result }
         )
       );

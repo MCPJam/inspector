@@ -469,9 +469,9 @@ describe("suite adapters", () => {
       categorySummary: {},
       checks: [
         {
-          id: "ui-tools-present",
+          id: "ui-tool-metadata-valid",
           category: "tools",
-          title: "UI Tools Present",
+          title: "UI Tool Metadata Valid",
           description: "…",
           status: "passed" as const,
           durationMs: 1,

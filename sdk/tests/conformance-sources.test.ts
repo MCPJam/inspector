@@ -111,9 +111,9 @@ describe("conformanceCheckSourceUrl", () => {
   });
 
   it("resolves the extension suites from their own specs", () => {
-    expect(conformanceCheckSourceUrl("ui-tools-present", "2025-11-25")).toMatch(
-      /^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//
-    );
+    expect(
+      conformanceCheckSourceUrl("ui-tool-metadata-valid", "2025-11-25")
+    ).toMatch(/^https:\/\/github\.com\/modelcontextprotocol\/ext-apps\//);
     expect(
       conformanceCheckSourceUrl("tasks-mcp-name-routing", "2026-07-28")
     ).toMatch(/^https:\/\/github\.com\/modelcontextprotocol\/ext-tasks\//);

@@ -16,7 +16,9 @@ import {
   type LegacyHandshakeStop,
 } from "../legacy-handshake.js";
 import {
+  answeredInFrontOfServer,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
+  inFrontOfServerMessage,
   jsonRpcError,
   legacyHeaders,
   modernHeaders,
@@ -187,6 +189,24 @@ export async function runProtocolChecks(
         couldNotRunResult(
           PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
           unread,
+          { status: response.status }
+        )
+      );
+      return results;
+    }
+
+    // A non-2xx with no JSON-RPC error, at a status the rule does not name:
+    // a gateway, a login wall or a rate limiter answered, not the server.
+    if (
+      answeredInFrontOfServer(
+        response,
+        ctx.config.era === "modern" ? MODERN_METHOD_NOT_FOUND_STATUS : undefined
+      )
+    ) {
+      results.push(
+        couldNotRunResult(
+          PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
+          inFrontOfServerMessage("The unknown-method request", response),
           { status: response.status }
         )
       );

@@ -64,7 +64,6 @@ const LEGACY_ONLY: MCPCheckId[] = [
   "server-sse-polling-session",
   "server-sse-streams-functional",
   "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
 ];
 
 // Neutral checks that carry real surface on the modern fixture — must pass.

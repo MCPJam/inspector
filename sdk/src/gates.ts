@@ -41,6 +41,12 @@ export type GateScore = Pick<
 export type GateInput = {
   selection?: import("./eval-selection.js").EvalSelectionManifest;
   iterations: { total: number; passed: number };
+  /**
+   * Iterations whose scores the gates left out because they failed after
+   * leaving their recording (`left_recording`): the journey changed, so their
+   * rows say nothing comparable about the server. Reported, never silent.
+   */
+  leftRecording?: number;
   /** Joins `scores` to the definitions that say whether each one gates. */
   evaluationConfig?: EvaluationConfigSnapshot;
   scores?: GateScore[];
@@ -195,6 +201,8 @@ export type GateReport = {
    * Only `outcome` says whether it actually decided anything.
    */
   waiver?: GateWaiver;
+  /** Iterations the gates left out because they left their recording. */
+  leftRecording?: number;
 };
 
 /**
@@ -472,6 +480,16 @@ export function gateInputFromSuiteResult(result: EvalSuiteResult): GateInput {
   };
 }
 
+/** Trials the run's verdict left out of its pass rates for leaving the recording. */
+function leftRecordingInVerdict(
+  decision: PlatformEvalRun["verdictSummary"]
+): number {
+  return (decision?.cases ?? []).reduce(
+    (sum, entry) => sum + (entry.passRate.exclusions.leftRecording ?? 0),
+    0
+  );
+}
+
 /**
  * Build a gate input from a hosted run.
  *
@@ -497,6 +515,16 @@ export function gateInputFromPlatformRun(
       : undefined;
 
   const usable = iterations?.complete ? iterations.items : [];
+  // The backend's gate leaves these out of every comparison; the score gates
+  // here do the same. Tokens, cost and latency keep them: they were spent.
+  const graded = usable.filter(
+    (iteration) => iteration.status !== "left_recording"
+  );
+  // A pass-rate-only gate fetches no iterations, and that is the common CI
+  // gate: without the verdict's own tally it would say nothing about them.
+  const leftRecording = iterations?.complete
+    ? usable.length - graded.length
+    : leftRecordingInVerdict(run.verdictSummary);
 
   // Merge every iteration's definitions: a suite run grades different cases
   // with different scorers, and a policy naming one of them must still resolve.
@@ -599,7 +627,7 @@ export function gateInputFromPlatformRun(
     ...(iterations?.complete
       ? {
           scores: scoresFromIterations(
-            usable.map((iteration) => ({
+            graded.map((iteration) => ({
               scores: iteration.scores ?? undefined,
             }))
           ),
@@ -612,6 +640,7 @@ export function gateInputFromPlatformRun(
         }
       : {}),
     ...(integrity ? { scoreIntegrity: integrity } : {}),
+    ...(leftRecording > 0 ? { leftRecording } : {}),
   };
 }
 
@@ -1080,6 +1109,7 @@ export function evaluateGates(
           : "passed",
     verdicts,
     scoreIntegrity: input.scoreIntegrity ?? "unknown",
+    ...(input.leftRecording ? { leftRecording: input.leftRecording } : {}),
   };
 }
 
@@ -1171,7 +1201,20 @@ export function formatGateReport(report: GateReport): string {
       `  ${STATUS_LABEL[verdict.status]} ${verdict.gate}: ${verdict.message}${threshold}`
     );
   }
+  if (report.leftRecording) {
+    lines.push(`  ${formatLeftRecordingLine(report.leftRecording)}`);
+  }
   return lines.join("\n");
+}
+
+/**
+ * The line a gate prints for iterations it left out because they left their
+ * recording. Said on every gate, pass or fail: the case needs updating either
+ * way, and a gate that dropped them without a word would hide that.
+ */
+function formatLeftRecordingLine(count: number): string {
+  const noun = count === 1 ? "iteration" : "iterations";
+  return `${count} ${noun} left the recording: the journey changed; update the recording.`;
 }
 
 /**

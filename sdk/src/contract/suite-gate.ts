@@ -418,6 +418,17 @@ export const suiteGateConditionVerdictSchema = z
     observed: z.number().optional(),
     threshold: z.number().optional(),
     scorerId: z.string().min(1).optional(),
+    /**
+     * Iterations a comparative rule left out of both sides because they left
+     * the recording (`left_recording`), in this run and in the baseline.
+     */
+    leftRecording: z
+      .object({
+        subject: z.number().int().min(0),
+        baseline: z.number().int().min(0),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type SuiteGateConditionVerdictV1 = z.infer<

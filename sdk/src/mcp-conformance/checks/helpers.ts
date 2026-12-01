@@ -1,3 +1,4 @@
+import { ProtocolError } from "@modelcontextprotocol/client";
 import { deepJsonSafe } from "../../json-safe.js";
 import {
   blockedByDetails,
@@ -147,6 +148,61 @@ export function caughtErrorResult(
     undefined,
     error
   );
+}
+
+/**
+ * A list call the server answered with a JSON-RPC error. On 2026-07-28 a
+ * declared list MUST respond ("Servers that declare the `tools` capability
+ * MUST respond to `tools/list` requests"), so it fails. The 2025 revisions
+ * state no such rule, so there the list simply could not be inspected.
+ *
+ * Only a `ProtocolError` is the server's JSON-RPC answer. A timeout (the
+ * client's own, or a `TimeoutError` with its numeric DOMException code), an
+ * HTTP transport error carrying the status as its code, and a client-side
+ * refusal of a malformed result are all graded as before.
+ */
+export function listErrorResult(
+  check: CheckMetadata,
+  startedAt: number,
+  error: unknown,
+  options: { era: MCPCheckEra; method: string; timeoutMs: number }
+): MCPCheckResult {
+  if (
+    options.era === "legacy" &&
+    !isRequestTimeoutError(error) &&
+    error instanceof ProtocolError
+  ) {
+    return couldNotRunResult(
+      check,
+      `The server answered ${options.method} with JSON-RPC error ${error.code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
+      // The server did answer, so this ends a run of timeouts.
+      { jsonRpcCode: error.code, serverAnswered: true }
+    );
+  }
+  return caughtErrorResult(check, startedAt, error, options.timeoutMs);
+}
+
+/**
+ * The list managers turn a "method not found" answer into an empty list,
+ * whether it came as a JSON-RPC error or as an HTTP refusal such as a 501
+ * "Not implemented". For a capability the server declared, either one is a
+ * refusal of the list call, so it is kept and thrown back for
+ * {@link listErrorResult} to grade: a JSON-RPC answer by the era's rule, an
+ * HTTP refusal as a failure.
+ */
+export function declaredListRefusal(declared: boolean): {
+  onMethodUnavailable: (error: unknown) => void;
+  rethrow: () => void;
+} {
+  let refusal: { error: unknown } | undefined;
+  return {
+    onMethodUnavailable: (error) => {
+      if (declared) refusal = { error };
+    },
+    rethrow: () => {
+      if (refusal !== undefined) throw refusal.error;
+    },
+  };
 }
 
 export function errorMessage(error: unknown): string {

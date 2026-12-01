@@ -1,6 +1,10 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { IncomingHttpHeaders } from "node:http";
+import {
+  followUpTimeoutMs,
+  planHandshakeFollowUp,
+} from "./security-handshake.js";
 import type {
   MCPCheckId,
   MCPCheckResult,
@@ -8,23 +12,14 @@ import type {
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
 import {
-  eraSkipMessage,
+  couldNotRunResult,
   errorMessage,
+  eraSkipMessage,
   failedResult,
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
 import { isEventStream, parseSseEvents } from "../raw-capture.js";
-import {
-  followUpTimeoutMs,
-  planHandshakeFollowUp,
-} from "./security-handshake.js";
-
-const LOCALHOST_SECURITY_CHECK_IDS = [
-  "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
-] as const;
-
 type RawHttpResponse = {
   statusCode: number;
   headers: IncomingHttpHeaders;
@@ -57,22 +52,12 @@ export const SECURITY_CHECK_METADATA = {
   "localhost-host-rebinding-rejected": {
     id: "localhost-host-rebinding-rejected",
     category: "security",
-    title: "Reject Evil Host Header",
+    title: "Reject Invalid Origin",
     description:
-      "Local servers reject initialize requests with a non-localhost Host/Origin header.",
-  },
-  "localhost-host-valid-accepted": {
-    id: "localhost-host-valid-accepted",
-    category: "security",
-    title: "Accept Valid Local Host Header",
-    description:
-      "Local servers accept initialize requests with a valid localhost Host/Origin header.",
+      "Local servers reject an untrusted Origin while accepting the same request without Origin.",
   },
 } as const satisfies Record<
-  Extract<
-    MCPCheckId,
-    "localhost-host-rebinding-rejected" | "localhost-host-valid-accepted"
-  >,
+  "localhost-host-rebinding-rejected",
   Pick<MCPCheckResult, "id" | "category" | "title" | "description">
 >;
 
@@ -84,10 +69,6 @@ function isLocalhostUrl(serverUrl: string): boolean {
     hostname === "::1" ||
     hostname === "[::1]"
   );
-}
-
-function getHostFromUrl(serverUrl: string): string {
-  return new URL(serverUrl).host;
 }
 
 function parseResponseBody(text: string): unknown {
@@ -120,14 +101,6 @@ function answeredOnStream(bodyText: string, id: unknown): boolean {
   });
 }
 
-/**
- * One hand-built request over `node:http`. `fetch` forbids setting `Host`,
- * which the host-header probes have to forge, so everything these checks send
- * goes through here.
- *
- * It always settles: on the answer, on the end of the body, on a connection
- * that drops before the end, on a cancel, or at `timeoutMs`.
- */
 async function sendRaw(
   serverUrl: string,
   options: RawSendOptions
@@ -266,22 +239,7 @@ const NOT_SENT_REASON = {
     "The initialize answer carried no result, so initialization was not confirmed.",
 } as const;
 
-/**
- * Finish the handshake the valid-host probe opened, then close its session.
- *
- * The probe is a session of its own: it is built by hand, so the normal client
- * never sees it and never completes it. "After successful initialization, the
- * client MUST send an `initialized` notification", so this sends it, with the
- * same Host and Origin the probe used, and then a DELETE when the server gave a
- * session id. A session an unsuccessful 2xx answer opened is closed as well.
- *
- * Returns what happened, for the check's details. It never changes the
- * verdict: the check is about whether the server accepted a valid Host, and
- * that was decided by the `initialize` answer.
- *
- * NOT called for the rebinding probe. That one sends a bad Host on purpose and
- * expects to be refused; there is no handshake to finish.
- */
+/** Finish the control handshake and release its session. */
 async function finishHandshake(
   ctx: RawHttpCheckContext,
   probeHeaders: Record<string, string>,
@@ -364,192 +322,136 @@ export async function runSecurityChecks(
   selectedCheckIds: Set<MCPCheckId>
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
-  const results: MCPCheckResult[] = [];
+  const id = "localhost-host-rebinding-rejected";
+  if (!selectedCheckIds.has(id)) return [];
 
-  if (
-    !selectedCheckIds.has("localhost-host-rebinding-rejected") &&
-    !selectedCheckIds.has("localhost-host-valid-accepted")
-  ) {
-    return results;
+  const metadata = SECURITY_CHECK_METADATA[id];
+  if (!CHECK_ERAS[id].includes(ctx.config.era)) {
+    return [
+      notApplicableResult(
+        metadata,
+        eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
+      ),
+    ];
   }
-
-  // Era gate (CHECK_ERAS is the single source of truth): the raw host-header
-  // probes are legacy-only, so on a modern run they surface as skips — never
-  // as a false failure — before any HTTP is attempted.
-  const applicable = new Set<MCPCheckId>();
-  for (const id of LOCALHOST_SECURITY_CHECK_IDS) {
-    if (!selectedCheckIds.has(id)) {
-      continue;
-    }
-    if (CHECK_ERAS[id].includes(ctx.config.era)) {
-      applicable.add(id);
-    } else {
-      results.push(
-        notApplicableResult(
-          SECURITY_CHECK_METADATA[id],
-          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
-        )
-      );
-    }
-  }
-
-  if (applicable.size === 0) {
-    return results;
+  if (!isLocalhostUrl(ctx.serverUrl)) {
+    return [
+      notApplicableResult(
+        metadata,
+        "Security host-header checks only apply to localhost servers",
+        { serverUrl: ctx.serverUrl }
+      ),
+    ];
   }
 
   const protocolVersion = ctx.config.protocolVersion ?? "2025-11-25";
-
-  if (!isLocalhostUrl(ctx.serverUrl)) {
-    for (const id of LOCALHOST_SECURITY_CHECK_IDS) {
-      if (applicable.has(id)) {
-        results.push(
-          notApplicableResult(
-            SECURITY_CHECK_METADATA[id],
-            "Security host-header checks only apply to localhost servers",
-            {
-              serverUrl: ctx.serverUrl,
-            }
-          )
+  const startedAt = Date.now();
+  try {
+    const headers = new Headers(buildBaseHeaders(ctx));
+    headers.delete("origin");
+    headers.set("host", new URL(ctx.serverUrl).host);
+    const controlHeaders: Record<string, string> = Object.create(null);
+    headers.forEach((value, name) => {
+      controlHeaders[name] = value;
+    });
+    const response = await sendRequest(
+      ctx.serverUrl,
+      {
+        ...controlHeaders,
+        Origin: "http://evil.example.com",
+      },
+      ctx.config.checkTimeout,
+      protocolVersion,
+      ctx.config.signal
+    );
+    // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
+    // Origin header is present and invalid, servers MUST respond with HTTP
+    // 403 Forbidden." The earlier revisions state the validation MUST but
+    // name no status, so any 4xx satisfies them.
+    //
+    // Gated on an EXPLICIT pin, not on the resolved version: `protocolVersion`
+    // falls back to 2025-11-25 to have something to put on the wire, and
+    // letting that fallback also decide the assertion would newly fail an
+    // unpinned run against a server that answers 400 — a run that asserted
+    // nothing about which revision it was judging.
+    const requires403 =
+      ctx.config.protocolVersion !== undefined &&
+      ctx.config.protocolVersion >= "2025-11-25";
+    const rejected = requires403
+      ? response.statusCode === 403
+      : response.statusCode >= 400 && response.statusCode < 500;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      try {
+        const control = await sendRequest(
+          ctx.serverUrl,
+          controlHeaders,
+          ctx.config.checkTimeout,
+          protocolVersion,
+          ctx.config.signal
         );
+        const details = {
+          statusCode: response.statusCode,
+          controlStatusCode: control.statusCode,
+        };
+        if (control.statusCode < 200 || control.statusCode >= 300) {
+          return [
+            couldNotRunResult(
+              metadata,
+              "Origin validation is inconclusive because the request without Origin was also refused.",
+              details
+            ),
+          ];
+        }
+        const handshake = await finishHandshake(
+          ctx,
+          controlHeaders,
+          control,
+          protocolVersion
+        );
+        if (rejected)
+          return [
+            passedResult(metadata, Date.now() - startedAt, {
+              ...details,
+              handshake,
+            }),
+          ];
+      } catch (error) {
+        ctx.config.signal?.throwIfAborted();
+        return [
+          couldNotRunResult(
+            metadata,
+            "Origin validation is inconclusive because the request without Origin could not complete.",
+            {
+              statusCode: response.statusCode,
+              controlError: errorMessage(error),
+            }
+          ),
+        ];
       }
     }
-
-    return results;
-  }
-
-  const baseHeaders = buildBaseHeaders(ctx);
-  const validHost = getHostFromUrl(ctx.serverUrl);
-
-  if (applicable.has("localhost-host-rebinding-rejected")) {
-    const startedAt = Date.now();
-    try {
-      const response = await sendRequest(
-        ctx.serverUrl,
+    return [
+      failedResult(
+        metadata,
+        Date.now() - startedAt,
+        requires403
+          ? `Expected HTTP 403 Forbidden for an invalid Origin header (required since 2025-11-25), got ${response.statusCode}`
+          : `Expected a 4xx response for an invalid Origin header, got ${response.statusCode}`,
         {
-          ...baseHeaders,
-          Host: "evil.example.com",
-          Origin: "http://evil.example.com",
-        },
-        ctx.config.checkTimeout,
-        protocolVersion,
-        ctx.config.signal
-      );
-      // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
-      // Origin header is present and invalid, servers MUST respond with HTTP
-      // 403 Forbidden." The earlier revisions state the validation MUST but
-      // name no status, so any 4xx satisfies them.
-      //
-      // Gated on an EXPLICIT pin, not on the resolved version: `protocolVersion`
-      // falls back to 2025-11-25 to have something to put on the wire, and
-      // letting that fallback also decide the assertion would newly fail an
-      // unpinned run against a server that answers 400 — a run that asserted
-      // nothing about which revision it was judging.
-      const requires403 =
-        ctx.config.protocolVersion !== undefined &&
-        ctx.config.protocolVersion >= "2025-11-25";
-      const rejected = requires403
-        ? response.statusCode === 403
-        : response.statusCode >= 400 && response.statusCode < 500;
-      results.push(
-        rejected
-          ? passedResult(
-              SECURITY_CHECK_METADATA["localhost-host-rebinding-rejected"],
-              Date.now() - startedAt,
-              {
-                statusCode: response.statusCode,
-                body: response.body as
-                  Record<string, unknown> | string | undefined,
-              }
-            )
-          : failedResult(
-              SECURITY_CHECK_METADATA["localhost-host-rebinding-rejected"],
-              Date.now() - startedAt,
-              requires403
-                ? `Expected HTTP 403 Forbidden for an invalid Origin header (required since 2025-11-25), got ${response.statusCode}`
-                : `Expected a 4xx response for invalid Host/Origin headers, got ${response.statusCode}`,
-              {
-                statusCode: response.statusCode,
-                body: response.body as
-                  Record<string, unknown> | string | undefined,
-              }
-            )
-      );
-    } catch (error) {
-      ctx.config.signal?.throwIfAborted();
-      results.push(
-        failedResult(
-          SECURITY_CHECK_METADATA["localhost-host-rebinding-rejected"],
-          Date.now() - startedAt,
-          error instanceof Error ? error.message : String(error),
-          undefined,
-          error
-        )
-      );
-    }
+          statusCode: response.statusCode,
+          body: response.body as Record<string, unknown> | string | undefined,
+        }
+      ),
+    ];
+  } catch (error) {
+    ctx.config.signal?.throwIfAborted();
+    return [
+      failedResult(
+        metadata,
+        Date.now() - startedAt,
+        error instanceof Error ? error.message : String(error),
+        undefined,
+        error
+      ),
+    ];
   }
-
-  if (applicable.has("localhost-host-valid-accepted")) {
-    const startedAt = Date.now();
-    try {
-      const probeHeaders = {
-        ...baseHeaders,
-        Host: validHost,
-        Origin: `http://${validHost}`,
-      };
-      const response = await sendRequest(
-        ctx.serverUrl,
-        probeHeaders,
-        ctx.config.checkTimeout,
-        protocolVersion,
-        ctx.config.signal
-      );
-      const accepted = response.statusCode >= 200 && response.statusCode < 300;
-      // The verdict is settled here. What follows only ends the session this
-      // probe opened, the way any client would.
-      const durationMs = Date.now() - startedAt;
-      const handshake = await finishHandshake(
-        ctx,
-        probeHeaders,
-        response,
-        protocolVersion
-      );
-      results.push(
-        accepted
-          ? passedResult(
-              SECURITY_CHECK_METADATA["localhost-host-valid-accepted"],
-              durationMs,
-              {
-                statusCode: response.statusCode,
-                body: response.body as
-                  Record<string, unknown> | string | undefined,
-                handshake,
-              }
-            )
-          : failedResult(
-              SECURITY_CHECK_METADATA["localhost-host-valid-accepted"],
-              durationMs,
-              `Expected a 2xx response for valid localhost headers, got ${response.statusCode}`,
-              {
-                statusCode: response.statusCode,
-                body: response.body as
-                  Record<string, unknown> | string | undefined,
-                handshake,
-              }
-            )
-      );
-    } catch (error) {
-      ctx.config.signal?.throwIfAborted();
-      results.push(
-        failedResult(
-          SECURITY_CHECK_METADATA["localhost-host-valid-accepted"],
-          Date.now() - startedAt,
-          error instanceof Error ? error.message : String(error),
-          undefined,
-          error
-        )
-      );
-    }
-  }
-
-  return results;
 }

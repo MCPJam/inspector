@@ -48,7 +48,10 @@ const reads: Record<string, MCPReadResourceResult | Error> = {
       },
     ],
   },
-  "ui://legacy": new Error("not found"),
+  // The server answers that the resource does not exist (catalog A5.F1).
+  "ui://legacy": Object.assign(new Error("Resource not found"), {
+    code: -32002,
+  }),
   "ui://orphan": {
     contents: [{ uri: "ui://orphan", mimeType: HTML, text: "hello" }],
   },
@@ -88,6 +91,57 @@ describe("planMCPAppsResourceReads", () => {
 });
 
 describe("gradeMCPApps", () => {
+  it("passes differing URI fields and reports the deprecated field", () => {
+    const grading = gradeMCPApps({
+      tools: [
+        {
+          name: "chart",
+          inputSchema: { type: "object" },
+          _meta: {
+            ui: { resourceUri: "ui://chart" },
+            "ui/resourceUri": "ui://old",
+          },
+        },
+      ],
+      resources: [],
+      readOutcomes: [],
+      checkIds: ["ui-tool-metadata-valid"],
+    });
+    expect(grading.checks[0].status).toBe("passed");
+    expect(grading.readiness).toEqual([
+      expect.objectContaining({ id: "apps-readiness-deprecated-resource-uri" }),
+    ]);
+    expect(grading.passedAdvice).toEqual([]);
+  });
+
+  it.each([
+    { permissions: { camera: {}, usb: {} }, status: "passed" },
+    { permissions: { usb: { devices: ["keyboard"] } }, status: "passed" },
+    { permissions: { usb: {}, camera: true }, status: "failed" },
+    { permissions: ["camera"], status: "failed" },
+  ])(
+    "grades permissions $permissions as $status",
+    ({ permissions, status }) => {
+      const uri = "ui://chart";
+      const { checks } = gradeMCPApps({
+        tools,
+        resources,
+        checkIds: ["ui-resource-meta-valid"],
+        readOutcomes: [
+          {
+            uri,
+            listed: true,
+            referencedByTools: ["show_chart"],
+            result: {
+              contents: [{ uri, text: "", _meta: { ui: { permissions } } }],
+            },
+          },
+        ],
+      });
+      expect(checks[0]?.status).toBe(status);
+    }
+  );
+
   it("lists the deprecated-field advice as met when every UI tool uses _meta.ui", () => {
     const modernTools = tools.filter((tool) => tool.name !== "old_widget");
     const grading = gradeMCPApps({
@@ -131,7 +185,6 @@ describe("gradeMCPApps", () => {
         grading.checks.map((check) => [check.id, check.status])
       )
     ).toEqual({
-      "ui-tools-present": "passed",
       "ui-tool-metadata-valid": "passed",
       // ui://orphan is listed as text/plain: a SHOULD, so advice, not a fail.
       "ui-listed-resources-valid": "passed",
@@ -156,6 +209,61 @@ describe("gradeMCPApps", () => {
     });
   });
 
+  it.each([
+    { label: "resource-only", tools: [], resources: [resources[0]] },
+    {
+      label: "visibility-only",
+      tools: [
+        {
+          name: "plain",
+          inputSchema: { type: "object" },
+          _meta: { ui: { visibility: ["model"] } },
+        },
+      ],
+      resources: [],
+    },
+  ])("keeps UI presence out of scoring for a $label server", (fixture) => {
+    const grading = gradeMCPApps({ ...fixture, readOutcomes: [] });
+    expect(grading.discovery.uiToolCount).toBe(0);
+    expect(grading.discovery.listedUiResourceCount).toBe(
+      fixture.resources.length
+    );
+    expect(grading.checks.map((check) => check.id)).not.toContain(
+      "ui-tools-present"
+    );
+  });
+
+  it.each([
+    { visibility: ["model"], status: "passed" },
+    { visibility: [], status: "passed" },
+    { visibility: ["unknown"], status: "failed" },
+    { visibility: [{ toString: 0 }], status: "failed" },
+    { visibility: "model", status: "failed" },
+  ])(
+    "grades visibility-only metadata as $status for $visibility",
+    ({ visibility, status }) => {
+      const result = gradeMCPApps({
+        tools: [
+          {
+            name: "plain",
+            inputSchema: { type: "object" },
+            _meta: { ui: { visibility } },
+          },
+        ],
+        resources: [],
+        readOutcomes: [],
+        checkIds: ["ui-tool-metadata-valid"],
+      });
+      expect(result.checks[0]?.status).toBe(status);
+      if (Array.isArray(visibility) && status === "failed") {
+        expect(result.checks[0]?.details?.violations).toEqual([
+          'Tool plain _meta.ui.visibility entries must be "model" or "app"',
+        ]);
+      }
+      expect(result.discovery.uiToolCount).toBe(0);
+    }
+  );
+
   it("grades only the selected checks", () => {
     const grading = gradeMCPApps({
       tools,
@@ -174,15 +282,12 @@ describe("gradeMCPApps", () => {
       toolsError: new MCPAuthError("Unauthorized", 401),
       resources,
       readOutcomes: [],
-      checkIds: ["ui-tools-present", "ui-tool-metadata-valid"],
+      checkIds: ["ui-tool-metadata-valid"],
       credentials: { accessToken: "token" },
     });
     expect(
       grading.checks.map((check) => [check.id, check.status, check.skipReason])
-    ).toEqual([
-      ["ui-tools-present", "skipped", "could-not-run"],
-      ["ui-tool-metadata-valid", "skipped", "could-not-run"],
-    ]);
+    ).toEqual([["ui-tool-metadata-valid", "skipped", "could-not-run"]]);
   });
 
   it("returns the checks the runner reports for the same server", async () => {
@@ -739,5 +844,131 @@ describe("each content check gets only what the client refused it for (Nacho's r
     ]);
 
     expect(mime?.status).toBe("passed");
+  });
+});
+
+describe("a list or read that failed without an answer about the resource (catalog A4.W1, A5.W1)", () => {
+  // The spec does not make an internal error, a timeout or a dropped
+  // connection a violation of the Apps rules: nothing was observed to grade.
+  // A server that answers the resource does not exist (A5.F1) still fails.
+  const UI = "ui://chart";
+  const rpcError = (code: number, message: string) =>
+    Object.assign(new Error(message), { code });
+  // The MCP client marks its own request timeout this way.
+  const timeout = Object.assign(new Error("Request timed out"), {
+    code: "REQUEST_TIMEOUT",
+  });
+  const readable = (error: unknown) =>
+    gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [{ uri: UI, referencedByTools: [], listed: true, error }],
+      checkIds: ["ui-resources-readable"],
+    }).checks[0]!;
+
+  it.each([
+    ["an internal error", rpcError(-32603, "Internal error")],
+    ["a timeout", timeout],
+    ["a dropped connection", new TypeError("fetch failed")],
+  ])("could not run ui-resources-readable on %s", (_label, error) => {
+    const check = readable(error);
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toContain(UI);
+  });
+
+  it.each([
+    ["-32002 (2025)", rpcError(-32002, "Resource not found")],
+    ["-32602 (2026-07-28)", rpcError(-32602, "Resource not found")],
+  ])("still fails a read the server answers with %s", (_label, error) => {
+    expect(readable(error).status).toBe("failed");
+  });
+
+  it("fails only the reads the server answered, beside one that timed out", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [
+        { uri: UI, name: "chart", mimeType: HTML },
+        { uri: "ui://other", name: "other", mimeType: HTML },
+      ],
+      readOutcomes: [
+        { uri: UI, referencedByTools: [], listed: true, error: timeout },
+        {
+          uri: "ui://other",
+          referencedByTools: [],
+          listed: true,
+          error: rpcError(-32002, "Resource not found"),
+        },
+      ],
+      checkIds: ["ui-resources-readable"],
+    }).checks[0]!;
+    expect(check.status).toBe("failed");
+    expect(JSON.stringify(check.details)).toContain("ui://other");
+    expect(JSON.stringify(check.details)).not.toContain(UI + '"');
+  });
+
+  it("could not run ui-listed-resources-valid when resources/list hit an internal error", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [],
+      resourcesError: rpcError(-32603, "Internal error"),
+      readOutcomes: [],
+      checkIds: ["ui-listed-resources-valid"],
+    }).checks[0]!;
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toContain("resources/list");
+  });
+
+  it("could not run ui-resources-readable when the connection closed under the read", () => {
+    const closed = Object.assign(new Error("Connection closed"), {
+      code: "CONNECTION_CLOSED",
+    });
+    const check = readable(closed);
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+  });
+
+  it("shows the login when every UI read was refused for it", () => {
+    // A 401 read carries the client's AUTH_ERROR code, not a server answer.
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [
+        {
+          uri: UI,
+          referencedByTools: [],
+          listed: true,
+          error: new MCPAuthError("Unauthorized", 401),
+        },
+      ],
+      checkIds: ["ui-resources-readable"],
+      credentials: { accessToken: "token" },
+    }).checks[0]!;
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(check.error?.message).toMatch(/authorization/i);
+  });
+
+  it("keeps the reason of a read that timed out when tools/list stopped early", () => {
+    const check = gradeMCPApps({
+      tools: [],
+      resources: [{ uri: UI, name: "chart", mimeType: HTML }],
+      readOutcomes: [
+        { uri: UI, referencedByTools: [], listed: true, error: timeout },
+      ],
+      checkIds: ["ui-resources-readable"],
+      partialToolList: true,
+    }).checks[0]!;
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.error?.message).toContain(UI);
   });
 });

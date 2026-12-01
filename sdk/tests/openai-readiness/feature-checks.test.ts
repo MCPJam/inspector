@@ -433,9 +433,7 @@ describe("plugin UI", () => {
     expect(unique.remediation).toContain("card.weather.example.com");
   });
 
-  it("reports a CSP that allowlists more than the template loads", () => {
-    // Breaks nothing today, and is a hole nobody needed — invisible from
-    // watching the template work.
+  it("reports an unvisited CSP domain as advisory", () => {
     const findings = runOpenAIAppsUiChecks(
       {
         resources: [
@@ -448,7 +446,7 @@ describe("plugin UI", () => {
       STAMP
     );
     const csp = byId(findings, "openai.ui.csp-exact");
-    expect(csp.status).toBe("violated");
+    expect(csp.status).toBe("informational");
     expect(csp.remediation).toContain("analytics.example.net");
   });
 
@@ -473,6 +471,76 @@ describe("plugin UI", () => {
       STAMP
     );
     expect(byId(findings, "openai.ui.csp-exact").status).toBe("not-evaluated");
+  });
+
+  it("requires each referencing tool to provide its own observation and reports a known failure even with partial coverage", () => {
+    const resource = uiResource({
+      observedDomains: undefined,
+      referencedByTools: ["forecast", "detail"],
+    });
+    const receipt = {
+      uri: resource.uri,
+      tool: "forecast",
+      caseId: "today",
+      engine: "mcpjam-emulator",
+      outputSchema: "passed",
+      withoutWidget: "failed",
+    } as const;
+    const findings = runOpenAIAppsUiChecks(
+      { resources: [resource], emulatorReceipts: [receipt] },
+      STAMP
+    );
+    expect(byId(findings, "openai.ui.output-schema").status).toBe(
+      "not-evaluated"
+    );
+    expect(byId(findings, "openai.ui.useful-without-ui").status).toBe(
+      "violated"
+    );
+    const complete = runOpenAIAppsUiChecks(
+      {
+        resources: [resource],
+        emulatorReceipts: [
+          receipt,
+          { ...receipt, tool: "detail", caseId: "detail" },
+        ],
+      },
+      STAMP
+    );
+    expect(byId(complete, "openai.ui.output-schema").status).toBe("satisfied");
+  });
+
+  it("does not report tool-declared, unlisted templates as inapplicable", () => {
+    const uri = "ui://template/unlisted";
+    const evidence = {
+      resources: [],
+      referencedByTools: { [uri]: ["weather"] },
+    };
+    expect(
+      byId(runOpenAIAppsUiChecks(evidence, STAMP), "openai.ui.output-schema")
+        .status
+    ).toBe("not-evaluated");
+    const findings = runOpenAIAppsUiChecks(
+      {
+        ...evidence,
+        emulatorReceipts: [
+          {
+            uri,
+            tool: "weather",
+            caseId: "case",
+            engine: "mcpjam-emulator",
+            outputSchema: "passed",
+            withoutWidget: "passed",
+            template: {
+              mimeType: "text/html;profile=mcp-app",
+              domain: "card.weather.example.com",
+            },
+          },
+        ],
+      },
+      STAMP
+    );
+    expect(byId(findings, "openai.ui.output-schema").status).toBe("satisfied");
+    expect(byId(findings, "openai.ui.domain-present").status).toBe("satisfied");
   });
 
   it("cites apps-conformance for the MIME rule", () => {
@@ -503,14 +571,16 @@ describe("plugin UI", () => {
     );
   });
 
-  it("reports an outputSchema that does not describe the rendered data", () => {
+  it("leaves legacy rendered-data evidence unverified for structuredContent", () => {
     const findings = runOpenAIAppsUiChecks(
       {
         resources: [uiResource({ outputSchemaCoversRenderedData: false })],
       },
       STAMP
     );
-    expect(byId(findings, "openai.ui.output-schema").status).toBe("violated");
+    expect(byId(findings, "openai.ui.output-schema").status).toBe(
+      "not-evaluated"
+    );
   });
 
   it("reports a tool that is meaningless without a UI", () => {

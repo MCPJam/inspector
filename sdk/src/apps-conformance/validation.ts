@@ -23,7 +23,15 @@ function normalizeCheckIds(
     return undefined;
   }
 
-  const normalized = Array.from(new Set(checkIds));
+  const selected = new Set(checkIds);
+  if (selected.has("ui-tools-present")) {
+    console.warn(
+      "Skipping retired Apps check ui-tools-present. UI tool counts are available in discovery."
+    );
+  }
+  const normalized = Array.from(selected).filter(
+    (id) => id !== "ui-tools-present"
+  );
   for (const checkId of normalized) {
     if (!MCP_APPS_CHECK_IDS.includes(checkId)) {
       throw new Error(`Unknown MCP Apps conformance check id: ${checkId}`);

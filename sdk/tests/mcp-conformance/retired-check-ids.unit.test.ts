@@ -49,7 +49,11 @@ describe("check ids an older SDK accepted", () => {
     // Multiple POST Streams graded a client rule, so nothing runs in its place.
     const config = normalizeMCPConformanceConfig({
       serverUrl,
-      checkIds: ["ping", "server-accepts-multiple-post-streams"],
+      checkIds: [
+        "ping",
+        "server-accepts-multiple-post-streams",
+        "localhost-host-valid-accepted",
+      ],
     });
     expect(config.checkIds).toEqual(["ping"]);
   });
@@ -82,6 +86,7 @@ describe("check ids an older SDK accepted", () => {
   it("keeps the removed id out of the checks that can run", () => {
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
     expect(Object.keys(REMOVED_MCP_CHECK_IDS)).toEqual([
+      "localhost-host-valid-accepted",
       "server-accepts-multiple-post-streams",
     ]);
   });

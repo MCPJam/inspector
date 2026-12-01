@@ -63,6 +63,8 @@ function pathLimit(
     return finding.notEvaluatedReason ?? "no run gathers this evidence yet";
   }
   const missing = String(finding.details?.missingInput ?? "");
+  if (path === "cli" && missing === "reviewerWidgetRehearsal")
+    return "Run the reviewer case in the hosted MCPJam emulator to collect this observation.";
   const intrusive =
     finding.intrusiveness === "side-effecting" ||
     /^intrusive(\.|$)/.test(missing);

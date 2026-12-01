@@ -677,11 +677,11 @@ const RFC9110_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  * JSON Schema `type` values admitted on an `x-mcp-header` property.
  *
  * The spec text names `integer`, `string`, `boolean` and explicitly excludes
- * `number`. Upstream accepts `number` anyway because the published
- * conformance referee ships its `http-custom-headers` scenario with two
- * `type: "number"` declarations and expects them mirrored. Matching upstream
- * matters more than matching the prose: diverging here would make MCPJam and
- * the SDK disagree about which tools are valid.
+ * `number`. The bundled upstream client (2.3.1) still accepts `number`, so the
+ * mirror does too: diverging here would make MCPJam and the SDK disagree
+ * about which tools are listed. Upstream rejects `number` from 2.4.0; drop it
+ * here when that version is bundled. The conformance check
+ * `tools-x-mcp-header-declarations-valid` already fails it.
  */
 const PERMITTED_X_MCP_HEADER_TYPES = new Set([
   "string",
