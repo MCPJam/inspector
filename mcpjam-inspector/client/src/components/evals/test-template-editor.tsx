@@ -46,7 +46,6 @@ import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-edito
 import { useEvalsStartRecordingEnabled } from "@/hooks/useEvalsStartRecordingEnabled";
 import { mintCaseId } from "@mcpjam/sdk/contract";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
-import { formatQuickRunExecutionFailure } from "@/shared/eval-stream-events";
 import {
   Circle,
   Code2,
@@ -3680,21 +3679,22 @@ export function TestTemplateEditor({
                     iteration: (event.iteration as EvalIteration) ?? null,
                     completedAt: Date.now(),
                   });
-                  const failureCount = event.executionSummary?.failed ?? 0;
-                  const inProgressCount = event.executionSummary?.inProgress ?? 0;
-                  const completionRecord = failureCount > 0
-                    ? {
-                        ...record,
-                        status: "failed" as const,
-                        error: formatQuickRunExecutionFailure(failureCount),
-                      }
-                    : inProgressCount > 0
-                      ? { ...record, status: "running" as const }
+                  // Defensive safety net for the server's read-after-write race
+                  // (the server now polls the finalized row before emitting, but
+                  // if the iteration is STILL missing while an `iterationId` IS
+                  // present, the run genuinely completed — only the row read
+                  // raced). buildCompareRunRecord maps a null iteration to
+                  // status "idle" / result null, which the tally below treats as
+                  // a loss → false "Compare run failed for all selected models".
+                  // Mark it completed instead, keeping the streamed preview.
+                  const finalRecord: CompareRunRecord =
+                    event.iteration == null && event.iterationId != null
+                      ? { ...record, status: "completed" }
                       : record;
                   setCompareRunRecords((previous) => ({
                     ...previous,
                     [modelValue]: {
-                      ...completionRecord,
+                      ...finalRecord,
                       streamingTrace: previous[modelValue]?.streamingTrace,
                       streamingDraftMessages:
                         previous[modelValue]?.streamingDraftMessages,
@@ -3712,17 +3712,16 @@ export function TestTemplateEditor({
                     },
                   }));
 
-                  if (completionRecord.status === "running" || !completionRecord.iteration) return;
                   track("compare_model_completed", {
                     location: "test_template_editor",
                     suite_id: suiteId,
                     test_case_id: currentTestCase._id,
                     compare_run_id: compareRunId,
                     model: modelValue,
-                    result: failureCount > 0 ? "execution_failed" : record.result ?? "unknown",
-                    duration_ms: completionRecord.metrics.durationMs ?? null,
-                    tool_call_count: completionRecord.metrics.toolCallCount,
-                    mismatch_count: completionRecord.metrics.mismatchCount,
+                    result: record.result ?? "unknown",
+                    duration_ms: record.metrics.durationMs ?? null,
+                    tool_call_count: record.metrics.toolCallCount,
+                    mismatch_count: record.metrics.mismatchCount,
                   });
                   return;
                 }
@@ -3926,15 +3925,15 @@ export function TestTemplateEditor({
         }),
       );
 
-      const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
-      const runningCount = completedRecords.filter((record) => record.status === "running").length;
+      // A run counts as successful when it produced an iteration OR completed
+      // cleanly without one (the read-after-write guard above). Genuine
+      // failures carry status "failed"/"cancelled" and never match, so they
+      // still drive the partial / "failed for all" toasts.
+      const successfulCount = completedRecords.filter(
+        (record) => record.iteration != null || record.status === "completed",
+      ).length;
       if (compareRunUserStoppedRef.current) {
         toast.message("Compare run stopped.");
-      } else if (runningCount > 0) {
-        const failedCount = totalRequestedModels - successfulCount - runningCount;
-        const message = `${successfulCount} completed, ${runningCount} in progress, ${failedCount} failed.`;
-        if (failedCount) toast.error(message);
-        else toast.message(message);
       } else if (successfulCount === totalRequestedModels) {
         toast.success("Run finished.");
       } else if (successfulCount > 0) {

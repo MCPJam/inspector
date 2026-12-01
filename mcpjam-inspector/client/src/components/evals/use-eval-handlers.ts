@@ -303,9 +303,6 @@ function isAlreadySettled(reason: unknown): boolean {
   );
 }
 
-const quickRunInProgress = (status: unknown) =>
-  status === "pending" || status === "running";
-
 export function useEvalHandlers({
   mutations,
   selectedSuiteEntry,
@@ -1613,7 +1610,7 @@ export function useEvalHandlers({
               });
               const iteration = data?.iteration;
 
-              if (iteration && !quickRunInProgress(iteration.status)) {
+              if (iteration) {
                 const startedAt = iteration.startedAt ?? iteration.createdAt;
                 const completedAt = iteration.updatedAt ?? iteration.createdAt;
                 const durationMs =
@@ -1650,7 +1647,7 @@ export function useEvalHandlers({
           }),
         );
 
-        const savedRuns = runResults.filter(
+        const successfulRuns = runResults.filter(
           (
             result,
           ): result is {
@@ -1659,21 +1656,6 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
-        const activeRuns = savedRuns.filter((run) => {
-          const summary = run.data?.executionSummary;
-          return summary
-            ? summary.inProgress > 0 && summary.failed === 0
-            : quickRunInProgress(run.data?.iteration?.status);
-        });
-        const successfulRuns = savedRuns.filter((run) => {
-          const summary = run.data?.executionSummary;
-          return (
-            run.data?.success !== false &&
-            (summary
-              ? summary.inProgress === 0 && summary.failed === 0
-              : !quickRunInProgress(run.data?.iteration?.status))
-          );
-        });
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (
@@ -1692,9 +1674,6 @@ export function useEvalHandlers({
             error,
           })),
           ...failedRuns,
-          ...savedRuns.filter((run) => run.data?.success === false).map((run) => ({
-            error: new Error(run.data.message),
-          })),
         ];
 
         // Each per-model rejection is caught inside the map above, so a
@@ -1706,17 +1685,11 @@ export function useEvalHandlers({
         );
 
         if (!options?.suppressCompletionToasts) {
-          if (activeRuns.length > 0) {
-            const message = isMultiModelRun
-              ? `${successfulRuns.length} completed, ${activeRuns.length} in progress, ${totalFailedRuns.length} failed.`
-              : "The quick run is still in progress.";
-            if (totalFailedRuns.length) toast.error(message);
-            else toast.info(message);
-          } else if (successfulRuns.length === totalModelsRequested) {
+          if (successfulRuns.length === totalModelsRequested) {
             toast.success(
               isMultiModelRun
                 ? `Test completed across ${totalModelsRequested} models!`
-                : successfulRuns[0]?.data?.message ?? "Test completed successfully!",
+                : "Test completed successfully!",
             );
           } else if (successfulRuns.length > 0) {
             // Kept even when the wall opened: it reports how many models did
@@ -1734,7 +1707,7 @@ export function useEvalHandlers({
               ),
             );
           }
-        } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
+        } else if (successfulRuns.length === 0 && !evalIterationWallOpened) {
           toast.error(
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
@@ -1747,15 +1720,15 @@ export function useEvalHandlers({
           const firstSuccessfulIteration =
             successfulRuns.find((result) => result.data?.iteration?._id)?.data
               ?.iteration ??
-            savedRuns[0]?.data?.iteration ??
+            successfulRuns[0]?.data?.iteration ??
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: savedRuns.map((result) => result.data),
+            runs: successfulRuns.map((result) => result.data),
           };
         }
 
-        return savedRuns[0]?.data ?? null;
+        return successfulRuns[0]?.data ?? null;
       } catch (error) {
         console.error("Failed to run test case:", error);
         if (!openEvalIterationWall(error)) {

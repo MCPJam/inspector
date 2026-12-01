@@ -281,7 +281,7 @@ export interface RunAssistantTurnOptions
   /** The turn's skill plan. Pass-through to `runHarnessTurn`, which carries it
    *  out. */
   skillPlan?: MCPJamHandlerOptions["skillPlan"];
-
+  harnessApiApproval?: MCPJamHandlerOptions["harnessApiApproval"];
   /**
    * The disposable box this session already owns (B-isolation phase 6).
    * Pass-through to `runHarnessTurn`: present ⇒ the harness runs on THAT box
@@ -550,8 +550,8 @@ function buildHandlerOptions(
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
     ...harnessSkillOptions(opts),
     ...(opts.webClientRun ? { webClientRun: opts.webClientRun } : {}),
-    // The attempt's own disposable box. Absent ⇒ the harness reserves the
-    // personal computer, exactly as before.
+    // A bound box belongs to this attempt.
+    ...(opts.harnessApiApproval ? { harnessApiApproval: opts.harnessApiApproval } : {}),
     ...(opts.harnessSandboxBinding
       ? { harnessSandboxBinding: opts.harnessSandboxBinding }
       : {}),

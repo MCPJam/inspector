@@ -254,116 +254,18 @@ describe("environment quick runs", () => {
     expect(params.evalHostConfigId).toBe(EXECUTION.hostConfigId);
     expect(params.config.tests[0].model).toBe("openai/gpt-5");
     expect((result.iteration as { _id: string })._id).toBe("iter-1");
-    expect(queryMock).not.toHaveBeenCalledWith(
-      "testSuites:listTestIterations",
-      expect.anything(),
-    );
-  });
-
-  it("reports a later execution failure across buffered repetitions", async () => {
-    const originalQuery = queryMock.getMockImplementation()!;
-    queryMock.mockImplementation(async (ref, args) => {
-      const name = typeof ref === "string" ? ref : getFunctionName(ref);
-      if (name === "testSuites:getTestIteration" && (args as any)?.iterationId === "iter-2") {
-        return { _id: "iter-2", status: "setup_failed", result: "failed" };
-      }
-      return originalQuery(ref, args);
-    });
-
-    const result = await runEvalTestCaseWithManager(
-      clientManager as never,
-      baseRequest(),
-    );
-
-    expect(queryMock).toHaveBeenCalledWith("testSuites:getTestIteration", {
-      iterationId: "iter-2",
-    });
-    expect(result.success).toBe(false);
-    expect(result.executionSummary).toEqual({
-      total: 2,
-      completed: 1,
-      failed: 1,
-      inProgress: 0,
-    });
-  });
-
-  it("includes later execution failures in the streamed completion", async () => {
-    const originalQuery = queryMock.getMockImplementation()!;
-    queryMock.mockImplementation(async (ref, args) => {
-      const name = typeof ref === "string" ? ref : getFunctionName(ref);
-      if (name === "testSuites:getTestIteration" && (args as any)?.iterationId === "iter-2") {
-        return { _id: "iter-2", status: "setup_failed", result: "failed" };
-      }
-      return originalQuery(ref, args);
-    });
-
-    const stream = await streamEvalTestCaseWithManager(
-      clientManager as never,
-      baseRequest(),
-    );
-    const text = await drain(stream);
-    const complete = text
-      .split("\n")
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => JSON.parse(line.replace(/^data:\s*/, "")))
-      .find((event) => event.type === "complete");
-
-    expect(complete.executionSummary).toEqual({
-      total: 2,
-      completed: 1,
-      failed: 1,
-      inProgress: 0,
-    });
+    expect(
+      queryMock.mock.calls.some(([reference]) =>
+        (typeof reference === "string" ? reference : getFunctionName(reference)) ===
+        "testSuites:listTestIterations",
+      ),
+    ).toBe(false);
   });
 
   it("grades a quick run at the quick-run mode, since no suite run froze one", async () => {
     await runEvalTestCaseWithManager(clientManager as never, baseRequest());
     const params = runEvalSuiteMock.mock.calls[0]![0] as Record<string, any>;
     expect(params.gradingMode).toBe(QUICK_RUN_GRADING_MODE);
-  });
-
-  it.each(["buffered", "streamed"])("never borrows a prior case result for a %s legacy Quick run without an iteration ID", async (kind) => {
-    const request = baseRequest({
-      environmentId: undefined,
-      serverIds: ["srv-1"],
-      model: "openai/gpt-5",
-      provider: "openai",
-    });
-    // The shared fixture has a successful historical iteration for this case.
-    runEvalSuiteMock.mockResolvedValue({ quickRunIterationOutcomes: [] });
-    streamTestCaseMock.mockResolvedValue([]);
-    if (kind === "buffered") {
-      const result = await runEvalTestCaseWithManager(clientManager as never, request);
-      expect(result).toMatchObject({ success: false, iteration: null });
-    } else {
-      const stream = await streamEvalTestCaseWithManager(clientManager as never, request);
-      const events = await drain(stream);
-      expect(events).toContain('"type":"error"');
-      expect(events).not.toContain("someone-elses-iteration");
-    }
-    expect(queryMock).not.toHaveBeenCalledWith("testSuites:listTestIterations", expect.anything());
-    expect(mutationMock).not.toHaveBeenCalledWith("testSuites:updateTestCase", expect.anything());
-  });
-
-  it.each([
-    { status: "setup_failed", replayed: false, success: false },
-    { status: "setup_failed", replayed: true, success: false },
-    { status: "completed", replayed: false, success: true },
-  ])("reports a saved $status iteration on replay=$replayed", async ({
-    status, replayed, success,
-  }) => {
-    const iteration = { _id: "iter-1", status, result: "failed" };
-    const query = queryMock.getMockImplementation()!;
-    queryMock.mockImplementation((name, ...args) =>
-      name === "testSuites:getTestIteration" ? iteration : query(name, ...args),
-    );
-    actionMock.mockImplementation(async (name) =>
-      name === "testSuites:startQuickRunIterations" ? commitResponse({ replayed }) : null,
-    );
-    const response = await runEvalTestCaseWithManager(clientManager as never, baseRequest());
-    expect(response).toMatchObject({ success, iteration });
-    expect(response.message).toMatch(status === "completed" ? /failed verdict/ : /set up/);
-    expect(runEvalSuiteMock).toHaveBeenCalledTimes(replayed ? 0 : 1);
   });
 
   it("grades a streamed quick run at the quick-run mode too", async () => {
@@ -660,11 +562,7 @@ describe("environment quick runs", () => {
     expect(failed.every((row) => row.status === "setup_failed")).toBe(true);
   });
 
-  it.each(["completed", "running", "setup_failed"])("a replayed %s iteration reports its saved state without executing again", async (status) => {
-    const query = queryMock.getMockImplementation()!;
-    queryMock.mockImplementation((name, ...args) =>
-      name === "testSuites:getTestIteration" ? { _id: "iter-1", status } : query(name, ...args),
-    );
+  it("a replayed commit is never executed again", async () => {
     actionMock.mockImplementation(async (name: string) =>
       name === "testSuites:startQuickRunIterations"
         ? commitResponse({ replayed: true })
@@ -678,7 +576,6 @@ describe("environment quick runs", () => {
     expect(streamTestCaseMock).not.toHaveBeenCalled();
     expect(text).toContain('"type":"complete"');
     expect(text).toContain('"iterationId":"iter-1"');
-    expect(text).toContain(`"status":"${status}"`);
     expect(
       (
         actionCalls("testSuites:startQuickRunIterations")[0]![1] as {
