@@ -474,6 +474,14 @@ describe("tasks-ttl-integer-shape", () => {
     );
   });
 
+  it("fails an explicit null pollIntervalMs", async () => {
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { pollIntervalMs: null } };
+    const entry = check(await run(await serve(phases), [ID]), ID);
+    expect(entry.status).toBe("failed");
+    expect(entry.error?.message).toContain("pollIntervalMs is null");
+  });
+
   it("fails a whole number beyond the schema's safe-integer range", async () => {
     const phases = quickPhases();
     phases[1] = { ...phases[1]!, ttlMs: Number.MAX_SAFE_INTEGER + 1 };

@@ -270,12 +270,14 @@ export function validateTaskTtlIntegerShape(
         ] as const);
 
   for (const [name, value] of fields) {
-    if (value === undefined || value === null) continue;
+    if (value === undefined) continue;
+    if (value === null) {
+      if (name === "pollIntervalMs") {
+        violations.push("pollIntervalMs is null, which is not an integer");
+      }
+      continue;
+    }
     if (typeof value !== "number") {
-      // The extension schema types both fields as integer (or null), so a
-      // string that spells a whole number is still not an integer. The
-      // legacy wire states no integer bound, so its type stays
-      // `tasks-ttl-shape`'s subject alone.
       if (wire === "extension") {
         violations.push(
           `${name} is ${JSON.stringify(value)}, a ${Array.isArray(value) ? "array" : typeof value}, which is not an integer`
