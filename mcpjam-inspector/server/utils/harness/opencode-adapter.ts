@@ -14,6 +14,7 @@ import { OPENCODE_EVAL_BRIDGE, REQUIRED_OPENCODE_SESSION, withOpenCodeResumeGuar
 import type { HarnessV1 } from "@ai-sdk/harness";
 import { createOpenCode } from "@ai-sdk/harness-opencode";
 import type { HarnessCreateArgs } from "./registry.js";
+import { withOpenCodePluginConfig } from "./opencode-bootstrap/plugin-config.js";
 import { toOpenCodeNativeModel } from "./runtime-model-ids.js";
 
 // Host-tool MCP requests stay open across a human approval. The runtime's
@@ -54,7 +55,18 @@ export function createOpenCodeHarness(
         : {}),
     },
   });
-  return withOwnSkillsOnly(withOpenCodeResumeGuard(harness), args.openCodeEval);
+  const getBootstrap = harness.getBootstrap?.bind(harness);
+  if (!getBootstrap) throw new Error("The pinned OpenCode runtime has no bootstrap recipe.");
+  const pluginConfiguredHarness = {
+    ...harness,
+    async getBootstrap(...bootstrapArgs: Parameters<typeof getBootstrap>) {
+      return withOpenCodePluginConfig(await getBootstrap(...bootstrapArgs));
+    },
+  };
+  return withOwnSkillsOnly(
+    withOpenCodeResumeGuard(pluginConfiguredHarness),
+    args.openCodeEval,
+  );
 }
 
 /** Every process the adapter spawns starts with {@link OWN_SKILLS_ONLY}: the
