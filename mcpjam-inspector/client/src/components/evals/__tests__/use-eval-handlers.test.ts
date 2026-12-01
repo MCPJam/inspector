@@ -2096,6 +2096,22 @@ describe("useEvalHandlers", () => {
         expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
         expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
       });
+
+      it("keeps replayed pending and running rows out of the completed count", async () => {
+        mockEnvironmentBackend();
+        for (const status of ["pending", "running"]) {
+          mockAuthFetch.mockResolvedValueOnce(createFetchResponse({
+            success: true, replayed: true, iteration: { _id: status, status },
+          }));
+        }
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        await act(async () => {
+          await result.current.handleRunTestCase(envSuite, envCase);
+        });
+        expect(toast.info).toHaveBeenCalledWith("0 completed, 2 in progress, 0 failed.");
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalled();
+      });
     });
   });
 

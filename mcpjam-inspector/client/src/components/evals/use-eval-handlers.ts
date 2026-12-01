@@ -303,6 +303,9 @@ function isAlreadySettled(reason: unknown): boolean {
   );
 }
 
+const quickRunInProgress = (status: unknown) =>
+  status === "pending" || status === "running";
+
 export function useEvalHandlers({
   mutations,
   selectedSuiteEntry,
@@ -1610,7 +1613,7 @@ export function useEvalHandlers({
               });
               const iteration = data?.iteration;
 
-              if (iteration) {
+              if (iteration && !quickRunInProgress(iteration.status)) {
                 const startedAt = iteration.startedAt ?? iteration.createdAt;
                 const completedAt = iteration.updatedAt ?? iteration.createdAt;
                 const durationMs =
@@ -1656,7 +1659,10 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
-        const successfulRuns = savedRuns.filter((run) => run.data?.success !== false);
+        const activeRuns = savedRuns.filter((run) => quickRunInProgress(run.data?.iteration?.status));
+        const successfulRuns = savedRuns.filter(
+          (run) => run.data?.success !== false && !quickRunInProgress(run.data?.iteration?.status),
+        );
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (
@@ -1689,7 +1695,13 @@ export function useEvalHandlers({
         );
 
         if (!options?.suppressCompletionToasts) {
-          if (successfulRuns.length === totalModelsRequested) {
+          if (activeRuns.length > 0) {
+            const message = isMultiModelRun
+              ? `${successfulRuns.length} completed, ${activeRuns.length} in progress, ${totalFailedRuns.length} failed.`
+              : "The quick run is still in progress.";
+            if (totalFailedRuns.length) toast.error(message);
+            else toast.info(message);
+          } else if (successfulRuns.length === totalModelsRequested) {
             toast.success(
               isMultiModelRun
                 ? `Test completed across ${totalModelsRequested} models!`
@@ -1711,7 +1723,7 @@ export function useEvalHandlers({
               ),
             );
           }
-        } else if (successfulRuns.length === 0 && !evalIterationWallOpened) {
+        } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
           toast.error(
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
