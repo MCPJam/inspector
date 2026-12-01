@@ -4,6 +4,7 @@ import type {
 } from "../conformance-outcome.js";
 import type { ConformanceProfileStamp } from "../conformance-profile.js";
 import type { WireObservationRecorder } from "./wire-observations.js";
+import type { RawHttpResult } from "./raw-http.js";
 import type {
   ManagedMcpClient,
   MCPClientManager,
@@ -43,13 +44,12 @@ export const MCP_CHECK_IDS = [
   "localhost-host-rebinding-rejected",
   "localhost-host-valid-accepted",
   "server-sse-polling-session",
-  "server-accepts-multiple-post-streams",
   "server-sse-streams-functional",
   // Streamable HTTP transport MUSTs stated verbatim by the 2025 revisions:
-  // a notification-only POST answers `202 Accepted` with no body, a GET either
-  // opens an SSE stream or answers 405, and a minted session id contains only
-  // visible ASCII (0x21–0x7E). All three mechanics were removed by 2026-07-28,
-  // so they are legacy-only.
+  // an accepted notification-only POST answers `202 Accepted` with no body,
+  // a refusal answers with an HTTP error, a GET opens an SSE stream or answers
+  // 405, and a minted session id contains only visible ASCII (0x21–0x7E).
+  // These checks use 2025 transport mechanics and only run on those revisions.
   "notification-post-accepted",
   "get-stream-or-405",
   "session-id-visible-ascii",
@@ -85,7 +85,6 @@ export const MCP_CHECK_IDS = [
   "modern-missing-method-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
-  "modern-no-session-id",
   "modern-removed-methods-not-found",
   "modern-resource-not-found-invalid-params",
   // SEP-2164's other half: the right error CODE and a non-ambiguous answer are
@@ -98,7 +97,6 @@ export const MCP_CHECK_IDS = [
   "modern-logs-require-log-level",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families already made the
   // server say against the revision's published JSON Schema. Both eras — each
@@ -169,7 +167,7 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *   - Legacy-only checks assert 2025-era wire mechanics that do not exist in
  *     the sessionless 2026 era: the `initialize` handshake
  *     (`server-initialize`), the stateful session id + concurrent POST/SSE
- *     stream semantics (`server-sse-*`, `server-accepts-multiple-post-streams`),
+ *     stream semantics (`server-sse-*`),
  *     and consistency/health probes (`capabilities-consistent`, `ping`) whose
  *     modern equivalents are Phase 7 work.
  *   - Both-era checks either self-skip on an unadvertised capability
@@ -214,7 +212,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   ping: ["legacy"],
   "capabilities-consistent": ["legacy", "modern"],
   "server-sse-polling-session": ["legacy"],
-  "server-accepts-multiple-post-streams": ["legacy"],
   "server-sse-streams-functional": ["legacy"],
   // Client-to-server notifications, the GET stream endpoint, and sessions were
   // all removed by 2026-07-28 (the revision even states that header
@@ -251,17 +248,46 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-missing-method-header-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
-  "modern-no-session-id": ["modern"],
   "modern-removed-methods-not-found": ["modern"],
   "modern-resource-not-found-invalid-params": ["modern"],
   "modern-resource-read-no-empty-contents": ["modern"],
-  "modern-tool-output-schema-conformant": ["modern"],
+  // The output schema MUST is in 2025-06-18, 2025-11-25 and 2026-07-28.
+  // 2025-03-26 has no `outputSchema`: see CHECK_FIRST_PROTOCOL_VERSION.
+  "modern-tool-output-schema-conformant": ["legacy", "modern"],
   "modern-logs-require-log-level": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
-  "modern-subscription-graceful-close": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
+
+/**
+ * A check whose rule starts at a later revision than its era does. Eras are
+ * coarse: "legacy" is every 2025 revision, and a rule can be younger than
+ * that. Tools gained `outputSchema` in 2025-06-18, so on 2025-03-26 the
+ * output schema check has nothing to grade.
+ */
+export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
+  Record<MCPCheckId, McpProtocolVersion>
+> = {
+  "modern-tool-output-schema-conformant": "2025-06-18",
+};
+
+/**
+ * Whether `id` has anything to grade on a run pinned to `protocolVersion`:
+ * the version's era is one of the check's, and the version is not older than
+ * the check's rule. Revisions are dates, so they order as strings.
+ */
+export function checkRunsOnVersion(
+  id: MCPCheckId,
+  protocolVersion: McpProtocolVersion
+): boolean {
+  const eras: readonly MCPCheckEra[] = CHECK_ERAS[id];
+  const first = CHECK_FIRST_PROTOCOL_VERSION[id];
+  return (
+    eras.includes(PROTOCOL_VERSION_ERAS[protocolVersion]) &&
+    (first === undefined || protocolVersion >= first)
+  );
+}
 
 export interface MCPCheckResult {
   id: MCPCheckId;
@@ -308,9 +334,10 @@ export interface MCPConformanceConfig {
   categories?: MCPCheckCategory[];
   /**
    * Run only these checks. A retired id ({@link RETIRED_MCP_CHECK_IDS}) runs
-   * the advice that replaced it.
+   * the advice that replaced it. A removed id ({@link REMOVED_MCP_CHECK_IDS})
+   * is dropped: nothing runs in its place.
    */
-  checkIds?: (MCPCheckId | RetiredMCPCheckId)[];
+  checkIds?: (MCPCheckId | RetiredMCPCheckId | RemovedMCPCheckId)[];
   /**
    * Run only these advice probes (the readiness channel). Absent ⇒ every
    * advice. Unlike `checkIds`, an empty list means NO advice: advice never
@@ -344,7 +371,7 @@ export interface MCPConformanceConfig {
   };
   /**
    * Tool the modern logging probes may call to make the server emit log
-   * records. Supplying it asserts that it produces logs when requested.
+   * records. Pick one that logs when asked, or the run shows little.
    * It must be safe to call repeatedly: `modern-logs-require-log-level` calls
    * it without a level and with debug, and the
    * `readiness-log-level-filtering` advice calls it once more with `level`.
@@ -354,8 +381,8 @@ export interface MCPConformanceConfig {
    *
    * Absent ⇒ the check reports could-not-run, except that unrequested logs
    * observed on an ordinary request still fail it, and the advice is not
-   * produced. A successful supplied tool call that produces no requested logs
-   * fails the check rather than skipping it.
+   * produced. A supplied tool that sends no logs when asked still passes the
+   * check (sending them is a MAY); the advice reports it.
    */
   logProbe?: {
     toolName: string;
@@ -491,6 +518,14 @@ export const MCP_READINESS_IDS = [
   // the header as protocol version 2025-03-26". Tolerating the omission is
   // therefore spec-legal, so it can only be advice.
   "readiness-protocol-version-header-required",
+  // 2026-07-28: "Servers SHOULD include [io.modelcontextprotocol/serverInfo]
+  // in every result's `_meta`, unless specifically configured not to do so".
+  // The field is optional, so a server without it can only be advised.
+  "readiness-server-identity",
+  // 2026-07-28 removed protocol-level sessions. What it asks of a server that
+  // still sends Mcp-Session-Id is a SHOULD ("do not mint or echo session IDs",
+  // streamable-http.mdx:686-692), so it can only be advised.
+  "readiness-no-session-id",
   // The core "Tool Names" rules (1–128 characters, a fixed character set,
   // unique within a server) are SHOULDs from 2025-11-25 on. Informational
   // until advice has a grading rubric.
@@ -500,6 +535,7 @@ export const MCP_READINESS_IDS = [
   // are only outside that MAY, so this is informational advice for the
   // operator who supplied a logging tool, never a violation.
   "readiness-log-level-filtering",
+  "readiness-subscription-graceful-close",
 ] as const;
 
 export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
@@ -510,10 +546,33 @@ export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
  * written for that SDK still run instead of failing as unknown.
  */
 export const RETIRED_MCP_CHECK_IDS = {
+  "modern-subscription-graceful-close": "readiness-subscription-graceful-close",
+  "modern-no-session-id": "readiness-no-session-id",
   "modern-log-level-filtering": "readiness-log-level-filtering",
 } as const satisfies Record<string, MCPReadinessId>;
 
 export type RetiredMCPCheckId = keyof typeof RETIRED_MCP_CHECK_IDS;
+
+/**
+ * Check ids an older SDK accepted that were removed with nothing in their
+ * place, each with the reason. Kept so a config or `--check-id` list written
+ * for that SDK still runs its other checks instead of failing as unknown.
+ *
+ * `server-accepts-multiple-post-streams` (Multiple POST Streams) sent three
+ * requests at once and failed the server unless all three were answered 2xx.
+ * The only rule behind it is "The client MAY remain connected to multiple SSE
+ * streams simultaneously", which permits something to the client. No 2025
+ * revision requires a server to accept concurrent POSTs, so the check failed
+ * servers for a requirement the spec does not state. Functional SSE Streams
+ * still sends the same three requests and grades what the spec does ask of the
+ * streams that come back.
+ */
+export const REMOVED_MCP_CHECK_IDS = {
+  "server-accepts-multiple-post-streams":
+    "It graded a rule that binds the client, not the server: the 2025 revisions only say the client MAY remain connected to multiple SSE streams.",
+} as const satisfies Record<string, string>;
+
+export type RemovedMCPCheckId = keyof typeof REMOVED_MCP_CHECK_IDS;
 
 /**
  * The eras each advice can show up in, so a UI lists only the advice a pinned
@@ -521,14 +580,20 @@ export type RetiredMCPCheckId = keyof typeof RETIRED_MCP_CHECK_IDS;
  * for an era may still find nothing to say there (its probe decides).
  */
 export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
-  "readiness-tool-order-deterministic": ["legacy", "modern"],
+  "readiness-tool-order-deterministic": ["modern"],
   // Modern: removed capabilities. Legacy: a revision older than 2025-11-25.
   "readiness-deprecated-feature-use": ["legacy", "modern"],
   "readiness-session-termination": ["legacy", "modern"],
   "readiness-protocol-version-header-required": ["modern"],
+  // The 2025 revisions carry `serverInfo` in `InitializeResult`, as a
+  // required member: there it is a check's business, not advice.
+  "readiness-server-identity": ["modern"],
+  // The 2025 revisions have sessions.
+  "readiness-no-session-id": ["modern"],
   // Legacy: only when the server negotiates 2025-11-25.
   "readiness-tool-name-conventions": ["legacy", "modern"],
   "readiness-log-level-filtering": ["modern"],
+  "readiness-subscription-graceful-close": ["modern"],
 };
 
 /**
@@ -667,6 +732,7 @@ export interface MCPClientCheckContext {
   initializationInfo: ReturnType<MCPClientManager["getInitializationInfo"]>;
   /** How long the connect (the initialize handshake) took, in ms. */
   connectDurationMs?: number;
+  listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
   availableResources: string[];
@@ -693,6 +759,12 @@ export interface RawHttpCheckContext {
    * have nothing to record into.
    */
   recorder?: WireObservationRecorder;
+  /**
+   * The `server/discover` answer the runner already has: on a raw-only 2026
+   * pin it asks once, before the raw checks, whether the server refuses the
+   * pin. The modern track grades this answer instead of sending its own.
+   */
+  discover?: RawHttpResult;
 }
 
 export interface MCPClientCheckDefinition {

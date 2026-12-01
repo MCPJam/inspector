@@ -68,7 +68,16 @@ function quoteCmdArgument(arg: string): string {
       `Cannot pass ${JSON.stringify(arg)} to npx through cmd.exe safely.`,
     );
   }
-  return /^[\w@./:=-]+$/.test(arg) ? arg : `"${arg}"`;
+  if (/^[\w@./:=-]+$/.test(arg)) {
+    return arg;
+  }
+  // Backslashes before a quote are escapes to the argv parser, so a trailing
+  // backslash would swallow the closing quote and the next argument.
+  let end = arg.length;
+  while (end > 0 && arg[end - 1] === "\\") {
+    end--;
+  }
+  return `"${arg}${arg.slice(end)}"`;
 }
 
 export async function startInspector(
