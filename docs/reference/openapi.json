@@ -30554,7 +30554,7 @@
             "enum": [
               "durable"
             ],
-            "description": "Pause before a gated tool call. Requires a project API key and a supported saved hosted client."
+            "description": "Pause before a gated tool call. Requires a project API key and a saved hosted Claude Code client on a public HTTPS Inspector with a matching backend session-grant origin. Respond with the key that initiated the turn."
           },
           "idempotencyKey": {
             "type": "string",

@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import { makeFunctionReference } from "convex/server";
 import { z } from "zod";
 import type { ModelMessage } from "ai";
+import { resolveWebAuthorizedHarnessStrategy } from "../../utils/harness/harness-proxy-strategy.js";
 import { parseWithSchema } from "../web/errors.js";
 import { chatSessionClient } from "./chat-sessions.js";
 import { v1Error, v1Resource } from "./envelope.js";
@@ -58,6 +59,18 @@ const claim = makeFunctionReference<
   | Omit<ApiApprovalResume, "turnId">
   | { status: "unavailable" | "expired" | "invalid_checkpoint" }
 >("apiTurnApprovals:claimContinuation");
+
+/** A pending vendor call can retain its old connection across an Inspector restart. */
+export function durableApprovalProxyError(c: Context): Response | undefined {
+  const proxy = resolveWebAuthorizedHarnessStrategy();
+  if (proxy.plane === "web-authorized" && proxy.mode === "direct") return;
+  return v1Error(
+    c,
+    "FEATURE_NOT_SUPPORTED",
+    "Durable approvals need a public HTTPS Inspector with a matching backend session grant. Configure the hosted endpoint and try again.",
+    { reason: "DURABLE_APPROVAL_PROXY_UNAVAILABLE" },
+  );
+}
 
 export async function readApiApproval(c: Context, turnId: string) {
   return (await chatSessionClient(c)).query(getApproval, { turnId });
@@ -125,6 +138,10 @@ export function registerApiApprovals(
         state,
         state.status === "paused" || state.status === "active" ? 202 : 200,
       );
+    // Keep the accepted decision paused if this worker cannot resume it.
+    // Replaying with the same key can claim it on a correctly configured worker.
+    const unavailable = durableApprovalProxyError(c);
+    if (unavailable) return unavailable;
     const continuation = await client.mutation(claim, { turnId });
     if (continuation.status === "claimed")
       return resumeTurn(c, { ...continuation, turnId });

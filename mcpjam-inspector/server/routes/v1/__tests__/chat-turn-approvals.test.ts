@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approvalMessages,
   registerApiApprovals,
@@ -36,7 +36,10 @@ const response = {
   responseKey: "request",
   decision: "deny",
 };
+afterEach(() => vi.unstubAllEnvs());
+
 function fixture() {
+  vi.stubEnv("MCPJAM_INSPECTOR_PUBLIC_URL", "https://inspector.example");
   query.mockReset();
   mutation.mockReset();
   const app = new Hono();
@@ -92,6 +95,16 @@ describe("API tool decisions", () => {
       },
     ]);
   });
+  it("preserves the accepted batch for another worker when the public proxy is unavailable", async () => {
+    const { post, resume } = fixture();
+    vi.stubEnv("MCPJAM_INSPECTOR_PUBLIC_URL", "http://localhost:6274");
+    query.mockResolvedValue({ status: "paused", calls: [{ decision: "allow" }] });
+    mutation.mockResolvedValue({ outcome: "duplicate" });
+    expect((await (await post()).json()).details.reason).toBe("DURABLE_APPROVAL_PROXY_UNAVAILABLE");
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it("returns pending while another call needs an answer", async () => {
     const { post, resume } = fixture();
     mutation.mockResolvedValue({ outcome: "pending" });

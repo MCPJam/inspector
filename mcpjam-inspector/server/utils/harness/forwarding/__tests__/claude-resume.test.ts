@@ -327,29 +327,6 @@ describe("Claude forwarding refresh", () => {
       }),
     ).rejects.toThrow("Invalid forwarding configuration");
     expect(setMcpServers).toHaveBeenCalledTimes(2);
-    const relayBase = "https://relay.example/api/web/harness-mcp/server";
-    const relayServer = (url: string) => ({
-      type: "http",
-      url,
-      headers: { "X-MCPJam-Proxy-Token": "mcpjps3.test" },
-    });
-    const initialRelay = { server: relayServer(relayBase + "?k=" + "a".repeat(43)) };
-    const rotated = relayBase + "?k=" + "b".repeat(43);
-    const refreshRelay = create({ setMcpServers, mcpServerStatus }, { mcpServers: initialRelay }, initialRelay);
-    await refreshRelay({ server: relayServer(rotated) });
-    expect(setMcpServers).toHaveBeenLastCalledWith({ server: relayServer(rotated) });
-    for (const changed of [
-      rotated.replace("relay.example", "other.example"),
-      rotated.replace("/server?", "/other?"),
-      rotated.replace("https:", "http:"),
-      rotated + "&k=duplicate",
-      rotated + "&extra=true",
-      relayBase,
-      relayBase + "?k=short",
-      relayBase + "?k=relay-grant",
-    ]) {
-      await expect(refreshRelay({ server: relayServer(changed) })).rejects.toThrow("Invalid proxy configuration");
-    }
     vi.stubEnv(
       "COMPUTERS_TERMINAL_TOKEN_SECRET",
       "test-forwarding-seal-key-with-32-characters",

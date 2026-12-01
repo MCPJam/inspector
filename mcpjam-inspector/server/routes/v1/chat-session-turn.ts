@@ -1,4 +1,4 @@
-import { approvalMessages, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
 import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
@@ -1197,6 +1197,10 @@ async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promi
     // Taken once the lease is recorded, so the `finally` releases it when the
     // transcript cannot be read, as for any turn that stops before a model.
     await takeHistory();
+    if (interactive && !resumeApproval) {
+      const unavailable = durableApprovalProxyError(c);
+      if (unavailable) return unavailable;
+    }
     if (body.browser || (interactive && !resumeApproval)) {
       if (!executionOwnerToken)
         throw new SessionBrowserError(

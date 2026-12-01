@@ -2364,6 +2364,10 @@ export async function runHarnessTurn(
         harnessKeyToServerId = keyToServerId;
       };
       const sessionGrantMissed = (grantOrigin: string | undefined) => {
+        if (options.harnessApiApproval)
+          throw new HarnessInfraSetupError("The backend session grant must match the public Inspector origin before this API turn can request approval.", {
+            source: "platform_setup", code: "harness_session_grant_unavailable", httpStatus: 503,
+          });
         logger.warn("[harness] session grant origin differs from the MCP proxy; using per-turn tokens", {
           proxyOrigin: sessionGrantOrigin, grantOrigin: grantOrigin ?? null,
         });
