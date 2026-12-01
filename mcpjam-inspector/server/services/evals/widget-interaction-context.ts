@@ -21,12 +21,14 @@ import type { RunnerBrowserInteractionStep } from "@/shared/eval-trace";
 import { buildWidgetInteractionContextSystemPrompt } from "../../utils/chat-v2-orchestration.js";
 
 /**
- * Flatten recorded widget→host tool calls to the MODEL-VISIBLE, successful ones
- * with a captured result. Per SEP-1865, a call whose `_meta.ui.visibility` is
+ * Flatten recorded widget→host tool calls to the MODEL-VISIBLE ones that
+ * returned a result. Per SEP-1865, a call whose `_meta.ui.visibility` is
  * exactly `["app"]` is UI-only and must never enter model context — excluded
  * here via the SDK's `isAppOnlyTool` predicate (default/absent visibility ⇒
- * `["model","app"]` ⇒ included). Error calls and pre-PR1 calls without a
+ * `["model","app"]` ⇒ included). Calls that threw and pre-PR1 calls without a
  * recorded `result` carry no model-useful content, so they're skipped too.
+ * A result with `isError: true` is recorded as failed (`ok: false`) but keeps
+ * its `result`, so the model reads it here as it always has.
  */
 export function collectModelVisibleWidgetCalls(
   steps: readonly RunnerBrowserInteractionStep[]
@@ -34,7 +36,7 @@ export function collectModelVisibleWidgetCalls(
   const out: Array<{ toolName: string; result: unknown }> = [];
   for (const step of steps) {
     for (const call of step.widgetToolCalls ?? []) {
-      if (!call.ok || call.result === undefined) continue;
+      if (call.result === undefined) continue;
       if (isAppOnlyTool({ ui: { visibility: call.visibility } })) continue;
       out.push({ toolName: call.name, result: call.result });
     }

@@ -31,7 +31,7 @@ import {
   isAccessToken,
 } from "./access-link";
 import { readAccessAnswer } from "./access-answer";
-import { HOSTED_MOCK_AUTH_PATH_PATTERNS } from "./hosted-mock-paths";
+import { HOSTED_FEATURE_AUTH_PATH_PATTERNS } from "./hosted-feature-paths";
 
 let cachedToken: string | null = null;
 let initPromise: Promise<string> | null = null;
@@ -546,7 +546,7 @@ const HOSTED_AUTH_PATH_PATTERNS = [
   // route answers "Bearer token required" — which reaches the user as a failed
   // cancel on a run that is still burning model spend.
   /^\/api\/v1\/projects\/[^/]+\/eval-runs\/[^/]+\/cancel$/,
-  ...HOSTED_MOCK_AUTH_PATH_PATTERNS,
+  ...HOSTED_FEATURE_AUTH_PATH_PATTERNS,
 ];
 
 function pathMatchesHostedPrefix(pathname: string): boolean {

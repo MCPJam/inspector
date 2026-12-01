@@ -223,6 +223,7 @@
 .:MCP_APPS_CHECK_CATEGORIES	app-internal
 .:MCP_APPS_CHECK_IDS	app-internal
 .:MCP_APPS_READINESS_IDS	deferred PS-1
+.:MCP_APPS_SELECTABLE_CHECK_IDS	app-internal
 .:MCP_AUTHORIZATION_SERVER_METADATA_FORMS	not-applicable undocumented
 .:MCP_CHECK_CATEGORIES	app-internal
 .:MCP_CHECK_IDS	app-internal
@@ -1953,6 +1954,7 @@ contract:CODE_EVALUATOR_ID_PATTERN	not-applicable undocumented
 contract:CanonicalJsonError	not-applicable undocumented
 contract:DECISION_LABEL_VOCABULARIES	app-internal
 contract:DECISION_SUMMARY_FALLBACK_NEXT_ACTION	app-internal
+contract:DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION	not-applicable undocumented
 contract:DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
 contract:DECISION_SUMMARY_VERDICT_CHAIN_DISAGREEMENT_NEXT_ACTION	not-applicable undocumented
 contract:DEFAULT_AGENT_STEP_MAX_ACTIONS	app-internal
@@ -2007,6 +2009,7 @@ contract:EVAL_RUN_DECISION_VERDICT_SOURCES	not-applicable undocumented
 contract:EVAL_RUN_DECISION_VERDICT_SOURCE_LABELS	app-internal
 contract:EVAL_RUN_MEASUREMENT_UNITS	not-applicable undocumented
 contract:EVAL_RUN_MEASUREMENT_UNIT_LABELS	not-applicable undocumented
+contract:EVAL_RUN_MODES	app-internal
 contract:EVAL_RUN_NON_VERDICT_STATUSES	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCERS	not-applicable undocumented
 contract:EVAL_RUN_REPORTING_PRODUCER_LABELS	not-applicable undocumented
@@ -2363,6 +2366,7 @@ contract:evalRunDecisionUndecidedSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSchema	not-applicable undocumented
 contract:evalRunDecisionVerdictSourceSchema	not-applicable undocumented
 contract:evalRunMeasurementUnitSchema	not-applicable undocumented
+contract:evalRunModeSchema	app-internal
 contract:evalRunRouteFactsSchema	app-internal
 contract:evalRunRouteFactsStructuralSchema	not-applicable undocumented
 contract:evalRunServerFactsSchema	app-internal
@@ -3645,6 +3649,7 @@ plugin-bundle:selectPluginMcpServerMap	app-internal
 predicates:CHECK_POLICY_KEYS	not-applicable legacy predicates; Python exposes evaluators
 predicates:CLIENT_DECISION_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:DECLARED_OUTPUT_SCHEMA	not-applicable legacy predicates; Python exposes evaluators
+predicates:FINAL_MESSAGE_PREDICATE_KINDS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATH_PATTERN	not-applicable legacy predicates; Python exposes evaluators
 predicates:MATCH_PATTERN_FLAGS	not-applicable legacy predicates; Python exposes evaluators
 predicates:MAX_MATCH_PATH_CHARS	not-applicable legacy predicates; Python exposes evaluators
