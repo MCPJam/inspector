@@ -506,7 +506,11 @@ export function registerProjectsCommands(program: Command): void {
       // An interrupt during the first request leaves no fresher status than the
       // one the create call returned, so report that rather than nothing.
       const latest = settled.result ?? created;
-      writeResult(latest, globalOptions.format);
+      const pendingHandoff = settled.gaveUp && !handoffShown && handoffUrl;
+      writeResult(
+        pendingHandoff ? { ...latest, handoffUrl: pendingHandoff } : latest,
+        globalOptions.format
+      );
       if (settled.gaveUp) {
         // A script must be able to tell "it finished" from "I stopped
         // watching". Returning the last poll silently made those identical.

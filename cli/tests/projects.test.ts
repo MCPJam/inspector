@@ -1269,11 +1269,13 @@ test("a failing command does not leave its exit code on the next main()", async 
   }
 });
 
-test("Ctrl-C during an in-flight poll returns without waiting out the request", async () => {
+test("Ctrl-C during a poll returns the last status and retains the private handoff", async () => {
   // Waking the backoff sleep is only half of it. When the interrupt lands while
   // a status request is in flight, nothing re-reads the flag until that request
   // resolves — so the CLI printed "Stopped watching" and then sat there for up
   // to the request timeout, which is the hang the message exists to prevent.
+  const handoffUrl = "https://app.mcpjam.test/connect/server/tok";
+  let polls = 0;
   const server: Server = createServer(async (req, res) => {
     for await (const _chunk of req) {
       // drain body
@@ -1286,12 +1288,17 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       res.end(
         JSON.stringify({
           connectionRequestId: "scr_1",
-          status: "awaiting_authorization",
+          status: "discovering",
+          handoffUrl,
         }),
       );
       return;
     }
     if (url.pathname.startsWith("/api/v1/server-connections/")) {
+      if (++polls === 1) {
+        res.end(JSON.stringify({ connectionRequestId: "scr_1", status: "validating" }));
+        return;
+      }
       // Never answers. The only ways out are the request timeout and the
       // interrupt; the test asserts which one actually happens.
       process.nextTick(() => process.emit("SIGINT"));
@@ -1333,9 +1340,13 @@ test("Ctrl-C during an in-flight poll returns without waiting out the request", 
       Date.now() - startedAt < 10_000,
       `interrupt took ${Date.now() - startedAt}ms; the request was not aborted`,
     );
-    // Nothing fresher was ever received, so the create response is what gets
-    // reported rather than a crash or an invented status.
-    assert.equal(JSON.parse(run.stdout).connectionRequestId, "scr_1");
+    assert.equal(polls, 2);
+    assert.doesNotMatch(run.stderr, /Open this link|connect\/server\/tok/);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      connectionRequestId: "scr_1",
+      status: "validating",
+      handoffUrl,
+    });
   } finally {
     process.exitCode = 0;
     await new Promise<void>((resolve, reject) =>
