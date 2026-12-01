@@ -5053,7 +5053,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         "2025-11-25",
         "2026-07-28",
       ],
-      verifiedAt: 1794355200000,
+      verifiedAt: 1796083200000,
       compatibilityEvidence: {
         profileLabel: "Copilot",
         sourceUrl:
@@ -5386,18 +5386,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        userAgent: "ms-copilot",
+        userAgent: "officeweb_fullpage|client=M365ChatClient",
         platform: "desktop",
-        deviceCapabilities: {
-          touch: false,
-          hover: true,
-        },
-        safeAreaInsets: {
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-        },
       },
       mcpProfile: {
         profileVersion: 1,
@@ -5458,6 +5448,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             sameOriginAppIframe: true,
           },
           mcpAppsOverrides: {
+            safeAreaInsets: false,
             availableDisplayModes: ["inline", "fullscreen"],
             toolInputPartial: false,
             toolCancelled: false,

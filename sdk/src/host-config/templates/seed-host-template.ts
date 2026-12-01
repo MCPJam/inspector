@@ -3081,25 +3081,25 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         containerDimensions: { maxHeight: 400, maxWidth: 768 },
         locale: "en-US",
         timeZone: "America/Los_Angeles",
-        // Undocumented; chosen to match the `clientInfo.name` convention.
-        userAgent: "ms-copilot",
-        // Undocumented; Copilot is also a web app at `m365.cloud.microsoft`,
-        // but kept as "desktop" to match the ChatGPT template behavior.
+        // The web client's string. It sends no `deviceCapabilities` or
+        // `safeAreaInsets`; the Office desktop app sends
+        // `officedesktop_fullpage|...` and has no template.
+        userAgent: "officeweb_fullpage|client=M365ChatClient",
+        // The web client reports "desktop" too.
         platform: "desktop",
-        deviceCapabilities: { touch: false, hover: true },
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       };
       base.mcpProfile = {
         profileVersion: 1,
         // Probed 2026-08-26: followed `nextCursor` and fetched page two.
         paginationTraversal: "full",
-        // Copilot never opens the GET SSE stream, so listens:false.
+        // Copilot never opens the GET SSE stream, and the web client opens no
+        // `subscriptions/listen` stream on `server/discover`, so listens:false.
         // `refetches` is deliberately absent (unknown): the 2026-08-26
         // re-fetch came 30,496 ms late (likely routine listing; reacting hosts
         // take ~250 ms) and the 2026-09-29 run saw none within ~6 s.
         toolListChanged: { listens: false },
         // Parked: probed but not published (no field, no caniuse row).
-        // 2026-08-26: no tools/call carried `_meta.progressToken` (0/3).
+        // No tools/call carried `_meta.progressToken` (0 of 296).
         // progressToken: "never",
         // 2026-10-12: Copilot now connects over `server/discover` at 2026-07-28.
         mcpProtocolVersion: "auto",
