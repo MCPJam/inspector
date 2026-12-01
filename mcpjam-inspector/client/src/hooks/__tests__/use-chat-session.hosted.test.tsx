@@ -1088,6 +1088,33 @@ describe("useChatSession hosted mode", () => {
     expect(body).not.toThrow();
   });
 
+  it("keeps the draft when a stopped turn blocks a send during server preparation", async () => {
+    mockState.stoppedTurnBlocksSend = false;
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "toast-id");
+    onTestFinished(() => toastError.mockRestore());
+    let resolveServers!: (value: Array<{ serverId: string }>) => void;
+    const ensureServerIds = vi.fn(() => new Promise<Array<{ serverId: string }>>((resolve) => {
+      resolveServers = resolve;
+    }));
+    const { result, rerender } = renderHook(() => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-1", selectedServerIds: [], ensureServerIds },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {
+      wrapper: ({ children }) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>,
+    });
+    let dispatched!: Promise<boolean>;
+    act(() => { dispatched = result.current.sendMessage({ text: "unsent draft" }); });
+    expect(ensureServerIds).toHaveBeenCalledWith(["server-1"]);
+    mockState.stoppedTurnBlocksSend = true;
+    rerender();
+    mockState.authFetch.mockClear();
+    resolveServers([{ serverId: "server-id-1" }]);
+    expect(await act(async () => await dispatched)).toBe(false);
+    expect(toastError).toHaveBeenCalledWith(result.current.stoppedTurnSendBlock);
+    expect(mockState.authFetch).not.toHaveBeenCalled();
+  });
+
   it("asks nothing for a chat on MCPJam's own agent", () => {
     const { result, unmount } = renderHook(() =>
       useChatSession({

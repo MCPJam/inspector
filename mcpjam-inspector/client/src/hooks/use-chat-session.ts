@@ -5959,7 +5959,9 @@ export function useChatSession(
         }
         let admitted = false;
         try {
-          if (!canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
+          const stoppedTurnBlock = stoppedTurnBlockRef.current;
+          if (stoppedTurnBlock || !canStartTurn() || !sendIsCurrent() || (isCurrent && !isCurrent())) {
+            if (stoppedTurnBlock) toast.error(stoppedTurnBlock);
             pendingWidgetModelContextRef.current = undefined;
             resolvedHostedServersRef.current = null;
             return false;
