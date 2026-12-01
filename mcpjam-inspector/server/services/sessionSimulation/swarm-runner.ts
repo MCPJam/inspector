@@ -1593,6 +1593,7 @@ async function runJourneyFanOut(
             chatSessionId,
             maxTurns,
             runtime: {
+              clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
               modelDefinition,
               ...(modelSelection ? { modelSelection } : {}),

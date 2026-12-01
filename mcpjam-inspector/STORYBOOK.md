@@ -21,7 +21,7 @@ npm run storybook -w @mcpjam/inspector
 Opens on <http://localhost:6006>. Saving a story reloads the preview; edits
 to `.storybook/main.ts` need a restart.
 
-Use the Node version in `.nvmrc` (24.22.1).
+Use the Node version in `.nvmrc`.
 
 ## Why it lives here and not in design-system
 

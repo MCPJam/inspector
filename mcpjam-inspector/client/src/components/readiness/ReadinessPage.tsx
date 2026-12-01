@@ -15,7 +15,6 @@ import { MarketplaceOverview } from "./MarketplaceOverview";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { directoryFlowField } from "@mcpjam/sdk/browser";
 import { Button } from "@mcpjam/design-system/button";
-import { cn } from "@mcpjam/design-system/cn";
 import { ConformanceServerPicker } from "@/components/conformance/ConformancePageChrome";
 import { ScopedNavigate } from "@/components/routing/scoped-navigate";
 import type { DirectoryReadinessState } from "@/hooks/use-directory-readiness-run";
@@ -35,9 +34,7 @@ import { PortalFrame } from "./PortalFrame";
 import { ChatGptPackageTitle, RehearsalBar } from "./RehearsalBar";
 import { isConfirmed, recordConfirmed } from "./test-plan-consent";
 import { TestPlanConsentDialog } from "./TestPlanConsentDialog";
-import "./portal-theme.css";
 
-const SCOPES = { claude: "portal-claude", openai: "portal-openai" };
 const NO_SERVER = { name: "" };
 
 export interface SavedServer {
@@ -429,10 +426,7 @@ export function ReadinessPage({
       {switchError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{switchError}</p>}
       <div
         inert={switching}
-        className={cn(
-          openId && SCOPES[directory],
-          "flex min-h-0 flex-1 flex-col bg-background text-foreground",
-        )}
+        className="flex min-h-0 flex-1 flex-col bg-background text-foreground"
       >
         <PreviewServerIconSource.Provider value={{ url: serverUrl, icons: chosen?.server.initializationInfo?.serverVersion?.icons }}>
           {body}

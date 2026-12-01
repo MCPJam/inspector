@@ -63,7 +63,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "tools-input-schemas-valid": {
     title: "Tool Input Schemas Valid",
     description:
-      'Every tool\'s inputSchema has type "object" and valid properties/required fields.',
+      "Checks tool input schema shape and, from MCP 2025-11-25, validity in its JSON Schema dialect.",
   },
   "tools-x-mcp-header-declarations-valid": {
     title: "x-mcp-header Declarations Valid",
@@ -224,11 +224,6 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
-  "modern-subscription-graceful-close": {
-    title: "Subscription Graceful Close",
-    description:
-      "Closing a subscription gracefully returns the subscriptions/listen completion result.",
-  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:
@@ -248,11 +243,6 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
   },
-  "ui-tool-input-schema-valid": {
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
-  },
   "ui-listed-resources-valid": {
     title: "Listed UI Resources Valid",
     description:
@@ -263,10 +253,15 @@ export const APPS_CHECK_CATALOG = {
     description:
       "Every UI resource referenced by a tool or listed by the server can be fetched with resources/read.",
   },
+  "ui-resource-mime-type-valid": {
+    title: "UI Resource MIME Type Valid",
+    description:
+      "The content resources/read returns for a UI resource uses the text/html;profile=mcp-app MIME type.",
+  },
   "ui-resource-contents-valid": {
     title: "UI Resource Contents Valid",
     description:
-      "UI resource contents use the MCP Apps HTML MIME type and provide exactly one HTML payload via text or blob.",
+      "Each UI resource read returns exactly one content entry for its URI, carrying a valid HTML5 document as text or as a base64 blob.",
   },
   "ui-resource-meta-valid": {
     title: "UI Resource Metadata Valid",
@@ -384,6 +379,11 @@ export const READINESS_CATALOG = {
     description:
       "A tool called at a log level sends logs at or above that level.",
   },
+  "readiness-subscription-graceful-close": {
+    title: "Subscription Graceful Close",
+    description:
+      "The server should send a final result before it closes a subscription.",
+  },
 } as const satisfies Record<MCPReadinessId, ConformanceCheckInfo>;
 
 /** Tasks suite advice. Keys follow `MCP_TASKS_READINESS_IDS` order. */
@@ -406,6 +406,11 @@ export const APPS_READINESS_CATALOG = {
     title: "Deprecated ui/resourceUri Field",
     description:
       'UI tools point at their resource with _meta.ui.resourceUri, not the deprecated flat _meta["ui/resourceUri"].',
+  },
+  "apps-readiness-listed-ui-mime-type": {
+    title: "Listed UI Resource mimeType",
+    description:
+      "A UI resource in resources/list carries mimeType text/html;profile=mcp-app.",
   },
 } as const satisfies Record<MCPAppsReadinessId, ConformanceCheckInfo>;
 

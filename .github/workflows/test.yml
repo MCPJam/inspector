@@ -49,7 +49,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24.22.1"
+  NODE_VERSION: "24.22.3"
   # No CI job in this workflow launches Electron, so skip the (occasionally
   # flaky) Electron binary download during npm ci.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
@@ -82,6 +82,7 @@ jobs:
       inspector: ${{ steps.scope.outputs.inspector }}
       inspector_shards: ${{ steps.scope.outputs.inspector_shards }}
       rest: ${{ steps.scope.outputs.rest }}
+      python: ${{ steps.scope.outputs.python }}
       code: ${{ steps.scope.outputs.code }}
     steps:
       - uses: actions/checkout@v7
@@ -254,7 +255,7 @@ jobs:
         run: |
           if [ "$REST" = "checks" ]; then
             echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
-            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk
+            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
           else
             npm run test:ci:rest
           fi
@@ -348,6 +349,109 @@ jobs:
         # The build below is still needed: the @mcpjam/vitest suite packs sdk/
         # and sdk has no prepack hook, so it tars whatever dist/ is on disk.
         run: npm run test:ci:packaging
+
+  # The Python SDK (python/): its generated code is current, its Node pin
+  # matches the repo's major, and its tests pass against a freshly built
+  # driver on Linux and Windows, on the oldest and newest supported CPython.
+  python:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.python == 'true')
+    name: Python SDK (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.15"]
+        include:
+          # The tracer's cold-start threshold applies on macOS too.
+          - os: macos-latest
+            python: "3.11"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: python/.node-version
+          cache: npm
+
+      - name: Check the driver's Node pin shares the repo's major
+        run: |
+          pinned="$(cut -d. -f1 python/.node-version)"
+          repo="$(cut -d. -f1 mcpjam-inspector/.nvmrc)"
+          if [ "$pinned" != "$repo" ]; then
+            echo "::error::python/.node-version is Node $pinned but mcpjam-inspector/.nvmrc is Node $repo. Keep them on the same major."
+            exit 1
+          fi
+
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check the generated protocol and Python code are current
+        run: |
+          npm run driver:protocol:check -w @mcpjam/sdk
+          npm run generate:check -w @mcpjam/python
+          npm run typecheck -w @mcpjam/python
+
+      - name: Build the driver
+        run: npm run build:driver -w @mcpjam/sdk
+
+      - name: Install uv and Python ${{ matrix.python }}
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.11.32
+          python -m uv python install ${{ matrix.python }}
+
+      - name: Lint, typecheck and test
+        working-directory: python
+        run: |
+          python -m uv sync --frozen --python ${{ matrix.python }}
+          python -m uv run --frozen python scripts/generate_sync.py --check
+          python -m uv run --frozen ruff check src tests scripts
+          python -m uv run --frozen ruff format --check src tests scripts
+          python -m uv run --frozen pyright
+          python -m uv run --frozen pytest
+
+      - name: Repeat the nested sync-callback case 50 times
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_NESTED_RUNS: "50"
+        run: python -m uv run --frozen pytest tests/test_tracer_sync.py
+
+      - name: Measure the driver's cold start
+        if: matrix.python == '3.11'
+        working-directory: python
+        env:
+          MCPJAM_DRIVER_PATH: ${{ github.workspace }}/sdk/driver-dist/driver.mjs
+        run: |
+          export MCPJAM_NODE_PATH="$(node -p 'process.execPath')"
+          python -m uv run --frozen python scripts/measure_cold_start.py
+
+  python-sdk:
+    # One check for the whole Python matrix, so it can be required on main:
+    # it always reports, and fails when any leg failed or was cancelled. A
+    # skipped matrix (scope found no Python change) passes.
+    needs: python
+    if: ${{ always() }}
+    name: Python SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the Python matrix
+        env:
+          RESULT: ${{ needs.python.result }}
+        run: |
+          if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
+            echo "::error::The Python SDK matrix finished as '$RESULT'."
+            exit 1
+          fi
 
   # Inspector Tests 1/6 to 6/6: six jobs, not a matrix, because their names
   # are required checks. A job skipped by its own `if` reports success under

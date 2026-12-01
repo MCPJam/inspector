@@ -49,6 +49,16 @@ describe("isMeasuredFile", () => {
     assert.equal(isMeasuredFile("mcpjam-inspector/client/src/App.tsx"), true);
   });
 
+  it("measures hand-written Python", () => {
+    assert.equal(isMeasuredFile("python/src/mcpjam/_runtime/driver.py"), true);
+    assert.equal(isMeasuredFile("python/hatch_build.py"), true);
+  });
+
+  it("skips generated Python and Python tests", () => {
+    assert.equal(isMeasuredFile("python/src/mcpjam/_generated/protocol.py"), false);
+    assert.equal(isMeasuredFile("python/tests/test_driver.py"), false);
+  });
+
   it("skips tests, generated output and non-source", () => {
     for (const path of [
       "sdk/src/a.test.ts",
@@ -66,6 +76,13 @@ describe("isMeasuredFile", () => {
 });
 
 describe("rules", () => {
+  it("counts Python suppressions in Python files only", () => {
+    const text =
+      "a = 1  # type: ignore[attr-defined]\nb = 2  # pyright: ignore\nc = 3  # noqa\nd = 4  # noqa: BLE001 - why\n";
+    assert.equal(count(text, "python/src/mcpjam/a.py")["py-suppression"], 3);
+    assert.equal(count(text, "sdk/src/a.ts")["py-suppression"], 0);
+  });
+
   it("counts type escapes", () => {
     const counts = count(
       "const a = b as any;\nfunction f(x: any): any {}\nconst c = d as unknown as E;\n",

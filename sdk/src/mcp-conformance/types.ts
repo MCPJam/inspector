@@ -97,7 +97,6 @@ export const MCP_CHECK_IDS = [
   "modern-logs-require-log-level",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
-  "modern-subscription-graceful-close",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families already made the
   // server say against the revision's published JSON Schema. Both eras — each
@@ -258,7 +257,6 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-logs-require-log-level": ["modern"],
   "modern-subscription-ack-precedes-notifications": ["modern"],
   "modern-subscription-filter-and-tagging": ["modern"],
-  "modern-subscription-graceful-close": ["modern"],
   "wire-schema-valid": ["legacy", "modern"],
 } as const satisfies Record<MCPCheckId, MCPCheckEras>;
 
@@ -537,6 +535,7 @@ export const MCP_READINESS_IDS = [
   // are only outside that MAY, so this is informational advice for the
   // operator who supplied a logging tool, never a violation.
   "readiness-log-level-filtering",
+  "readiness-subscription-graceful-close",
 ] as const;
 
 export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
@@ -547,6 +546,7 @@ export type MCPReadinessId = (typeof MCP_READINESS_IDS)[number];
  * written for that SDK still run instead of failing as unknown.
  */
 export const RETIRED_MCP_CHECK_IDS = {
+  "modern-subscription-graceful-close": "readiness-subscription-graceful-close",
   "modern-no-session-id": "readiness-no-session-id",
   "modern-log-level-filtering": "readiness-log-level-filtering",
 } as const satisfies Record<string, MCPReadinessId>;
@@ -593,6 +593,7 @@ export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
   // Legacy: only when the server negotiates 2025-11-25.
   "readiness-tool-name-conventions": ["legacy", "modern"],
   "readiness-log-level-filtering": ["modern"],
+  "readiness-subscription-graceful-close": ["modern"],
 };
 
 /**
@@ -734,6 +735,8 @@ export interface MCPClientCheckContext {
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
+  /** Argument names each listed prompt declares, keyed by prompt name. */
+  promptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */

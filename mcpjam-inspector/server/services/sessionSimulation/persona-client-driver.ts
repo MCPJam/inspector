@@ -1,3 +1,4 @@
+import type { ScriptedClientAction } from "../../utils/browser-harness/drive-client-control";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createStrictElicitationContentValidator,
@@ -112,6 +113,7 @@ export function createPersonaClientDriver(options: {
     signal: AbortSignal,
   ) => Promise<string>;
   turnSignal: () => AbortSignal | undefined;
+  present?: (action: ScriptedClientAction, signal: AbortSignal) => Promise<void>;
 }) {
   let order = 0;
   let dispatched = 0;
@@ -148,6 +150,7 @@ export function createPersonaClientDriver(options: {
     signal?: AbortSignal;
     supported?: boolean;
     fallback: T;
+    toControl?: (value: T, requestId: string) => ScriptedClientAction;
     parse: (
       value: unknown,
     ) => { value: T; outcome: ClientActionReceipt["outcome"] } | undefined;
@@ -204,6 +207,14 @@ export function createPersonaClientDriver(options: {
             ? args.parse(JSON.parse(unwrapPersonaJson(response)))
             : undefined;
         if (!parsed) return args.fallback;
+        if (options.present && args.toControl) {
+          receipt.outcome = "unavailable";
+          await Promise.race([
+            options.present(args.toControl(parsed.value, receipt.id), signal),
+            cancelled,
+          ]);
+          signal.throwIfAborted();
+        }
         receipt.outcome = parsed.outcome;
         return parsed.value;
       } catch {
@@ -235,6 +246,21 @@ export function createPersonaClientDriver(options: {
         message.length <= 2000 &&
         JSON.stringify(schema ?? null).length <= 5600,
       fallback: { action: "decline" },
+      toControl: (expected, requestId) => ({
+        control: {
+          kind: "question",
+          request: {
+            kind: "request",
+            rendezvousId: requestId,
+            serverId: serverId ?? "",
+            message,
+            requestedSchema: schema,
+            mode: "form",
+            expiresAt: Date.now() + replyTimeoutMs,
+          },
+        },
+        expected,
+      }),
       parse(value) {
         const reply = inputAnswerSchema.safeParse(value);
         if (!reply.success) return;
@@ -320,6 +346,16 @@ export function createPersonaClientDriver(options: {
         invocationId,
         signal,
         fallback: false,
+        toControl: (expected, requestId) => ({
+          control: {
+            kind: "approval",
+            requestId,
+            toolName,
+            // Only inspectable approvals reach the parser.
+            input: z.record(z.string(), z.unknown()).parse(input),
+          },
+          expected,
+        }),
         parse(value) {
           const decision = approvalSchema.safeParse(value);
           if (!decision.success) return;
