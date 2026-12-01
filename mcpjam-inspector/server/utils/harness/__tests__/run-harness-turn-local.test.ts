@@ -49,7 +49,15 @@ const harnessState = vi.hoisted(() => ({
   session: {
     sessionId: "session-1",
     stop: vi.fn(async () => ({})),
-    detach: vi.fn(async () => ({ data: { bridge: { sandboxId: "local-session" } } })),
+    detach: vi.fn(async () => ({
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: "local-session",
+        bridge: { sandboxId: "local-session" },
+      },
+    })),
     suspendTurn: vi.fn(async () => ({ type: "continue-turn" })),
     destroy: vi.fn(async () => {}),
   },
@@ -348,7 +356,13 @@ describe("runHarnessTurn local continuity", () => {
       harnessState.stateExists = false;
     });
     harnessState.session.detach.mockImplementation(async () => ({
-      data: { bridge: { sandboxId: harnessState.session.sessionId } },
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {
+        claudeSessionId: harnessState.session.sessionId,
+        bridge: { sandboxId: harnessState.session.sessionId },
+      },
     }));
     vi.mocked(claimHarnessSessionState).mockResolvedValue({
       ok: true, leaseId: "lease-1", stateVersion: 1, state: null,
@@ -362,7 +376,12 @@ describe("runHarnessTurn local continuity", () => {
       ok: true, leaseId: "lease-1", stateVersion: 1, fingerprintChanged: false,
       state: {
         harnessSessionId: "local-session", computerId: "machine-1:runtime-1",
-        resumeState: { data: { bridge: { sandboxId: "local-session" } } },
+        resumeState: {
+          type: "resume-session",
+          harnessId: "claude-code",
+          specificationVersion: "harness-v1",
+          data: { claudeSessionId: "local-session" },
+        },
         awaitingApproval,
       },
     } as any);
@@ -520,7 +539,13 @@ describe("runHarnessTurn local continuity", () => {
       expect.objectContaining({ sessionId: id }),
     );
     expect(harnessState.create).toHaveBeenLastCalledWith({
-      sessionId: id, resumeFrom: saved.resumeState,
+      sessionId: id,
+      resumeFrom: expect.objectContaining({
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: id },
+      }),
     });
     expect(harnessState.discardState).not.toHaveBeenCalled();
   });
@@ -630,30 +655,39 @@ describe("runHarnessTurn local continuity", () => {
     expect(stream).not.toContain("tool-output-denied");
   });
 
-  it("resumes the session when the last commit is an unfinished approval turn", async () => {
-    // Stop while an approved command ran: the paused turn's continuation is
-    // still the committed state, and a new message is not a decision.
+  it("refuses a new message while the last committed turn awaits approval", async () => {
+    // A new message is not a decision for the committed continuation.
     vi.mocked(claimHarnessSessionState).mockResolvedValue({
       ok: true, leaseId: "lease-1", stateVersion: 1, fingerprintChanged: false,
       state: {
         harnessSessionId: "local-session", computerId: "machine-1:runtime-1",
         resumeState: {
           type: "continue-turn", harnessId: "claude-code", specificationVersion: "harness-v1",
-          data: { thread: "t-1", bridge: { sandboxId: "local-session" } },
-          pendingToolApprovals: [{ approvalId: "approval-1" }],
+          data: {
+            claudeSessionId: "local-session",
+            bridge: { sandboxId: "local-session" },
+          },
+          pendingToolApprovals: [{
+            approvalId: "approval-1",
+            toolCallId: "tool-call-1",
+            toolName: "Bash",
+            input: "{}",
+            kind: "builtin",
+          }],
         },
         awaitingApproval: true,
       },
     } as any);
+    harnessState.stateExists = true;
     harnessState.continuations = [];
-    await runHarnessTurn(baseOptions() as any, "none");
-    expect(harnessState.create).toHaveBeenLastCalledWith({
-      sessionId: "local-session",
-      resumeFrom: {
-        type: "resume-session", harnessId: "claude-code", specificationVersion: "harness-v1",
-        data: { thread: "t-1" },
-      },
-    });
+    const onEngineError = vi.fn();
+    await runHarnessTurn(baseOptions({ onEngineError }) as any, "none");
+    expect(harnessState.create).not.toHaveBeenCalled();
+    expect(onEngineError).toHaveBeenCalledOnce();
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      message: "This turn is paused for approval. Answer its matching approval before sending another message, or start a new chat.",
+      phase: "setup",
+    }));
   });
 
   it("retains state after committing a paused approval", async () => {
@@ -938,7 +972,13 @@ describe("runHarnessTurn local continuity", () => {
       const stream = await result.response!.text();
       expect(stream).not.toContain('"type":"data-harness-reset"');
       expect(harnessState.create).toHaveBeenLastCalledWith({
-        sessionId: firstState.harnessSessionId, resumeFrom: firstState.resumeState,
+        sessionId: firstState.harnessSessionId,
+        resumeFrom: expect.objectContaining({
+          type: "resume-session",
+          harnessId: "claude-code",
+          specificationVersion: "harness-v1",
+          data: { claudeSessionId: firstState.harnessSessionId },
+        }),
       });
       expect(saved.harnessSessionId).toBe(firstState.harnessSessionId);
       expect(saved).not.toBe(firstState);
@@ -990,18 +1030,49 @@ describe("runHarnessTurn local continuity", () => {
 
     it("parks the live runtime at an approval pause instead of tearing it down", async () => {
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
-      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+      const onStreamComplete = vi.fn();
+      const result = await runHarnessTurn(baseOptions({ harness: "codex", onStreamComplete }) as any, "ui");
+      await result.response!.text();
       expect(result.messageHistory).toContainEqual(expect.objectContaining({
         role: "assistant",
         content: expect.arrayContaining([{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }]),
       }));
       expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({ awaitingApproval: true }));
       expect(harnessState.park).toHaveBeenCalledWith({ generation: "gen-1", pendingApprovalIds: ["approval-1"] });
+      expect(onStreamComplete).toHaveBeenCalledWith({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
       // The parked record owns cleanup now: no teardown, no discard, and the
       // process is not handed back to ordinary teardown either.
       expect(harnessState.teardown).not.toHaveBeenCalled();
       expect(harnessState.discardState).not.toHaveBeenCalled();
       expect(harnessState.unpark).not.toHaveBeenCalled();
+    });
+
+    it("returns the same approval pause from headless execution", async () => {
+      harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+
+      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+
+      expect(result.turnResult).toEqual({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
     });
 
     it("ends the parked session when a Stop lands while the paused response is still open", async () => {
@@ -1202,7 +1273,15 @@ describe("runHarnessTurn local continuity", () => {
     vi.mocked(claimHarnessSessionState).mockResolvedValue({ ok: true, leaseId: "lease-2", stateVersion: 2, fingerprintChanged: false, state: saved } as any);
     await runHarnessTurn({ ...options, requireToolApproval: false } as any, "none");
     expect(vi.mocked(claimHarnessSessionState).mock.calls[1]![0].runtimeFingerprint).toBe(fingerprint);
-    expect(harnessState.create).toHaveBeenLastCalledWith({ sessionId: saved.harnessSessionId, resumeFrom: saved.resumeState });
+    expect(harnessState.create).toHaveBeenLastCalledWith({
+      sessionId: saved.harnessSessionId,
+      resumeFrom: expect.objectContaining({
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: saved.harnessSessionId },
+      }),
+    });
     expect(harnessState.agentOptions.permissionMode).toBe("allow-reads");
   });
 
@@ -1221,7 +1300,12 @@ describe("runHarnessTurn local continuity", () => {
       connectionRef: { kind: "orgProvider", id: "conn_1" },
       fallback: { provider: "none", model: "none" },
     };
-    const ADAPTER_STATE = { data: { bridge: { sandboxId: "local-session" } } };
+    const ADAPTER_STATE = {
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: { claudeSessionId: "local-session" },
+    };
     /** Each preparation's lease names the next revision in `revisions`. */
     function leasesOn(...revisions: string[]) {
       for (const revision of revisions) leaseOn(revision);

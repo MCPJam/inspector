@@ -69,12 +69,16 @@ import {
   SWARM_SPONSORSHIP_REJECTED_CODE,
   sponsoredPlatformFailure,
 } from "../../../shared/swarm-sponsorship.js";
-import { getHostedTurnFailure } from "../../utils/hosted-turn-failure.js";
+import {
+  getHostedTurnFailure,
+  requiresNativeHarnessTurnResult,
+} from "../../utils/hosted-turn-failure.js";
 import {
   isXaaConnectFailureReason,
   xaaAuthorizationServerStatusOf,
 } from "../../../shared/xaa-connect-failure.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
 import {
   resolveTurnRuntime,
   classifyTurnFailure,
@@ -2459,6 +2463,20 @@ export async function drainAssistantTurn(
       );
     }
 
+    if (result.turnResult?.state !== "finished") {
+      throw new RecordedAssistantTurnError(
+        describeTurnResult(result.turnResult),
+        {
+          history,
+          turnTrace: result.turnTrace,
+          modelSource: rt.modelSource,
+          ...(result.harnessSessionCommit
+            ? { harnessSessionCommit: result.harnessSessionCommit }
+            : {}),
+        },
+      );
+    }
+
 
     return {
       history,
@@ -2583,6 +2601,10 @@ export async function drainAssistantTurn(
   const turnFailure = getHostedTurnFailure({
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,
+    turnResult: result.turnResult,
+    requireTurnResult:
+      rt.runtime.kind === "hosted" &&
+      requiresNativeHarnessTurnResult(rt.runtime.harness),
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {

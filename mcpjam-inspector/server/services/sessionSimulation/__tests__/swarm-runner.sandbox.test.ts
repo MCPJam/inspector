@@ -412,6 +412,7 @@ beforeEach(() => {
     toolCalls: [],
     toolResults: [],
     turnTrace: TURN_TRACE,
+    turnResult: { state: "finished", dispatch: "not-started" },
   }));
 });
 

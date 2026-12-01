@@ -33,6 +33,7 @@ import {
   runUnifiedAssistantTurn,
   type UnifiedTurnResult,
 } from "../../utils/turn-execution.js";
+import { describeTurnResult } from "../../utils/turn-result.js";
 import type { createLlmModel } from "../../utils/chat-helpers.js";
 import { createDirectCallPricer } from "../../utils/call-cost/direct-call-pricer.js";
 import {
@@ -128,7 +129,7 @@ export type LocalEvalTurnOutcome =
   // `pinnedCall`: a pinned turn's own result, for the assertions that grade it.
   | { kind: "completed"; pinnedCall?: PinnedCallEvidence }
   | { kind: "cancelled" }
-  | { kind: "failed"; timeout: TimeoutMetadata };
+  | { kind: "failed"; timeout?: TimeoutMetadata };
 
 export type LocalEvalTurnSinks = {
   emit?: FullStreamAdapterContext["emit"];
@@ -640,6 +641,26 @@ export async function driveLocalEvalTurn(
   }
 
   addUsageTotals(acc.accumulatedUsage, turnUsage);
+
+  if (turn.turnResult && turn.turnResult.state !== "finished") {
+    acc.iterationError = describeTurnResult(turn.turnResult);
+    await settle("error", "turn_not_finished");
+    acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
+    acc.conversationMessages = [
+      ...acc.activePromptInputMessages,
+      ...promptResponseMessages,
+    ];
+    sinks?.onTurnFailure?.({
+      messages: acc.conversationMessages,
+      spans: acc.capturedSpans,
+      usage: acc.accumulatedUsage,
+      ...(acc.activeCompletedStepCount > 0
+        ? { stepIndex: acc.activeCompletedStepCount - 1 }
+        : {}),
+      iterationError: acc.iterationError,
+    });
+    return { kind: "failed" };
+  }
 
   if (promptResponseMessages.length === 0) {
     acc.iterationError =

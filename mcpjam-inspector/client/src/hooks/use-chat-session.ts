@@ -1,7 +1,7 @@
 import { useCursorModels } from "./use-cursor-models";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 import { reportCaught } from "@/lib/error-reporting";
-import { useHarnessApprovalStop } from "./use-harness-approval-stop";
+import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-approval-stop";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
@@ -1145,6 +1145,7 @@ export interface UseChatSessionReturn {
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
+  stoppedTurnSendBlock: string | null;
   submitBlocked: boolean;
   inputDisabled: boolean;
   /**
@@ -3827,6 +3828,10 @@ export function useChatSession(
     !hostedScenarioId &&
     localHarnessExecution?.requested === true;
   const isHostedTransport = HOSTED_MODE || hostedRequiresWebChatApi || Boolean(hostedProjectId);
+  const directHarnessOwner = isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
+    ? { projectId: hostedProjectId, harnessId, chatSessionId } : null;
+  const { reason: stoppedTurnSendBlock, currentReason: stoppedTurnBlockRef } =
+    useStoppedTurnSendBlock(directHarnessOwner, isMemberActor);
   // Managed setup uses stable server IDs on either ingress. Endpoint choice
   // remains a deployment decision below, independent of this request shape.
   const shouldUseOrgAwareChatApi = isHostedTransport;
@@ -4306,6 +4311,7 @@ export function useChatSession(
       api: chatApi,
       fetch: chatFetch,
       body: () => {
+        if (stoppedTurnBlockRef.current) throw new Error(stoppedTurnBlockRef.current);
         if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
         savedClientSendGuard.assertCurrent();
         if (requestChoiceRef.current.kind === "blocked") throw new Error(requestChoiceRef.current.reason);
@@ -4532,6 +4538,7 @@ export function useChatSession(
     });
   }, [
     savedClientSendGuard,
+    stoppedTurnBlockRef,
     options.savedClientConfig,
     selectedModel,
     requestChoice,
@@ -4853,6 +4860,7 @@ export function useChatSession(
     // cut-off reply or a spent step budget, or a turn the server can no
     // longer serve is re-posted indefinitely (`autoResumeStopReason`).
     sendAutomaticallyWhen: (incoming) => {
+      if (stoppedTurnBlockRef.current || harnessStopBlockedRef.current) return false;
       const options = { ...incoming, messages: withoutForwardingGateParts(incoming.messages) };
       autoResumeHeldBackRef.current = null;
       if (lastStepHasPendingApproval(options)) return false;
@@ -4899,6 +4907,7 @@ export function useChatSession(
       addToolOutput,
     });
     return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
+      if (stoppedTurnBlockRef.current) { toast.error(stoppedTurnBlockRef.current); return false; }
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
         if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
@@ -4968,7 +4977,7 @@ export function useChatSession(
       }
       return true;
     };
-  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
+  }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds, stoppedTurnBlockRef]);
 
   useEffect(() => {
     if (
@@ -5784,6 +5793,10 @@ export function useChatSession(
       widgetModelContext?: WidgetModelContextEntry[];
       eventAtTurn?: EventAtTurn;
     }) => {
+      if (stoppedTurnBlockRef.current) {
+        toast.error(stoppedTurnBlockRef.current);
+        return Promise.resolve(false);
+      }
       if (harnessStopBlockedRef.current) throw new Error("Confirm Stop before continuing this conversation.");
       const {
         text,
@@ -6069,6 +6082,7 @@ export function useChatSession(
       canStartTurn,
       setMessages,
       savedClientSendGuard,
+      stoppedTurnBlockRef,
       sendPreparationGuard,
       hostedEnsureServerIds,
       hostedSelectedServerIds,
@@ -7279,9 +7293,7 @@ export function useChatSession(
    * a suspended operation's stream always ends while its round is pending.)
    */
   const { canStopApproval, stopApproval, stopActiveTurn, stopping: stoppingHarness, stopFailed } = useHarnessApprovalStop({
-    owner: isHostedTransport && isAuthenticated && hostedProjectId && isHarness(harnessId) && !hostedScenarioId
-      ? { projectId: hostedProjectId, harnessId, chatSessionId }
-      : null,
+    owner: directHarnessOwner,
     dispatchBlocked: harnessStopBlockedRef,
     messages,
     setMessages,
@@ -7306,7 +7318,7 @@ export function useChatSession(
   }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn]);
 
   const submitBlocked =
-    stoppingHarness || stopFailed ||
+    Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
     disableForAuthentication ||
     isAuthLoading ||
     authHeadersNotReady ||
@@ -7478,6 +7490,7 @@ export function useChatSession(
     // Computed state
     isStreaming,
     disableForAuthentication,
+    stoppedTurnSendBlock,
     submitBlocked,
     inputDisabled,
     hiddenEnvironmentActive,
