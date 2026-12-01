@@ -228,11 +228,6 @@ export const PROTOCOL_CHECK_CATALOG = {
 
 /** MCP Apps suite. Keys follow `MCP_APPS_CHECK_IDS` order. */
 export const APPS_CHECK_CATALOG = {
-  "ui-tools-present": {
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     title: "UI Tool Metadata Valid",
     description:
