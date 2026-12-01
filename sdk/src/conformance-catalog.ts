@@ -315,7 +315,7 @@ export const TASKS_CHECK_CATALOG = {
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     title: "Undeclared Capability Error Names What Is Missing",

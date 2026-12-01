@@ -17,10 +17,19 @@ import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validat
 
 async function serveStatus(status: number, denyAll = false) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
-  const server = http.createServer((req, res) => {
+  const bodies: { rpcMethod?: string; mcpMethod?: string; version?: string }[] =
+    [];
+  const server = http.createServer(async (req, res) => {
     const host = req.headers.host ?? "";
     const origin = req.headers.origin ?? "";
     requests.push({ method: req.method, host, origin });
+    let text = "";
+    for await (const chunk of req) text += String(chunk);
+    bodies.push({
+      rpcMethod: text ? (JSON.parse(text) as { method?: string }).method : undefined,
+      mcpMethod: req.headers["mcp-method"] as string | undefined,
+      version: req.headers["mcp-protocol-version"] as string | undefined,
+    });
     if (host !== `127.0.0.1:${req.socket.localPort}`) {
       res.writeHead(421).end();
       return;
@@ -53,6 +62,7 @@ async function serveStatus(status: number, denyAll = false) {
   }
   return {
     requests,
+    bodies,
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
@@ -201,6 +211,223 @@ describe("Origin rejection status by protocol version", () => {
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+/**
+ * 2026-07-28 keeps the rule word for word ("Servers MUST validate the Origin
+ * header on all incoming connections"; "If the Origin header is present and
+ * invalid, servers MUST respond with HTTP 403 Forbidden"), so a run pinned to
+ * it grades the server instead of skipping the check as not applicable. The
+ * probe is a stateless `server/discover`: that revision has no `initialize`
+ * and no session, so there is no handshake to finish afterwards.
+ */
+describe("Origin rejection on 2026-07-28", () => {
+  async function run(status: number, denyAll = false) {
+    const server = await serveStatus(status, denyAll);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion: "2026-07-28",
+        checkTimeout: 3_000,
+      });
+      expect(config.era).toBe("modern");
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED
+      );
+      expect(results).toHaveLength(1);
+      return { result: results[0], server };
+    } finally {
+      await server.stop();
+    }
+  }
+
+  it("passes a server that refuses the foreign Origin with 403", async () => {
+    const { result, server } = await run(403);
+    expect(result).toMatchObject({
+      status: "passed",
+      details: { statusCode: 403, controlStatusCode: 200 },
+    });
+    expect(server.requests.map(({ origin }) => origin)).toEqual([
+      "http://evil.example.com",
+      "",
+    ]);
+    // A modern request, framed as a 2026-07-28 client frames it, and nothing
+    // after the control: no notifications/initialized, no session DELETE.
+    expect(server.bodies).toEqual([
+      {
+        rpcMethod: "server/discover",
+        mcpMethod: "server/discover",
+        version: "2026-07-28",
+      },
+      {
+        rpcMethod: "server/discover",
+        mcpMethod: "server/discover",
+        version: "2026-07-28",
+      },
+    ]);
+  });
+
+  it("fails a server that serves the foreign Origin", async () => {
+    const { result, server } = await run(200);
+    expect(result.status).toBe("failed");
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("fails a server that refuses the foreign Origin with another status", async () => {
+    const { result } = await run(400);
+    expect(result.status).toBe("failed");
+    expect(result.error?.message).toMatch(/403 Forbidden/);
+  });
+
+  it.each([401, 403])(
+    "reports a blanket %i as inconclusive",
+    async (status) => {
+      const { result } = await run(status, true);
+      expect(result).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+    }
+  );
+});
+
+/**
+ * A server that never answers the probe in time has not refused anything, nor
+ * served the request: the check could not run, as every other check reports a
+ * timeout. It used to fail the server with "Request timed out".
+ */
+describe("Origin probe that gets no answer in time", () => {
+  it.each(["2025-11-25", "2026-07-28"])(
+    "reports %s as could not run",
+    async (protocolVersion) => {
+      const sockets = new Set<import("node:net").Socket>();
+      const server = http.createServer(() => {
+        // Never answers.
+      });
+      server.on("connection", (socket) => sockets.add(socket));
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        throw new Error("Server did not bind to a port");
+      }
+      const url = `http://127.0.0.1:${address.port}/mcp`;
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: url,
+          protocolVersion,
+          checkTimeout: 300,
+        });
+        const results = await runSecurityChecks(
+          { config, serverUrl: url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+        });
+        expect(results[0].error?.message).toMatch(/did not answer within/);
+      } finally {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  );
+});
+
+/**
+ * The status line is the verdict for the foreign-Origin request. A server that
+ * answers it with 200 and leaves the body open has already served it, so the
+ * check fails on the headers instead of waiting out the body as a timeout. A
+ * refusal whose body never ends still counts on its status.
+ */
+describe("Origin probe whose answer has headers but no end", () => {
+  async function serveOpenBody(probeStatus: number) {
+    const sockets = new Set<import("node:net").Socket>();
+    const server = http.createServer((req, res) => {
+      if (req.headers.origin === "http://evil.example.com") {
+        res.writeHead(probeStatus, { "Content-Type": "text/event-stream" });
+        res.flushHeaders();
+        return; // The body never ends.
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            serverInfo: { name: "open-body", version: "1" },
+          },
+        })
+      );
+    });
+    server.on("connection", (socket) => sockets.add(socket));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("Server did not bind to a port");
+    }
+    return {
+      url: `http://127.0.0.1:${address.port}/mcp`,
+      stop: async () => {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      },
+    };
+  }
+
+  it.each(["2025-11-25", "2026-07-28"])(
+    "fails a 200 on %s as soon as its headers arrive",
+    async (protocolVersion) => {
+      const server = await serveOpenBody(200);
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: server.url,
+          protocolVersion,
+          checkTimeout: 5_000,
+        });
+        const startedAt = Date.now();
+        const results = await runSecurityChecks(
+          { config, serverUrl: server.url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(Date.now() - startedAt).toBeLessThan(2_000);
+        expect(results[0]).toMatchObject({
+          status: "failed",
+          details: { statusCode: 200 },
+        });
+        expect(results[0].error?.message).toMatch(/got 200/);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
+  it("passes a 403 whose body never ends", async () => {
+    const server = await serveOpenBody(403);
+    try {
+      const config = normalizeMCPConformanceConfig({
+        serverUrl: server.url,
+        protocolVersion: "2025-11-25",
+        checkTimeout: 500,
+      });
+      const results = await runSecurityChecks(
+        { config, serverUrl: server.url, fetchFn: config.fetchFn },
+        SELECTED
+      );
+      expect(results[0]).toMatchObject({
+        status: "passed",
+        details: { statusCode: 403, controlStatusCode: 200 },
+      });
     } finally {
       await server.stop();
     }
