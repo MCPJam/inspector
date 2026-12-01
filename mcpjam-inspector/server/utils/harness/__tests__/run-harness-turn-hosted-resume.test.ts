@@ -28,6 +28,10 @@ const harnessState = vi.hoisted(() => ({
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     hasUnfinishedTurn: () => harnessState.unfinished,
+    suspendTurn: vi.fn(async () => ({
+      type: "continue-turn", specificationVersion: "v1", harnessId: "claude-code",
+      turnSettings: {}, data: { bridge: {}, claudeSessionId: "vendor-session" },
+    })),
     suspendTurn: vi.fn(async () => ({ type: "continue-turn", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
@@ -400,6 +404,8 @@ describe("runHarnessTurn hosted resume", () => {
 
   it.each([
     { supported: true, metadata: true, timing: "outstanding", card: true },
+    { supported: true, metadata: true, timing: "early", card: true },
+    { supported: true, metadata: true, timing: "wrong-project", card: false },
     { supported: true, metadata: false, timing: "outstanding", card: true },
     { supported: true, metadata: false, timing: "early", card: false },
     { supported: true, metadata: false, timing: "duplicate", card: false },
@@ -446,13 +452,14 @@ describe("runHarnessTurn hosted resume", () => {
       });
       expect(response).toMatchObject({ id: 7, error: { code: -32000 } });
     };
-    harnessState.unfinished = !supported;
+    harnessState.unfinished = metadata && (timing === "outstanding" || timing === "early" || timing === "wrong-project");
     const create = vi.fn(() => ({
       version: 1 as const, kind: "scope_step_up_required" as const, continuationId: "operation-1", toolCallId: "toolu_orders",
       operation: { method: "tools/call" as const, operation: "cancel_order" }, serverId: "orders", expiresAt: Date.now() + 60000,
     }));
     const result = await runHarnessTurn({
       ...options(), tools: {}, mcpClientManager: manager, sourceType: "direct", harness: "claude-code",
+      hostId: "host-orders", executionScope: { kind: "project", projectId: timing === "wrong-project" ? "other-project" : options().projectId },
       selectedServers: ["orders"], harnessMcpProxy: { plane: "local-mcp" },
       createHarnessScopeStepUpContinuation: create, managedScopeStepUpHistory: () => undefined,
     }, "ui");
@@ -472,7 +479,7 @@ describe("runHarnessTurn hosted resume", () => {
       const card = wire.indexOf('"type":"data-scope-step-up-required"');
       expect(card).toBeGreaterThan(-1);
       expect(wire.indexOf('"type":"finish"', card)).toBeGreaterThan(card);
-    } else if (!supported) {
+    } else if (!supported || timing === "wrong-project") {
       expect(commitHarnessSessionState).not.toHaveBeenCalled();
       expect(releaseHarnessSessionState).not.toHaveBeenCalled();
       expect(wire).not.toContain('"type":"data-scope-step-up-required"');
@@ -488,6 +495,7 @@ describe("runHarnessTurn hosted resume", () => {
     const history = vi.fn(() => "Earlier assistant reply: order receipt 42");
     const result = await runHarnessTurn({
       ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct", harness: "claude-code",
+      hostId: "host-orders", executionScope: { kind: "project", projectId: options().projectId },
       managedScopeStepUpHistory: history,
     }, "ui");
     await result.response!.text();

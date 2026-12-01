@@ -1361,7 +1361,7 @@ export async function runHarnessTurn(
     let pendingConfiguredChallenge = false;
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
-    const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId && !executionScope;
+    const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId;
     let supportsScopeStepUpHandoff = false;
     let managedScopeHandoff: ScopeStepUpRequiredEvent | undefined;
     let finishScopePause: (() => void) | undefined;
@@ -2343,7 +2343,8 @@ export async function runHarnessTurn(
               "a moment.",
           );
         } else {
-          supportsScopeStepUpHandoff = owner.ownerType === "direct-chat" && claim.supportsScopeStepUpHandoff === true;
+          supportsScopeStepUpHandoff = owner.ownerType === "direct-chat" && claim.supportsScopeStepUpHandoff === true &&
+            (!executionScope || (executionScope.kind === "project" && executionScope.projectId === owner.projectId));
           if (supportsScopeStepUpHandoff && claim.state === null && claim.scopeStepUpHandoff) {
             scopeHandoffContext = options.managedScopeStepUpHistory?.(claim.scopeStepUpHandoff.toolCallId);
           }
