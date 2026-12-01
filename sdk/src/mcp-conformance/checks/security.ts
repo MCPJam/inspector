@@ -18,6 +18,7 @@ import {
   failedResult,
   notApplicableResult,
   passedResult,
+  timedOutResult,
 } from "./helpers.js";
 import { isEventStream, parseSseEvents } from "../raw-capture.js";
 import { modernRequestBody } from "../raw-http.js";
@@ -100,6 +101,14 @@ function answeredOnStream(bodyText: string, id: unknown): boolean {
       ("result" in message || "error" in message)
     );
   });
+}
+
+/** The server did not finish answering within the request's own limit. */
+class ProbeTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "ProbeTimeoutError";
+  }
 }
 
 async function sendRaw(
@@ -189,9 +198,7 @@ async function sendRaw(
     );
 
     const deadline = setTimeout(() => {
-      settle(() =>
-        reject(new Error(`Request timed out after ${options.timeoutMs}ms`))
-      );
+      settle(() => reject(new ProbeTimeoutError(options.timeoutMs)));
       req.destroy();
     }, options.timeoutMs);
     req.on("error", (error) => settle(() => reject(error)));
@@ -475,6 +482,10 @@ export async function runSecurityChecks(
     ];
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
+    // No answer in time is neither a refusal nor a served request, so the
+    // requirement went untested, as every other check reports a timeout.
+    if (error instanceof ProbeTimeoutError)
+      return [timedOutResult(metadata, ctx.config.checkTimeout)];
     return [
       failedResult(
         metadata,

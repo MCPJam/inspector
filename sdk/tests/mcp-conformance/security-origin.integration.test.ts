@@ -295,3 +295,49 @@ describe("Origin rejection on 2026-07-28", () => {
     }
   );
 });
+
+/**
+ * A server that never answers the probe in time has not refused anything, nor
+ * served the request: the check could not run, as every other check reports a
+ * timeout. It used to fail the server with "Request timed out".
+ */
+describe("Origin probe that gets no answer in time", () => {
+  it.each(["2025-11-25", "2026-07-28"])(
+    "reports %s as could not run",
+    async (protocolVersion) => {
+      const sockets = new Set<import("node:net").Socket>();
+      const server = http.createServer(() => {
+        // Never answers.
+      });
+      server.on("connection", (socket) => sockets.add(socket));
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        throw new Error("Server did not bind to a port");
+      }
+      const url = `http://127.0.0.1:${address.port}/mcp`;
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: url,
+          protocolVersion,
+          checkTimeout: 300,
+        });
+        const results = await runSecurityChecks(
+          { config, serverUrl: url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({
+          status: "skipped",
+          skipReason: "could-not-run",
+        });
+        expect(results[0].error?.message).toMatch(/did not answer within/);
+      } finally {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  );
+});
