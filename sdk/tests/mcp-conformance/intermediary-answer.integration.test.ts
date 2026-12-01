@@ -116,6 +116,17 @@ describe("an answer from in front of the server", () => {
     }
   });
 
+  it.each([
+    { result: {} },
+    { error: { code: "-32601", message: "Method not found" } },
+  ])("fails an HTTP 400 JSON-RPC reply to an unknown method: %j", async (payload) => {
+    const serverUrl = await serve((frame) =>
+      json(400, { jsonrpc: "2.0", id: frame.id, ...payload }),
+    );
+    const [check] = await runChecks(serverUrl, ["protocol-invalid-method-error"]);
+    expect(check!.status).toBe("failed");
+  });
+
   it("is not graded as the server's when a login wall answers 401", async () => {
     const serverUrl = await serve(() => ({
       status: 401,

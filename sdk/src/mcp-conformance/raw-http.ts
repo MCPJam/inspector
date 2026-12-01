@@ -633,7 +633,7 @@ export function jsonRpcError(
 }
 
 /**
- * A non-2xx with no JSON-RPC error, at a status the rule under test does not
+ * A non-2xx with no recognizable JSON-RPC reply, at a status the rule under test does not
  * name: a login wall, a gateway or a rate limiter in front of the server
  * answered, so the MCP layer was never observed. When the status IS the one
  * the rule names, the server refused the request itself and only left out the
@@ -646,7 +646,8 @@ export function answeredInFrontOfServer(
   return (
     (result.status < 200 || result.status >= 300) &&
     result.status !== ruleStatus &&
-    jsonRpcError(result) === undefined
+    jsonRpcError(result) === undefined &&
+    !jsonRpcMessages(result).some((message) => asRecord(message)?.jsonrpc === "2.0")
   );
 }
 
