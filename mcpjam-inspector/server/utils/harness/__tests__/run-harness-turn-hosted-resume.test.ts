@@ -408,10 +408,12 @@ describe("runHarnessTurn hosted resume", () => {
       ok: false,
       status: 409,
       error: "harness_turn_in_progress",
-    } as any);
+    });
 
-    await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
-      "Another turn is still running. Wait for it to finish before sending another message.",
+    const result = await runHarnessTurn(options() as any, "ui");
+    const responseBody = await result.response!.text();
+    expect(responseBody).toContain(
+      "This turn is still running. Wait for it to finish before sending another message.",
     );
     expect(harnessState.createSession).not.toHaveBeenCalled();
   });
@@ -421,10 +423,12 @@ describe("runHarnessTurn hosted resume", () => {
       ok: false,
       status: 409,
       error: "harness_turn_result_unknown",
-    } as any);
+    });
 
-    await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
-      "The previous turn may have run an action, but its result is unknown. Start a new chat before sending another message.",
+    const result = await runHarnessTurn(options() as any, "ui");
+    const responseBody = await result.response!.text();
+    expect(responseBody).toContain(
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
     );
     expect(harnessState.createSession).not.toHaveBeenCalled();
   });
@@ -496,8 +500,14 @@ describe("runHarnessTurn hosted resume", () => {
     const second = await runHarnessTurn(options() as any, "ui");
     await second.response!.text();
 
-    expect(harnessState.createSession).toHaveBeenCalledWith({
+    expect(harnessState.createSession).toHaveBeenLastCalledWith({
       sessionId: "harness-session-0",
+      resumeFrom: {
+        type: "resume-session",
+        harnessId: "claude-code",
+        specificationVersion: "harness-v1",
+        data: { claudeSessionId: "claude-1" },
+      },
     });
   });
 

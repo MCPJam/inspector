@@ -262,6 +262,7 @@ beforeEach(() => {
     toolCalls: [],
     toolResults: [],
     turnTrace: TURN_TRACE,
+    turnResult: { state: "finished", dispatch: "not-started" },
   }));
 });
 
@@ -422,6 +423,7 @@ describe("swarm runner — real core integration", () => {
       toolCalls: [],
       toolResults: [],
       turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
       harnessSessionCommit: swarmCommit,
     }));
 
@@ -527,6 +529,7 @@ function persistenceHarnessOptions() {
   runAssistantTurnMock.mockImplementation(async (opts: { messages: unknown[] }) => ({
     messages: [...opts.messages, { role: "assistant", content: "hi back" }],
     assistantMessages: [], toolCalls: [], toolResults: [], turnTrace: TURN_TRACE,
+    turnResult: { state: "finished", dispatch: "not-started" },
     harnessSessionCommit: PERSISTENCE_COMMIT,
   }));
   const opts = baseOpts();
@@ -682,6 +685,7 @@ describe("swarm harness persistence failures without a usable receipt", () => {
         toolCalls: [],
         toolResults: [],
         turnTrace: TURN_TRACE,
+        turnResult: { state: "finished", dispatch: "not-started" },
         // JSON.stringify throws on a cycle, so the save throws before any request.
         harnessSessionCommit: { ...PERSISTENCE_COMMIT, resumeState },
       }),
@@ -709,6 +713,33 @@ describe("swarm harness persistence failures without a usable receipt", () => {
       expect.anything(),
       expect.anything(),
       UNSAVED,
+    );
+  });
+
+  it("fails closed when a harness turn omits its disposition", async () => {
+    const opts = persistenceHarnessOptions();
+    runAssistantTurnMock.mockImplementationOnce(
+      async (turn: { messages: unknown[] }) => ({
+        messages: [...turn.messages, { role: "assistant", content: "hi back" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+        harnessSessionCommit: PERSISTENCE_COMMIT,
+      }),
+    );
+    const { posted } = stubConvex({});
+
+    await startJourneyRun(opts);
+
+    expect(posted("/ingest-chat")).toHaveLength(0);
+    expect(reportAttemptMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        status: "failed",
+        errorMessage: "turn result is missing",
+      }),
     );
   });
 

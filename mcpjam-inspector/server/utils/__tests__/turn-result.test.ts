@@ -5,6 +5,7 @@ import {
   buildTurnResult,
   classifyHarnessTurnResult,
   classifyStreamTurnResult,
+  harnessTurnHasUncommittedAction,
   HarnessTurnEvidenceCollector,
   hasUnfinishedHarnessContinuation,
 } from "../turn-result";
@@ -143,6 +144,43 @@ describe("buildTurnResult", () => {
         "Eval",
       ),
     ).toThrow("Eval turn is awaiting tool-result");
+  });
+});
+
+describe("harnessTurnHasUncommittedAction", () => {
+  const baseEvidence = {
+    pendingApprovals: [] as Array<{ approvalId: string; toolCallId?: string }>,
+    pendingApprovalBindings: [] as Array<{ approvalId: string; toolCallId: string }>,
+    pendingToolResultCount: 0,
+    observedToolCallIds: [] as string[],
+    completedToolCallIds: [] as string[],
+    settledToolCallIds: [] as string[],
+    notDispatchedToolCallIds: [] as string[],
+    scopeStepUpContinuationPersisted: false,
+    scopeStepUpDispatch: "not-started" as const,
+    sdkHasUnfinishedTurn: false,
+    localStateCommitted: false,
+  };
+
+  it("allows release when an approval binding proves the call is pre-dispatch", () => {
+    expect(
+      harnessTurnHasUncommittedAction({
+        ...baseEvidence,
+        pendingApprovalBindings: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+        observedToolCallIds: ["call-1"],
+        sdkHasUnfinishedTurn: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("retains the lease after a settled action even when the SDK turn ended", () => {
+    expect(
+      harnessTurnHasUncommittedAction({
+        ...baseEvidence,
+        observedToolCallIds: ["call-1"],
+        settledToolCallIds: ["call-1"],
+      }),
+    ).toBe(true);
   });
 });
 

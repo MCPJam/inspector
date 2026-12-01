@@ -2599,6 +2599,8 @@ export async function drainAssistantTurn(
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,
     turnResult: result.turnResult,
+    requireTurnResult:
+      rt.runtime.kind === "hosted" && rt.runtime.harness !== undefined,
   });
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {

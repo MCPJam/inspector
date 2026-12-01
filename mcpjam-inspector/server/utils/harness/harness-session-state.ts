@@ -219,9 +219,9 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
     case "harness_approval_pending":
       return "Answer the pending tool approval before sending another message, or start a new chat.";
     case "harness_turn_in_progress":
-      return "Another turn is still running. Wait for it to finish before sending another message.";
+      return "This turn is still running. Wait for it to finish before sending another message.";
     case "harness_turn_result_unknown":
-      return "The previous turn may have run an action, but its result is unknown. Start a new chat before sending another message.";
+      return "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.";
     default:
       return "Couldn't continue this chat. Try again or start a new chat.";
   }

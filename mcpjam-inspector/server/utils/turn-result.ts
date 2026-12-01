@@ -38,17 +38,32 @@ export function harnessTurnHasUncommittedAction(
   evidence: HarnessFinalizationEvidence | undefined,
   observedToolCallIds: readonly string[] = [],
 ): boolean {
-  if (evidence?.pendingApprovals.length || evidence?.pendingToolResultCount) {
-    return true;
-  }
+  if (evidence?.pendingToolResultCount) return true;
   const notDispatched = new Set(evidence?.notDispatchedToolCallIds ?? []);
+  const pendingApprovalCalls = new Set(
+    [
+      ...(evidence?.pendingApprovals.flatMap((approval) =>
+        approval.toolCallId ? [approval.toolCallId] : [],
+      ) ?? []),
+      ...(evidence?.pendingApprovalBindings.map(({ toolCallId }) => toolCallId) ?? []),
+    ],
+  );
+  const settledOrCompleted = new Set([
+    ...(evidence?.settledToolCallIds ?? []),
+    ...(evidence?.completedToolCallIds ?? []),
+  ]);
   const actionIds = new Set([
     ...observedToolCallIds,
     ...(evidence?.observedToolCallIds ?? []),
     ...(evidence?.settledToolCallIds ?? []),
     ...(evidence?.completedToolCallIds ?? []),
   ]);
-  return [...actionIds].some((toolCallId) => !notDispatched.has(toolCallId));
+  return [...actionIds].some(
+    (toolCallId) =>
+      !notDispatched.has(toolCallId) &&
+      (!pendingApprovalCalls.has(toolCallId) ||
+        settledOrCompleted.has(toolCallId)),
+  );
 }
 
 export class HarnessTurnEvidenceCollector {

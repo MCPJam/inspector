@@ -121,7 +121,6 @@ import {
   createUIMessageStreamResponse,
   type FinishReason,
   type ToolSet,
-  type ToolModelMessage,
   type UIMessageChunk,
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
@@ -4286,7 +4285,7 @@ export async function runHarnessTurn(
             // check reads this counter to decide whether an "upgrade your plan"
             // answer is a real answer. A blocked call plus that text is exactly
             // the case where the wall must still be caught.
-            if (harnessTurnEvidence.recordToolExecution(toolCallId, policyBlock, isError))
+            if (harnessTurnEvidence.recordToolExecution(toolCallId, policyBlock !== null, isError))
               successfulToolCalls += 1;
             pendingResults.push({
               toolCallId,
@@ -4427,6 +4426,7 @@ export async function runHarnessTurn(
             emitToolApprovalRequest(writer, { approvalId, toolCallId });
             pendingApprovalIds.push(approvalId);
             harnessTurnEvidence.recordApprovalBinding({ approvalId, toolCallId });
+            harnessTurnEvidence.recordNotDispatchedToolCall(toolCallId);
             pausedForApproval = true;
             // The SDK settles the pause after this event, publishing buffered
             // results first. Cancelling its iterator here loses those results
@@ -4875,6 +4875,7 @@ export async function runHarnessTurn(
             if (!ok && !localPrepared) {
               await destroySuspension();
               suspendedState = undefined;
+              if (!mustRetainHarnessLease()) await releaseHarnessLease?.();
             }
             // A runtime whose pending approval lives in its process (Codex
             // app-server) is PARKED rather than torn down: the decision has to

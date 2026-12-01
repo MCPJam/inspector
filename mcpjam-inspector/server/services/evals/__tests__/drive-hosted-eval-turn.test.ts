@@ -179,6 +179,31 @@ it("preserves partial outputs before rejecting an unfinished hosted turn", async
   );
 });
 
+it("fails a harness turn when the hosted engine omits its disposition", async () => {
+  const params = baseParams({ harness: "claude-code" });
+  const assistantMessage = { role: "assistant", content: "The tool completed." };
+  runAssistantTurnMock.mockResolvedValueOnce({
+    messages: [
+      { role: "user", content: "hello" },
+      assistantMessage,
+    ],
+    usage: {},
+    turnTrace: { spans: [] },
+  });
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(runAssistantTurnMock).toHaveBeenCalledWith(
+    expect.objectContaining({
+      harness: "claude-code",
+    }),
+  );
+  expect(outcome).toMatchObject({
+    kind: "failed",
+    iterationError: "turn result is missing",
+  });
+});
+
 it.each([
   {
     state: "awaiting",
@@ -489,6 +514,7 @@ describe("the turn's MCP routing record", () => {
         usage: {},
         // The engine's own turn counter, not the eval's prompt index.
         turnTrace: { promptIndex: 0, spans: [], harnessMcpAtTurn },
+        turnResult: { state: "finished", dispatch: "not-started" },
       } as never;
     });
   }

@@ -122,11 +122,11 @@ describe("claimHarnessSessionState", () => {
   it.each([
     [
       "harness_turn_in_progress",
-      "Another turn is still running. Wait for it to finish before sending another message.",
+      "This turn is still running. Wait for it to finish before sending another message.",
     ],
     [
       "harness_turn_result_unknown",
-      "The previous turn may have run an action, but its result is unknown. Start a new chat before sending another message.",
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
     ],
     [
       "harness_approval_expired",
