@@ -1,5 +1,10 @@
 import type { MCPClientCheckDefinition } from "../types.js";
-import { failedResult, listErrorResult, passedResult } from "./helpers.js";
+import {
+  declaredListRefusal,
+  failedResult,
+  listErrorResult,
+  passedResult,
+} from "./helpers.js";
 
 export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
   {
@@ -10,11 +15,19 @@ export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
     async run(ctx) {
       const startedAt = Date.now();
       try {
+        const refusal = declaredListRefusal(
+          ctx.initializationInfo?.serverCapabilities?.resources !== undefined,
+        );
         const result = await ctx.manager.listResources(
           ctx.serverId,
           undefined,
-          { cacheMode: "bypass", signal: ctx.config.signal }
+          {
+            cacheMode: "bypass",
+            signal: ctx.config.signal,
+            onMethodUnavailable: refusal.onMethodUnavailable,
+          }
         );
+        refusal.rethrow();
         const invalidResources = (result.resources ?? [])
           .map((resource, index) => ({ resource, index }))
           .filter(({ resource }) => !resource.uri || !resource.name)

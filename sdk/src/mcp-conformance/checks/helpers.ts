@@ -1,3 +1,4 @@
+import { ProtocolError } from "@modelcontextprotocol/client";
 import { deepJsonSafe } from "../../json-safe.js";
 import {
   blockedByDetails,
@@ -150,9 +151,12 @@ export function caughtErrorResult(
  * A list call the server answered with a JSON-RPC error. On 2026-07-28 a
  * declared list MUST respond ("Servers that declare the `tools` capability
  * MUST respond to `tools/list` requests"), so it fails. The 2025 revisions
- * state no such rule, so there the list simply could not be inspected. A
- * client-side refusal (a string code, such as a malformed result) is not a
- * server error answer and is graded as before.
+ * state no such rule, so there the list simply could not be inspected.
+ *
+ * Only a `ProtocolError` is the server's JSON-RPC answer. A timeout (the
+ * client's own, or a `TimeoutError` with its numeric DOMException code), an
+ * HTTP transport error carrying the status as its code, and a client-side
+ * refusal of a malformed result are all graded as before.
  */
 export function listErrorResult(
   check: CheckMetadata,
@@ -160,15 +164,39 @@ export function listErrorResult(
   error: unknown,
   options: { era: MCPCheckEra; method: string; timeoutMs: number },
 ): MCPCheckResult {
-  const code = (error as { code?: unknown } | null)?.code;
-  if (options.era === "legacy" && typeof code === "number") {
+  if (
+    options.era === "legacy" &&
+    !isRequestTimeoutError(error) &&
+    error instanceof ProtocolError
+  ) {
     return couldNotRunResult(
       check,
-      `The server answered ${options.method} with JSON-RPC error ${code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
-      { jsonRpcCode: code },
+      `The server answered ${options.method} with JSON-RPC error ${error.code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
+      // The server did answer, so this ends a run of timeouts.
+      { jsonRpcCode: error.code, serverAnswered: true },
     );
   }
   return caughtErrorResult(check, startedAt, error, options.timeoutMs);
+}
+
+/**
+ * The list managers turn a "method not found" answer into an empty list. For
+ * a capability the server declared, that answer is a refusal of the list
+ * call, so it is kept and thrown back for {@link listErrorResult} to grade.
+ */
+export function declaredListRefusal(declared: boolean): {
+  onMethodUnavailable: (error: unknown) => void;
+  rethrow: () => void;
+} {
+  let refusal: ProtocolError | undefined;
+  return {
+    onMethodUnavailable: (error) => {
+      if (declared && error instanceof ProtocolError) refusal = error;
+    },
+    rethrow: () => {
+      if (refusal !== undefined) throw refusal;
+    },
+  };
 }
 
 export function errorMessage(error: unknown): string {

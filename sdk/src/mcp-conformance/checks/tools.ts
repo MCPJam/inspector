@@ -2,6 +2,7 @@ import type { MCPClientCheckDefinition } from "../types.js";
 import {
   caughtErrorResult,
   couldNotRunResult,
+  declaredListRefusal,
   failedResult,
   passedResult,
   listErrorResult,
@@ -17,10 +18,15 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
     async run(ctx) {
       const startedAt = Date.now();
       try {
+        const refusal = declaredListRefusal(
+          ctx.initializationInfo?.serverCapabilities?.tools !== undefined,
+        );
         const result = await ctx.manager.listTools(ctx.serverId, undefined, {
           cacheMode: "bypass",
           signal: ctx.config.signal,
+          onMethodUnavailable: refusal.onMethodUnavailable,
         });
+        refusal.rethrow();
         const invalidTools = (result.tools ?? [])
           .map((tool, index) => ({ tool, index }))
           .filter(({ tool }) => !tool.name || !tool.inputSchema)
