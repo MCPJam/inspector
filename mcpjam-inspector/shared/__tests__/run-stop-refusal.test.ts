@@ -127,6 +127,23 @@ describe("runStopRefusal — not a stop", () => {
   it("ignores an unrelated error", () => {
     expect(runStopRefusal(new Error("socket hang up"))).toBeUndefined();
   });
+
+  it("ignores a tool error that only names a spend-limit code", () => {
+    const message = 'Tool "wallet_locked" is not available on this server.';
+    expect(runStopRefusal({ message, details: message })).toBeUndefined();
+    expect(
+      runStopRefusal(new Error("spend_budget_reached is not a known tool")),
+    ).toBeUndefined();
+  });
+
+  it("still reads a spend-limit code beside a sentence that names none", () => {
+    expect(
+      runStopRefusal({
+        message: "An owner or admin needs to raise this organization's budget.",
+        code: "spend_budget_reached",
+      })?.recovery?.action,
+    ).toBe("raise_budget");
+  });
 });
 
 describe("recoveryForStopCode", () => {
