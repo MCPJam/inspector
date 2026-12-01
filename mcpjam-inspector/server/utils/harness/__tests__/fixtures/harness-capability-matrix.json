@@ -92,6 +92,7 @@
       },
       "defaultPermissionMode": "allow-all",
       "displayName": "Claude Code",
+      "durableApiApprovalVersion": "2.1.290",
       "forwardingRuntime": {
         "configurationVersion": "tool-search-auto-v1",
         "correlationKey": "claudecode/toolUseId",
@@ -368,6 +369,7 @@
       },
       "defaultPermissionMode": "allow-all",
       "displayName": "GitHub Copilot CLI",
+      "durableApiApprovalVersion": "1.0.92",
       "forwardingRuntime": {
         "configurationVersion": "copilot-native-mcp-v1",
         "correlationKey": "mcpjam/toolCallId",
