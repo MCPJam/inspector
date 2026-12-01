@@ -1357,6 +1357,8 @@ export async function runHarnessTurn(
     const retainedResourceRefusals = new Set<string>();
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
+    const managedScopeStepUp = Boolean(options.managedScopeStepUpHistory) && sourceType === "direct" && !scenarioId && !executionScope;
+    let supportsScopeStepUpHandoff = false;
     let managedScopeHandoff: ScopeStepUpRequiredEvent | undefined;
     let finishScopePause: (() => void) | undefined;
     let scopeStepUpCreation: Promise<void> | undefined;
@@ -1378,6 +1380,12 @@ export async function runHarnessTurn(
       });
       if (!matchingCall) return;
       suspendedHarnessToolCallId = matchingCall.toolCallId;
+      if (managedScopeStepUp && !supportsScopeStepUpHandoff) {
+        managedHandoffUncommitted = true;
+        pausedForScopeStepUp = true;
+        scopeStepUpCreation = Promise.resolve();
+        return;
+      }
       scopeStepUpCreation = Promise.resolve(
         createHarnessScopeStepUpContinuation({
           info: {
@@ -1389,7 +1397,7 @@ export async function runHarnessTurn(
         }),
       )
         .then((event) => {
-          if (options.managedScopeStepUpHistory && sourceType === "direct" && !scenarioId && !executionScope) {
+          if (managedScopeStepUp) {
             managedScopeHandoff = event;
             managedHandoffUncommitted = true;
           } else emitScopeStepUpRequiredChunk(writer, event);
@@ -2323,7 +2331,8 @@ export async function runHarnessTurn(
               "a moment.",
           );
         } else {
-          if (owner.ownerType === "direct-chat" && claim.state === null && claim.scopeStepUpHandoff) {
+          supportsScopeStepUpHandoff = owner.ownerType === "direct-chat" && claim.supportsScopeStepUpHandoff === true;
+          if (supportsScopeStepUpHandoff && claim.state === null && claim.scopeStepUpHandoff) {
             scopeHandoffContext = options.managedScopeStepUpHistory?.(claim.scopeStepUpHandoff.toolCallId);
           }
           continuity = {
@@ -4659,7 +4668,7 @@ export async function runHarnessTurn(
             activeDriver.usage = usage;
             activeDriver.emitErrorTurnFinish(writer);
           };
-          if (!managedScopeHandoff) finishScopePause();
+          if (!managedHandoffUncommitted) finishScopePause();
           return;
         }
 

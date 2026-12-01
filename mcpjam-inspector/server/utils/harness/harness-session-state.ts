@@ -96,6 +96,7 @@ export type HarnessClaimResult =
       stateVersion: number;
       fingerprintChanged: boolean;
       supportsApprovalFence?: true;
+      supportsScopeStepUpHandoff?: true;
       scopeStepUpHandoff?: { toolCallId: string };
       laneId?: string;
     }
@@ -268,7 +269,8 @@ export async function claimHarnessSessionState(args: {
     state: res.payload.state ?? null,
     stateVersion: Number(res.payload.stateVersion ?? 0),
     fingerprintChanged: Boolean(res.payload.fingerprintChanged),
-    ...(res.payload.state === null && typeof res.payload.scopeStepUpHandoff?.toolCallId === "string"
+    ...(res.payload.supportsScopeStepUpHandoff === true ? { supportsScopeStepUpHandoff: true } : {}),
+    ...(res.payload.supportsScopeStepUpHandoff === true && res.payload.state === null && typeof res.payload.scopeStepUpHandoff?.toolCallId === "string"
       ? { scopeStepUpHandoff: { toolCallId: res.payload.scopeStepUpHandoff.toolCallId } } : {}),
     ...(res.payload.supportsApprovalFence === true ? { supportsApprovalFence: true } : {}),
     ...(typeof res.payload.laneId === "string" ? { laneId: res.payload.laneId } : {}),
