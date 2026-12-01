@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { version: SDK_VERSION } = JSON.parse(
   readFileSync(join(here, "package.json"), "utf8"),
 ) as { version: string };
 
-export default defineConfig({
+export const options: Options = {
   entry: [
     "src/index.ts",
     "src/platform-auth.ts",
@@ -76,4 +76,6 @@ export default defineConfig({
   define: {
     __MCPJAM_SDK_VERSION__: JSON.stringify(SDK_VERSION),
   },
-});
+};
+
+export default defineConfig(options);

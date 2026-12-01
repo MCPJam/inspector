@@ -208,8 +208,10 @@ jobs:
       #    workerd-*, esbuild, @oven/bun-*) and node-pty is the one that can
       #    fall back to compiling. One extra cache entry removes the question.
       #
-      # Every job attempts the save and the losers log a benign "Cache already
-      # exists". Be honest about the cold case: the first run after any
+      # Every job but the Inspector shards attempts the save, and the losers log
+      # a benign "Cache already exists". The shards only restore, because the
+      # save would sit at the end of the PR's slowest jobs. Be honest about the
+      # cold case: the first run after any
       # package-lock.json change gets no benefit at all — every job misses and
       # installs, and only then is the cache populated for later runs on that
       # lockfile. With cancel-in-progress above, a cancelled job also skips its
@@ -249,16 +251,54 @@ jobs:
         #
         # When only Inspector files changed, the other workspaces cannot be
         # affected, so only the repo guards run (they scan Inspector code).
+        #
+        # When only docs changed, only the test files that mention docs/ run
+        # (the match the Inspector shard's `docs` scope uses), each with its
+        # workspace's runner. A workspace with no runner here sends the job to
+        # every suite, so a new docs-reading test is never skipped.
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
           REST: ${{ needs.scope.result == 'success' && needs.scope.outputs.rest || 'full' }}
+        shell: bash
         run: |
-          if [ "$REST" = "checks" ]; then
-            echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
-            npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
-          else
-            npm run test:ci:rest
-          fi
+          case "$REST" in
+            checks)
+              echo "Only Inspector files changed: running the repo guards, not the other workspaces' suites."
+              npm run test:checks && npm run test:packaging:assert -w @mcpjam/sdk && npm run exports:check -w @mcpjam/sdk
+              ;;
+            docs)
+              git config --global --add safe.directory "$GITHUB_WORKSPACE"
+              mapfile -t files < <(git grep -l -F 'docs/' -- '*.test.*' ':!mcpjam-inspector/' ':!.github/' ':!scripts/')
+              if [ "${#files[@]}" -eq 0 ]; then
+                echo "No test outside the Inspector mentions docs/."
+                exit 0
+              fi
+              workspaces=$(printf '%s\n' "${files[@]%%/*}" | sort -u)
+              for ws in $workspaces; do
+                case "$ws" in
+                  sdk|cli|mcp) ;;
+                  *)
+                    echo "$ws has a test that mentions docs/ and no docs-only runner: running every suite."
+                    npm run test:ci:rest
+                    exit
+                    ;;
+                esac
+              done
+              for ws in $workspaces; do
+                mapfile -t ws_files < <(printf '%s\n' "${files[@]}" | sed -n "s#^$ws/##p")
+                echo "Only docs changed: running the $ws tests that mention docs/: ${ws_files[*]}"
+                if [ "$ws" = cli ]; then
+                  # The CLI's runner always runs every file; these read docs/ only.
+                  (cd cli && npx tsx --test "${ws_files[@]}")
+                else
+                  npm run test -w "$ws" -- "${ws_files[@]}"
+                fi
+              done
+              ;;
+            *)
+              npm run test:ci:rest
+              ;;
+          esac
 
   # Node 26 bundles undici 8, whose fetch negotiates HTTP/2, and the CLI's
   # `engines` admits Node 26. Every other job here runs Node 24, so this is the
@@ -459,8 +499,8 @@ jobs:
   # matrix reports one check under the unexpanded name and the required ones
   # wait forever. The scope's `inspector_shards` says how many shards run (a
   # failed scope runs all six) and the shards split the tests between them:
-  # six for the whole suite, whose ~5 min of tests is the gate's long pole,
-  # fewer when a change reaches few tests and setup is most of each shard.
+  # six for any code change, since the slowest shard is what a PR waits for,
+  # and one when only docs changed.
   # dependabot-auto-merge.yml names these jobs too ("Inspector Tests N/6"); it
   # fails safe (holds) if they drift, but update it with them.
   #
@@ -506,9 +546,11 @@ jobs:
           cache: npm
 
       # Same node_modules cache as the `test` job — see the rationale there.
+      # Restore only: after a lockfile change the save took 60-90 s at the end
+      # of every shard, and the `test` job saves the same entry.
       - name: Cache workspace node_modules
         id: node-modules
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             node_modules
@@ -522,10 +564,12 @@ jobs:
 
       - name: Build the SDK
         # The inspector's vitest configs alias many @mcpjam/sdk subpaths to
-        # source, but the bare package export still resolves to dist. The root
+        # source, but the bare package export still resolves to dist, and the
+        # pretest's browser-harness bundle imports dist too. The root
         # `npm test` chain builds the SDK before any suite runs; this job is not
-        # in that chain, so it builds the SDK itself.
-        run: npm run build -w @mcpjam/sdk
+        # in that chain, so it builds the SDK itself. JavaScript only: nothing
+        # here reads the declaration files, which are most of the build.
+        run: npm run build:js -w @mcpjam/sdk
 
       - name: Run inspector tests (shard ${{ env.SHARD }}/${{ env.SHARDS }})
         # `npm run test -w @mcpjam/inspector` also fires the workspace's
