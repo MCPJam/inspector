@@ -1158,7 +1158,7 @@ export async function runHarnessTurn(
   let localMcpPlane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
   let retainLocalState = false;
   let localStateCommitted = false;
-  const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
+  const observedHarnessToolCalls: Array<ObservedHarnessToolCall & { syntheticId?: true }> = [];
   let resumedActions: ReturnType<typeof approvedContinuationCalls> = { callIds: [], unbound: false };
   const observedActionIds = () => [
     ...observedHarnessToolCalls.map((call) => call.toolCallId),
@@ -1356,7 +1356,8 @@ export async function runHarnessTurn(
     const hostExecutedRawResults = new Map<string, unknown>();
     const retainedResourceSources = new Map<string, RetainedResourcePresentation>();
     const retainedResourceRefusals = new Set<string>();
-    const outstandingScopeCalls = new Map<string, ObservedHarnessToolCall>();
+    const drainOpenToolCalls = new Set<string>();
+    const outstandingScopeCalls = () => observedHarnessToolCalls.filter(call => !call.syntheticId && drainOpenToolCalls.has(call.toolCallId));
     let pendingConfiguredChallenge = false;
     let pendingScopeChallenge: HarnessScopeStepUpEvent | undefined;
     let suspendedHarnessToolCallId: string | undefined;
@@ -1375,7 +1376,7 @@ export async function runHarnessTurn(
       }
       const challenge = pendingScopeChallenge;
       const matchingCall = matchHarnessScopeStepUpToolCall({
-        observed: pendingConfiguredChallenge ? [...outstandingScopeCalls.values()] : observedHarnessToolCalls,
+        observed: pendingConfiguredChallenge ? outstandingScopeCalls() : observedHarnessToolCalls,
         requireTuple: pendingConfiguredChallenge,
         challenge,
       });
@@ -1448,7 +1449,7 @@ export async function runHarnessTurn(
             // Bind only at receipt, while exactly one matching vendor call is open.
             const challenge = { ...info, toolCallId: harnessAdapter.id === "claude-code" ? info.claudeToolUseId : undefined };
             const callId = challenge.toolCallId ?? matchHarnessScopeStepUpToolCall({
-              observed: [...outstandingScopeCalls.values()], challenge,
+              observed: outstandingScopeCalls(), challenge,
             })?.toolCallId;
             if (callId) receiveScopeStepUpChallenge({ ...challenge, toolCallId: callId }, true);
             else if (!managedScopeStepUp) emitInsufficientScopeChunk(writer, undefined, info);
@@ -1510,7 +1511,6 @@ export async function runHarnessTurn(
     //    that carries the turn total.
     let splitNextText = false;
     let backgroundDrainActive = false;
-    const drainOpenToolCalls = new Set<string>();
     let drainStepUsage:
       | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
       | undefined;
@@ -4074,9 +4074,6 @@ export async function runHarnessTurn(
             // Stand-in ToolSet entry so emitTraceSnapshot's collectActualToolCalls
             // can resolve this tool's serverId (the harness has no `ai` ToolSet).
             toolSetForTrace[toolName] = serverId ? { _serverId: serverId } : {};
-            if (serverId && typeof (part as { toolCallId?: unknown }).toolCallId === "string" && toolCallId) {
-              outstandingScopeCalls.set(toolCallId, { toolCallId, serverId, toolName, input });
-            }
             toolStartMs.set(toolCallId, Date.now());
             drainOpenToolCalls.add(toolCallId);
             // providerExecuted:true — the harness runs ALL tools in-sandbox
@@ -4115,6 +4112,7 @@ export async function runHarnessTurn(
                 : {}),
             });
             observedHarnessToolCalls.push({
+              ...(typeof (part as { toolCallId?: unknown }).toolCallId === "string" && toolCallId ? {} : { syntheticId: true }),
               toolCallId,
               ...(serverId ? { serverId } : {}),
               toolName,
@@ -4131,7 +4129,6 @@ export async function runHarnessTurn(
               (part as { toolCallId?: unknown }).toolCallId ?? "",
             );
             drainOpenToolCalls.delete(toolCallId);
-            outstandingScopeCalls.delete(toolCallId);
             const errorEvent =
               type === "tool-error" || type === "tool-output-error";
             const savedCall = toolCallLookupFor(() => messageHistory)(
