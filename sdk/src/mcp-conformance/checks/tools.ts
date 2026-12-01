@@ -6,6 +6,7 @@ import {
   failedResult,
   passedResult,
   listErrorResult,
+  notApplicableResult,
 } from "./helpers.js";
 import { checkToolInputSchema } from "./tool-input-schema.js";
 
@@ -74,10 +75,14 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
         });
         const tools = result.tools ?? [];
 
+        // An empty list is allowed, and with no tool there is no schema to
+        // check: a pass here would certify nothing (catalog 7.S1).
         if (tools.length === 0) {
-          return passedResult(this, Date.now() - startedAt, {
-            toolCount: 0,
-          });
+          return notApplicableResult(
+            this,
+            "The server lists no tools, so there is no input schema to check",
+            { toolCount: 0 },
+          );
         }
 
         const violations: Array<{ tool: string; reason: string }> = [];
