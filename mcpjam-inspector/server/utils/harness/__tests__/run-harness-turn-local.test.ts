@@ -171,6 +171,7 @@ vi.mock("../harness-session-state.js", async (importOriginal) => {
     })),
     commitHarnessSessionState: vi.fn(async () => true),
     heartbeatHarnessSessionState: vi.fn(async () => "ok"),
+    markHarnessTurnResultUnknown: vi.fn(async () => {}),
     releaseHarnessSessionState: vi.fn(async () => {}),
   };
 });
@@ -201,7 +202,7 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 import {
   runHarnessTurn,
 } from "../run-harness-turn";
-import { claimHarnessSessionState, commitHarnessSessionState, heartbeatHarnessSessionState, releaseHarnessSessionState } from "../harness-session-state.js";
+import { claimHarnessSessionState, commitHarnessSessionState, heartbeatHarnessSessionState, markHarnessTurnResultUnknown, releaseHarnessSessionState } from "../harness-session-state.js";
 import { markServerVerifiedApproval } from "../../tool-approval-token.js";
 import { prepareLocalHarnessTurn } from "../local/local-turn.js";
 import { claimLocalTurnPark, describeParkedLocalSession, parkLocalTurn, resetApprovalParkForTests } from "../local/approval-park.js";
@@ -894,6 +895,10 @@ describe("runHarnessTurn local continuity", () => {
       expect.objectContaining({ turnId: "local-request-1", finishReason: "interrupted" }),
       undefined,
       { state: "cancelled", dispatch: "unknown" },
+    );
+    const claim = vi.mocked(claimHarnessSessionState).mock.lastCall![0];
+    expect(markHarnessTurnResultUnknown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ owner: claim.owner, leaseId: claim.leaseId, requestId: "local-request-1" }),
     );
     expect(harnessState.teardown).toHaveBeenCalledOnce();
     expect(commitHarnessSessionState).not.toHaveBeenCalled();
