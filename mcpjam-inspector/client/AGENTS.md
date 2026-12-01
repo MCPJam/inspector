@@ -11,8 +11,8 @@ Allowed: `@/shared/*`, `@mcpjam/design-system/*`, `@mcpjam/chat-ui`,
 `@mcpjam/widget-react`, and `@mcpjam/sdk` or its subpaths by package name.
 
 - No relative import of `server/` or of `sdk/src/`. Enforced by
-  `layers/no-cross-layer-imports` in `eslint.config.js`:
-  `npm run lint -w @mcpjam/inspector`.
+  `no-restricted-imports` (static) and `layers/no-restricted-dynamic-imports`
+  (`import()`) in `eslint.config.js`: `npm run lint -w @mcpjam/inspector`.
   Tests (`__tests__/`, `*.test.ts(x)`) are exempt.
 - No raw `@modelcontextprotocol/sdk`; use `@mcpjam/sdk`. Enforced by
   `npm run check:mcp-v1-runtime-imports` (root; CI runs it in `test:checks`).

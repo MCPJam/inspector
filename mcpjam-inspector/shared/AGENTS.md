@@ -11,10 +11,10 @@ Allowed: other `shared/` modules (relative or `@/shared/*`), `@mcpjam/sdk` or
 its subpaths by package name, and packages that run in both browser and Node.
 
 - No relative import of `server/`, `client/` or `sdk/src/`. Enforced by
-  `layers/no-cross-layer-imports` in `eslint.config.js`:
-  `npm run lint -w @mcpjam/inspector`.
+  `no-restricted-imports` (static) and `layers/no-restricted-dynamic-imports`
+  (`import()`) in `eslint.config.js`: `npm run lint -w @mcpjam/inspector`.
   Tests are exempt.
-- No `node:` built-ins. Same lint rule. Bare specifiers (`fs`, `path`) are not
+- No `node:` built-ins. Same lint rules. Bare specifiers (`fs`, `path`) are not
   caught: not enforced.
 - Existing violations in `sentry-build-metadata.ts` and
   `strict-server-analytics.ts` are suppressed in `eslint-suppressions.json`;

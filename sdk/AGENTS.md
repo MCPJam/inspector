@@ -31,7 +31,8 @@ platform API client and OAuth. Entry points are the `exports` map in
   `npm run test:packaging -w @mcpjam/sdk`.
 - No new `as any`, `@ts-*` suppressions, `eslint-disable` or empty catches.
   Enforced by `npm run slop:check`.
-- Check lint with `npm run lint -w @mcpjam/sdk` (typescript-eslint, Prettier).
+- Add no new errors to `npm run lint -w @mcpjam/sdk` (typescript-eslint,
+  Prettier) in the files you touch.
 
 ## Verify
 
