@@ -745,6 +745,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
 
     it("fails the iteration before its first turn when no box was booted", async () => {
       // A gap in the sandbox rule must not become a personal-computer run.
+      convexClient.query.mockResolvedValue({ status: "running", hostConfigId: "host-1" });
       sandboxNeedOverride.current = { needed: false, runtimeKind: "terminal" };
       await runEvalSuiteWithAiSdk(hostedHarnessQuickRun());
       const update = convexClient.action.mock.calls.find(
