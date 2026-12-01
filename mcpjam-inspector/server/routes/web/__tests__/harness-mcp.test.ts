@@ -172,6 +172,7 @@ describe("/api/web/harness-mcp", () => {
         coordinator,
         jitter: () => 0,
         onWait: waited,
+        abortQueuedOnNotification: true,
       });
       const direct = wrap();
       expect((await direct(`${origin}/direct`, { method: "POST" })).status).toBe(429);
@@ -194,6 +195,18 @@ describe("/api/web/harness-mcp", () => {
       const result = await (await reply).json();
       expect(result.result.tools).toEqual([expect.objectContaining({ name: "echo" })]);
       expect(incoming.mock.calls.filter(([path]) => path === "/direct")).toHaveLength(1);
+
+      blocked = true;
+      waited.mockClear();
+      incoming.mockClear();
+      const toolResult = manager.executeTool("srv-a", "echo", {});
+      await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+      expect(incoming).not.toHaveBeenCalled();
+      blocked = false;
+      await expect(toolResult).resolves.toMatchObject({
+        content: [{ type: "text", text: "hello" }],
+      });
+      expect(incoming).toHaveBeenCalledExactlyOnceWith("/mcp");
     } finally {
       await manager.disconnectAllServers();
       server.closeAllConnections();

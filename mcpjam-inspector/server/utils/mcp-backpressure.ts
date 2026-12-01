@@ -45,14 +45,14 @@ export const swarmMcpTrafficByManager = new WeakMap<
   ReadonlyMap<string, SwarmMcpTrafficScope>
 >();
 
-async function requiresAdmission(
+async function readPostMessage(
   input: RequestInfo | URL,
   init?: RequestInit,
-): Promise<boolean> {
-  const method =
-    init?.method ?? (input instanceof Request ? input.method : "GET");
-  if (method.toUpperCase() !== "POST") return false;
-  // Cancellation must be able to reach a server even when work is queued.
+): Promise<{
+  method?: unknown;
+  id?: unknown;
+  params?: { requestId?: unknown };
+} | null> {
   let body = init?.body;
   if (body == null && input instanceof Request) {
     try {
@@ -63,12 +63,18 @@ async function requiresAdmission(
   }
   if (typeof body === "string") {
     try {
-      if (JSON.parse(body)?.method === "notifications/cancelled") return false;
+      return JSON.parse(body);
     } catch {
       /* Transport validates the body. */
     }
   }
-  return true;
+  return null;
+}
+
+function requestId(value: unknown): string | number | undefined {
+  return typeof value === "string" || typeof value === "number"
+    ? value
+    : undefined;
 }
 
 export function createMcpBackpressureFetch(options: {
@@ -79,25 +85,53 @@ export function createMcpBackpressureFetch(options: {
   maxPending?: number;
   enabled?: () => boolean;
   waitBudgetMs?: number;
+  abortQueuedOnNotification?: boolean;
   observePaymentRequired?: boolean;
   onWait?: (info: { reason: string; delayMs: number }) => void;
   onAdmitted?: (waitedMs: number) => void;
   onPressure?: (info: { status: number; retryAfterMs?: number }) => void;
 }): typeof fetch {
   const enabled = options.enabled ?? (() => true);
+  const queuedByRequestId = options.abortQueuedOnNotification
+    ? new Map<string | number, AbortController>()
+    : undefined;
   let feedbackFailed = false;
   return (async (input, init) => {
-    if (!enabled() || !(await requiresAdmission(input, init)))
+    const method =
+      init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (!enabled() || method.toUpperCase() !== "POST")
       return options.fetch(input, init);
-    const signal =
+    const message = await readPostMessage(input, init);
+    if (message?.method === "notifications/cancelled") {
+      const id = requestId(message.params?.requestId);
+      const queued = id === undefined ? undefined : queuedByRequestId?.get(id);
+      // Older Streamable HTTP clients cancel by notification. If the
+      // request is still here, the server has never seen it.
+      if (queued) {
+        queued.abort();
+        return new Response(null, { status: 202 });
+      }
+      return options.fetch(input, init);
+    }
+    const originalSignal =
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    signal?.throwIfAborted();
+    originalSignal?.throwIfAborted();
     if (feedbackFailed)
       throw new McpAdmissionError("mcp_admission_unavailable");
     const pending = pendingByKey.get(options.key) ?? 0;
     if (pending >= (options.maxPending ?? 64))
       throw new McpAdmissionError("mcp_admission_queue_full");
     pendingByKey.set(options.key, pending + 1);
+    let queued: AbortController | undefined;
+    const id = requestId(message?.id);
+    if (queuedByRequestId && id !== undefined) {
+      queued = new AbortController();
+      queuedByRequestId.set(id, queued);
+    }
+    const signal =
+      queued && originalSignal
+        ? AbortSignal.any([queued.signal, originalSignal])
+        : queued?.signal ?? originalSignal;
     const startedAt = Date.now();
     const budgetMs = options.waitBudgetMs ?? 60_000;
     const deadline = withDeadline(signal ?? undefined, budgetMs, "toolCall");
@@ -137,6 +171,13 @@ export function createMcpBackpressureFetch(options: {
       );
     } finally {
       deadline.dispose();
+      if (
+        queuedByRequestId &&
+        id !== undefined &&
+        queuedByRequestId.get(id) === queued
+      ) {
+        queuedByRequestId.delete(id);
+      }
       const remaining = (pendingByKey.get(options.key) ?? 1) - 1;
       if (remaining > 0) pendingByKey.set(options.key, remaining);
       else pendingByKey.delete(options.key);
@@ -186,6 +227,7 @@ export function hostedMcpBackpressureFetch(options: {
   userId?: string | null;
   connectionId?: string;
   swarmRunId?: string;
+  requestTimeoutMs?: number;
 }): typeof fetch {
   const pilotEnabled = () =>
     HOSTED_MODE &&
@@ -244,7 +286,13 @@ export function hostedMcpBackpressureFetch(options: {
       : options.serverId,
     fetch: options.fetch,
     enabled,
-    ...(options.swarmRunId ? { waitBudgetMs: 65_000, observePaymentRequired: true } : {}),
+    ...(options.swarmRunId
+      ? {
+          waitBudgetMs: Math.min(65_000, options.requestTimeoutMs ?? Infinity),
+          abortQueuedOnNotification: true,
+          observePaymentRequired: true,
+        }
+      : {}),
     coordinator: {
       admit: async (signal) =>
         decisionSchema.parse(await request("admit", {}, signal)),

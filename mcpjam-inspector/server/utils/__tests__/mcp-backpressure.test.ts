@@ -185,6 +185,51 @@ describe("MCP request admission", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it("consumes cancellation for a queued request and forwards cancellation after dispatch", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit).mockResolvedValue({
+      allowed: false,
+      retryAfterMs: 25_000,
+      reason: "cooldown",
+    });
+    const upstream = vi.fn(async () => new Response(null, { status: 202 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "queued-legacy-cancel",
+      fetch: upstream,
+      coordinator: c,
+      abortQueuedOnNotification: true,
+      jitter: () => 0,
+    });
+    const request = {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 7 }),
+    };
+    const cancel = {
+      method: "POST",
+      body: JSON.stringify({
+        method: "notifications/cancelled",
+        params: { requestId: 7 },
+      }),
+    };
+    const pending = expect(fetch(url, request)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await fetch(url, cancel)).status).toBe(202);
+    await pending;
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(upstream).not.toHaveBeenCalled();
+
+    vi.mocked(c.admit).mockResolvedValue({
+      allowed: true,
+      retryAfterMs: 0,
+      reason: "ready",
+    });
+    await fetch(url, request);
+    await fetch(url, cancel);
+    expect(upstream.mock.calls).toEqual([[url, request], [url, cancel]]);
+  });
+
   it("never shortens a cooldown to fit the wait budget", async () => {
     const c = coordinator();
     vi.mocked(c.admit).mockResolvedValue({

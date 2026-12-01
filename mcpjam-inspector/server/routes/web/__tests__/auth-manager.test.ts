@@ -115,6 +115,10 @@ describe("web auth manager batching", () => {
     };
     await expect(manager("sse")).rejects.toThrow("require Streamable HTTP");
     const result = await manager();
+    expect(admissionMock).toHaveBeenCalledWith(expect.objectContaining({
+      swarmRunId: "swarm-run",
+      requestTimeoutMs: 1000,
+    }));
     expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({
       preferSSE: false,
       disableSseFallback: true,

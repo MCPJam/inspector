@@ -2981,6 +2981,7 @@ export async function createAuthorizedManager(
             userId: authorizedUserId,
             swarmRunId,
             connectionId,
+            requestTimeoutMs: config.timeout,
           });
         } else if (options?.mcpTrafficSwarmRunId) {
           throw new McpAdmissionError("mcp_admission_unavailable");

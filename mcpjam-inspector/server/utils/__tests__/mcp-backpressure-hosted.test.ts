@@ -108,4 +108,26 @@ describe("hosted MCP admission adapter", () => {
       }),
     ).toThrow("mcp_admission_unavailable");
   });
+
+  it("refuses waits past the Swarm server's configured request timeout", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ allowed: false, retryAfterMs: 25_000, reason: "cooldown" }),
+    ));
+    const upstream = vi.fn<typeof fetch>();
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream,
+      projectId: "p",
+      serverId: "s",
+      userId: "u",
+      swarmRunId: "sr_fixture",
+      requestTimeoutMs: 10_000,
+    });
+    await expect(wrapped("https://upstream.example/mcp", {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 7 }),
+    })).rejects.toMatchObject({ code: "mcp_admission_wait_exhausted" });
+    expect(upstream).not.toHaveBeenCalled();
+  });
 });
