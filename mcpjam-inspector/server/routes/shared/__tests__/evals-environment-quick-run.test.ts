@@ -266,6 +266,27 @@ describe("environment quick runs", () => {
     expect(params.gradingMode).toBe(QUICK_RUN_GRADING_MODE);
   });
 
+  it.each([
+    { status: "setup_failed", replayed: false, success: false },
+    { status: "setup_failed", replayed: true, success: false },
+    { status: "completed", replayed: false, success: true },
+  ])("reports a saved $status iteration on replay=$replayed", async ({
+    status, replayed, success,
+  }) => {
+    const iteration = { _id: "iter-1", status, result: "failed" };
+    const query = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation((name, ...args) =>
+      name === "testSuites:getTestIteration" ? iteration : query(name, ...args),
+    );
+    actionMock.mockImplementation(async (name) =>
+      name === "testSuites:startQuickRunIterations" ? commitResponse({ replayed }) : null,
+    );
+    const response = await runEvalTestCaseWithManager(clientManager as never, baseRequest());
+    expect(response).toMatchObject({ success, iteration });
+    expect(response.message).toMatch(status === "completed" ? /failed verdict/ : /set up/);
+    expect(runEvalSuiteMock).toHaveBeenCalledTimes(replayed ? 0 : 1);
+  });
+
   it("grades a streamed quick run at the quick-run mode too", async () => {
     const stream = await streamEvalTestCaseWithManager(
       clientManager as never,

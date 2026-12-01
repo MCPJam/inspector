@@ -2071,6 +2071,31 @@ describe("useEvalHandlers", () => {
         expect(ensureServersReady).not.toHaveBeenCalled();
         expect(runUrls()).toHaveLength(2);
       });
+
+      it("shows an execution error and keeps both saved Quick results", async () => {
+        mockEnvironmentBackend();
+        const message = "Couldn't set up the quick run. Open the iteration for details.";
+        const failed = {
+          success: false,
+          message,
+          iteration: { _id: "iter-setup", status: "setup_failed", result: "failed" },
+        };
+        const graded = {
+          success: true,
+          iteration: { _id: "iter-graded", status: "completed", result: "failed" },
+        };
+        mockAuthFetch
+          .mockResolvedValueOnce(createFetchResponse(failed))
+          .mockResolvedValueOnce(createFetchResponse(graded));
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        let response: unknown;
+        await act(async () => {
+          response = await result.current.handleRunTestCase(envSuite, envCase);
+        });
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
+        expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
+      });
     });
   });
 

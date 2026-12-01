@@ -1647,7 +1647,7 @@ export function useEvalHandlers({
           }),
         );
 
-        const successfulRuns = runResults.filter(
+        const savedRuns = runResults.filter(
           (
             result,
           ): result is {
@@ -1656,6 +1656,7 @@ export function useEvalHandlers({
             data: any;
           } => result.ok,
         );
+        const successfulRuns = savedRuns.filter((run) => run.data?.success !== false);
         if (successfulRuns.length > 0) takeFirstRunAfterTour(suite._id);
         const failedRuns = runResults.filter(
           (
@@ -1674,6 +1675,9 @@ export function useEvalHandlers({
             error,
           })),
           ...failedRuns,
+          ...savedRuns.filter((run) => run.data?.success === false).map((run) => ({
+            error: new Error(run.data.message),
+          })),
         ];
 
         // Each per-model rejection is caught inside the map above, so a
@@ -1689,7 +1693,7 @@ export function useEvalHandlers({
             toast.success(
               isMultiModelRun
                 ? `Test completed across ${totalModelsRequested} models!`
-                : "Test completed successfully!",
+                : successfulRuns[0]?.data?.message ?? "Test completed successfully!",
             );
           } else if (successfulRuns.length > 0) {
             // Kept even when the wall opened: it reports how many models did
@@ -1720,15 +1724,15 @@ export function useEvalHandlers({
           const firstSuccessfulIteration =
             successfulRuns.find((result) => result.data?.iteration?._id)?.data
               ?.iteration ??
-            successfulRuns[0]?.data?.iteration ??
+            savedRuns[0]?.data?.iteration ??
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: successfulRuns.map((result) => result.data),
+            runs: savedRuns.map((result) => result.data),
           };
         }
 
-        return successfulRuns[0]?.data ?? null;
+        return savedRuns[0]?.data ?? null;
       } catch (error) {
         console.error("Failed to run test case:", error);
         if (!openEvalIterationWall(error)) {
