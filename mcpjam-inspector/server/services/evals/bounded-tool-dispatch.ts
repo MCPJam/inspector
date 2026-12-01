@@ -1,0 +1,97 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { MCPClientManager, MrtrLegMiddleware } from "@mcpjam/sdk";
+import { isCallToolResultError, isInputRequiredResult } from "@mcpjam/sdk";
+import { serviceCredentialHeaders } from "../service-credential.js";
+import { resolveBridgeToolCallTarget } from "../mcp-tool-call-target.js";
+import { approvalArgsDigest } from "../../utils/harness/forwarding/approval-bindings.js";
+
+type Call = { id?: string | number | null; method?: string; params?: unknown };
+type RecordValue = Record<string, unknown>;
+
+function record(value: unknown): value is RecordValue {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// These operations cannot invoke an upstream tool on the configured bridge.
+const discovery = new Set(["initialize", "notifications/initialized", "ping", "server/discover", "tools/list"]);
+
+// An MRTR reply belongs only to the approved tools/call that asked for input.
+type Control = (operation: RecordValue) => Promise<RecordValue>;
+const parent = new AsyncLocalStorage<{ dispatchId: string; request: Control }>();
+export const boundedToolLeg: MrtrLegMiddleware = async ({ operationId, round, request, signal, send }) => {
+  const active = parent.getStore();
+  if (!active || request.method !== "tools/call") throw new Error("The suite cannot authorize this input response.");
+  const check = await active.request({ action: "leg", dispatchId: active.dispatchId, operationId, round });
+  if (check.allowed !== true) throw new Error("The suite refused the next tool input round.");
+  signal?.throwIfAborted();
+  return send();
+};
+
+class BoundedToolRefusal extends Error {
+  constructor(readonly reason: string, message: string) {
+    super(message);
+  }
+}
+
+export function boundedToolError(error: unknown, id: Call["id"]) {
+  if (error instanceof BoundedToolRefusal) {
+    return { jsonrpc: "2.0", id: id ?? null, error: {
+      code: -32000, message: error.message, data: { code: "eval_tool_policy_refused", reason: error.reason },
+    } };
+  }
+}
+
+export function boundedToolControl(token: string, serverId: string): Control {
+  return async (operation: RecordValue) => {
+    const base = process.env.CONVEX_HTTP_URL;
+    if (!base) throw new Error("The approved tool rule could not be checked.");
+    const response = await fetch(new URL("/internal/v1/evals/tool-policy", base), {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: { ...serviceCredentialHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ ...operation, serverId, proxyToken: token }),
+    });
+    if (!response.ok) throw new Error("The approved tool rule could not be checked.");
+    const value: unknown = await response.json();
+    if (!record(value)) throw new Error("The approved tool rule returned an invalid response.");
+    return value;
+  };
+}
+
+export async function boundedToolDispatch<T>(args: {
+  token: string;
+  serverId: string;
+  manager: Pick<MCPClientManager, "hasServer">;
+  call: Call;
+  send: () => Promise<T>;
+}): Promise<T> {
+  const { token, serverId, manager, call } = args;
+  const request = boundedToolControl(token, serverId);
+  if (call.method && discovery.has(call.method)) return args.send();
+  const rpcId = call.id;
+  const params = call.params;
+  const isOrdinaryCall = call.method === "tools/call" && record(params) &&
+    typeof params.name === "string" && (params.arguments === undefined || record(params.arguments)) &&
+    Object.keys(params).every(key => ["name", "arguments", "_meta"].includes(key)) &&
+    (params._meta === undefined || (record(params._meta) &&
+      Object.keys(params._meta).every(key => ["progressToken", "claudecode/toolUseId"].includes(key)))) &&
+    (typeof rpcId === "string" || typeof rpcId === "number");
+  if (!isOrdinaryCall || typeof params.name !== "string") {
+    await request({ action: "refuse", reason: "operation_unsupported" });
+    throw new BoundedToolRefusal("operation_unsupported", "This operation is outside the suite’s approved tool rule.");
+  }
+  const { targetServerId, toolName } = resolveBridgeToolCallTarget({
+    serverId, toolName: params.name, hasServer: id => manager.hasServer(id),
+  });
+  const decision = await request({ action: "claim", rpcId, targetServerId, tool: toolName,
+    argumentsDigest: approvalArgsDigest(params.arguments), toolArguments: params.arguments ?? {} });
+  if (decision.allowed !== true || typeof decision.dispatchId !== "string") {
+    throw new BoundedToolRefusal(typeof decision.reason === "string" ? decision.reason : "rule_unavailable", "The suite’s approved tool rule refused this call.");
+  }
+  const reply = await parent.run({ dispatchId: decision.dispatchId, request }, args.send);
+  if (record(reply) && record(reply.result) && !isInputRequiredResult(reply.result) &&
+      !isCallToolResultError(reply.result) && Array.isArray(reply.result.content)) {
+    const settled = await request({ action: "settle", dispatchId: decision.dispatchId });
+    if (settled.settled !== true) throw new Error("The approved tool call's result could not be confirmed.");
+  }
+  return reply;
+}

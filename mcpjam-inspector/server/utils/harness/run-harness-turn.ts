@@ -415,6 +415,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
    * as they did before evidence existed.
    */
   evidenceScope?: { iterationId: string; turnId: string };
+  evalToolBinding?: import("./harness-proxy-token-client.js").EvalToolBinding;
 }) {
   const {
     manager,
@@ -452,6 +453,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       projectId,
       serverIds: configured,
       bearer: authHeader,
+      ...(args.evalToolBinding ? { evalToolBinding: args.evalToolBinding } : {}),
       // All-or-nothing on the scope too: a 422 here fails the turn rather than
       // quietly minting claimless tokens, which would run the whole iteration
       // recording nothing.
@@ -1740,6 +1742,7 @@ export async function runHarnessTurn(
           turnId,
         });
       }
+      const evalLeaseId = evalIterationId && harnessSandboxBinding && options.evalExecutionAttemptId ? crypto.randomUUID() : undefined;
       const buildNativeProxyConfig = (proxyTurn?: { laneId: string; leaseId: string }, session?: HarnessSessionTurn) => buildHarnessProxyMcpJsonFromManager({
         proxyTurn,
         session,
@@ -1751,6 +1754,13 @@ export async function runHarnessTurn(
         projectId,
         strategy: localMcpPlane?.strategy ?? harnessMcpProxy ?? { plane: "local-mcp" },
         scopeStepUpCorrelationId: turnId,
+        ...(evalLeaseId && harnessSandboxBinding && options.evalExecutionAttemptId ? {
+          evalToolBinding: {
+            leaseId: evalLeaseId,
+            turnId, attemptId: options.evalExecutionAttemptId, sandboxRowId: harnessSandboxBinding.sandboxRowId,
+            sandboxId: harnessSandboxBinding.sandboxId,
+          },
+        } : {}),
         // The SAME per-turn id the scope-step-up correlation uses. It is
         // already minted fresh for every turn attempt, which is exactly
         // what evidence needs: a retry or resume files its calls under a
@@ -2270,7 +2280,7 @@ export async function runHarnessTurn(
           // host-funded swarm guest can claim/resume their OWN lane.
           ...(executionScope ? { executionScope } : {}),
         };
-        const leaseId = crypto.randomUUID();
+        const leaseId = evalLeaseId ?? crypto.randomUUID();
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
         decided =
           isApprovalResume && forwardingRuntime?.boundApprovals
