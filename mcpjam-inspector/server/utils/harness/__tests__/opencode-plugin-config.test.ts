@@ -1,0 +1,61 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { beforeEach, afterEach, expect, it } from "vitest";
+import { createOpenCode } from "@ai-sdk/harness-opencode";
+import { withOpenCodePluginConfig } from "../opencode-bootstrap/plugin-config";
+
+let root: string;
+let configRoot: string;
+let moduleFile: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "opencode-plugin-config-"));
+  configRoot = join(root, "config");
+  const original = await createOpenCode().getBootstrap!();
+  const recipe = withOpenCodePluginConfig(original);
+  const bridge = recipe.files.find((file) => file.path.endsWith("/bridge.mjs"));
+  expect(bridge?.content).toContain('if (env.MCPJAM_OPENCODE_API_APPROVAL === "1")');
+  for (const file of recipe.files.filter((file) => file.path.includes("/mcpjam-"))) {
+    const fullPath = join(root, file.path);
+    await mkdir(dirname(fullPath), { recursive: true });
+    await writeFile(fullPath, file.content);
+  }
+  moduleFile = join(root, recipe.bootstrapDir, "mcpjam-seed-config.mjs");
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+const seed = () => promisify(execFile)(process.execPath, [
+  "--input-type=module", "-e",
+  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2]);",
+  moduleFile, configRoot,
+]);
+
+it("publishes the pinned plugin into an empty config under concurrent starts", async () => {
+  const target = join(configRoot, "opencode");
+  await mkdir(target, { recursive: true });
+  await Promise.all([seed(), seed()]);
+  const manifest = JSON.parse(await readFile(join(target, "package.json"), "utf8"));
+  const lock = JSON.parse(await readFile(join(target, "package-lock.json"), "utf8"));
+  expect(manifest.dependencies["@opencode-ai/plugin"]).toBe("1.18.34");
+  expect(lock.packages["node_modules/@opencode-ai/plugin"].version).toBe("1.18.34");
+  expect(await readdir(configRoot)).toEqual(["opencode"]);
+});
+
+it("leaves a member's existing configuration in place", async () => {
+  const target = join(configRoot, "opencode");
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, "opencode.json"), "{}");
+  await seed();
+  expect(await readdir(target)).toEqual(["opencode.json"]);
+});
+
+it("leaves a linked config directory alone", async () => {
+  const linked = join(root, "member-config");
+  await mkdir(linked);
+  await mkdir(configRoot);
+  await symlink(linked, join(configRoot, "opencode"), "dir");
+  await seed();
+  expect(await readdir(linked)).toEqual([]);
+});

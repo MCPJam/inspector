@@ -2932,6 +2932,8 @@ export async function runHarnessTurn(
         const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
         auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
         if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
+          auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
       }
       await settleMcpConfig();
