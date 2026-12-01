@@ -29,7 +29,15 @@ icon: "circle-check"
 For the server health, protocol, and MCP Apps checks, deploy an MCP server with an HTTPS endpoint that accepts unauthenticated requests.
 
 <Note>
-  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci). To run a check after each deploy instead, change `on: pull_request` to `push` on your default branch or to a `schedule`.
+  The server health, protocol, MCP Apps, and hosted eval workflows test a server that is already deployed or saved in MCPJam, not the code in your pull request. Their results on a pull request describe that server. To test your pull request's code, use [Test MCP tool responses](#test-mcp-tool-responses) or [SDK evals in CI](/evaluate/run-evals-in-ci). To run a check after each push to your default branch, on a timer, or both, replace `on: pull_request` with the triggers you want:
+
+  ```yaml
+  on:
+    push:
+      branches: [main]
+    schedule:
+      - cron: "0 6 * * *" # daily at 06:00 UTC
+  ```
 </Note>
 
 ## Check server health
@@ -205,12 +213,12 @@ jobs:
 3. Open the job log to read the test results. For the health check, look for `"status": "ready"`. For hosted evals, open the workflow run’s **Summary** to review failed cases.
 
 <Check>
-  The job ran to completion. For hosted evals, the pull request has one MCPJam comment with a results table, and the workflow run's **Summary** lists each case.
+  The job ran to completion. For hosted evals, the pull request has one MCPJam comment with a results table, and the workflow run's **Summary** lists each case. If there is no comment, check the job log for a permissions warning.
 </Check>
 
 ## Block merges on failure
 
-A failed job blocks a merge only when GitHub requires it. In your repository, open **Settings** → **Branches** (or **Settings** → **Rules** → **Rulesets**). Add a rule for your default branch, turn on **Require status checks to pass**, and add the job name, for example `mcp-evals`. The job appears in the list only after the workflow has run once.
+A failed job blocks a merge only when GitHub requires it. In your repository, open **Settings** → **Branches** (or **Settings** → **Rules** → **Rulesets**). Add a rule for your default branch, turn on **Require status checks to pass before merging** (in a ruleset, **Require status checks to pass**), and add the job name from the workflow you added, for example `mcp-evals`. The job appears in the list only after the workflow has run once.
 
 The hosted eval workflow skips pull requests from forks, because forks don't receive your secrets. GitHub counts a skipped required job as passing, so a fork's pull request can merge without running evals. Review those pull requests by hand, or run the evals on a branch in your repository before merging.
 
