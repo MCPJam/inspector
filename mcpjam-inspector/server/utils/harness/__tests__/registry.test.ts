@@ -20,6 +20,7 @@ import { PINNED_CODEX_VERSION } from "../codex-appserver/bridge/app-server-proto
 import {
   buildBrokerDummyAuth,
   getHarnessAdapter,
+  supportsDurableApiApprovals,
   harnessUsesExternalAccount,
   isHarnessId,
   patchClaudeCodeHarnessBootstrap,
@@ -47,6 +48,15 @@ const lastClaudeCodeSettings = () =>
 import { LOCAL_UNATTENDED_SANDBOX_POLICY } from "../codex-appserver/shared/sandbox-policy.js";
 
 describe("harness registry", () => {
+  it("admits only the tested native approval pins after a public API worker restart", () => {
+    const allowed = HARNESS_IDS.filter(id => supportsDurableApiApprovals(getHarnessAdapter(id)));
+    expect(allowed.toSorted()).toEqual(["claude-code", "copilot-cli"]);
+    for (const id of allowed) {
+      const adapter = getHarnessAdapter(id);
+      expect(supportsDurableApiApprovals({ ...adapter, pinnedRuntimeVersion: "unqualified" })).toBe(false);
+    }
+  });
+
   it("authenticates the registered Cursor adapter through its restricted sandbox", async () => {
     const spawn = vi.fn(async () => ({} as never));
     const real = await vi.importActual<typeof import("@ai-sdk/harness-cursor")>("@ai-sdk/harness-cursor");
