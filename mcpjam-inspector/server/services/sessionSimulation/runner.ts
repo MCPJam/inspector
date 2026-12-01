@@ -1529,7 +1529,9 @@ export async function runSyntheticHostSession(
       // Capture the execution deadline before persistence can consume more time.
       drainedTurnTimedOut = turnDeadline.firedClock() === "turn";
       if (!drainedTurnTimedOut) {
-        if (!enablePersonaAppClicks) await browser.dismissCarriedWidget();
+        if (!enablePersonaAppClicks) {
+          await browser.dismissCarriedWidget();
+        }
         emit?.({ type: "turn_finish", turnIndex: turn });
       }
       // Track the first turn's modelSource for the per-session persist
