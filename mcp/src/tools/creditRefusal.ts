@@ -16,6 +16,8 @@ import { isPlatformApiError } from "@mcpjam/sdk/platform";
 interface CreditRefusal {
   creditRecovery: CreditRecovery;
   resume?: EvalResumeInstruction;
+  /** The refused launch was itself a resume: the one call already failed. */
+  stillBlocked?: true;
 }
 
 function isResumeInstruction(value: unknown): value is EvalResumeInstruction {
@@ -34,15 +36,19 @@ export function creditRefusalOf(error: unknown): CreditRefusal | undefined {
   const recovery = parseCreditRecovery(error.details?.recovery);
   if (!isCreditBlock(recovery)) return undefined;
   const resume = error.details?.resume;
-  return {
-    creditRecovery: recovery,
-    ...(isResumeInstruction(resume) ? { resume } : {}),
-  };
+  if (!isResumeInstruction(resume)) return { creditRecovery: recovery };
+  // A refused launch's replay keeps its `resumeFromRunId`, so this is the
+  // resume call the first block offered, refused again. Offering it a second
+  // time would send the agent round a third time with nothing changed.
+  return resume.arguments.resumeFromRunId === undefined
+    ? { creditRecovery: recovery, resume }
+    : { creditRecovery: recovery, stillBlocked: true };
 }
 
 /**
  * The text for a credit refusal: the one step unless the error message
- * already says it, then the one call to make after it. Hosts vary in whether
+ * already says it, then the one call to make after it. A resume refused
+ * again says it is still blocked and names no call. Hosts vary in whether
  * the model sees `structuredContent`, so it is in the text too. It never
  * suggests retrying on a timer.
  */
@@ -52,6 +58,9 @@ export function creditRefusalHint(
 ): string | undefined {
   const step = formatCreditRecovery(refusal.creditRecovery);
   const parts = [
+    refusal.stillBlocked
+      ? "The resume was refused again, so it is still blocked. Tell the user, and do not call it again."
+      : undefined,
     message.includes(step) ? undefined : step,
     refusal.resume
       ? `Once that is done, call ${refusal.resume.tool} once with ${JSON.stringify(refusal.resume.arguments)}.`
