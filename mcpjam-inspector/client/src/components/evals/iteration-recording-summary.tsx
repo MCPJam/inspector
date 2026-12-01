@@ -118,7 +118,7 @@ export function IterationRecordingSummary({
       ) : null}
       {frozenSkips ? (
         <Rows
-          title="Skipped by the frozen run"
+          title="Skipped because this run replays recorded calls only"
           icon="skip"
           rows={frozenSkips}
         />

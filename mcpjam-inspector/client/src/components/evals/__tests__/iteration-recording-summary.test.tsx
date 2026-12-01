@@ -163,7 +163,7 @@ describe("IterationRecordingSummary", () => {
         steps={steps}
       />,
     );
-    expect(screen.getByText("Skipped by the frozen run")).toBeTruthy();
+    expect(screen.getByText("Skipped because this run replays recorded calls only")).toBeTruthy();
     expect(screen.getByText("Response contains, after the run")).toBeTruthy();
     expect(screen.getByText("A frozen run has no model reply to check.")).toBeTruthy();
   });
