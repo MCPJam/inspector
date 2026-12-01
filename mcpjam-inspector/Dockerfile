@@ -281,4 +281,5 @@ COPY sdk/tests/mock-servers/lazy-auth-server.ts ./lazy-auth-server.ts
 COPY sdk/tests/support/json-rpc-fixture.ts ./support/json-rpc-fixture.ts
 RUN sed -i 's@../support/json-rpc-fixture.js@./support/json-rpc-fixture.ts@' lazy-auth-server.ts
 USER node
-ENTRYPOINT ["node","--experimental-strip-types","--input-type=module","-e","import {startLazyAuthServer} from './lazy-auth-server.ts'; const origin = new URL(process.env.MCPJAM_INSPECTOR_PUBLIC_URL); if (!origin.hostname.endsWith('.up.railway.app')) throw Error('Expected a disposable Railway hostname'); await startLazyAuthServer({mode:'http401',host:'0.0.0.0',port:Number(process.env.PORT || 8080),publicOrigin:origin.origin});"]
+EXPOSE 6274
+ENTRYPOINT ["node","--experimental-strip-types","--input-type=module","-e","import {startLazyAuthServer} from './lazy-auth-server.ts'; const origin = new URL(process.env.MCPJAM_INSPECTOR_PUBLIC_URL); if (!origin.hostname.endsWith('.up.railway.app')) throw Error('Expected a disposable Railway hostname'); await startLazyAuthServer({mode:'http401',host:'0.0.0.0',port:6274,publicOrigin:origin.origin});"]
