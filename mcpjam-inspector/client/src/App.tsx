@@ -2,10 +2,12 @@ import {
   consumeCallbackProjectReturn,
   useCallbackProjectReturnRecovery,
 } from "./lib/callback-project-return";
+import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
 import { useCurrentPathname } from "./lib/app-navigation";
+import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
 import { SettingsNavigation } from "./components/settings/SettingsNavigation";
 import { useWebmcpInspectorStore } from "@/stores/webmcp-inspector-store";
@@ -42,6 +44,7 @@ import { PendingOrganizationDeletions } from "./components/organization/PendingO
 import { UnavailableOrganizationDialog } from "./components/organization/UnavailableOrganizationDialog";
 import { SessionRefreshBanner } from "./components/session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./components/guest-session-refused-banner";
+import { PastDueBanner } from "./components/billing/PastDueBanner";
 import {
   getGuestSessionRefusal,
   subscribeGuestSessionChanges,
@@ -179,7 +182,8 @@ import {
   type HeaderSurface,
 } from "./hooks/useHiddenHeaderServers";
 import { hasDebuggerHeaderServers } from "./lib/debugger-header-servers";
-import { usePostHog, useFeatureFlagEnabled } from "posthog-js/react";
+import { usePostHog } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { usePostHogIdentify } from "./hooks/usePostHogIdentify";
 import { useSessionRecordingPathGuard } from "./hooks/useSessionRecordingPathGuard";
 import { useSessionPrivacy } from "./hooks/useSessionPrivacy";
@@ -2551,6 +2555,9 @@ export function EventsRoute() {
         localProjectId={activeProjectId ?? null}
         activeHostId={activeHostId ?? null}
         activeHost={activeHost ?? null}
+        serverSignedIn={serverHasSignIn(
+          appState.servers[appState.selectedServer],
+        )}
       />
     </div>
   );
@@ -3174,6 +3181,7 @@ export default function App() {
     barePathname === routePaths.conformanceShared ||
     barePathname.startsWith(`${routePaths.conformanceShared}/`);
   const isCaniuseSite =
+    (barePathname === "/" && isCaniuseLandingHost(window.location.hostname)) ||
     barePathname === routePaths.caniuseCompare ||
     barePathname === routePaths.capabilities ||
     barePathname.startsWith(`${routePaths.capabilities}/`);
@@ -3207,6 +3215,10 @@ export default function App() {
     return "home";
   }, []);
   const isHostedChatRoute = isScenarioChatRoute;
+  // Public pages render without the app's startup screens.
+  const skipsAppStartup =
+    isHostedChatRoute ||
+    (isCaniuseSite && isCaniuseLandingHost(window.location.hostname));
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
@@ -3991,7 +4003,7 @@ export default function App() {
     activeTab === "home" || activeTab === "servers" || activeTab === "clients";
   const shouldHoldHostedDefaultRouteForAuth =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isHostedDefaultRoute &&
     hostedShellGateState === "auth-loading";
   // Auth is done and nobody is signed in: the guest was refused, its
@@ -4003,7 +4015,7 @@ export default function App() {
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     activeTab === "home" &&
     effectiveHostedShellGateState === "ready" &&
     !isSettledSignedOut &&
@@ -4933,6 +4945,8 @@ export default function App() {
     projectPremiumness,
     selectFreeAfterTrial,
     isSelectingFreeAfterTrial,
+    openPortal: openShellBillingPortal,
+    isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
   });
@@ -6354,7 +6368,7 @@ export default function App() {
     return <LoadingScreen />;
   }
 
-  if (isLoading && !isHostedChatRoute && !isFirstRunOAuthReturnActive) {
+  if (isLoading && !skipsAppStartup && !isFirstRunOAuthReturnActive) {
     return <StartupScreen />;
   }
 
@@ -6373,7 +6387,7 @@ export default function App() {
   }
 
   if (
-    !isHostedChatRoute &&
+    !skipsAppStartup &&
     isAuthenticated &&
     !isFirstRunOAuthReturnActive &&
     (currentUser === undefined ||
@@ -6720,6 +6734,17 @@ export default function App() {
           surface. `bg-sidebar` overrides the primitive's `bg-background`. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-row has-[[data-agent-dock=bottom]]:flex-col">
           <SidebarInset className="bg-sidebar flex flex-col min-h-0">
+            <PastDueBanner
+              billingStatus={shellBillingStatus}
+              viewerRole={
+                effectiveOrganizations.find(
+                  (org) => org._id === billingOrganizationId,
+                )?.myRole
+              }
+              hidden={shouldShowBillingHandoffOverlay || isGuestProjectActor}
+              openPortal={openShellBillingPortal}
+              isOpeningPortal={isOpeningShellBillingPortal}
+            />
             <AppChromeHeader
               // "make nux clean" (#2868) hid this on Home for everyone, but that
               // also hid guests' only Sign in / Create account affordance there

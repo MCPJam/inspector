@@ -173,6 +173,15 @@ export function fileCaseToCreateBody(
     // here" and "imported, claim unknown" are different facts, and once a case
     // is persisted nothing downstream can tell them apart again.
     ...(testCase.import ? { import: testCase.import } : {}),
+    // The replies the run gives a server's question; omitted when none.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : {}),
+    // The approval rules, sent whenever the file has them: an empty list is
+    // a policy too, one that denies every call that needs approval.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals }
+      : {}),
   };
 }
 
@@ -184,7 +193,9 @@ export function fileCaseToCreateBody(
 export function fileCaseToUpdateBody(
   testCase: ResolvedEvalSuiteFileCase,
   previousSuppression?: readonly string[],
-  vocabulary: EvalVocabulary = 1
+  vocabulary: EvalVocabulary = 1,
+  previousInputAnswers?: readonly unknown[],
+  previousToolApprovals?: readonly unknown[]
 ): Record<string, unknown> {
   return {
     judge: testCase.judge ?? null,
@@ -212,6 +223,21 @@ export function fileCaseToUpdateBody(
     // block would otherwise leave a stale claim describing a conversion that
     // is no longer being asserted.
     import: testCase.import ?? null,
+    // A file that dropped its replies must clear them, but `null` is sent
+    // only when the hosted case has some: an Inspector that predates the field
+    // refuses an unknown key, and that would fail every sync of every file.
+    ...(testCase.inputAnswers?.length
+      ? { inputAnswers: testCase.inputAnswers }
+      : previousInputAnswers?.length
+        ? { inputAnswers: null }
+        : {}),
+    // The same for approval rules: a file that dropped them clears the
+    // hosted case's, or a deny rule would outlive the file that removed it.
+    ...(testCase.toolApprovals !== undefined
+      ? { toolApprovals: testCase.toolApprovals }
+      : previousToolApprovals !== undefined
+        ? { toolApprovals: null }
+        : {}),
     // A file sync clears a removed scenario; ordinary PATCH callers can omit
     // the field to preserve the existing value.
     scenario: testCase.scenario ?? null,
@@ -650,7 +676,9 @@ export async function syncFileOwnedCases(
             ...fileCaseToUpdateBody(
               file,
               row.suppressedSuiteStandardCheckIds,
-              vocabulary
+              vocabulary,
+              row.inputAnswers,
+              row.toolApprovals
             ),
             declaredSuiteId: params.declaredSuiteId,
           },
@@ -911,6 +939,7 @@ export type EvalRunFileKnobs = {
   matchOptions?: RunEvalSuiteInput["matchOptions"];
   idempotencyKey?: string;
   compose?: RunEvalSuiteInput["compose"];
+  mode?: RunEvalSuiteInput["mode"];
   /**
    * Per-run approval of `approximated` imported cases, by AUTHORED case id.
    *
@@ -1266,6 +1295,7 @@ export async function executeEvalRunFromFile(
           : {}),
         ...(knobs.matchOptions ? { matchOptions: knobs.matchOptions } : {}),
         ...(knobs.compose ? { compose: knobs.compose } : {}),
+        ...(knobs.mode ? { mode: knobs.mode } : {}),
         ...(importApprovals ? { importApprovals } : {}),
       },
       {

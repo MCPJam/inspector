@@ -16,6 +16,11 @@
  * capture-before-teardown ordering is only correct if the CORE owns it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  RunAssistantTurnOptions,
+  RunAssistantTurnResult,
+} from "../../../utils/assistant-turn.js";
+import type { PersonaClientDriver } from "../persona-client-driver.js";
 import type { ModelMessage } from "ai";
 
 const runAssistantTurnMock = vi.fn();
@@ -129,6 +134,7 @@ vi.mock("convex/browser", async () => {
 import {
   captureAndPersistWidgetSnapshotsForSession,
   runSyntheticHostSession,
+  type SyntheticHostSessionAdapter,
 } from "../runner.js";
 import { SPONSORED_CAPACITY_MESSAGE } from "../../../../shared/swarm-sponsorship.js";
 import { preparedTargetSkills } from "../../../test/support/skill-delivery.js";
@@ -362,6 +368,238 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     }
   );
 
+  it("lets a persona click the previous assistant turn's app before ending", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const control = { toolCallId: "app-call", role: "button", name: "Save" };
+    const clickPersonaAppControl = vi.fn().mockResolvedValue({ ok: true });
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context,
+      listPersonaAppControls: vi.fn().mockResolvedValue([control]),
+      clickPersonaAppControl,
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the form", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    const result = await runSyntheticHostSession({
+      ...args,
+      enablePersonaAppClicks: true,
+    });
+    expect(result.outcome).toBe("succeeded");
+    expect(args.nextPersonaTurn).toHaveBeenLastCalledWith(
+      expect.any(Array), ["button: Save"],
+    );
+    expect(clickPersonaAppControl).toHaveBeenCalledExactlyOnceWith(control);
+    expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
+  });
+
+  it("discovers each new view across turns without replaying a stale action", async () => {
+    const listViewTools = vi.fn()
+      .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "open" }] })
+      .mockResolvedValueOnce({ viewId: "view-c", tools: [{ name: "continue" }] });
+    const replayViewAction = vi.fn();
+    const context = {
+      ...buildFakeBrowserContext({ computerUse: true }),
+      viewTools: {
+        widget_tools: { execute: listViewTools },
+        widget_call_tool: { execute: replayViewAction },
+      },
+      dismissCarriedWidget: vi.fn(async () => {
+        callOrder.push("dismissCarriedWidget");
+      }),
+    };
+    createBrowserSessionContextMock.mockReturnValue(context);
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "first turn", endSession: false })
+      .mockResolvedValueOnce({ message: "second turn", endSession: false })
+      .mockResolvedValueOnce({ message: "third turn", endSession: false });
+    const discoveredViews: string[] = [];
+    let assistantTurn = 0;
+    runAssistantTurnMock.mockImplementation(async (
+      opts: RunAssistantTurnOptions,
+    ): Promise<RunAssistantTurnResult> => {
+      callOrder.push("runAssistantTurn");
+      assistantTurn++;
+      if (assistantTurn > 1) {
+        const widgetTools = opts.tools.widget_tools;
+        if (!widgetTools?.execute) throw new Error("widget_tools is unavailable");
+        const view = await widgetTools.execute({}, {
+          toolCallId: `widget-tools-${assistantTurn}`,
+          messages: opts.messages,
+        });
+        if (!view || typeof view !== "object" || !("viewId" in view)) {
+          throw new Error("widget_tools did not return a view ID");
+        }
+        const viewId = view.viewId;
+        if (typeof viewId !== "string") throw new Error("widget_tools returned an invalid view ID");
+        discoveredViews.push(viewId);
+      }
+      return {
+        messages: [
+          ...opts.messages,
+          { role: "assistant", content: "continued" } satisfies ModelMessage,
+        ],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: TURN_TRACE,
+      };
+    });
+
+    const result = await runSyntheticHostSession({
+      ...args,
+      maxTurns: 3,
+    } satisfies SyntheticHostSessionAdapter);
+
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.outcome).toBe("succeeded");
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(3);
+    expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(6);
+    expect(listViewTools).toHaveBeenCalledTimes(2);
+    expect(discoveredViews).toEqual(["view-b", "view-c"]);
+    expect(replayViewAction).not.toHaveBeenCalled();
+  });
+
+  it("still fails on unrelated carried-view cleanup errors", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    context.dismissCarriedWidget
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("browser bridge failed"));
+    createBrowserSessionContextMock.mockReturnValue(context);
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "first turn", endSession: false })
+      .mockResolvedValueOnce({ message: "second turn", endSession: false });
+
+    const result = await runSyntheticHostSession({
+      ...args,
+      maxTurns: 3,
+    } satisfies SyntheticHostSessionAdapter);
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorMessage: "browser bridge failed",
+    });
+    expect(runAssistantTurnMock).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes host controls after each persona click without another assistant turn", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const close = { toolCallId: "app-call", role: "button", name: "Back to chat", scope: "host" };
+    const reopen = { ...close, name: "Show app" };
+    const click = vi.fn().mockResolvedValue({ ok: true });
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context,
+      listPersonaAppControls: vi.fn().mockResolvedValueOnce([close]).mockResolvedValueOnce([reopen]),
+      clickPersonaAppControl: click,
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the form", endSession: false })
+      .mockResolvedValueOnce({ message: "", clickIndex: 0, continueControls: true })
+      .mockResolvedValueOnce({ message: "", clickIndex: 0, endSession: true });
+    expect(await runSyntheticHostSession({ ...args, enablePersonaAppClicks: true }))
+      .toMatchObject({ outcome: "succeeded" });
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(click.mock.calls).toEqual([[close], [reopen]]);
+    expect(args.nextPersonaTurn).toHaveBeenLastCalledWith(
+      expect.any(Array), ["host button: Show app"], ["host button: Back to chat"],
+    );
+  });
+
+  it("continues after failed clicks and asks for a text reply at the limit", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const click = vi.fn().mockResolvedValue({ ok: false, reason: "control disappeared" });
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context,
+      listPersonaAppControls: vi.fn().mockResolvedValue([
+        { toolCallId: "app-call", role: "button", name: "Save" },
+      ]),
+      clickPersonaAppControl: click,
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset().mockResolvedValueOnce({
+      message: "open the form", endSession: false,
+    });
+    for (let i = 0; i < 5; i++) {
+      args.nextPersonaTurn.mockResolvedValueOnce({
+        message: "this text assumes the click worked", clickIndex: 0, endSession: false,
+      });
+    }
+    args.nextPersonaTurn.mockResolvedValue({
+      message: "the button disappeared", endSession: false,
+    });
+    expect(await runSyntheticHostSession({ ...args, maxTurns: 2, enablePersonaAppClicks: true }))
+      .toMatchObject({ outcome: "succeeded" });
+    expect(click).toHaveBeenCalledTimes(5);
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
+    expect(args.nextPersonaTurn).toHaveBeenLastCalledWith(expect.any(Array), [],
+      Array(5).fill("Failed to click button: Save"),
+    );
+  });
+
+  it("fails when the final text-only decision asks for another click", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const control = { toolCallId: "app-call", role: "button", name: "Save" };
+    const click = vi.fn().mockResolvedValue({ ok: false });
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context, listPersonaAppControls: vi.fn().mockResolvedValue([control]),
+      clickPersonaAppControl: click,
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the form", endSession: false })
+      .mockResolvedValue({ message: "", clickIndex: 0, continueControls: true, endSession: false });
+    expect(await runSyntheticHostSession({ ...args, enablePersonaAppClicks: true }))
+      .toMatchObject({ outcome: "failed", errorReason: "persona_empty_message" });
+    expect(click).toHaveBeenCalledTimes(5);
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps questions asked during the last click without starting another assistant turn", async () => {
+    const context = buildFakeBrowserContext({ computerUse: true });
+    const control = { toolCallId: "app-call", role: "button", name: "Save" };
+    let clientDriver: PersonaClientDriver | undefined;
+    createBrowserSessionContextMock.mockReturnValue({
+      ...context, listPersonaAppControls: vi.fn().mockResolvedValue([control]),
+      clickPersonaAppControl: () => {
+        const params = createBrowserSessionContextMock.mock.calls[0]![0];
+        void params.callWidgetTool("server-1", "open-form", {});
+        return { ok: true };
+      },
+    });
+    const args = baseAdapter();
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "open the form", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    const enqueueClientActions = vi.fn();
+    expect(await runSyntheticHostSession({
+      ...args,
+      enablePersonaAppClicks: true,
+      managerFactory: async (driver) => {
+        clientDriver = driver;
+        const result = await args.managerFactory();
+        const executeTool = vi.fn(async () => {
+          await clientDriver?.elicitationCallback({
+            requestId: "ask", serverId: "server-1", message: "Confirm", schema: {},
+          });
+          return { content: [] };
+        });
+        return { ...result, manager: Object.assign(result.manager, { executeTool }) };
+      },
+      nextPersonaClientAction: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return '{"action":"decline"}';
+      },
+      browserArtifacts: { ...buildFakeOutbox(), enqueueClientActions },
+    })).toMatchObject({ outcome: "succeeded" });
+    expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+    expect(enqueueClientActions).toHaveBeenCalledWith(0, [
+      expect.objectContaining({ kind: "question", outcome: "declined" }),
+    ]);
+  });
+
   it("rejects an empty persona message without calling the assistant", async () => {
     createBrowserSessionContextMock.mockReturnValue(
       buildFakeBrowserContext({ computerUse: true })
@@ -469,6 +707,66 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
   it("creates one context per session, runs per-turn hygiene before the engine, merges computer tools, threads hooks, and disposes", async () => {
     const fake = buildFakeBrowserContext({ computerUse: true });
     createBrowserSessionContextMock.mockReturnValue(fake);
+    const collidingMcpComputer = { _serverId: "mcp-server", execute: vi.fn() };
+    prepareChatV2Mock.mockResolvedValueOnce({
+      allTools: {
+        computer: collidingMcpComputer,
+        search: { description: "noop" },
+      },
+      enhancedSystemPrompt: "enhanced system",
+      resolvedTemperature: undefined,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+    });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => {
+      callOrder.push("runAssistantTurn");
+      opts.onToolCall({
+        toolCallId: "tc-shot",
+        toolName: "computer",
+        input: { action: "screenshot" },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-click",
+        toolName: "computer",
+        input: { action: "left_click", coordinate: [10, 20] },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-extra-screenshot-input",
+        toolName: "computer",
+        input: { action: "screenshot", region: [0, 0, 10, 10] },
+      });
+      opts.onToolCall({
+        toolCallId: "tc-prefixed-mcp",
+        toolName: "computer_screenshot",
+        input: { action: "screenshot" },
+      });
+      const span = (toolCallId: string, toolName = "computer") => ({
+        id: `span-${toolCallId}`,
+        name: toolName,
+        category: "tool" as const,
+        startMs: 0,
+        endMs: 1,
+        status: "ok" as const,
+        toolCallId,
+        toolName,
+        toolOrigin: "unknown" as const,
+      });
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: {
+          ...TURN_TRACE,
+          spans: [
+            span("tc-shot"),
+            span("tc-click"),
+            span("tc-extra-screenshot-input"),
+            span("tc-prefixed-mcp", "computer_screenshot"),
+          ],
+        },
+      };
+    });
 
     const hostCapabilities = { serverResources: {} };
     const result = await runSyntheticHostSession(
@@ -496,6 +794,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
 
     // Computer tools merged into the advertised set + hooks threaded.
     const engineOpts = runAssistantTurnMock.mock.calls[0]![0] as any;
+    expect(engineOpts.tools.computer).toBe(fake.computerWidgetTools.computer);
+    expect(engineOpts.tools.computer).not.toBe(collidingMcpComputer);
     expect(Object.keys(engineOpts.tools).sort()).toEqual([
       "computer",
       "finish_widget",
@@ -514,6 +814,14 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     // with the turn index (this is how the swarm captures widget snapshots).
     expect(persistChatSessionToConvexMock).toHaveBeenCalledTimes(1);
     expect(turnPersistedCalls).toEqual([{ promptIndex: 0 }]);
+    const persistedSpans = persistChatSessionToConvexMock.mock.calls[0]![0]
+      .turnTrace.spans;
+    expect(persistedSpans).toMatchObject([
+      { toolCallId: "tc-shot", toolOrigin: "builtin" },
+      { toolCallId: "tc-click", toolOrigin: "unknown" },
+      { toolCallId: "tc-extra-screenshot-input", toolOrigin: "unknown" },
+      { toolCallId: "tc-prefixed-mcp", toolOrigin: "unknown" },
+    ]);
   });
 
   it("gives non-Claude drivers no computer tools", async () => {
@@ -528,6 +836,61 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(Object.keys(engineOpts.tools)).toEqual(["search"]);
     expect(engineOpts.prepareAdvertisedTools).toBeUndefined();
   });
+
+  it(
+    "does not mark an MCP computer screenshot when no browser computer tool owns the name",
+    async () => {
+    const fake = buildFakeBrowserContext({ computerUse: false });
+    const mcpComputer = { _serverId: "mcp-server", execute: vi.fn() };
+    createBrowserSessionContextMock.mockReturnValue(fake);
+    prepareChatV2Mock.mockResolvedValueOnce({
+      allTools: { computer: mcpComputer, search: { description: "noop" } },
+      enhancedSystemPrompt: "enhanced system",
+      resolvedTemperature: undefined,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+    });
+    runAssistantTurnMock.mockImplementationOnce(async (opts: any) => {
+      callOrder.push("runAssistantTurn");
+      opts.onToolCall({
+        toolCallId: "mcp-computer-shot",
+        toolName: "computer",
+        input: { action: "screenshot" },
+      });
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [],
+        toolCalls: [],
+        toolResults: [],
+        turnTrace: {
+          ...TURN_TRACE,
+          spans: [
+            {
+              id: "mcp-computer-shot-span",
+              name: "computer",
+              category: "tool",
+              startMs: 0,
+              endMs: 1,
+              status: "ok",
+              toolCallId: "mcp-computer-shot",
+              toolName: "computer",
+              toolOrigin: "mcp",
+              serverId: "mcp-server",
+            },
+          ],
+        },
+      };
+    });
+
+    await runSyntheticHostSession(baseAdapter() as never);
+
+    const engineTools = runAssistantTurnMock.mock.calls[0]![0].tools;
+    expect(engineTools.computer).toBe(mcpComputer);
+      expect(
+        persistChatSessionToConvexMock.mock.calls[0]![0].turnTrace.spans[0],
+      ).toMatchObject({ toolOrigin: "mcp", serverId: "mcp-server" });
+    },
+  );
 
   it("passes computer resources to the built-in tool resolver (non-swarm surface)", async () => {
     const fake = buildFakeBrowserContext({ computerUse: false });

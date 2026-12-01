@@ -52,8 +52,12 @@
               "index",
               "installation",
               "hosted/overview",
-              "inspector/connecting-servers",
-              "inspector/mcp-support"
+              {
+                "group": "Connect a server",
+                "pages": ["inspector/connecting-servers", "inspector/connecting-servers/reference"]
+              },
+              "inspector/mcp-support",
+              "run-tests-in-ci-cd"
             ]
           },
           {

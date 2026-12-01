@@ -1,4 +1,6 @@
+import { reportToolProgress } from "./services/chat-turn/tool-notifications.js";
 import { startPluginFormFileJanitor } from "./services/plugin-host/form-file-grants.js";
+import { flushMockOutcomes } from "./services/mock/call-outcomes.js";
 import { writeInspectorRuntime } from "./services/inspector-runtime.js";
 import { localServerCheckQueue } from "./utils/local-server-check-queue.js";
 import { registerBrowserController } from "./services/browserd/local/security-policy.js";
@@ -72,7 +74,6 @@ import {
   startRevokedSessionCache,
   stopRevokedSessionCache,
 } from "./services/revoked-session-cache.js";
-import { inAppBrowserMiddleware } from "./middleware/in-app-browser";
 import { vanityDomainLandingMiddleware } from "./middleware/vanity-domain-landing";
 import { startLocalBrowserRenderingSetupInBackground } from "./utils/browser-rendering-setup";
 import { startLocalHarnessJanitor } from "./utils/harness/local/scratch-janitor.js";
@@ -208,7 +209,6 @@ import {
   createComputerBrowserFramesWsHandler,
   shutdownBrowserFrameSockets,
 } from "./routes/web/computer-browser-frames.js";
-import { logGradingEngineModeOnce } from "./services/evals/grading-mode.js";
 import { logGuestAuthorityOnce } from "./utils/guest-authority.js";
 import v1Routes from "./routes/v1/index";
 import slackLinkRoutes from "./routes/slack-link/index";
@@ -349,9 +349,6 @@ try {
 const loadedEnv = loadInspectorEnv(__dirname);
 warnOnConvexDevMisconfiguration(loadedEnv);
 void startPluginFormFileJanitor(!HOSTED_MODE);
-// One line, after the env is loaded: which grading-engine mode this process
-// could reach. Mirror of the call in server/app.ts.
-logGradingEngineModeOnce();
 logGuestAuthorityOnce(appLogger);
 
 // Immediately after the env load and before anything that can throw: the init
@@ -482,6 +479,8 @@ const mcpClientManager = new MCPClientManager(
     // (see server/utils/cache-events.ts). Routes opt in per-request via
     // `withCacheEventCapture`; this callback is a no-op outside that scope.
     cacheEventLogger,
+    // The running chat tool call's card shows the progress its server sends.
+    progressHandler: (event) => void reportToolProgress(event),
     // Auto-negotiation outcome telemetry (always-on negotiation).
     negotiationOutcomeLogger: negotiationTelemetryLogger("local-inspector"),
   },
@@ -842,9 +841,6 @@ if (process.env.NODE_ENV === "production") {
   // Serve static assets (JS, CSS, images) - no token injection needed
   app.use("/assets/*", serveStatic({ root: clientRoot }));
 
-  // In-app browser redirect (before SPA fallback)
-  app.use("/*", inAppBrowserMiddleware);
-
   app.use("/*", vanityDomainLandingMiddleware);
 
   // Serve all static files from client root (images, svgs, etc.)
@@ -989,8 +985,7 @@ if (process.env.NODE_ENV === "production") {
     }
   });
 } else {
-  // Development mode - in-app browser redirect + API
-  app.use("/*", inAppBrowserMiddleware);
+  // Development mode - API only
   app.get("/", (c) => {
     return c.json({
       message: "MCPJam API Server",
@@ -1157,7 +1152,7 @@ async function shutdown() {
     // is the backstop). Billing/funnel events must not die in the queue.
     // Hosted observed server features still inside their flush interval go
     // out alongside, bounded the same way.
-    await Promise.all([shutdownAnalytics(), flushPendingHostedObservations()]);
+    await Promise.all([shutdownAnalytics(), flushPendingHostedObservations(), flushMockOutcomes()]);
     await appLogger.flush();
     clearTimeout(forceExitTimer);
     process.exit(0);

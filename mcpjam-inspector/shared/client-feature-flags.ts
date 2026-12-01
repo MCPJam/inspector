@@ -3,9 +3,8 @@
  * exactly these keys on the server and hands the values to posthog-js as its
  * bootstrap; a key missing here never reaches the client, so its UI stays off.
  *
- * Adding a flag read in client code means adding its key here —
- * client/src/lib/__tests__/feature-flag-allowlist-ratchet.test.ts fails until
- * the two match. (MJ-015)
+ * Client code reads flags through client/src/lib/feature-flags.ts, whose key
+ * type is this list, so reading an unlisted key fails typecheck. (MJ-015)
  */
 export const CLIENT_FEATURE_FLAG_KEYS = [
   "browser-workspace-enabled",
@@ -19,7 +18,10 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "description-experiments-enabled",
   "discord-agent",
   "eval-account-selection-enabled",
+  "eval-code-evaluators",
+  "eval-recorded-cases",
   "eval-run-stage-analytics",
+  "eval-setup-cleanup-scripts",
   "eval-suite-results-page",
   "eval-suite-settings-tabs",
   "eval-test-case-steps-editor",
@@ -28,6 +30,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "evaluator-library",
   "evals-start-recording",
   "guest-credit-wall-copy",
+  "harness-box-preparation-enabled",
   "home-setup-checklist",
   "hosted-browser-enabled",
   "integrations-tab",
@@ -43,6 +46,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "mcpjam-compatibility",
   "mcpjam-directory-readiness",
   "mcpjam-learning",
+  "mock-servers-enabled",
   "opencode-host-enabled",
   "org-model-gateways",
   "platform-post-launch",

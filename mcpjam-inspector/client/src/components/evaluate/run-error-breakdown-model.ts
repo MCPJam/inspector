@@ -67,7 +67,11 @@ const UNFINISHED_STATUSES = new Set<EvalIteration["status"]>([
   "skipped",
 ]);
 
-/** Lifecycle states that mean the iteration itself broke. */
+/**
+ * Lifecycle states that mean the iteration itself broke. `left_recording` is
+ * in neither set: the run finished, and its failure is the journey's, so it
+ * counts as an error only when it recorded one.
+ */
 const ERRORED_STATUSES = new Set<EvalIteration["status"]>([
   "failed",
   "setup_failed",

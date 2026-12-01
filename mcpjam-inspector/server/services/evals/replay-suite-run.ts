@@ -206,6 +206,8 @@ export async function prepareSuiteReplayFromRun(
       pluginVersions: runPluginVersions = [],
       deduped,
       status,
+      // A replay names no mode; the backend keeps the source run's.
+      mode: runMode,
     } = await startSuiteRunWithRecorder({
       convexClient,
       suiteId: replayMetadata.suiteId,
@@ -342,6 +344,9 @@ export async function prepareSuiteReplayFromRun(
         await runEvalSuiteWithAiSdk({
           suiteId: replayMetadata.suiteId,
           runId,
+          // Run as the row records, or a replay of a frozen run would run live
+          // and join the frozen baseline chain.
+          ...(runMode === "frozen" ? { mode: runMode } : {}),
           config: runConfig,
           modelApiKeys: resolvedModelApiKeys ?? undefined,
           orgModelConfig: resolvedOrgModelConfig,
@@ -355,13 +360,11 @@ export async function prepareSuiteReplayFromRun(
           suiteInjectOpenAiCompat,
           suiteHostConfig: replayHostConfig,
           harnessRuntimeVenue,
-          // B3b: a replay is a RUN, and it grades under its own frozen
-          // position like any other. Omitting this let the runner fall back to
-          // the env-only resolver in `buildIterationFinishParams`, so a replay
-          // of an `off` or `shadow` run would grade at whatever the process env
-          // allowed — a replay reaching a different authority than the record
-          // it replays. An absent stamp is the backend's `off`, not an absent
-          // opinion; see the same translation in `routes/shared/evals.ts`.
+          // A replay is a RUN, and it grades under its own frozen position
+          // like any other. Omitting this would leave the runner on `off`, so
+          // a replay of an `enforce` run would grade without the score rows
+          // its record has. An absent stamp is the backend's `off`; see the
+          // same translation in `routes/shared/evals.ts`.
           gradingMode: resolveFrozenRunGradingMode(runGradingEngine),
           // Current backends return the frozen environment. Older deployments
           // still refuse an uncheckable grant instead of guessing an environment.

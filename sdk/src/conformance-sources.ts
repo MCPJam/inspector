@@ -81,15 +81,13 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
-  },
-  "localhost-host-valid-accepted": {
-    legacy: `${LEGACY_TRANSPORTS}#security-warning`,
+    modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
   },
   "server-sse-polling-session": {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
   },
   "server-sse-streams-functional": {
-    legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
+    legacy: `${LEGACY_TRANSPORTS}#multiple-connections`,
   },
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
@@ -144,9 +142,6 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-undeclared-capability-error": {
     modern: `${MODERN_SPEC}/basic/index#error-codes`,
   },
-  "modern-no-session-id": {
-    modern: `${MODERN_SPEC}/basic/index#statelessness`,
-  },
   "modern-removed-methods-not-found": {
     modern: `${MODERN_SPEC}/deprecated#removed`,
   },
@@ -167,19 +162,15 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-subscription-filter-and-tagging": {
     modern: `${MODERN_SPEC}/basic/patterns/subscriptions#notification-filter`,
   },
-  "modern-subscription-graceful-close": {
-    modern: `${MODERN_SPEC}/basic/patterns/subscriptions#graceful-closure`,
-  },
   "wire-schema-valid": bothEras("/schema"),
 } as const satisfies Record<MCPCheckId, ConformanceCheckSource>;
 
 /** MCP Apps suite. The extension spec is versioned apart from the core. */
 export const APPS_CHECK_SOURCES = {
-  "ui-tools-present": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-tool-metadata-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
-  "ui-tool-input-schema-valid": everyEra(`${APPS_SPEC}#resource-discovery`),
   "ui-listed-resources-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resources-readable": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
@@ -226,7 +217,11 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-update-ack-shape": {
     modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
   },
-  "tasks-ttl-integer-shape": { modern: `${TASKS_EXTENSION_SPEC}#tasks` },
+  "tasks-ttl-integer-shape": {
+    // The integer types are stated by the schema's `Task`.
+    legacy: `${LEGACY_SPEC}/schema#task`,
+    modern: `${TASKS_EXTENSION_SPEC}#tasks`,
+  },
   "tasks-undeclared-capability-names-requirements": {
     modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
   },
