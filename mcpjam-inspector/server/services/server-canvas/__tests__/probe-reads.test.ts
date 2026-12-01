@@ -41,7 +41,7 @@ describe("probes after the capture", () => {
       "ui://needs-input",
     ]);
     expect(apps?.checks).toMatchObject({
-      "apps:ui-tools-present": "passed",
+      "apps:ui-tool-metadata-valid": "passed",
       "apps:ui-resources-readable": "passed",
     });
   });

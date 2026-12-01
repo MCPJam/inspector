@@ -1572,6 +1572,7 @@ export type {
 export {
   MCP_APPS_CHECK_CATEGORIES,
   MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_APPS_READINESS_IDS,
 } from "./apps-conformance/index.js";
 

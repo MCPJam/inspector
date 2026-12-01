@@ -40,6 +40,7 @@ import {
   getChatSessionOperation,
   getChatSessionTraceOperation,
   compileRecordedAppCaseOperation,
+  proposeEvalCaseOperation,
   summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
@@ -2044,6 +2045,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: compileRecordedAppCaseOperation, tier: "direct" },
   { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
+  { operation: proposeEvalCaseOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",

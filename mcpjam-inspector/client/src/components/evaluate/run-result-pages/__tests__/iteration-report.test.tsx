@@ -91,7 +91,7 @@ describe("IterationReport", () => {
     render(<IterationReport iteration={row} target={targetFor(row)} />);
     expect(
       screen.getByText(
-        "The Before the run script stopped with an error, so no iteration started.",
+        "The “Prepare the run” script stopped with an error, so no iteration started.",
       ),
     ).toBeVisible();
     expect(screen.queryByTestId("iteration-details")).toBeNull();

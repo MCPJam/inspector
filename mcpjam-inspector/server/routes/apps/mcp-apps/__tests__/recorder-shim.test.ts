@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from "vitest";
+import { SECRET_SHAPE_RULES } from "@/shared/log-scrubber";
 import {
   RECORDER_SHIM_JS,
   eventToStep,
@@ -12,6 +13,17 @@ import {
 function mount(html: string): HTMLElement {
   document.body.innerHTML = html;
   return document.body;
+}
+
+/** The change event the browser fires when a person leaves a field they typed in. */
+function typeInto(html: string, value: string): Event {
+  mount(html);
+  const field = document.querySelector<HTMLInputElement>("input, textarea")!;
+  field.value = value;
+  let fired: Event | undefined;
+  field.addEventListener("change", (event) => (fired = event), { once: true });
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  return fired!;
 }
 
 describe("generateLocator", () => {
@@ -106,6 +118,162 @@ describe("generateLocator", () => {
   });
 });
 
+describe("secrets never leave the app through a step", () => {
+  it("keeps back typing in a field whose label names a secret, and not one labelled City", () => {
+    const keyed = eventToStep(
+      typeInto(`<label for="f1">API key</label><input id="f1" />`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(keyed).toMatchObject({ kind: "type", text: "{{secret:?}}" });
+    const wrapped = eventToStep(
+      typeInto(`<label>Access token <input /></label>`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(wrapped).toMatchObject({ text: "{{secret:?}}" });
+    const labelledBy = eventToStep(
+      typeInto(`<span id="l1">Password</span><input aria-labelledby="l1" />`, "plain-value-123"),
+      SECRET_SHAPE_RULES
+    );
+    expect(labelledBy).toMatchObject({ text: "{{secret:?}}" });
+    const city = eventToStep(
+      typeInto(`<label for="c1">City</label><input id="c1" />`, "Lima"),
+      SECRET_SHAPE_RULES
+    );
+    expect(city).toMatchObject({ kind: "type", text: "Lima" });
+  });
+
+  it("does not locate a field pre-filled with a key by that key", () => {
+    const token = "ghp_" + "A".repeat(36);
+    const step = eventToStep(
+      typeInto(`<textarea name="notes">${token}</textarea>`, "edited"),
+      SECRET_SHAPE_RULES
+    );
+    expect(JSON.stringify(step)).not.toContain(token);
+    mount(`<div><textarea name="notes">${token}</textarea></div>`);
+    const click = new MouseEvent("click", { bubbles: true });
+    let fired: Event | undefined;
+    document.querySelector("textarea")!.addEventListener("click", (e) => (fired = e), { once: true });
+    document.querySelector("textarea")!.dispatchEvent(click);
+    expect(JSON.stringify(eventToStep(fired!, SECRET_SHAPE_RULES))).not.toContain(token);
+  });
+
+  it("does not locate a button by a value the recording already kept back", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(
+        `<label for="pin">PIN</label><input id="pin" type="password" />` +
+          `<button id="hold">Hold seat for 73914</button>`
+      );
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = "73914";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      document
+        .getElementById("hold")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "type", target: expect.anything(), text: "{{secret:?}}" },
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { css: "#hold" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("73914");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  /** Types `value` into a password field, clicks `target`, and returns what the shim posted. */
+  function recordEcho(value: string, targetHtml: string, target = "#target"): unknown[] {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<label for="pin">PIN</label><input id="pin" type="password" />${targetHtml}`);
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      document
+        .querySelector(target)!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return posted;
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+  const clickTarget = (posted: unknown[]) =>
+    (posted as Array<{ step?: { kind: string; target: unknown } }>)
+      .find((data) => data.step?.kind === "click")?.step?.target;
+
+  it("keeps a withheld value back when it is typed again into an ordinary field", () => {
+    const keptBack: string[] = [];
+    const steps = [
+      eventToStep(typeInto(`<input id="pin" type="password" />`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<textarea id="notes"></textarea>`, "plain-value-123"), SECRET_SHAPE_RULES, keptBack),
+      eventToStep(typeInto(`<input id="city" />`, "Lima"), SECRET_SHAPE_RULES, keptBack),
+    ];
+    expect(steps.map((step) => step && "text" in step ? step.text : null)).toEqual([
+      "{{secret:?}}",
+      "{{secret:?}}",
+      "Lima",
+    ]);
+    expect(JSON.stringify(steps)).not.toContain("plain-value-123");
+  });
+
+  it("keeps a short withheld value out of a locator when it stands as a whole word", () => {
+    const posted = recordEcho("739", `<button id="target">Confirm 739</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toContain("739");
+  });
+
+  it("still locates by text that only contains a short withheld value inside a longer word", () => {
+    const posted = recordEcho("739", `<button id="target">Gate 7390</button>`);
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Gate 7390" } });
+  });
+
+  it("compares a withheld value's spacing collapsed, as locator text is read", () => {
+    const posted = recordEcho("blue  meadow", `<button id="target">Use blue meadow</button>`);
+    expect(clickTarget(posted)).toEqual({ css: "#target" });
+    expect(JSON.stringify(posted)).not.toMatch(/blue\s+meadow/);
+  });
+
+  it("does not locate by a test id that holds a withheld value", () => {
+    const posted = recordEcho(
+      "hunter2-correct-horse",
+      `<button id="target" data-testid="confirm-hunter2-correct-horse">Confirm</button>`
+    );
+    expect(clickTarget(posted)).toEqual({ role: { role: "button", name: "Confirm" } });
+    expect(JSON.stringify(posted)).not.toContain("hunter2-correct-horse");
+  });
+
+  it("does not locate by an id that holds a withheld value, and the structural path finds the element", () => {
+    const posted = recordEcho(
+      "73914",
+      `<div><button>Hold</button><button id="hold-73914">Hold</button></div>`,
+      "#hold-73914"
+    );
+    const target = clickTarget(posted) as Parameters<typeof resolveLocator>[0];
+    expect(JSON.stringify(posted)).not.toContain("73914");
+    expect(target).toHaveProperty("css");
+    expect(resolveLocator(target)).toBe(document.getElementById("hold-73914"));
+  });
+});
+
 describe("eventToStep", () => {
   it("maps a click to a click step", () => {
     mount(`<button data-testid="go">Go</button>`);
@@ -127,6 +295,36 @@ describe("eventToStep", () => {
       target: { testId: "name" },
       text: "Ada",
     });
+  });
+
+  it("types a placeholder, not the value, when the field or value reads as a secret", () => {
+    for (const [html, value] of [
+      [`<input type="password" data-testid="f" />`, "hunter2"],
+      [`<input name="api_key" data-testid="f" />`, "abc"],
+      [`<input aria-label="Access token" data-testid="f" />`, "abc"],
+      [`<input autocomplete="current-password" data-testid="f" />`, "abc"],
+      [`<input data-testid="f" />`, "sk-proj-abcdefghijklmnop1234"],
+      [`<textarea data-testid="f"></textarea>`, "Authorization: Bearer abc.def"],
+      [`<input type="email" name="email" data-testid="f" />`, "ada@example.com"],
+    ]) {
+      expect(eventToStep(typeInto(html, value), SECRET_SHAPE_RULES)).toEqual({
+        kind: "type",
+        target: { testId: "f" },
+        text: "{{secret:?}}",
+      });
+    }
+  });
+
+  it("keeps ordinary typing and skips a checkbox's change", () => {
+    expect(
+      eventToStep(typeInto(`<input name="city" />`, "Lima"), SECRET_SHAPE_RULES)
+    ).toMatchObject({ kind: "type", text: "Lima" });
+    expect(
+      eventToStep(typeInto(`<input name="email_domain" />`, "example.com"), SECRET_SHAPE_RULES)
+    ).toMatchObject({ text: "example.com" });
+    expect(
+      eventToStep(typeInto(`<input type="checkbox" />`, "on"), SECRET_SHAPE_RULES)
+    ).toBeNull();
   });
 
   it("ignores non-recordable events", () => {
@@ -293,7 +491,7 @@ describe("RECORDER_SHIM_JS", () => {
     expect(RECORDER_SHIM_JS).toContain("function resolveLocator");
     expect(RECORDER_SHIM_JS).toContain("runReplayStep");
     expect(RECORDER_SHIM_JS).toContain("recorder:replay-step");
-    expect(RECORDER_SHIM_JS).toContain("recorderBootstrap()");
+    expect(RECORDER_SHIM_JS).toContain("recorderBootstrap({");
     expect(RECORDER_SHIM_JS).toContain(
       "var __name = function(target) { return target; };"
     );
@@ -324,6 +522,31 @@ describe("RECORDER_SHIM_JS", () => {
       expect(readyCount()).toBeGreaterThan(1);
       vi.advanceTimersByTime(6000);
       expect(readyCount()).toBeGreaterThan(4);
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts a typed password as the placeholder only, so its value never leaves the app", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<label>Password <input type="password" data-testid="pw" /></label>`);
+      new Function(RECORDER_SHIM_JS)();
+      const field = document.querySelector("input")!;
+      field.value = "hunter2-correct-horse";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "type", target: { testId: "pw" }, text: "{{secret:?}}" },
+      });
+      expect(JSON.stringify(posted)).not.toContain("hunter2");
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();

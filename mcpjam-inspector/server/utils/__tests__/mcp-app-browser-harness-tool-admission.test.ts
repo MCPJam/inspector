@@ -174,6 +174,41 @@ describe("headless App server-tool admission", () => {
     expect(f.harness["followUpBuffer"]).toEqual([]);
   });
 
+  it("records an isError result as failed and still returns it to the App", async () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Item is out of stock" }],
+    };
+    const f = await fixture({ callTool: vi.fn(async () => result) });
+
+    expect(await f.invoke()).toEqual({ result });
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ name: "refresh", ok: false, result }),
+    ]);
+    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("error");
+  });
+
+  it("records a normal result as ok", async () => {
+    const f = await fixture();
+    await f.invoke();
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ ok: true, result: { content: [] } }),
+    ]);
+  });
+
+  it("records a call that threw as failed, with its error and no result", async () => {
+    const callTool = vi.fn(async () => {
+      throw new Error("connection closed");
+    });
+    const f = await fixture({ callTool });
+
+    expect(await f.invoke()).toEqual({ error: "connection closed" });
+    expect(f.harness["toolCallBuffer"]).toEqual([
+      expect.objectContaining({ ok: false, error: "connection closed" }),
+    ]);
+    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("result");
+  });
+
   it.each(["frame", "page"] as const)("refuses calls from a different %s", async (field) => {
     const f = await fixture();
     const source = { ...f.source, [field]: {} };
