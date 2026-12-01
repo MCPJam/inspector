@@ -80,6 +80,39 @@ describe("wire-schema-valid against production-shaped defects", { timeout: 20_00
     expect(check.error?.message).toContain("cacheScope");
   });
 
+  // Catalog 44.W3. An answer whose id matches no request cannot be tied to
+  // its method, so it is checked only against the near-vacuous envelope
+  // union. With nothing else wrong, the check has not graded that answer as
+  // its description claims: could not run, naming the answer.
+  it("could not run when a result cannot be matched to its request", async () => {
+    const { check } = await runAgainst({ wrongIdFor: "server/discover" });
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(check.error?.message).toMatch(/could not be matched/);
+    // Every server/discover answer, and nothing else.
+    const unmatched = check.details?.unmatchedResults as Array<{
+      origin: string;
+      id: unknown;
+    }>;
+    expect(unmatched.length).toBeGreaterThan(0);
+    for (const entry of unmatched) {
+      expect(entry).toMatchObject({
+        origin: "POST server/discover",
+        id: expect.stringMatching(/^not-/),
+      });
+    }
+  });
+
+  it("still fails a violation when another result was unmatched", async () => {
+    const { check } = await runAgainst({
+      wrongIdFor: "server/discover",
+      omitResultType: true,
+    });
+    expect(check.status).toBe("failed");
+  });
+
   it("fails results missing resultType", async () => {
     const { check } = await runAgainst({ omitResultType: true });
     expect(check.status).toBe("failed");

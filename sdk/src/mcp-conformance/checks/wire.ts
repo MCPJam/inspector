@@ -36,7 +36,10 @@ import {
 } from "./helpers.js";
 import { drivePromptFixtures } from "./modern.js";
 import { WireSchemaValidator } from "../wire-schema.js";
-import type { WireObservationRecorder } from "../wire-observations.js";
+import type {
+  ObservedWireMessage,
+  WireObservationRecorder,
+} from "../wire-observations.js";
 import type { WireSchemaValidationReport } from "../wire-schema.js";
 
 export const WIRE_SCHEMA_CHECK_ID = "wire-schema-valid" as const;
@@ -156,6 +159,26 @@ export async function runWireSchemaCheck(
   };
 
   if (report.violations.length === 0) {
+    // A result whose id matched no request was checked only against the
+    // envelope union, not its method's result, which is what this check says
+    // it grades. Not a failure (the check does not judge ids), but those
+    // answers went ungraded, so the check could not run (catalog 44.W3).
+    const unmatched = unmatchedResults(observations);
+    if (unmatched.length > 0) {
+      return {
+        results: [
+          couldNotRunResult(
+            meta,
+            `${unmatched.length} result(s) could not be matched to the request they answer (their id matched no request sent), so they were checked only against the generic JSON-RPC message, not their method's result: ${unmatched
+              .slice(0, MAX_REPORTED_VIOLATIONS)
+              .map(({ origin, id }) => `${origin} (id ${JSON.stringify(id)})`)
+              .join(", ")}`,
+            { ...details, unmatchedResults: unmatched },
+          ),
+        ],
+        report,
+      };
+    }
     return {
       results: [passedResult(meta, Date.now() - startedAt, details)],
       report,
@@ -180,6 +203,29 @@ export async function runWireSchemaCheck(
     ],
     report,
   };
+}
+
+/**
+ * Results the recorder could not pair with the request they answer: a
+ * `result` member, an id, and no request method. A response to a frame whose
+ * id could not be detected is left out: JSON-RPC answers that with
+ * `"id": null`, and there is no request to pair it with by design. Errors are
+ * left out too, since an error has no method-specific definition to miss.
+ */
+function unmatchedResults(
+  observations: readonly ObservedWireMessage[],
+): Array<{ origin: string; id: unknown }> {
+  return observations
+    .filter(
+      (entry) =>
+        entry.requestMethod === undefined &&
+        entry.requestIdDeterminable !== false &&
+        entry.message !== null &&
+        typeof entry.message === "object" &&
+        "result" in entry.message &&
+        "id" in entry.message,
+    )
+    .map((entry) => ({ origin: entry.origin, id: entry.id }));
 }
 
 /**
