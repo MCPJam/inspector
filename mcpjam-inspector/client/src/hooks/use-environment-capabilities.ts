@@ -4,6 +4,7 @@ import { shouldQueryProjectId } from "@/hooks/useProjects";
 
 /** What `projectEnvironments:getCapabilities` advertises (fields read here). */
 export type EnvironmentCapabilities = {
+  boundedEvalRuleAuthoring?: boolean;
   /** `deriveEnvironments` / `testSuites:deriveSuiteEnvironments`. */
   environmentDerivation?: boolean;
   environmentQuickRuns?: boolean;

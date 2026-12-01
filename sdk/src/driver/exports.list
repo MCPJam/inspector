@@ -1367,6 +1367,7 @@ browser:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable JavaScript runtime entry p
 browser:CONFORMANCE_SUITE_KINDS	not-applicable JavaScript runtime entry point
 browser:CORE_REVISIONS	not-applicable JavaScript runtime entry point
 browser:COVERAGE_KEYS	not-applicable JavaScript runtime entry point
+browser:CspSafeDialectAwareJsonSchemaValidator	not-applicable JavaScript runtime entry point
 browser:DEFAULT_CONFORMANCE_SUITES	not-applicable JavaScript runtime entry point
 browser:DEFAULT_IDENTITY_ASSERTION_FORMAT	not-applicable JavaScript runtime entry point
 browser:DEFAULT_LOCAL_WEBHOOK_TTL_MS	not-applicable JavaScript runtime entry point

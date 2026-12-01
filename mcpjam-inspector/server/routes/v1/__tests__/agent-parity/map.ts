@@ -71,6 +71,8 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "evalToolPolicies:*":
+    "Only a signed-in project administrator can manage grants for unattended suite tools and form replies",
   "chatSessions:recordBrowserArtifacts":
     "Writes the person's own Playground decisions onto their saved turn as they happen; agents read them with get_chat_session_trace",
   "projectAccessRequests:requestProjectAccess":

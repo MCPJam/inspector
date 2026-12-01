@@ -1385,6 +1385,7 @@ export { modelRejectsTemperature } from "./model-sampling-support.js";
 export { aiRequestHeaders } from "./ai-request-headers.js";
 
 /** Use the same validation before rendering embedded Task or MRTR input. */
+export { CspSafeDialectAwareJsonSchemaValidator } from "./mcp-client-manager/csp-safe-dialect-aware-json-schema-validator.js";
 export { validateEmbeddedClientRequest } from "./mcp-client-manager/task-input-driver.js";
 export {
   REMOVED_MCP_TASKS_CHECK_CATEGORIES,
