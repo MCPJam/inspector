@@ -9,7 +9,8 @@ import { McpAppViewTools, type ViewToolCallRecord } from "./mcp-app-view-tools.j
 import { WEBMCP_RELAY_SOURCE } from "./webmcp-view/webmcp-relay-source.js";
 import { WEBMCP_VIEW_POLYFILL_JS } from "./webmcp-view/webmcp-view-polyfill.js";
 import { randomUUID } from "node:crypto";
-import type { MCPClientManager, MCPReadResourceResult } from "@mcpjam/sdk";
+import { WidgetNetworkObservation, rehearseVisibleResult } from "./browser-harness/reviewer-rehearsal.js";
+import type { EmulatorWidgetReceipt, MCPClientManager, MCPReadResourceResult } from "@mcpjam/sdk";
 import { isCallToolResultError } from "@mcpjam/sdk";
 import { MODEL_CONTEXT_POLICY_DEFAULTS } from "@mcpjam/sdk/host-config/internal";
 import {
@@ -137,6 +138,7 @@ export interface WidgetRenderObservation {
   screenshotBase64?: string;
   consoleErrors?: string[];
   blockedRequests?: string[];
+  networkObservation?: EmulatorWidgetReceipt["network"];
   /** `ui/message` follow-ups a widget emitted DURING render (auto-send-on-
    *  render). The runner drains these as model-continuation turns. Distinct
    *  from render-time tool calls, which are not action results and are dropped. */
@@ -326,6 +328,7 @@ type ResourceReadParams = Parameters<MCPClientManager["readResource"]>[1];
 
 export interface McpAppBrowserHarnessOptions {
   enableViewTools?: boolean;
+  observeWidgetNetwork?: boolean;
   onViewToolCall?: (call: ViewToolCallRecord) => void;
   /** Current host transcript/appearance. Pure data; never an execution callback. */
   getWorkspacePresentation?: () => HarnessPresentation;
@@ -466,6 +469,7 @@ export class McpAppBrowserHarness {
   }
   private consoleErrors: string[] = [];
   private blockedRequests: string[] = [];
+  private widgetNetwork?: WidgetNetworkObservation;
   private readonly appCalls = new AppCallCollector<WidgetToolCall>();
   /** In-flight app->host RPC count, so an action waits for slow tool calls. */
   private pendingRpcCount = 0;
@@ -602,6 +606,14 @@ export class McpAppBrowserHarness {
 
   private async waitForClientDecision(): Promise<void> {
     while (this.clientDecisionPending) await this.clientDecisionPending;
+  }
+
+  async rehearseReadOnlyCase(tool: string, expected: string | undefined, invoke: () => Promise<{ text: string; successful: boolean }>, signal: AbortSignal) {
+    await this.ensureLaunched(signal);
+    signal.throwIfAborted();
+    if (!this.page || this.mounted.size || !this.viewDocument.ownsHostUrl(this.page.url())) throw new Error("Reviewer rehearsals require an isolated emulator page.");
+    const state = await rehearseVisibleResult(this.page, tool, expected, invoke);
+    return { state, screenshot: await this.captureScreenshot() };
   }
 
   async showWorkspace(controlsOnly = false): Promise<void> {
@@ -757,6 +769,10 @@ export class McpAppBrowserHarness {
     });
 
     this.page = await this.context.newPage();
+    if (this.opts.observeWidgetNetwork) {
+      this.widgetNetwork = new WidgetNetworkObservation();
+      await this.widgetNetwork.listen(this.page);
+    }
     this.page.on("console", (msg) => {
       if (msg.type() === "error")
         pushBoundedDiagnostic(this.consoleErrors, msg.text());
@@ -1138,6 +1154,7 @@ export class McpAppBrowserHarness {
     // the same iteration).
     this.consoleErrors = [];
     this.blockedRequests = [];
+    this.widgetNetwork?.begin();
     // Single widget per page: the in-page renderWidget disposes any prior
     // widget, so drop stale Node mount entries too. Otherwise after two
     // keepMounted renders, executeAction(oldToolCallId) would pass the mount
@@ -1318,6 +1335,7 @@ export class McpAppBrowserHarness {
     return {
       ...base,
       status,
+      networkObservation: this.widgetNetwork?.finish(input.cspMeta, status === "rendered"),
       bridgeInitialized: pageResult.bridgeInitialized,
       screenshotBase64,
       consoleErrors: consoleErrors.length ? consoleErrors : undefined,
