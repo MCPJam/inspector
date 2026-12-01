@@ -1,8 +1,15 @@
+import { randomUUID } from "node:crypto";
+import type { ScriptedClientAction } from "../utils/browser-harness/drive-client-control";
+import { admitRunApp, readRunAppCatalog, type RunAppCatalogHost } from "./run-app-catalog";
+import { createRunClientSession } from "./run-client-session";
 import type { ViewToolCallRecord } from "../utils/mcp-app-view-tools.js";
 import { buildWidgetToolVerbs, WIDGET_TOOL_VERBS } from "./widget-tool-verbs.js";
 import { pluginModelContextMessage } from "../../shared/plugin-model-context.js";
-import type { HarnessPresentation } from "../../shared/unattended-workspace";
+import type { SecretRegistryEntry } from "../../shared/secret-scrubber.js";
+import { createSessionSecrets } from "./browser-session-secrets";
+import type { HarnessPresentation, RunAppCatalog, RunWorkspaceIntent } from "../../shared/unattended-workspace";
 import { currentAppToolVisibility } from "../utils/browser-harness/current-tool";
+import { readAppControls, readAppScreenText, type PersonaAppControl } from "../utils/browser-harness/app-controls";
 /**
  * browser-session-context.ts — per-session browser-rendered MCP App context for
  * any runner that mocks a user session (eval iterations, synthetic scenario
@@ -48,11 +55,14 @@ import { currentAppToolVisibility } from "../utils/browser-harness/current-tool"
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolSet } from "ai";
 import {
+  ChromiumNotInstalledError,
   DEFAULT_VIEWPORT,
   McpAppBrowserHarness,
+  type ScriptedStepResult,
   type WidgetToolCall,
   type McpAppBrowserHarnessOptions,
 } from "../utils/mcp-app-browser-harness";
+import { acquireRunWorkspaceSlot } from "./evals/run-concurrency";
 import {
   MAX_SCRIPTED_STEP_TEXT_CHARS,
   type ElementLocator,
@@ -84,6 +94,7 @@ import {
   type LiveBrowserFrame,
 } from "@/shared/browser-live-frame";
 import { logger } from "../utils/logger";
+import { targetWaitMs, waitForApp } from "../utils/browser-harness/app-wait";
 
 /** Cap on the number of `ui/message` follow-ups recorded as a per-step artifact
  *  (the *driven* count is bounded separately by `MAX_WIDGET_FOLLOWUP_TURNS`). */
@@ -145,6 +156,29 @@ function describeLocator(t: ElementLocator): string {
   if (t.text) return `text="${t.text}"`;
   if (t.css) return `css=${t.css}`;
   return "";
+}
+
+/**
+ * For the step's trace, never its verdict: app tool calls the action made
+ * that were still running when the step stopped waiting, or a click the app
+ * made no call for, with how long the step waited for one.
+ */
+function appCallNote(step: ScriptedStep, res: ScriptedStepResult): string | undefined {
+  const label = (t: ElementLocator) => (t.role?.name ? JSON.stringify(t.role.name) : describeLocator(t));
+  const action =
+    step.kind === "click" ? `The click on ${label(step.target)}`
+    : step.kind === "type" ? `Typing into ${label(step.target)}`
+    : "The step";
+  const running = res.appCallsRunning ?? [];
+  if (running.length) {
+    const names = running.map((call) => JSON.stringify(call.name)).join(", ");
+    const ms = Math.max(...running.map((call) => call.elapsedMs));
+    return `${action} made app tool call${running.length > 1 ? "s" : ""} ${names}, still running after ${ms} ms`;
+  }
+  // A call an earlier action made can end during this one: it is not this click's.
+  if (step.kind !== "click" || step.target.scope === "host" || !res.ok || res.widgetToolCalls.length > (res.earlierAppCalls ?? 0)) return undefined;
+  const wait = res.appCallWaitMs === undefined ? "" : ` within ${res.appCallWaitMs} ms`;
+  return `${action} made no app tool call${wait}`;
 }
 
 function describeScriptedStep(step: ScriptedStep): string | undefined {
@@ -230,6 +264,8 @@ export interface WidgetStepOutcome {
    * calls. Absent/empty ⇒ the action invoked no host tools.
    */
   widgetToolCalls?: WidgetToolCall[];
+  /** For the step's trace, never its verdict: a click the app made no tool call for, or a call still running when the step stopped waiting. */
+  traceNote?: string;
 }
 
 export interface CreateBrowserSessionContextParams {
@@ -272,7 +308,16 @@ export interface CreateBrowserSessionContextParams {
   onBrowserAction?: (frame: LiveBrowserFrame) => void;
 }
 
+export type { PersonaAppControl };
+
 export interface BrowserSessionContext {
+  startWorkspace(options: {
+    host?: RunAppCatalogHost;
+    servers: readonly { id: string; name: string }[];
+    discoverApps: boolean;
+    hasClientDecisions?: boolean;
+    signal?: AbortSignal;
+  }): Promise<void>;
   /** Text-only presentation; never installs another execution owner. */
   setWorkspacePresentation?: (read: () => HarnessPresentation) => void;
   /** Whether the driver model gets the `computer` / `finish_widget` tools. */
@@ -359,6 +404,27 @@ export interface BrowserSessionContext {
    * unambiguous by construction.
    */
   readonly mountedWidgetToolName: string | null;
+  listPersonaAppControls(): Promise<PersonaAppControl[]>;
+  /** `signal` ends the wait for the app's tool calls early, as an agent step's deadline does. */
+  clickPersonaAppControl(control: PersonaAppControl, signal?: AbortSignal): Promise<WidgetStepOutcome>;
+  /** An agent step's view of `toolName`'s app (the mounted one when omitted), with its fields; `null` when not showing. */
+  listAppControls(toolName?: string): Promise<PersonaAppControl[] | null>;
+  /** The text of the same app, without its fields' values or protected secrets; `null` when not showing. */
+  readAppText(toolName?: string): Promise<string | null>;
+  /** Types `text`; the record keeps `shownText`, so a substituted secret stays out of the trace. */
+  typeInAppControl(control: PersonaAppControl, text: string, shownText: string, signal?: AbortSignal): Promise<WidgetStepOutcome>;
+  /**
+   * An agent step's secret values. From now on they are scrubbed from
+   * everything this session records or returns, since an app can show or pass
+   * on a typed value; once one is typed, it keeps no more screenshots and no
+   * video (`browser-session-secrets.ts`). With `sent`, a value goes out
+   * unseen, in a saved reply, so it keeps none from now on.
+   */
+  protectSecrets(secrets: readonly SecretRegistryEntry[], sent?: boolean): void;
+  /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
+  scrubSecrets(text: string): string;
+  /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
+  runAppToolCallsIn(context: (<R>(call: () => R) => R) | null): void;
   /**
    * Replay one unified-model `interact` action against the currently-mounted
    * widget for `toolName`. FAILS CLOSED (`ok: false`) when no widget is mounted
@@ -369,6 +435,8 @@ export interface BrowserSessionContext {
   replayInteractStep(
     toolName: string,
     action: InteractAction,
+    /** A type action's text as its record shows it, when the action types a secret's value. */
+    shownText?: string,
   ): Promise<WidgetStepOutcome>;
   /**
    * Evaluate one unified-model widget `assert` (DOM-level `WidgetAssertion`)
@@ -406,6 +474,7 @@ export interface BrowserSessionContext {
    * from the shared finalize step.
    */
   collectVideo(): Promise<Buffer | null>;
+  performClientAction(action: ScriptedClientAction, signal?: AbortSignal): Promise<void>;
   /** Tear down the harness (and Chromium, if launched). Always call. */
   dispose(): Promise<void>;
 }
@@ -415,6 +484,8 @@ export async function createBrowserSessionContext(
 ): Promise<BrowserSessionContext> {
   const { mcpClientManager, injectOpenAiCompat } = params;
   let widgetToolCall = params.callWidgetTool;
+  let appCallContext: (<R>(call: () => R) => R) | null = null;
+  const secrets = createSessionSecrets();
   const viewToolCalls: Array<{ promptIndex: number; call: ViewToolCallRecord }> = [];
   const scope = params.logScope ?? "evals";
   // Computer Use is OPT-IN (default off) and reserved for session simulation;
@@ -436,6 +507,12 @@ export async function createBrowserSessionContext(
     (computerUseVersion !== null ||
       (await modelSupportsComputerUse(params.model)));
 
+  // Keep the decision document separate from every app iframe. Saved form
+  // values and approval gestures belong to the iteration, not the widget.
+  let controlHarness: McpAppBrowserHarness | undefined;
+  let controlTail = Promise.resolve();
+  let releaseWorkspaceSlot: (() => void) | undefined;
+  let disposed = false;
   const widgetHarnessRef: { current: McpAppBrowserHarness | null } = {
     current: null,
   };
@@ -445,6 +522,78 @@ export async function createBrowserSessionContext(
   // capture order. Drained by the runner, which replays each as a new model
   // turn (the run-side analogue of chat's `onSendFollowUp -> sendMessage`).
   let readWorkspacePresentation = params.getWorkspacePresentation;
+  let workspaceId: string | undefined;
+  let runClient: ReturnType<typeof createRunClientSession> | undefined;
+  let appCatalog: RunAppCatalog | undefined;
+  let workspaceOptions: Parameters<BrowserSessionContext["startWorkspace"]>[0] | undefined;
+  let launcherTail = Promise.resolve();
+  const launcherInstances = new Map<string, string>();
+  const retryingServers = new Set<string>();
+  const presentation = (): HarnessPresentation => ({
+    ...readWorkspacePresentation?.(),
+    ...(workspaceId && { sharedWorkspace: { id: workspaceId }, appCatalog }),
+  });
+  const onWorkspaceIntent = async (intent: RunWorkspaceIntent) => {
+    const options = workspaceOptions;
+    const server = options?.servers.find(({ id }) => id === intent.serverId);
+    if (!options?.discoverApps || !server || !appCatalog || disposed) return;
+    if (intent.kind === "open-app") {
+      const launch = launcherTail.then(async () => {
+        if (disposed || !workspaceId) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const row = appCatalog?.servers.find(({ serverId }) => serverId === intent.serverId);
+        if (!row?.entries.some((entry) => entry.kind === intent.entrypoint && entry.toolName === intent.toolName && !entry.unopenable)) {
+          throw new Error("This App is unavailable.");
+        }
+        const harness = ensureWidgetHarness();
+        const scopeKey = JSON.stringify([intent.entrypoint, intent.serverId, intent.toolName]);
+        const existing = launcherInstances.get(scopeKey);
+        if (existing && await harness.showMountedApp(existing)) return;
+        if (!harness.hasRetainedAppCapacity()) throw new Error("Close an App before opening another one.");
+        const { params, validateResult } = await admitRunApp(mcpClientManager, options.host, workspaceId, intent, options.signal);
+        if (disposed) throw new Error("The browser session has ended.");
+        options.signal?.throwIfAborted();
+        const result = widgetToolCall
+          ? await widgetToolCall(server.id, params.name, params.arguments)
+          : await mcpClientManager.executeTool(server.id, params.name, params.arguments, {
+              request: { signal: options.signal }, retry: { retries: 0, retryDelayMs: 0 },
+            });
+        validateResult(result);
+        if (result && typeof result === "object" && "isError" in result && result.isError) {
+          throw new Error("The App tool reported an error.");
+        }
+        options.signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        const toolCallId = randomUUID();
+        await renderIfRenderable({ toolCallId, toolName: params.name, serverId: server.id, toolInput: params.arguments, output: result });
+        if (!harness.isWidgetMounted(toolCallId)) throw new Error("This App could not be displayed.");
+        launcherInstances.set(scopeKey, toolCallId);
+      });
+      launcherTail = launch.then(() => undefined, () => undefined);
+      return launch;
+    }
+    if (retryingServers.has(server.id)) return;
+    retryingServers.add(server.id);
+    try {
+      const fresh = await readRunAppCatalog(mcpClientManager, [server], options.host, options.signal);
+      const row = fresh?.servers[0];
+      if (row && !disposed) {
+        appCatalog.servers = appCatalog.servers.map((item) => item.serverId === server.id ? row : item);
+      }
+    } finally {
+      retryingServers.delete(server.id);
+    }
+  };
+  const ensureControlHarness = () => controlHarness ??= new McpAppBrowserHarness({
+    getWorkspacePresentation: presentation,
+    onWorkspaceIntent,
+    callTool: async () => {
+      throw new Error("The client decision page has no widget tools.");
+    },
+    readResource: async () => {
+      throw new Error("The client decision page has no widget resources.");
+    },
+  });
   const capturedFollowUps: string[] = [];
   const stepIndexByToolCallId = new Map<string, number>();
   // Per-widget accumulator of widget→host tool calls, so a `widgetToolCalled`
@@ -471,6 +620,17 @@ export async function createBrowserSessionContext(
   // mismatched widget. The harness keeps at most one widget mounted, so a
   // single { toolCallId, toolName } is sufficient (no ambiguity by construction).
   let mountedWidget: { toolCallId: string; toolName: string } | null = null;
+  const retainedWidgets = new Map<string, string>();
+
+  function widgetForTool(toolName: string): string | undefined {
+    const harness = widgetHarnessRef.current;
+    const activeId = harness?.getMountedWidgetId();
+    if (!workspaceId) return mountedWidget?.toolName === toolName && activeId === mountedWidget.toolCallId ? activeId : undefined;
+    if (!harness) return undefined;
+    if (activeId && retainedWidgets.get(activeId) === toolName) return activeId;
+    const matches = [...retainedWidgets].filter(([id, name]) => name === toolName && harness.isWidgetMounted(id));
+    return matches.length === 1 ? matches[0][0] : undefined;
+  }
   // The unified step executor sets this when the case contains `interact` /
   // widget-`assert` steps so a rendered widget is KEPT mounted (independent of
   // Computer Use / legacy widget-check groups) and a later step can drive it.
@@ -492,12 +652,18 @@ export async function createBrowserSessionContext(
     if (!widgetHarnessRef.current) {
       widgetHarnessRef.current = new McpAppBrowserHarness({
         enableViewTools: params.enableViewTools,
-        onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, call }),
-        getWorkspacePresentation: () => readWorkspacePresentation?.() ?? {},
+        // The harness fills the record in when the call ends, so it is
+        // scrubbed each time it is read rather than copied as it starts.
+        onViewToolCall: (call) => viewToolCalls.push({ promptIndex: activePromptIndex, get call() { return secrets.scrub(call); } }),
+        getWorkspacePresentation: presentation,
+        onWorkspaceIntent,
+        canOpenWorkspaceApps: true,
         hostCapabilities: params.hostCapabilities,
         readResource: (sid, resource) => mcpClientManager.readResource(sid, resource),
-        callTool: (sid, name, args) =>
-          widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args),
+        callTool: (sid, name, args) => {
+          const call = () => widgetToolCall ? widgetToolCall(sid, name, args) : mcpClientManager.executeTool(sid, name, args);
+          return appCallContext ? appCallContext(call) : call();
+        },
         resolveToolVisibility: (sid, name) =>
           currentAppToolVisibility(mcpClientManager, sid, name),
         viewport: DEFAULT_VIEWPORT,
@@ -560,7 +726,7 @@ export async function createBrowserSessionContext(
         thumbnailMediaType = captured.startsWith("/9j/")
           ? "image/jpeg"
           : "image/png";
-      } else {
+      } else if (!secrets.typed) {
         // Re-shot from the live page. This CAN show state a later action has
         // already changed — the durable screenshot on the step is the accurate
         // record; a live frame trades exactness for immediacy by design.
@@ -568,7 +734,8 @@ export async function createBrowserSessionContext(
           (await widgetHarnessRef.current?.captureLiveThumbnail(
             LIVE_FRAME_MAX_BYTES,
           )) ?? null;
-        if (thumbnail) {
+        // A secret can be typed while the capture runs, and its frame show it.
+        if (thumbnail && !secrets.typed) {
           thumbnailBase64 = thumbnail;
           thumbnailMediaType = "image/jpeg";
         }
@@ -679,7 +846,7 @@ export async function createBrowserSessionContext(
           // to the frame a click produced.
           const ts = Date.now();
           const videoOffsetMs = videoOffsetFor(ts);
-          const step: RunnerBrowserInteractionStep = {
+          const step = secrets.keep<RunnerBrowserInteractionStep>({
             ...(result.pluginWorkspace ? { pluginWorkspace: result.pluginWorkspace } : {}),
             toolCallId,
             stepIndex,
@@ -689,6 +856,7 @@ export async function createBrowserSessionContext(
               : {}),
             ...(videoOffsetMs !== undefined ? { videoOffsetMs } : {}),
             action: result.action.action,
+            actor: "model",
             coordinateX: result.action.coordinate?.[0],
             coordinateY: result.action.coordinate?.[1],
             text: result.action.text,
@@ -700,7 +868,7 @@ export async function createBrowserSessionContext(
             elapsedMs: result.elapsedMs,
             ...(note ? { note } : {}),
             ts,
-          };
+          });
           browserInteractionSteps.push(step);
           // Capture time, not persist time — the whole point of the live
           // channel. Not awaited: `onAction` is on the tool-call path. The
@@ -714,7 +882,7 @@ export async function createBrowserSessionContext(
   // Gate Computer Use tools on the harness's live mount — the SAME source
   // `getActiveToolCallId` reads — so the model only sees `computer` /
   // `finish_widget` when an action can actually target a widget.
-  const viewTools = params.enableViewTools ? buildWidgetToolVerbs(ensureWidgetHarness) : {};
+  const viewTools = params.enableViewTools ? secrets.scrubResults(buildWidgetToolVerbs(ensureWidgetHarness)) : {};
   const prepareAdvertisedTools: PrepareAdvertisedTools | undefined = params.enableViewTools
     ? async ({ defaultToolNames }) => {
         const harness = widgetHarnessRef.current;
@@ -749,7 +917,8 @@ export async function createBrowserSessionContext(
         priorWidgetToolCalls: accumulated,
       });
       if (res.widgetToolCalls.length) accumulated.push(...res.widgetToolCalls);
-      if (res.followUps?.length) capturedFollowUps.push(...res.followUps);
+      const followUps = secrets.scrub(res.followUps);
+      if (followUps?.length) capturedFollowUps.push(...followUps);
       const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
       stepIndexByToolCallId.set(toolCallId, stepIndex);
       let note: RunnerBrowserInteractionStep["note"];
@@ -757,7 +926,7 @@ export async function createBrowserSessionContext(
         note = res.note;
       }
       const locatorLabel = describeScriptedStep(step);
-      browserInteractionSteps.push({
+      browserInteractionSteps.push(secrets.keep<RunnerBrowserInteractionStep>({
         ...(res.pluginWorkspace ? { pluginWorkspace: res.pluginWorkspace } : {}),
         toolCallId,
         stepIndex,
@@ -767,6 +936,7 @@ export async function createBrowserSessionContext(
           : {}),
         action: scriptedKindToAction(step),
         source: "scripted",
+        actor: "scripted",
         ...(locatorLabel ? { locatorLabel } : {}),
         ...(step.kind === "type" ? { text: step.text } : {}),
         ...(step.kind === "assert"
@@ -781,19 +951,19 @@ export async function createBrowserSessionContext(
         ok: res.ok,
         screenshotBase64: res.screenshotBase64,
         widgetToolCalls: res.widgetToolCalls,
-        ...(res.followUps?.length
-          ? { followUps: boundFollowUpsForArtifact(res.followUps) }
+        ...(followUps?.length
+          ? { followUps: boundFollowUpsForArtifact(followUps) }
           : {}),
         elapsedMs: res.elapsedMs,
         ...(note ? { note } : {}),
         ts: Date.now(),
-      });
+      }));
       // Stop at the first failure: later steps usually depend on it, so
       // cascading failures add noise. The first reason is the actionable one.
       if (!res.ok) {
         scriptedCheckFailures.push({
           toolName,
-          reason: res.reason ?? `scripted step "${step.kind}" failed`,
+          reason: secrets.scrub(res.reason) ?? `scripted step "${step.kind}" failed`,
         });
         return;
       }
@@ -812,6 +982,10 @@ export async function createBrowserSessionContext(
   const replayWidgetScriptedStep = async (
     toolCallId: string,
     step: ScriptedStep,
+    personaTarget?: RunnerBrowserInteractionStep["target"],
+    shownText?: string,
+    timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<WidgetStepOutcome> => {
     const harness = widgetHarnessRef.current;
     if (!harness) {
@@ -819,10 +993,15 @@ export async function createBrowserSessionContext(
     }
     const priorWidgetToolCalls =
       priorWidgetCallsByToolCallId.get(toolCallId) ?? [];
+    // Before the action: a live frame captured while the field fills could
+    // show the value.
+    if (step.kind === "type" && shownText !== undefined && shownText !== step.text) secrets.noteTyped();
     const res = await harness.runScriptedStep({
       toolCallId,
       step,
       priorWidgetToolCalls,
+      ...(timeoutMs !== undefined && { timeoutMs }),
+      ...(signal && { signal }),
     });
     if (res.widgetToolCalls.length) {
       priorWidgetCallsByToolCallId.set(toolCallId, [
@@ -830,7 +1009,11 @@ export async function createBrowserSessionContext(
         ...res.widgetToolCalls,
       ]);
     }
-    if (res.followUps.length) capturedFollowUps.push(...res.followUps);
+    const followUps = secrets.scrub(res.followUps);
+    if (followUps.length) capturedFollowUps.push(...followUps);
+    const widgetToolCalls = secrets.scrub(res.widgetToolCalls);
+    const reason = secrets.scrub(res.reason);
+    const traceNote = secrets.scrub(appCallNote(step, res));
     const stepIndex = (stepIndexByToolCallId.get(toolCallId) ?? -1) + 1;
     stepIndexByToolCallId.set(toolCallId, stepIndex);
     let note: RunnerBrowserInteractionStep["note"];
@@ -840,7 +1023,9 @@ export async function createBrowserSessionContext(
     const locatorLabel = describeScriptedStep(step);
     const ts = Date.now();
     const videoOffsetMs = videoOffsetFor(ts);
-    browserInteractionSteps.push({
+    // Scrubbed whole: a clicked control's name or a failed check's reason can
+    // show a typed secret as well as a tool call can.
+    const recorded = secrets.keep<RunnerBrowserInteractionStep>({
       ...(res.pluginWorkspace ? { pluginWorkspace: res.pluginWorkspace } : {}),
       toolCallId,
       stepIndex,
@@ -849,33 +1034,36 @@ export async function createBrowserSessionContext(
       ...(videoOffsetMs !== undefined ? { videoOffsetMs } : {}),
       action: scriptedKindToAction(step),
       source: "scripted",
+      actor: personaTarget ? "persona" : "scripted",
+      ...(personaTarget ? { target: personaTarget } : {}),
       ...(locatorLabel ? { locatorLabel } : {}),
-      ...(step.kind === "type" ? { text: step.text } : {}),
+      ...(step.kind === "type" ? { text: shownText ?? step.text } : {}),
       ...(step.kind === "assert"
         ? {
             assertion: {
               type: step.assertion.type,
               passed: res.ok,
-              ...(res.reason ? { reason: res.reason } : {}),
+              ...(reason ? { reason } : {}),
             },
           }
         : {}),
       ok: res.ok,
       screenshotBase64: res.screenshotBase64,
-      widgetToolCalls: res.widgetToolCalls,
-      ...(res.followUps?.length
-        ? { followUps: boundFollowUpsForArtifact(res.followUps) }
+      widgetToolCalls,
+      ...(followUps.length
+        ? { followUps: boundFollowUpsForArtifact(followUps) }
         : {}),
       elapsedMs: res.elapsedMs,
       ...(note ? { note } : {}),
       ts,
     });
+    browserInteractionSteps.push(recorded);
+    if (personaTarget) queueLiveFrame(recorded);
     return {
       ok: res.ok,
-      ...(res.reason ? { reason: res.reason } : {}),
-      ...(res.widgetToolCalls.length
-        ? { widgetToolCalls: res.widgetToolCalls }
-        : {}),
+      ...(reason ? { reason } : {}),
+      ...(widgetToolCalls.length ? { widgetToolCalls } : {}),
+      ...(traceNote ? { traceNote } : {}),
     };
   };
 
@@ -937,30 +1125,35 @@ export async function createBrowserSessionContext(
         // widget-check group needs to run against it, OR when the unified step
         // executor has pending `interact`/`assert` steps for this case.
         keepMounted:
-          params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
+          !!workspaceId || params.enableViewTools || computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps,
       });
       // Stamp promptIndex at push-time — the harness type stays pure; the
       // runner loop is the single source of truth for promptIndex. Split off
       // render-time follow-ups so the trace observation stays a pure render
       // record; they drive model turns via `capturedFollowUps` below.
       const { followUps: renderFollowUps, ...renderObs } = obs;
-      widgetRenderObservations.push({
+      widgetRenderObservations.push(secrets.keep({
         ...renderObs,
         promptIndex: activePromptIndex,
         ...(activeAuthoredStepId
           ? { authoredStepId: activeAuthoredStepId }
           : {}),
-      });
+      }));
       // Auto-send-on-render: a `ui/message` the widget emitted during its
       // initial render is an intended model-continuation turn. The step
       // executor drains these after the prompt/toolCall step.
       if (renderFollowUps?.length) {
-        capturedFollowUps.push(...renderFollowUps);
+        capturedFollowUps.push(...secrets.scrub(renderFollowUps));
       }
       // Track the live widget for unified `interact`/`assert` targeting. Only a
       // successfully-rendered, kept-mounted widget is drivable; otherwise leave
       // `mountedWidget` so a later interact/assert fails closed.
-      if (
+      if (workspaceId && obs.status === "rendered") {
+        for (const id of retainedWidgets.keys()) {
+          if (!widgetHarnessRef.current?.isWidgetMounted(id)) retainedWidgets.delete(id);
+        }
+        if (widgetHarnessRef.current?.isWidgetMounted(args.toolCallId)) retainedWidgets.set(args.toolCallId, args.toolName);
+      } else if (
         obs.status === "rendered" &&
         (computerUseSupported || !!checkEntry || keepWidgetsMountedForSteps)
       ) {
@@ -1070,9 +1263,9 @@ export async function createBrowserSessionContext(
     prepareAdvertisedTools,
     scriptedCheckFailures,
     getModelContext() {
-      return pluginModelContextMessage(
+      return secrets.scrub(pluginModelContextMessage(
         widgetHarnessRef.current?.getModelContexts() ?? [],
-      );
+      ));
     },
     drainFollowUps(): string[] {
       // Truncate each message before it drives a model turn. The driven COUNT
@@ -1116,48 +1309,87 @@ export async function createBrowserSessionContext(
     get mountedWidgetToolName(): string | null {
       // Only report the live widget when the harness still has it mounted —
       // guards against a stale `mountedWidget` after an external dismiss.
-      if (!mountedWidget) return null;
       const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
+      if (workspaceId) return liveId ? retainedWidgets.get(liveId) ?? null : null;
+      if (!mountedWidget) return null;
       return liveId === mountedWidget.toolCallId
         ? mountedWidget.toolName
         : null;
     },
+    async listPersonaAppControls(): Promise<PersonaAppControl[]> {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = harness?.getMountedWidgetId();
+      return harness && toolCallId ? readAppControls(harness, toolCallId) : [];
+    },
+    async listAppControls(toolName) {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
+      return harness && toolCallId ? readAppControls(harness, toolCallId, true) : null;
+    },
+    async readAppText(toolName) {
+      const harness = widgetHarnessRef.current;
+      const toolCallId = toolName ? widgetForTool(toolName) : harness?.getMountedWidgetId();
+      return harness && toolCallId ? readAppScreenText(harness, toolCallId, secrets.scrub) : null;
+    },
+    typeInAppControl({ toolCallId, role, name }, text, shownText, signal) {
+      const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };
+      return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText, undefined, signal);
+    },
+    protectSecrets(values, sent) {
+      secrets.protect(values);
+      if (sent) secrets.noteTyped();
+    },
+    scrubSecrets: (text) => secrets.scrub(text),
+    runAppToolCallsIn(context) {
+      appCallContext = context;
+    },
+    async clickPersonaAppControl({ toolCallId, role, name, scope }: PersonaAppControl, signal) {
+      const hostTarget = scope ? { scope } : {};
+      return replayWidgetScriptedStep(
+        toolCallId,
+        { kind: "click", target: { ...hostTarget, role: { role, name, exact: true } } },
+        { ...hostTarget, role, name },
+        undefined,
+        undefined,
+        signal,
+      );
+    },
     async replayInteractStep(
       toolName: string,
       action: InteractAction,
+      shownText?: string,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      // Fail closed: nothing mounted, the live widget is a different tool, or
-      // our tracked id drifted from the harness's actual mount.
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const { app: toolCallId, waitedMs } = await waitForApp(() => widgetForTool(toolName));
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
       return replayWidgetScriptedStep(
-        live.toolCallId,
+        toolCallId,
         interactActionToScriptedStep(action),
+        undefined,
+        shownText,
+        targetWaitMs(waitedMs),
       );
     },
     async evaluateWidgetAssertion(
       toolName: string,
       assertion: WidgetAssertion,
     ): Promise<WidgetStepOutcome> {
-      const live = mountedWidget;
-      const liveId = widgetHarnessRef.current?.getMountedWidgetId() ?? null;
-      if (!live || live.toolName !== toolName || liveId !== live.toolCallId) {
+      const toolCallId = widgetForTool(toolName);
+      if (!toolCallId) {
         return {
           ok: false,
-          reason: live
-            ? `no mounted widget for tool "${toolName}" (live widget is "${live.toolName}")`
+          reason: !workspaceId && mountedWidget
+            ? `no mounted widget for tool "${toolName}" (live widget is "${mountedWidget.toolName}")`
             : `no mounted widget for tool "${toolName}"`,
         };
       }
-      return replayWidgetScriptedStep(live.toolCallId, {
+      return replayWidgetScriptedStep(toolCallId, {
         kind: "assert",
         assertion: widgetAssertionToStepAssertion(assertion),
       });
@@ -1172,6 +1404,7 @@ export async function createBrowserSessionContext(
       return { observations, steps };
     },
     async dismissCarriedWidget(): Promise<void> {
+      if (workspaceId) return;
       const carriedWidgetId =
         widgetHarnessRef.current?.getMountedWidgetId() ?? null;
       if (carriedWidgetId && params.enableViewTools && (await widgetHarnessRef.current!.viewTools.list())?.tools.length) return;
@@ -1181,10 +1414,66 @@ export async function createBrowserSessionContext(
       mountedWidget = null;
     },
     async collectVideo(): Promise<Buffer | null> {
-      return (await widgetHarnessRef.current?.collectVideo()) ?? null;
+      const video = (await widgetHarnessRef.current?.collectVideo()) ?? null;
+      // The video may show a typed secret, so it is closed and dropped.
+      return secrets.typed ? null : video;
+    },
+    async startWorkspace(options) {
+      options.signal?.throwIfAborted();
+      if (disposed) throw new Error("The browser session has ended.");
+      workspaceOptions = options;
+      workspaceId ??= randomUUID();
+      runClient ??= createRunClientSession({
+        sessionId: workspaceId,
+        host: options.host,
+        surface: scope === "sessionSimulation" ? "swarms" : "evals",
+        presentation,
+        perform: (action, signal) => ensureWidgetHarness().performClientAction(action, signal),
+        ended: () => disposed,
+      });
+      if (options.discoverApps && mcpClientManager) {
+        appCatalog = await readRunAppCatalog(mcpClientManager, options.servers, options.host, options.signal);
+      }
+      const hasApps = appCatalog?.servers.some((server) => server.entries.length > 0 || server.failed);
+      if (!hasApps && !options.hasClientDecisions) return;
+      releaseWorkspaceSlot ??= await acquireRunWorkspaceSlot(options.signal);
+      try {
+        options.signal?.throwIfAborted();
+        if (disposed) {
+          releaseWorkspaceSlot();
+          throw new Error("The browser session has ended.");
+        }
+        await ensureWidgetHarness().showWorkspace();
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (!(error instanceof ChromiumNotInstalledError)) throw error;
+        // A workspace preview is optional. A later decision still has to
+        // render successfully before its tool or answer can be released.
+      }
+    },
+    performClientAction(action, signal) {
+      const pending = controlTail.then(async () => {
+        signal?.throwIfAborted();
+        if (disposed) throw new Error("The browser session has ended.");
+        if (runClient) await runClient.drive(action, signal);
+        else await ensureControlHarness().performClientAction(action, signal);
+      });
+      // A failed decision must not prevent the next queued request from running.
+      controlTail = pending.then(() => undefined, () => undefined);
+      return pending;
     },
     async dispose(): Promise<void> {
-      await widgetHarnessRef.current?.dispose();
+      disposed = true;
+      try {
+        const results = await Promise.allSettled([
+          widgetHarnessRef.current?.dispose(),
+          controlHarness?.dispose(),
+        ]);
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+      } finally {
+        releaseWorkspaceSlot?.();
+      }
       if (widgetRenderObservations.length > 0) {
         logger.debug(`[${scope}] widget render observations`, {
           count: widgetRenderObservations.length,

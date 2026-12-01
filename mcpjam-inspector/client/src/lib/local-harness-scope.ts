@@ -1,13 +1,12 @@
+import { LOCAL_HARNESS_IDS } from "@/shared/harness-descriptors";
+
 /**
  * The harnesses that can run on the member's machine, on direct and
  * environment chat. Shared/scenario execution stays hosted. Each one is gated
  * separately everywhere else (its own runtime, rollout and authorization);
  * this only says the SHAPE of a send could apply to it.
  */
-export const LOCAL_HARNESS_SCOPED_HARNESS_IDS: ReadonlySet<string> = new Set([
-  "claude-code",
-  "codex",
-]);
+export const LOCAL_HARNESS_SCOPED_HARNESS_IDS: ReadonlySet<string> = new Set(LOCAL_HARNESS_IDS);
 
 /** @deprecated The first local harness; use {@link LOCAL_HARNESS_SCOPED_HARNESS_IDS}. */
 export const LOCAL_HARNESS_SCOPED_HARNESS_ID = "claude-code";

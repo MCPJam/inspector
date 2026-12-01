@@ -31,7 +31,9 @@
  * claims are recorded durably by the backend, so each approval runs its call
  * once across the whole deployment; a claim the backend cannot confirm runs
  * nothing. An approval also stops being honoured at the end of its lifetime,
- * {@link TOOL_APPROVAL_TOKEN_MAX_AGE_MS}.
+ * {@link TOOL_APPROVAL_TOKEN_MAX_AGE_MS}. A call that pauses on a question or
+ * a sign-in and is resumed in a later request is still that one run, so the
+ * resume is not refused as a second use (see `approved-call-resume.ts`).
  *
  * THE KEY. Derived from `TOOL_APPROVAL_SIGNING_SECRET` (a verify-only
  * `TOOL_APPROVAL_SIGNING_SECRET_PREVIOUS` makes rotating it a non-event), and,
