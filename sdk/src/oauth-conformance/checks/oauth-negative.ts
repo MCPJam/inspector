@@ -27,6 +27,7 @@ export interface OAuthNegativeCheckOutcome {
   step: OAuthNegativeCheckStep;
   status: StepResult["status"];
   skipReason?: StepResult["skipReason"];
+  warnings?: StepResult["warnings"];
   durationMs: number;
   error?: StepResult["error"];
 }
@@ -449,8 +450,23 @@ export async function runInvalidClientCheck(
     return { ...outcome, status: "passed" };
   }
 
-  // The code from the successful flow has already been redeemed. A token
-  // endpoint may reject that grant before it ever checks the client ID.
+  // The successful flow already redeemed this code for a different client.
+  // OAuth 2.1 §3.2.4 allows invalid_grant for either reason.
+  if (
+    input.config.auth.mode !== "client_credentials" &&
+    !hasAccessToken &&
+    status === 400 &&
+    errorCode === "invalid_grant"
+  ) {
+    return {
+      ...outcome,
+      status: "passed",
+      warnings: [
+        "The server refused the authorization code with invalid_grant. This confirms rejection, but does not isolate client ID validation.",
+      ],
+    };
+  }
+
   if (
     !hasAccessToken &&
     status >= 400 && status < 500 &&

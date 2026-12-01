@@ -81,9 +81,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_client: {
     title: "OAuth Check: Invalid Client",
     summary:
-      "Send a token request with an unknown client ID and check for HTTP 400 or 401 with an invalid_client error.",
+      "Check that the token endpoint rejects a request with an unknown client ID.",
     teachableMoments: [
-      "An invalid_grant error can mean the authorization code was already used, leaving client ID validation unverified.",
+      "In an authorization-code flow, HTTP 400 with invalid_grant can also confirm rejection because the code was already used by another client.",
     ],
   },
   oauth_invalid_authorize_redirect: {
