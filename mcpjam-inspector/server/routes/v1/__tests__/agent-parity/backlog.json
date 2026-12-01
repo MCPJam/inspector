@@ -23,7 +23,6 @@
   "billing:getCreditTopupPresets",
   "billing:getEvalIterationQuota",
   "billing:getOrganizationBillingBundle",
-  "billing:getOrganizationBillingStatus",
   "billing:getOrganizationCreditTopupPresets",
   "billing:listOrganizationInvoices",
   "billing:retrySeatPayment",
