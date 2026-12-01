@@ -13,6 +13,8 @@ const WARMER = "warm-node-modules.yml";
 // derived from it), the job's container image, the NODE_VERSION its key
 // interpolates, and `runs-on` (Blacksmith keeps its own cache store, shared by
 // every Blacksmith runner size, so the size is not part of the identity).
+// `inputs.runner` is Main Tests' GitHub runner: those runs are on main and
+// save their own caches there, so only the pull request runner is warmed.
 function nodeModulesCaches(file) {
   const text = readFileSync(path.join(workflowsDir, file), "utf8");
   const node = /^  NODE_VERSION: "([^"]+)"$/m.exec(text)?.[1] ?? null;
@@ -20,7 +22,10 @@ function nodeModulesCaches(file) {
   return jobs.flatMap((job) => {
     const container = /^    container: (\S+)$/m.exec(job)?.[1] ?? "none";
     const runsOn =
-      /^    runs-on: (.+)$/m.exec(job)?.[1]?.replace(/blacksmith-\d+vcpu-/g, "blacksmith-") ?? null;
+      /^    runs-on: (.+)$/m
+        .exec(job)?.[1]
+        ?.replace("inputs.runner || ", "")
+        .replace(/blacksmith-\d+vcpu-/g, "blacksmith-") ?? null;
     return [...job.matchAll(/^\s+path: \|\n((?:\s+[^\s:]+\n)+)\s+key: (nm-.+)$/gm)].map(
       ([, paths, key]) => JSON.stringify({
         key,
