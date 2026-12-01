@@ -63,5 +63,13 @@ export function concurrentProbe(capabilities: unknown): ConcurrentProbe {
  * so JSON answers to it show nothing about SSE either way. A pass would claim
  * SSE works without having seen a stream.
  */
+/**
+ * The same case for a declared listing: all three answers were JSON, which
+ * the spec allows, so there is no stream to grade.
+ */
+export function listingAnsweredAsJson(method: string): string {
+  return `All three concurrent ${method} requests were answered as JSON, which the spec allows, so no SSE stream was opened to check.`;
+}
+
 export const PING_ANSWERED_AS_JSON =
   "The server declares no tools, prompts or resources, so the probe was a ping, and it was answered as JSON. No SSE stream was opened to check.";

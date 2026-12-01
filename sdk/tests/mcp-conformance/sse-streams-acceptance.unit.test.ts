@@ -259,7 +259,8 @@ describe("Functional SSE Streams grades only the streams that came back", () => 
   it("judges the JSON answers it got when another POST was refused", async () => {
     const result = await run(["json", "429", "json"]);
 
-    expect(result.status).toBe("passed");
+    // The answers that came back were JSON: allowed, but no stream (16.S1).
+    expect(result.skipReason).toBe("not-applicable");
     expect(result.details).toMatchObject({ probeMethod: "tools/list" });
   });
 });

@@ -111,7 +111,8 @@ describe.each(LEGACY_VERSIONS)("the concurrent probes on %s", (version) => {
     const { byId, sent } = await run({ capabilities: { tools: {} } }, version);
 
     expect(sent("tools/list")).toBe(3);
-    expect(byId(SSE).status).toBe("passed");
+    // The fixture answers JSON, so there is no stream to grade (16.S1).
+    expect(byId(SSE).skipReason).toBe("not-applicable");
     expect(byId(SSE).details).toMatchObject({ probeMethod: "tools/list" });
   });
 
@@ -126,9 +127,9 @@ describe.each(LEGACY_VERSIONS)("the concurrent probes on %s", (version) => {
     // stream could be validated".
     expect(sent("tools/list")).toBe(0);
     expect(sent("prompts/list")).toBe(3);
-    expect([byId(SSE).status, byId(SSE).error?.message]).toEqual([
-      "passed",
-      undefined,
+    expect([byId(SSE).skipReason, byId(SSE).error?.message]).toEqual([
+      "not-applicable",
+      "All three concurrent prompts/list requests were answered as JSON, which the spec allows, so no SSE stream was opened to check.",
     ]);
     expect(byId(SSE).details).toMatchObject({ probeMethod: "prompts/list" });
   });
@@ -176,10 +177,18 @@ describe("Functional SSE Streams and the ping fallback", () => {
     });
   });
 
-  it("still passes JSON answers to a declared listing, as before", async () => {
+  it("is not applicable when a declared listing comes back as JSON (16.S1)", async () => {
     const { byId } = await run({ capabilities: { tools: {} } });
 
-    expect(byId(SSE).status).toBe("passed");
+    // A JSON answer is allowed, so it is no failure, but no stream was opened:
+    // a pass would claim SSE works without having seen one.
+    expect([byId(SSE).status, byId(SSE).skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(byId(SSE).error?.message).toBe(
+      "All three concurrent tools/list requests were answered as JSON, which the spec allows, so no SSE stream was opened to check."
+    );
     expect(byId(SSE).details).toMatchObject({ probeMethod: "tools/list" });
   });
 
