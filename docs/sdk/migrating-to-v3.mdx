@@ -139,9 +139,11 @@ Connecting servers, `HostRunner` and `HostRuntime`, running prompts and multi-tu
 
 ## Next
 
-SDK 4 to 8 have no migration guides, but two releases change code:
+SDK 4 to 8 have no migration guides, but four releases can change code:
 
 - **SDK 5** requires a stable `id` on every [`EvalTest`](/sdk/reference/eval-test). Add one to each test.
+- **SDK 6** rejects unknown fields on eval steps (prompt, tool call, interact and assert steps, element locators and widget assertions). If your code generates steps, remove any field the step type doesn't declare.
 - **SDK 7** replaces `validity.minEligibleTrials` in the result of `resolveEvalSuiteFile` with `validity.coverage`, so code that reads the old field stops compiling. Read `coverage.kind` instead: it is `"minEligibleTrials"`, with the number in `coverage.minEligibleTrials`, or `"allConfiguredTrialsAttempted"` when the suite file sets no minimum.
+- **SDK 8** changes the `decisionSummary` field in the reporter output. If you read `decisionSummary.passRate.percent` or `decisionSummary.cases`, read `decisionSummary.counts` (with its `measurementUnit`) and `decisionSummary.diagnostics.items` instead.
 
 Then follow [Migrating to SDK 9](/sdk/migrating-to-v9) and [Migrating to SDK 10](/sdk/migrating-to-v10). To jump several versions at once, install the version you want and make each guide's code changes in order.
