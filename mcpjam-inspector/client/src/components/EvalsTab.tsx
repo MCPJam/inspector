@@ -51,7 +51,10 @@ import {
   navigatePlaygroundEvalsRoute,
 } from "./evals/create-suite-navigation";
 import { SuiteIterationsView } from "./evals/suite-iterations-view";
-import { buildQuickRunNavigationState } from "./evals/quick-run-summary";
+import {
+  buildQuickRunNavigationState,
+  getQuickRunNavigationAnchor,
+} from "./evals/quick-run-summary";
 import { ConfirmationDialogs } from "./evals/ConfirmationDialogs";
 import { useEvalQueries } from "./evals/use-eval-queries";
 import { useEvalMutations } from "./evals/use-eval-mutations";
@@ -1316,10 +1319,7 @@ function EvalsTabContent({
                   iterationOverride: opts?.iterationOverride,
                 },
               );
-              const firstRun = data?.runs?.[0];
-              const firstIterationId =
-                data?.iteration?._id ??
-                firstRun?.iteration?._id;
+              const firstIterationId = getQuickRunNavigationAnchor(data);
               if (firstIterationId) {
                 playgroundNavigation.toTestEdit(
                   selectedSuite._id,

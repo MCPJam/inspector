@@ -759,8 +759,7 @@ export function summarizeGradeableEvalIterations(
     if (
       outcome.infraError ||
       outcome.leftRecording ||
-      outcome.skipped ||
-      outcome.timedOut
+      outcome.skipped
     ) continue;
     summary.total += 1;
     if (outcome.evaluation.passed) summary.passed += 1;

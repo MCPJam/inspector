@@ -282,9 +282,11 @@ describe("environment quick runs", () => {
       completed: 1,
       failed: 1,
       inProgress: 0,
-      repetitions: [
+      skipped: 0,
+      unavailable: 0,
+      iterations: [
         { iterationId: "iter-1", status: "completed", result: "passed" },
-        { iterationId: "iter-2", status: "failed", result: "failed" },
+        { iterationId: "iter-2", status: "setup_failed", result: "failed" },
       ],
     });
   });
@@ -315,9 +317,11 @@ describe("environment quick runs", () => {
       completed: 1,
       failed: 1,
       inProgress: 0,
-      repetitions: [
+      skipped: 0,
+      unavailable: 0,
+      iterations: [
         { iterationId: "iter-1", status: "completed", result: "passed" },
-        { iterationId: "iter-2", status: "failed", result: "failed" },
+        { iterationId: "iter-2", status: "setup_failed", result: "failed" },
       ],
     });
   });
@@ -348,7 +352,9 @@ describe("environment quick runs", () => {
       completed: 2,
       failed: 0,
       inProgress: 0,
-      repetitions: [
+      skipped: 0,
+      unavailable: 0,
+      iterations: [
         { iterationId: "iter-1", status: "completed", result: "passed" },
         { iterationId: "iter-2", status: "completed", result: "failed" },
       ],
@@ -398,10 +404,15 @@ describe("environment quick runs", () => {
     runEvalSuiteMock.mockResolvedValue({ quickRunIterationOutcomes: outcomes });
     streamTestCaseMock.mockResolvedValue(outcomes);
     const expectedSummary = {
-      total: 2, completed: failed ? 2 : 1, failed: 0, inProgress: failed ? 0 : 1,
-      repetitions: [
+      total: 2,
+      completed: 1,
+      failed: 0,
+      inProgress: 0,
+      skipped: 0,
+      unavailable: 1,
+      iterations: [
         { iterationId: "iter-1", status: "completed", result: "passed" },
-        failed ? { status: "completed", result: "failed" } : { status: "in_progress" },
+        { status: "unavailable", result: "unavailable" },
       ],
     };
 
@@ -409,7 +420,7 @@ describe("environment quick runs", () => {
       const response = await runEvalTestCaseWithManager(clientManager as never, request);
       expect(response).toMatchObject({
         executionSummary: expectedSummary,
-        message: failed ? "The quick run completed with a failed verdict." : "The quick run is still in progress.",
+        message: "Couldn't complete the quick run. Check the case history.",
       });
     } else {
       const stream = await streamEvalTestCaseWithManager(clientManager as never, request);

@@ -6802,7 +6802,7 @@ function RunColumn({
               : record.status === "timed_out"
                 ? "timed out"
                 : record.status === "setup_failed"
-                  ? "couldn't start"
+                  ? "setup failed"
                   : record.status}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">

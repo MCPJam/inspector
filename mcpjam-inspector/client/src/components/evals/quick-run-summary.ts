@@ -19,6 +19,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function readSavedIterationId(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  return typeof value._id === "string" && value._id.length > 0
+    ? value._id
+    : undefined;
+}
+
+function readSummaryIterationId(value: unknown): string | undefined {
+  if (!isQuickRunExecutionSummary(value)) return undefined;
+  return value.iterations?.find((iteration) => iteration.iterationId)?.iterationId;
+}
+
+export function getQuickRunNavigationAnchor(value: unknown): string | undefined {
+  const data = isRecord(value) ? value : {};
+  const runs = Array.isArray(data.runs) ? data.runs.filter(isRecord) : [];
+  const rootIterationId = readSavedIterationId(data.iteration);
+  if (rootIterationId) return rootIterationId;
+
+  const runIterationId = runs
+    .map((run) => readSavedIterationId(run.iteration))
+    .find((iterationId): iterationId is string => iterationId !== undefined);
+  if (runIterationId) return runIterationId;
+
+  const rootSummaryIterationId = readSummaryIterationId(data.executionSummary);
+  if (rootSummaryIterationId) return rootSummaryIterationId;
+
+  return runs
+    .map((run) => readSummaryIterationId(run.executionSummary))
+    .find((iterationId): iterationId is string => iterationId !== undefined);
+}
+
 export function buildQuickRunNavigationState(
   value: unknown,
   primaryIterationId: string,
@@ -27,28 +58,30 @@ export function buildQuickRunNavigationState(
   const runs = Array.isArray(data.runs) ? data.runs.filter(isRecord) : [];
   const executions = runs.flatMap((run): QuickRunExecutionSummaryEntry[] => {
     const iteration = isRecord(run.iteration) ? run.iteration : {};
-    const iterationId =
-      typeof iteration._id === "string" && iteration._id.length > 0
-        ? iteration._id
-        : undefined;
+    const savedIterationId = readSavedIterationId(iteration);
     const modelValue =
       typeof run.modelValue === "string" && run.modelValue.length > 0
         ? run.modelValue
         : undefined;
-    if (!iterationId && !modelValue) return [];
+    const summary = isQuickRunExecutionSummary(run.executionSummary)
+      ? run.executionSummary
+      : undefined;
+    const executionIterationId = summary?.iterations?.some(
+      (summaryIteration) => summaryIteration.iterationId === primaryIterationId,
+    )
+      ? primaryIterationId
+      : savedIterationId;
+    if (!executionIterationId && !modelValue) return [];
 
     const message =
       typeof run.message === "string"
         ? run.message
-        : iterationId === primaryIterationId && typeof data.message === "string"
+        : savedIterationId === primaryIterationId && typeof data.message === "string"
           ? data.message
           : undefined;
-    const summary = isQuickRunExecutionSummary(run.executionSummary)
-      ? run.executionSummary
-      : undefined;
     return [
       {
-        ...(iterationId ? { iterationId } : {}),
+        ...(executionIterationId ? { iterationId: executionIterationId } : {}),
         ...(modelValue ? { modelValue } : {}),
         ...(summary ? { summary } : {}),
         ...(message ? { message } : {}),
@@ -57,8 +90,8 @@ export function buildQuickRunNavigationState(
   });
 
   if (!executions.some((execution) => execution.iterationId === primaryIterationId)) {
-    const rootIteration = isRecord(data.iteration) ? data.iteration : {};
-    if (runs.length === 0 || rootIteration._id === primaryIterationId) {
+    const rootIterationId = readSavedIterationId(data.iteration);
+    if (runs.length === 0 || rootIterationId === primaryIterationId) {
       const summary = isQuickRunExecutionSummary(data.executionSummary)
         ? data.executionSummary
         : undefined;

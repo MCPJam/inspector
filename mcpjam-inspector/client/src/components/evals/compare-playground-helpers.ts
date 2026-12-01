@@ -690,12 +690,8 @@ export function buildHistoricalCompareRunRecords(params: {
     );
     const iterationModelValue =
       iteration && resolveIterationModelValue(iteration, testCase, entryValue);
-    const modelValue = execution.modelValue ?? iterationModelValue;
+    const modelValue = iterationModelValue ?? execution.modelValue;
     if (!modelValue || !selectedSet.has(modelValue)) continue;
-    if (
-      execution.modelValue && iterationModelValue &&
-      execution.modelValue !== iterationModelValue
-    ) continue;
 
     const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
     const existing = nextRecords[modelValue];

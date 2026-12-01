@@ -13,6 +13,7 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 import { TestTemplateEditor } from "../test-template-editor";
 import type { EvalIteration } from "../types";
 import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
+import { buildQuickRunNavigationState } from "../quick-run-summary";
 import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import { toast } from "sonner";
 
@@ -3948,6 +3949,54 @@ describe("TestTemplateEditor run view from route", () => {
         result: "passed",
       }),
     );
+  });
+
+  it("applies an environment Quick failure to its saved Compare model key", async () => {
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      _id: "iter-environment-quick",
+      result: "passed",
+      testCaseSnapshot: { ...baseIteration.testCaseSnapshot!, provider: "openai", model: "openai/gpt-5" },
+    };
+    activeCaseDoc = { ...caseDoc, lastMessageRun: iteration._id, models: [{ provider: "openai", model: "openai/gpt-5" }] };
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) =>
+      name === "testSuites:getTestIteration" && (args as any)?.iterationId === iteration._id
+        ? iteration
+        : originalQuery?.(name, args),
+    );
+    const state = buildQuickRunNavigationState({
+      iteration,
+      runs: [{ modelValue: "openai/gpt-5", iteration, executionSummary: {
+        total: 1, completed: 0, failed: 1, inProgress: 0,
+        iterations: [{ iterationId: iteration._id, status: "failed", result: "failed" }],
+      } satisfies QuickRunExecutionSummary }],
+    }, iteration._id);
+    window.history.replaceState(state, "", `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${iteration._id}`);
+    renderWithProviders(<TestTemplateEditor suiteIterations={[iteration]} suiteId="suite-1" selectedTestCaseId="case-1" connectedServerNames={new Set(["srv"])} projectId={null} availableModels={[{ id: "openai/gpt-5", name: "GPT-5", provider: "openai" }]} openCompareFromRoute openCompareIterationId={iteration._id} />);
+
+    const card = getCompareCard("GPT-5");
+    await waitFor(() => expect(within(card).getByLabelText("Failed")).toBeInTheDocument());
+    expect(within(card).getByRole("alert")).toHaveTextContent("Couldn't complete 1 iteration. Check the case history.");
+    expect(within(card).queryByLabelText("Passed")).not.toBeInTheDocument();
+    expect(state.quickRunExecutionSummaries).toContainEqual(expect.objectContaining({ modelValue: "openai/gpt-5" }));
+  });
+
+  it("shows a natural setup-failure heading and the next step", async () => {
+    const caseWithSetupTarget = { ...caseDoc, models: [...caseDoc.models, { provider: "anthropic", model: "claude" }] };
+    activeCaseDoc = caseWithSetupTarget;
+    window.history.replaceState({
+      quickRunIterationId: baseIteration._id,
+      quickRunExecutionSummaries: [{ modelValue: "anthropic/claude", summary: {
+        total: 1, completed: 0, failed: 1, inProgress: 0,
+        iterations: [{ status: "setup_failed", result: "failed" }],
+      } }],
+    }, "", `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${baseIteration._id}`);
+    renderWithProviders(<TestTemplateEditor suiteIterations={[baseIteration]} suiteId="suite-1" selectedTestCaseId="case-1" connectedServerNames={new Set(["srv"])} projectId={null} availableModels={[{ id: "gpt-4", name: "GPT-4", provider: "openai" }, { id: "claude", name: "Claude", provider: "anthropic" }]} openCompareFromRoute openCompareIterationId={baseIteration._id} />);
+
+    const card = getCompareCard("Claude");
+    await waitFor(() => expect(within(card).getByText("Claude setup failed")).toBeInTheDocument());
+    expect(within(card).getByRole("alert")).toHaveTextContent("Couldn't complete 1 iteration. Check the case history.");
   });
 
   it("shows timeout and unavailable iterations without presenting a pass or active spinner", async () => {

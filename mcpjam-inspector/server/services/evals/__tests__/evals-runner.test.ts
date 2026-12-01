@@ -541,11 +541,10 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     );
   });
 
-  it("excludes execution timeouts and skipped iterations from suite grade totals", () => {
+  it("counts timeouts as failed suite trials and excludes skipped iterations", () => {
     expect(
       summarizeGradeableEvalIterations([
         { evaluation: { passed: true } },
-        { evaluation: { passed: false } },
         { evaluation: { passed: false }, timedOut: true },
         { evaluation: { passed: false }, skipped: true },
       ]),
@@ -623,6 +622,11 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         name === "testSuites:updateTestIteration" && args.status === "skipped",
     );
     expect(skipped.map(([, args]) => args.iterationId)).toEqual(["row-3"]);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.objectContaining({ total: 2, passed: 1, failed: 1 }),
+      }),
+    );
   });
 
   it("hands the run's bearer to finalize so evidence uploads as the launching user", async () => {
