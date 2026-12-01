@@ -7,7 +7,7 @@ import { z } from "zod";
 import { CLIENT_DENIAL_MARKER, SYNTHETIC_SESSION_APPROVAL_DENIAL, type ClientDenial } from "@/shared/tool-approval";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { BrowserSessionContext } from "../browser-session-context";
-import type { ClientDecisionLog } from "./client-decisions";
+import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 
 type ApprovalDriver = {
@@ -33,6 +33,12 @@ type ApprovalDriver = {
 type ApprovalAnswer = "approved" | ClientDenial;
 
 const driverScope = new AsyncLocalStorage<ApprovalDriver | undefined>();
+
+/** How the trace names a denial the recording didn't cover. */
+const OFF_RECORDING_SPAN: Record<ApprovalOffRecording, string> = {
+  "no-rule": "no rule fits this call",
+  "over-cap": "past the rule's limit",
+};
 
 export class InvalidModelToolApprovalsError extends Error {
   constructor() {
@@ -116,9 +122,17 @@ export function withModelToolApprovals<T>(options: {
           signal?.throwIfAborted();
         }
       }
+      // Only a decision taken leaves the recording. A card that never showed
+      // is the client failing, which stays a failure the gates count, as an
+      // Interact target that never appeared does.
+      const offRecording = decided && "reason" in decision ? decision.reason : undefined;
       options.onDecision?.({
         id,
-        name: approved ? "Saved client approval granted" : "Saved client approval denied",
+        name: approved
+          ? "Saved client approval granted"
+          : offRecording
+            ? `Saved client approval denied, ${OFF_RECORDING_SPAN[offRecording]}`
+            : "Saved client approval denied",
         category: "step",
         promptIndex,
         serverId,
@@ -130,7 +144,7 @@ export function withModelToolApprovals<T>(options: {
         ...(server !== undefined && { server }),
         tool: toolName,
         approved,
-        offRecording: "reason" in decision,
+        ...(offRecording && { offRecording }),
       }, Date.now() - askedAt);
       if (approved) return "approved";
       // A deny card that never showed is not the person's denial replayed:

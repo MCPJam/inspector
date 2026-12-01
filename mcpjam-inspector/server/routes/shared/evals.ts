@@ -4046,7 +4046,8 @@ function isTerminalIteration(iteration: unknown): boolean {
     status === "cancelled" ||
     status === "timed_out" ||
     status === "setup_failed" ||
-    status === "skipped"
+    status === "skipped" ||
+    status === "left_recording"
   );
 }
 

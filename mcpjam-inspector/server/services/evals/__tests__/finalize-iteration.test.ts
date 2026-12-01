@@ -840,6 +840,38 @@ describe("finalizeEvalIteration — infra errors", () => {
     expect(calls[1]).not.toHaveProperty("infraError");
   });
 
+  test("sends effort and left_recording, and writes them as before to a backend that predates them", async () => {
+    const effort = { questions: 1, approvals: 2, clicks: 3, decisionMs: 450 };
+    const sent: Array<Record<string, unknown>> = [];
+    const client = {
+      query: vi.fn(async () => ({ status: "running" })),
+      action: vi.fn(async (ref: string, args: Record<string, unknown>) => {
+        if (ref !== "testSuites:updateTestIteration") return undefined;
+        sent.push(args);
+        if ("effort" in args || args.status === "left_recording") {
+          throw new Error(
+            'ArgumentValidationError: Object contains extra field `effort`; Value does not match validator. Path: .status Value: "left_recording"',
+          );
+        }
+        return undefined;
+      }),
+    } as unknown as ConvexHttpClient;
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: false,
+      toolsCalled: [],
+      usage: usageZero,
+      messages,
+      status: "left_recording",
+      effort,
+    });
+    expect(sent[0]).toMatchObject({ status: "left_recording", result: "failed", effort });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ status: "completed", result: "failed" });
+    expect(sent[1]).not.toHaveProperty("effort");
+  });
+
   test("any other write failure is not retried", async () => {
     const { client, calls } = makeClient({
       updateThrows: new Error("Server Error"),

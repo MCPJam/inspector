@@ -16,9 +16,13 @@ import {
   withInputAnswerResolverScope,
   withToolCallScope,
 } from "../input-answers";
+import { buildIterationFinishParams } from "../finalize-iteration";
 import { bindEvalModelToolApprovals } from "../model-tool-approvals";
+import { recordingOutcome, statusAfterRecording } from "../recording-outcome";
 import { executeStepsWithClientControls } from "../shared-client-eval";
 import { createStepExecutionState } from "../step-executor";
+import { buildStepResultRecords } from "../step-verdict-adapters";
+import type { RunnerBrowserInteractionStep } from "@/shared/eval-trace";
 
 /**
  * The decisions channel end to end through the runner's seam: a prompt whose
@@ -66,8 +70,8 @@ async function runIteration(options: { harness?: boolean; steps?: TestStep[]; to
     handlers: {
       onPrompt: async () => {
         const execute = bindEvalModelToolApprovals(bookFlight(), 0).book_flight.execute!;
-        await execute({ to: "LIM" }, { toolCallId: "c1", messages: [] });
-        await execute({ to: "LIM" }, { toolCallId: "c2", messages: [] });
+        await execute({ to: "LIM" }, { toolCallId: "c1", messages: [], context: {} });
+        await execute({ to: "LIM" }, { toolCallId: "c2", messages: [], context: {} });
         return { messages: [{ role: "assistant", content: "Booked." }], toolCalls: [] };
       },
       onToolCall: async () => ({}),
@@ -106,7 +110,7 @@ function grade(clientDecisions: Parameters<typeof buildEvalIterationVerdict>[0][
 describe("the decisions channel", () => {
   it("records each question and approval in order, marking what the case didn't cover", async () => {
     const { state } = await runIteration();
-    expect(state.clientDecisions).toEqual([
+    expect(state.clientDecisionLog?.decisions).toEqual([
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "approved" },
       { kind: "question", server: "flights", tool: "book_flight", message: "Which city?", outcome: "accepted" },
       { kind: "question", server: "flights", tool: "book_flight", message: "Seat preference?", outcome: "declined", offRecording: true },
@@ -117,7 +121,7 @@ describe("the decisions channel", () => {
 
   it("passes and fails serverAsked and approvalDecided on the run's own record", async () => {
     const { state } = await runIteration();
-    expect(grade(state.clientDecisions, [
+    expect(grade(state.clientDecisionLog?.decisions, [
       { type: "serverAsked", server: "flights", messageContains: "Which city" },
       { type: "approvalDecided", toolName: "book_flight", decision: "approved" },
       { type: "serverAsked", messageContains: "passport" },
@@ -148,7 +152,7 @@ describe("the decisions channel", () => {
       toolApprovals: [{ server: "flights", tool: "book_flight", action: "deny" }],
     });
     // The deny rule kept both calls from running, so the server never asked.
-    expect(state.clientDecisions).toEqual([
+    expect(state.clientDecisionLog?.decisions).toEqual([
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied" },
       { kind: "approval", server: "flights", tool: "book_flight", outcome: "denied" },
     ]);
@@ -159,8 +163,108 @@ describe("the decisions channel", () => {
 
   it("is absent on a harness host, which answers through its own proxy, so the checks fail closed", async () => {
     const { state } = await runIteration({ harness: true });
-    expect(state.clientDecisions).toBeUndefined();
-    expect(grade(state.clientDecisions, [{ type: "serverAsked", messageContains: "Which city" }]))
+    expect(state.clientDecisionLog?.decisions).toBeUndefined();
+    expect(grade(state.clientDecisionLog?.decisions, [{ type: "serverAsked", messageContains: "Which city" }]))
       .toEqual([["serverAsked", false, "this run recorded no client decisions to check"]]);
+  });
+});
+
+/** What the runner writes for the iteration, from its verdict and the person's side. */
+function finish(passed: boolean, recording: ReturnType<typeof recordingOutcome>) {
+  return buildIterationFinishParams({
+    iterationId: "iter1",
+    passed,
+    evaluation: { toolsCalled: [], turnCount: 1, failedTurnCount: 0, missing: [], unexpected: [], argumentMismatches: [] },
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    messages: [{ role: "user", content: "Book me a flight" }],
+    status: "completed",
+    recording,
+    startedAt: 0,
+    iterationMetadataBase: {},
+  });
+}
+
+const click = (over: Partial<RunnerBrowserInteractionStep>): RunnerBrowserInteractionStep => ({
+  toolCallId: "app",
+  stepIndex: 0,
+  promptIndex: 0,
+  action: "left_click",
+  source: "scripted",
+  ok: true,
+  elapsedMs: 40,
+  ts: 0,
+  ...over,
+});
+
+describe("the iteration's outcome", () => {
+  it("marks the step where the run left its recording, and a failure after it ends left_recording", async () => {
+    const { state } = await runIteration();
+    const [prompt] = buildStepResultRecords(state, [{ id: "p1", kind: "prompt", prompt: "Book me a flight" }]);
+    expect(prompt?.offRecording).toEqual([
+      {
+        kind: "question",
+        server: "flights",
+        tool: "book_flight",
+        message: "Seat preference?",
+        reason: "No saved reply fits this question, so the run declined it.",
+      },
+      {
+        kind: "approval",
+        server: "flights",
+        tool: "book_flight",
+        reason: "This call went past its approval rule's limit, so the run denied it.",
+      },
+    ]);
+    const recording = recordingOutcome({
+      log: state.clientDecisionLog,
+      interactionFailures: state.interactionFailures,
+      browserInteractionSteps: [],
+    });
+    expect(finish(false, recording).status).toBe("left_recording");
+    // A pass keeps its marks on the step and stays completed.
+    expect(finish(true, recording).status).toBe("completed");
+  });
+
+  it("keeps a click target that never appeared a failure, and leaves other lifecycles alone", async () => {
+    browser.replayInteractStep.mockResolvedValueOnce({ ok: false, reason: 'no mounted widget for tool "seat_map"' } as never);
+    const { state } = await runIteration({
+      steps: [
+        { id: "p1", kind: "prompt", prompt: "Book me a flight" },
+        { id: "i1", kind: "interact", toolName: "seat_map", action: { kind: "click", target: { text: "12A" } } },
+      ],
+    });
+    const recording = recordingOutcome({
+      log: state.clientDecisionLog,
+      interactionFailures: state.interactionFailures,
+      browserInteractionSteps: [],
+    });
+    expect(recording?.offRecording).toBe(2);
+    expect(finish(false, recording).status).toBe("completed");
+    expect(statusAfterRecording("setup_failed", false, { ...recording!, interactFailed: false })).toBe("setup_failed");
+  });
+
+  it("counts the effort the trace shows and sends it with the result", async () => {
+    const { state } = await runIteration();
+    const log = state.clientDecisionLog!;
+    const recording = recordingOutcome({
+      log,
+      interactionFailures: state.interactionFailures,
+      browserInteractionSteps: [
+        click({}),
+        click({ action: "screenshot" }),
+        click({ ok: false }),
+        click({ source: "computer_use" }),
+      ],
+    });
+    const decided = log.details.reduce((sum, detail) => sum + detail.ms, 0);
+    expect(recording?.effort).toEqual({ questions: 2, approvals: 2, clicks: 1, decisionMs: decided + 40 });
+    expect(finish(true, recording).effort).toEqual(recording?.effort);
+    // A harness host records no channel, so it reports no effort either.
+    const harness = await runIteration({ harness: true });
+    expect(recordingOutcome({
+      log: harness.state.clientDecisionLog,
+      interactionFailures: [],
+      browserInteractionSteps: [click({})],
+    })).toBeUndefined();
   });
 });

@@ -678,7 +678,9 @@ export type EvalIteration = {
    * LIFECYCLE, not verdict: how far the trial got, never how it graded. A
    * trial that ran and graded badly is `completed` with `result: "failed"`.
    * `setup_failed` (the environment never came up) and `skipped` (deliberately
-   * not run) are the two an older deployment cannot emit.
+   * not run) are the two an older deployment cannot emit. `left_recording`
+   * failed after the run met a question or approval its recording didn't
+   * cover; like `setup_failed`, no pass rate counts it.
    */
   status:
     | "pending"
@@ -688,7 +690,8 @@ export type EvalIteration = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "left_recording";
   result: "pending" | "passed" | "failed" | "cancelled" | "timed_out";
   actualToolCalls: Array<{
     toolName: string;
@@ -785,6 +788,7 @@ export type CompareRunRecord = {
     | "timed_out"
     | "setup_failed"
     | "skipped"
+    | "left_recording"
     | null;
   metrics: {
     durationMs: number | null;
@@ -894,6 +898,8 @@ export type EvalRunMetrics = {
     unscored: number;
     /** OUR infrastructure failed the trial; counted in no verdict bucket. */
     infraError?: number;
+    /** Failed after leaving its recorded script; counted in no verdict bucket. */
+    leftRecording?: number;
   };
   completedCount: number;
   latencyP50Ms?: number;
