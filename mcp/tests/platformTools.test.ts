@@ -1246,6 +1246,50 @@ describe("runPlatformOperation", () => {
     );
   });
 
+  it("ends the sequence when a resume is refused again, offering no third call", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    // The SDK's replay of a refused resume keeps its resumeFromRunId.
+    const resume = {
+      tool: "run_eval_suite",
+      arguments: { project: "p1", suite: "s1", resumeFromRunId: "run-stopped" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            code: "RATE_LIMITED",
+            message: "Out of credits.",
+            details: { recovery, resume },
+          },
+          { status: 429 }
+        )
+      )
+    );
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      listProjectsOperation,
+      {}
+    )) as ToolResult;
+
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("still blocked");
+    expect(text).toContain("https://app.mcpjam.com/billing");
+    expect(text).not.toContain("call run_eval_suite once");
+    expect(result.structuredContent?.error).toMatchObject({
+      creditRecovery: recovery,
+      stillBlocked: true,
+    });
+    expect(result.structuredContent?.error).not.toHaveProperty("resume");
+  });
+
   it("quotes the failing request's id in both channels", async () => {
     vi.stubGlobal(
       "fetch",

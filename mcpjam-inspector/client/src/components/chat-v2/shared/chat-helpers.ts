@@ -4,7 +4,12 @@ import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
+  isSpendBudgetReachedCode,
 } from "@/lib/mcpjam-limit";
+import {
+  creditRecoveryOfRefusal,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { isDeclinedCardLimit } from "@/shared/credit-exhaustion";
 import {
   opensWithDeclinedCardSentence,
@@ -122,6 +127,11 @@ export interface FormattedError {
    * minutes). Used by the concurrency-throttle banner.
    */
   retryAfterMs?: number;
+  /**
+   * A spend budget's raise-budget step, link included. Its banner shows this
+   * in place of the generic budget copy.
+   */
+  recovery?: CreditRecovery;
 }
 
 const MCPJAM_PLATFORM_CODES = [
@@ -550,6 +560,9 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
         };
       }
 
+      const budgetRecovery = isSpendBudgetReachedCode(code)
+        ? creditRecoveryOfRefusal(parsed)
+        : undefined;
       return {
         message,
         details,
@@ -559,6 +572,9 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
         isMCPJamPlatformError: code
           ? MCPJAM_PLATFORM_CODES.includes(code)
           : false,
+        ...(budgetRecovery?.action === "raise_budget"
+          ? { recovery: budgetRecovery }
+          : {}),
         ...(canTopUp !== undefined ? { canTopUp } : {}),
         ...(walletLocked !== undefined ? { walletLocked } : {}),
         ...(limitKind !== undefined ? { limitKind } : {}),

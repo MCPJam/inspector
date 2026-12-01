@@ -18,6 +18,12 @@ export interface CreditsLimitDialogViewProps {
   description: string;
   isFreePlan?: boolean;
   isSwarm?: boolean;
+  /**
+   * The refusal's recovery is to contact MCPJam support (an invoiced
+   * organization, a locked wallet). Buying credits, BYOK and an upgrade
+   * request do not clear it, so support is the only control.
+   */
+  contactSupport?: boolean;
   isKnownNonManager: boolean;
   showRequestUpgrade?: boolean;
   requestRecipients: UpgradeRequestRecipient[];
@@ -38,6 +44,7 @@ export function CreditsLimitDialogView({
   description,
   isFreePlan = false,
   isSwarm = false,
+  contactSupport = false,
   isKnownNonManager,
   showRequestUpgrade = false,
   requestRecipients,
@@ -71,7 +78,11 @@ export function CreditsLimitDialogView({
             {description}
           </DialogDescription>
         </DialogHeader>
-        {isKnownNonManager || showRequestUpgrade ? (
+        {contactSupport ? (
+          <Button asChild>
+            <a href="mailto:founders@mcpjam.com">Contact support</a>
+          </Button>
+        ) : isKnownNonManager || showRequestUpgrade ? (
           <>
             <RequestUpgradeButton
               recipients={requestRecipients}

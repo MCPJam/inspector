@@ -25,8 +25,9 @@ export function usePlanCheckoutReturn(): void {
 
     params.delete(PLAN_CHECKOUT_RETURN_PARAM);
     const search = params.toString();
+    // Kept, not nulled: the router stores its key, index and caller state here.
     window.history.replaceState(
-      null,
+      window.history.state,
       "",
       window.location.pathname + (search ? `?${search}` : "") + window.location.hash,
     );

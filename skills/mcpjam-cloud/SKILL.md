@@ -103,7 +103,7 @@ A launch refusal, or a run that stops partway, with `user_rate_limit`, a daily o
 
 Read the refusal's `recovery` first: `creditRecovery` in `eval status` or `eval run --wait` JSON (the `Recovery:` line in human output), `infraError.recovery` on the refused iteration, or `details.recovery` on a launch refusal. The run's `notes` and the decision summary's `nextAction` say the same thing. Give the user the step its `action` names and its `url`, copied exactly, and nothing else. When `actor` is `owner_or_admin`, say the user has to send that link to an organization owner or admin. `resetAt` is for your records: don't suggest waiting for it, and don't offer BYOK instead, because BYOK does not remove platform fees.
 
-Without a `recovery` (an older deployment), in this order:
+Without a `recovery` (an older deployment), first check for a spend budget: `ORGANIZATION_SPEND_BUDGET_REACHED` in `details.reason`, or the code `spend_budget_reached`. Upgrading or buying credits does not clear a budget, so tell the user an organization owner or admin has to raise it in Organization → Budget, and nothing else. For any other credit refusal, in this order:
 
 Without a `recovery` (an older deployment), relay the one step the refusal's message names, with its link copied exactly, and nothing else. Do not offer a second option of your own.
 

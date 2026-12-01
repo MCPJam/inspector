@@ -613,6 +613,49 @@ describe("MCPJamLimitDialog", () => {
     );
   });
 
+  it("offers only support when the refusal's recovery is to contact support", async () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_invoiced", myRole: "owner" });
+    useMCPJamLimitDialogStore.setState({
+      authStatus: "signedIn",
+      outOfCreditsDismissed: false,
+      outOfCreditsDismissedOrganizationId: null,
+    });
+    const response = new Response(
+      JSON.stringify({
+        code: "user_rate_limit",
+        limitKind: "total",
+        error: "Out of MCPJam credits.",
+        recovery: {
+          version: 1,
+          reason: "invoiced_org",
+          action: "contact_support",
+          actor: "support",
+        },
+        organizationId: "org_invoiced",
+      }),
+      { status: 429 },
+    );
+
+    await expect(
+      notifyMCPJamLimitErrorFromResponse(response, "chat"),
+    ).resolves.toBe(true);
+    render(<MCPJamLimitDialog />);
+
+    expect(screen.getByTestId("limit-dialog-description")).toHaveTextContent(
+      "Contact MCPJam support to arrange more credits.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Contact support" }),
+    ).toHaveAttribute("href", "mailto:founders@mcpjam.com");
+    expect(
+      screen.queryByRole("button", { name: "Buy credits" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Learn more about BYOK" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps the out-of-credits copy when the refusal carries no numbers", () => {
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org-1", myRole: "owner" });
