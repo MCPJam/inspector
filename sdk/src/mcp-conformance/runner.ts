@@ -104,7 +104,6 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
