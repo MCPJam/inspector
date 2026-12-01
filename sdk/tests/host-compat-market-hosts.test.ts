@@ -147,14 +147,16 @@ describe("buildMarketHostProfiles", () => {
     for (const profile of buildMarketHostProfiles()) {
       const seeded = seedHostTemplate(profile.id as HostTemplateId);
       const initialize = seeded.mcpProfile?.initialize as
-        | { supportedProtocolVersions?: string[] }
-        | undefined;
+        { supportedProtocolVersions?: string[] } | undefined;
       const legacyCatalogVersions =
         profile.supportedProtocolVersions?.filter(
           (version) => version < "2026-07-28"
         ) ?? [];
       if (profile.id === "cursor-cli" || profile.id === "copilot-cli") {
-        expect(initialize?.supportedProtocolVersions, profile.id).toBeUndefined();
+        expect(
+          initialize?.supportedProtocolVersions,
+          profile.id
+        ).toBeUndefined();
         expect(legacyCatalogVersions, profile.id).toEqual(["2025-11-25"]);
         continue;
       }

@@ -151,7 +151,11 @@ export const OPENAI_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] = [
   },
   // Not in the hosted catalog (it lists gpt-5.1-instant / -thinking instead);
   // the canonical id follows the `openai/<native>` spelling of its siblings.
-  { canonicalId: "openai/gpt-5.1", nativeId: "gpt-5.1", evidence: OPENAI_VERBATIM },
+  {
+    canonicalId: "openai/gpt-5.1",
+    nativeId: "gpt-5.1",
+    evidence: OPENAI_VERBATIM,
+  },
   {
     canonicalId: "openai/gpt-5.1-codex",
     nativeId: "gpt-5.1-codex",
@@ -173,13 +177,21 @@ export const OPENAI_NATIVE_MODEL_IDS: readonly NativeModelIdMapping[] = [
     nativeId: "gpt-5-nano",
     evidence: OPENAI_HOSTED,
   },
-  { canonicalId: "openai/gpt-5-pro", nativeId: "gpt-5-pro", evidence: OPENAI_HOSTED },
+  {
+    canonicalId: "openai/gpt-5-pro",
+    nativeId: "gpt-5-pro",
+    evidence: OPENAI_HOSTED,
+  },
   {
     canonicalId: "openai/gpt-5-codex",
     nativeId: "gpt-5-codex",
     evidence: OPENAI_HOSTED,
   },
-  { canonicalId: "openai/gpt-4.1", nativeId: "gpt-4.1", evidence: OPENAI_HOSTED },
+  {
+    canonicalId: "openai/gpt-4.1",
+    nativeId: "gpt-4.1",
+    evidence: OPENAI_HOSTED,
+  },
   {
     canonicalId: "openai/gpt-4.1-mini",
     nativeId: "gpt-4.1-mini",

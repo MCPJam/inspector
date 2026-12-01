@@ -26,9 +26,17 @@ const recording = {
   truncated: false,
 };
 
-const openingArguments = { title: "Fixture", age: { $gt: 30 }, _meta: { group: "demo" } };
+const openingArguments = {
+  title: "Fixture",
+  age: { $gt: 30 },
+  _meta: { group: "demo" },
+};
 
-function setup(clientActions?: ClientActionReceipt[], promptIndex = 0, otherCall?: string) {
+function setup(
+  clientActions?: ClientActionReceipt[],
+  promptIndex = 0,
+  otherCall?: string
+) {
   const requests = vi.fn(async (target: unknown) => {
     const url = new URL(String(target));
     const sessionId = url.pathname.split("/").at(-2);
@@ -48,7 +56,15 @@ function setup(clientActions?: ClientActionReceipt[], promptIndex = 0, otherCall
         recordedAppOpening: {
           promptIndex,
           arguments: openingArguments,
-          toolCallIds: ["open-1", ...(clientActions?.some((r) => r.kind === "approval" && r.outcome === "denied") ? ["discard-1"] : []), ...(otherCall ? [otherCall] : [])],
+          toolCallIds: [
+            "open-1",
+            ...(clientActions?.some(
+              (r) => r.kind === "approval" && r.outcome === "denied"
+            )
+              ? ["discard-1"]
+              : []),
+            ...(otherCall ? [otherCall] : []),
+          ],
         },
       }),
     });
@@ -98,13 +114,22 @@ describe("recorded app operations", () => {
 
   it("refuses a recording when the opening or click sequence depends on another model action", async () => {
     const input = {
-      sessionId: "counted", toolCallId: "open-1", title: "Save form", caseId: "case-1",
+      sessionId: "counted",
+      toolCallId: "open-1",
+      title: "Save form",
+      caseId: "case-1",
       serverName: "Forms",
-      assertions: [{ kind: "textVisible" as const, toolName: "open_form", text: "Saved" }],
+      assertions: [
+        { kind: "textVisible" as const, toolName: "open_form", text: "Saved" },
+      ],
     };
-    for (const { client } of [setup(undefined, 1), setup(undefined, 0, "another-tool")]) {
-      await expect(compileRecordedAppCaseOperation.execute(input, { client }))
-        .rejects.toThrow(/additional model actions/);
+    for (const { client } of [
+      setup(undefined, 1),
+      setup(undefined, 0, "another-tool"),
+    ]) {
+      await expect(
+        compileRecordedAppCaseOperation.execute(input, { client })
+      ).rejects.toThrow(/additional model actions/);
     }
   });
 
@@ -112,26 +137,53 @@ describe("recorded app operations", () => {
     const first = "12345678-1234-4234-a234-000000000011";
     const second = "12345678-1234-4234-a234-000000000012";
     const receipt = {
-      order: 0, id: first, kind: "question", outcome: "accepted", actor: "persona",
-      surface: "client", toolName: "open_form", serverId: "original", startedAt: 50, elapsedMs: 1,
+      order: 0,
+      id: first,
+      kind: "question",
+      outcome: "accepted",
+      actor: "persona",
+      surface: "client",
+      toolName: "open_form",
+      serverId: "original",
+      startedAt: 50,
+      elapsedMs: 1,
       invocationId: "open-1",
     } as const;
     const input = {
-      sessionId: "counted", toolCallId: "open-1", title: "Save form", caseId: "case-1",
+      sessionId: "counted",
+      toolCallId: "open-1",
+      title: "Save form",
+      caseId: "case-1",
       serverName: "Forms",
-      assertions: [{ kind: "textVisible" as const, toolName: "open_form", text: "Saved" }],
+      assertions: [
+        { kind: "textVisible" as const, toolName: "open_form", text: "Saved" },
+      ],
       questionReplies: {
-        [first]: { message: "Pick a size", action: "accept" as const, content: { size: "small" } },
+        [first]: {
+          message: "Pick a size",
+          action: "accept" as const,
+          content: { size: "small" },
+        },
         [second]: { message: "Pick a size", action: "decline" as const },
       },
     };
-    const next = { ...receipt, order: 1, id: second, outcome: "declined" } as const;
-    await expect(compileRecordedAppCaseOperation.execute(input, {
-      client: setup([receipt, { ...next, invocationId: "widget-call" }]).client,
-    })).rejects.toThrow(second);
-    await expect(compileRecordedAppCaseOperation.execute(input, {
-      client: setup([receipt, next]).client,
-    })).resolves.toMatchObject({
+    const next = {
+      ...receipt,
+      order: 1,
+      id: second,
+      outcome: "declined",
+    } as const;
+    await expect(
+      compileRecordedAppCaseOperation.execute(input, {
+        client: setup([receipt, { ...next, invocationId: "widget-call" }])
+          .client,
+      })
+    ).rejects.toThrow(second);
+    await expect(
+      compileRecordedAppCaseOperation.execute(input, {
+        client: setup([receipt, next]).client,
+      })
+    ).resolves.toMatchObject({
       case: { inputAnswers: [{ action: "accept" }, { action: "decline" }] },
     });
   });

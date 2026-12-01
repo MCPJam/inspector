@@ -28,22 +28,20 @@ describe("complete tools/call metadata on actual wire", () => {
               serverInfo: { name: "metadata-fixture", version: "1" },
             }
           : body.method === "tools/list"
-          ? { tools: [] }
-          : body.method === "tools/call"
-          ? (calls.push(body.params),
-            { content: [{ type: "text", text: "ok" }] })
-          : null;
-      res
-        .writeHead(200, { "content-type": "application/json" })
-        .end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: body.id,
-            ...(result
-              ? { result }
-              : { error: { code: -32601, message: "Not found" } }),
-          })
-        );
+            ? { tools: [] }
+            : body.method === "tools/call"
+              ? (calls.push(body.params),
+                { content: [{ type: "text", text: "ok" }] })
+              : null;
+      res.writeHead(200, { "content-type": "application/json" }).end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          ...(result
+            ? { result }
+            : { error: { code: -32601, message: "Not found" } }),
+        })
+      );
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const manager = new MCPClientManager();

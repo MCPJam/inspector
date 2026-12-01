@@ -49,9 +49,9 @@ describe("guards", () => {
       }).kind
     ).toBe("event");
     expect(classifyWebhookBody({ type: "gap", cursor: "c" }).kind).toBe("gap");
-    expect(classifyWebhookBody({ type: "verification", challenge: "x" }).kind).toBe(
-      "verification"
-    );
+    expect(
+      classifyWebhookBody({ type: "verification", challenge: "x" }).kind
+    ).toBe("verification");
     expect(classifyWebhookBody({ type: "future", x: 1 })).toEqual({
       kind: "unknown-control",
       type: "future",
@@ -98,14 +98,23 @@ describe("redaction (C8)", () => {
 
   it("walks results only for correlated events/* requests", () => {
     const redact = createRpcLogRedactor();
-    redact("send", { jsonrpc: "2.0", id: 7, method: "events/subscribe", params: {} });
+    redact("send", {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "events/subscribe",
+      params: {},
+    });
     const echoed = redact("receive", {
       jsonrpc: "2.0",
       id: 7,
       result: { note: secret },
     });
     expect(JSON.stringify(echoed)).not.toContain(secret);
-    const unrelated = { jsonrpc: "2.0", id: 8, result: { big: "x".repeat(10) } };
+    const unrelated = {
+      jsonrpc: "2.0",
+      id: 8,
+      result: { big: "x".repeat(10) },
+    };
     expect(redact("receive", unrelated)).toBe(unrelated);
   });
 });
@@ -122,7 +131,11 @@ describe("capability capture (C10)", () => {
     capture.observe({
       direction: "receive",
       serverId: "s",
-      message: { jsonrpc: "2.0", id: 2, result: { capabilities: { events: {} } } },
+      message: {
+        jsonrpc: "2.0",
+        id: 2,
+        result: { capabilities: { events: {} } },
+      },
     } as any);
     expect(capture.read("s")).toBeUndefined();
     capture.observe({
@@ -141,37 +154,54 @@ describe("capability capture (C10)", () => {
       source: "initialize",
     });
     capture.clear("s");
-    expect(resolveEventsSupport(capture.read("s")).handshakeObserved).toBe(false);
+    expect(resolveEventsSupport(capture.read("s")).handshakeObserved).toBe(
+      false
+    );
   });
 
   it.each([
     // The Beta: the extension key, on 2026-07-28's server/discover.
-    ["server/discover", { extensions: { "io.modelcontextprotocol/events": {} } }, { declared: true, beta: true, legacy: false }],
+    [
+      "server/discover",
+      { extensions: { "io.modelcontextprotocol/events": {} } },
+      { declared: true, beta: true, legacy: false },
+    ],
     // ChatGPT's documented shape on 2026-07-28: top-level `events`.
     ["server/discover", { events: {} }, { declared: true }],
     // Both at once (a server targeting ChatGPT and the Beta).
-    ["server/discover", { events: {}, extensions: { "io.modelcontextprotocol/events": {} } }, { declared: true, beta: true, legacy: true }],
+    [
+      "server/discover",
+      { events: {}, extensions: { "io.modelcontextprotocol/events": {} } },
+      { declared: true, beta: true, legacy: true },
+    ],
     // 2025 sessions: top-level `events` on initialize.
     ["initialize", { events: {} }, { declared: true }],
     // The Beta is defined for 2026-07-28 and later only, and 2025 has no
     // `extensions` capability, so the key alone on initialize is not Events.
-    ["initialize", { extensions: { "io.modelcontextprotocol/events": {} } }, { declared: false }],
-  ] as const)("reads %s capabilities %j as %j", (method, capabilities, expected) => {
-    const capture = new EventsCapabilityCapture();
-    capture.observe({
-      direction: "send",
-      serverId: "s",
-      message: { jsonrpc: "2.0", id: 1, method },
-    } as any);
-    capture.observe({
-      direction: "receive",
-      serverId: "s",
-      message: { jsonrpc: "2.0", id: 1, result: { capabilities } },
-    } as any);
-    const support = resolveEventsSupport(capture.read("s"));
-    expect(support).toMatchObject({ handshakeObserved: true, ...expected });
-    if (!("beta" in expected)) expect(support.beta).toBeUndefined();
-  });
+    [
+      "initialize",
+      { extensions: { "io.modelcontextprotocol/events": {} } },
+      { declared: false },
+    ],
+  ] as const)(
+    "reads %s capabilities %j as %j",
+    (method, capabilities, expected) => {
+      const capture = new EventsCapabilityCapture();
+      capture.observe({
+        direction: "send",
+        serverId: "s",
+        message: { jsonrpc: "2.0", id: 1, method },
+      } as any);
+      capture.observe({
+        direction: "receive",
+        serverId: "s",
+        message: { jsonrpc: "2.0", id: 1, result: { capabilities } },
+      } as any);
+      const support = resolveEventsSupport(capture.read("s"));
+      expect(support).toMatchObject({ handshakeObserved: true, ...expected });
+      if (!("beta" in expected)) expect(support.beta).toBeUndefined();
+    }
+  );
 
   it("reads an absent events key as undeclared, not unknown", () => {
     const capture = new EventsCapabilityCapture();
@@ -183,7 +213,11 @@ describe("capability capture (C10)", () => {
     capture.observe({
       direction: "receive",
       serverId: "s",
-      message: { jsonrpc: "2.0", id: "d", result: { capabilities: { tools: {} } } },
+      message: {
+        jsonrpc: "2.0",
+        id: "d",
+        result: { capabilities: { tools: {} } },
+      },
     } as any);
     expect(resolveEventsSupport(capture.read("s"))).toMatchObject({
       handshakeObserved: true,
@@ -274,10 +308,18 @@ describe("profiles (C1)", () => {
 
   it("refreshes with a lead of max(60 s, 10%), capped at half the grant", () => {
     expect(
-      computeRefreshAt({ now: 0, refreshBefore: 60 * 60 * 1000, healthCheckIntervalMs: 1 })
+      computeRefreshAt({
+        now: 0,
+        refreshBefore: 60 * 60 * 1000,
+        healthCheckIntervalMs: 1,
+      })
     ).toBe(54 * 60 * 1000);
     expect(
-      computeRefreshAt({ now: 0, refreshBefore: 2 * 60 * 1000, healthCheckIntervalMs: 1 })
+      computeRefreshAt({
+        now: 0,
+        refreshBefore: 2 * 60 * 1000,
+        healthCheckIntervalMs: 1,
+      })
     ).toBe(60 * 1000);
     expect(
       computeRefreshAt({
@@ -286,9 +328,9 @@ describe("profiles (C1)", () => {
         healthCheckIntervalMs: 1,
       })
     ).toBe(30 * 1000);
-    expect(computeRefreshAt({ now: 10, refreshBefore: 5, healthCheckIntervalMs: 1 })).toBe(
-      10
-    );
+    expect(
+      computeRefreshAt({ now: 10, refreshBefore: 5, healthCheckIntervalMs: 1 })
+    ).toBe(10);
   });
 });
 
@@ -544,7 +586,9 @@ describe("MemoryEventInbox receive (C3 table)", () => {
     });
     const a = await slot(inbox);
     await inbox.reconcile(a.slotId, "sub_1");
-    expect((await signed(inbox, a.slotId, event("e1"), "e1", { now })).status).toBe(200);
+    expect(
+      (await signed(inbox, a.slotId, event("e1"), "e1", { now })).status
+    ).toBe(200);
     expect(
       (await signed(inbox, a.slotId, event("e1"), "e1", { now })).body
     ).toEqual({ duplicate: true });
@@ -557,7 +601,9 @@ describe("MemoryEventInbox receive (C3 table)", () => {
 
     const b = await slot(inbox);
     now += 2000;
-    expect((await signed(inbox, b.slotId, event("e3"), "e3", { now })).status).toBe(410);
+    expect(
+      (await signed(inbox, b.slotId, event("e3"), "e3", { now })).status
+    ).toBe(410);
   });
 
   it("reports an expired pending slot and never binds it", async () => {
@@ -639,11 +685,12 @@ describe("MemoryEventInbox receive (C3 table)", () => {
 
 describe("ChatGPT probe observations (phase 0)", () => {
   it("summarizes observations into dated observed facts and keeps shapes only", async () => {
-    const { summarizeProbeObservations, callbackUrlShape } = await import(
-      "../probe-observations.js"
-    );
+    const { summarizeProbeObservations, callbackUrlShape } =
+      await import("../probe-observations.js");
     expect(
-      callbackUrlShape("https://chatgpt.example/mcp-events/cb_8f3a91c2d4e5?sig=abc")
+      callbackUrlShape(
+        "https://chatgpt.example/mcp-events/cb_8f3a91c2d4e5?sig=abc"
+      )
     ).toBe("https://chatgpt.example/mcp-events/{id}?{query}");
     const facts = summarizeProbeObservations([
       {
@@ -666,24 +713,47 @@ describe("ChatGPT probe observations (phase 0)", () => {
         isRefresh: true,
         leadMs: 60_000,
       },
-      { kind: "delivery", at: "2026-10-01T10:00:01Z", variant: "verification", status: 200, echoMatched: true },
-      { kind: "delivery", at: "2026-10-01T10:05:00Z", variant: "oversize", status: 413 },
-      { kind: "unsubscribe", at: "2026-10-02T09:00:00Z", callbackUrlShape: "https://x/{id}" },
+      {
+        kind: "delivery",
+        at: "2026-10-01T10:00:01Z",
+        variant: "verification",
+        status: 200,
+        echoMatched: true,
+      },
+      {
+        kind: "delivery",
+        at: "2026-10-01T10:05:00Z",
+        variant: "oversize",
+        status: 413,
+      },
+      {
+        kind: "unsubscribe",
+        at: "2026-10-02T09:00:00Z",
+        callbackUrlShape: "https://x/{id}",
+      },
     ]);
     expect(facts.requestedTtlMs).toEqual({
       value: "omitted",
-      provenance: { kind: "observed", date: "2026-10-01", probe: "sdk/scripts/chatgpt-events-probe.ts" },
+      provenance: {
+        kind: "observed",
+        date: "2026-10-01",
+        probe: "sdk/scripts/chatgpt-events-probe.ts",
+      },
     });
     expect(facts.secretBytes?.value).toBe(32);
     expect(facts.refreshLead?.value).toMatch(/median 60 s/);
-    expect(facts.unsubscribesOnEnd?.provenance).toMatchObject({ kind: "observed", date: "2026-10-02" });
+    expect(facts.unsubscribesOnEnd?.provenance).toMatchObject({
+      kind: "observed",
+      date: "2026-10-02",
+    });
     expect(facts.deliveryResponses?.value).toEqual({ oversize: 413 });
     expect(facts.verificationEcho?.value).toBe(true);
     expect(JSON.stringify(facts)).not.toContain("whsec_");
   });
 
   it("reports a ttlMs of an unexpected type as it was sent", async () => {
-    const { summarizeProbeObservations } = await import("../probe-observations.js");
+    const { summarizeProbeObservations } =
+      await import("../probe-observations.js");
     const facts = summarizeProbeObservations([
       {
         kind: "subscribe",
@@ -695,7 +765,10 @@ describe("ChatGPT probe observations (phase 0)", () => {
         isRefresh: false,
       },
     ]);
-    expect(facts.requestedTtlMs?.value).toEqual({ unexpectedType: "string", json: '"600000"' });
+    expect(facts.requestedTtlMs?.value).toEqual({
+      unexpectedType: "string",
+      json: '"600000"',
+    });
   });
 });
 

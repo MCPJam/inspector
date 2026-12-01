@@ -75,11 +75,20 @@ describe("evaluateTurnChecks — turn-scoped evaluation", () => {
         transcript: turn1,
       },
     ]);
-    expect(results[0]).toMatchObject({ passed: true, scope: { promptIndex: 0 } });
+    expect(results[0]).toMatchObject({
+      passed: true,
+      scope: { promptIndex: 0 },
+    });
     // turn 1's first tool is get_weather, not search → fails
-    expect(results[1]).toMatchObject({ passed: false, scope: { promptIndex: 1 } });
+    expect(results[1]).toMatchObject({
+      passed: false,
+      scope: { promptIndex: 1 },
+    });
     // get_weather was called with {city:"SF"} in turn 1 → passes
-    expect(results[2]).toMatchObject({ passed: true, scope: { promptIndex: 1 } });
+    expect(results[2]).toMatchObject({
+      passed: true,
+      scope: { promptIndex: 1 },
+    });
   });
 
   it("skips turns with no checks", () => {
@@ -155,7 +164,7 @@ describe("TURN_SCOPABLE_PREDICATE_KINDS", () => {
       (PREDICATE_KINDS as readonly string[])
         .filter((kind) => !(kind in CASE_ONLY))
         .slice()
-        .sort(),
+        .sort()
     );
   });
 });

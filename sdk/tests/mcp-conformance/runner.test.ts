@@ -43,11 +43,11 @@ describe("MCPConformanceTest", () => {
       // The output-schema check runs on this revision, lists the tools, and
       // finds that none declares an outputSchema.
       expect(
-        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK),
+        result.checks.find((check) => check.id === OUTPUT_SCHEMA_CHECK)
       ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // Readiness is advisory only: it never contributes to the verdict.
       expect(
-        result.readiness.every((item) => item.severity === "warning"),
+        result.readiness.every((item) => item.severity === "warning")
       ).toBe(true);
       expect(result.categorySummary.core.passed).toBe(5);
       // `protocol-invalid-method-error` plus `wire-schema-valid`: the schema
@@ -78,7 +78,7 @@ describe("MCPConformanceTest", () => {
       // Nothing is pending, so every legacy-applicable check is scored,
       // `wire-schema-valid` included.
       const legacyApplicable = result.checks.filter((check) =>
-        appliesToThisServer(check.id),
+        appliesToThisServer(check.id)
       ).length;
       expect(score.applicable).toBe(legacyApplicable);
     } finally {
@@ -108,7 +108,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);
@@ -168,7 +168,7 @@ describe("MCPConformanceTest", () => {
 
       const result = await test.run();
       const statuses = Object.fromEntries(
-        result.checks.map((check) => [check.id, check.status]),
+        result.checks.map((check) => [check.id, check.status])
       );
 
       expect(result.passed).toBe(true);

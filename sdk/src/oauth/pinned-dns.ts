@@ -163,7 +163,7 @@ export async function resolvePinnedAddresses(
   targetUrl: URL,
   policy: EgressPolicy,
   signal: AbortSignal | undefined,
-  targetLabel = "OAuth metadata target",
+  targetLabel = "OAuth metadata target"
 ): Promise<ResolvedTarget> {
   const targetIsLoopback = isLoopbackOAuthUrl(targetUrl.toString());
   const admit = policy.admitPrivateDestination;
@@ -176,7 +176,7 @@ export async function resolvePinnedAddresses(
   if (isNeverDialableHost(targetUrl.hostname)) {
     throw new OAuthProxyError(
       400,
-      `${targetLabel} is a link-local or cloud-metadata host (${targetUrl.hostname})`,
+      `${targetLabel} is a link-local or cloud-metadata host (${targetUrl.hostname})`
     );
   }
 
@@ -184,7 +184,7 @@ export async function resolvePinnedAddresses(
     if (!(policy.allowLoopbackFlow && targetIsLoopback) && !admitted()) {
       throw new OAuthProxyError(
         400,
-        `${targetLabel} is a private/reserved host (${targetUrl.hostname})`,
+        `${targetLabel} is a private/reserved host (${targetUrl.hostname})`
       );
     }
   }
@@ -200,7 +200,7 @@ export async function resolvePinnedAddresses(
   const refusePublicPlaintext = () =>
     new OAuthProxyError(
       400,
-      `Refusing a plaintext connection to "${targetUrl.hostname}": it is a public host, so the target must be served over https.`,
+      `Refusing a plaintext connection to "${targetUrl.hostname}": it is a public host, so the target must be served over https.`
     );
 
   // Numeric IPs are already the exact socket destination, so there is no DNS
@@ -240,20 +240,20 @@ export async function resolvePinnedAddresses(
               400,
               `Could not resolve ${targetLabel.toLowerCase()} ${
                 targetUrl.hostname
-              }`,
-            ),
+              }`
+            )
           );
           return;
         }
         resolve(Array.isArray(resolved) ? resolved : [resolved]);
-      },
+      }
     );
   });
 
   if (addresses.length === 0) {
     throw new OAuthProxyError(
       400,
-      `Could not resolve ${targetLabel.toLowerCase()} ${targetUrl.hostname}`,
+      `Could not resolve ${targetLabel.toLowerCase()} ${targetUrl.hostname}`
     );
   }
 
@@ -262,7 +262,7 @@ export async function resolvePinnedAddresses(
   // pick either, so "one of them was private" would hand a chain that can dial
   // a public address the permission meant for one that cannot.
   const landedPrivate = addresses.every(({ address }) =>
-    isDisallowedIpAddress(address),
+    isDisallowedIpAddress(address)
   );
   const targetIsPrivate = isPrivateHost(targetUrl.hostname) || landedPrivate;
 
@@ -287,7 +287,7 @@ export async function resolvePinnedAddresses(
     if (isNeverDialableIpAddress(address)) {
       throw new OAuthProxyError(
         400,
-        `${targetLabel} resolves to a link-local or cloud-metadata address (${address})`,
+        `${targetLabel} resolves to a link-local or cloud-metadata address (${address})`
       );
     }
     if (policy.allowPrivateNetwork) {
@@ -299,13 +299,13 @@ export async function resolvePinnedAddresses(
       if (!isLoopbackAddress(address)) {
         throw new OAuthProxyError(
           400,
-          `Loopback ${targetLabel.toLowerCase()} resolved outside loopback (${address})`,
+          `Loopback ${targetLabel.toLowerCase()} resolved outside loopback (${address})`
         );
       }
     } else if (isDisallowedIpAddress(address) && !admitted(address)) {
       throw new OAuthProxyError(
         400,
-        `${targetLabel} resolves to a private/reserved IP address (${address})`,
+        `${targetLabel} resolves to a private/reserved IP address (${address})`
       );
     }
   }
@@ -327,7 +327,7 @@ export function createPinnedLookup(addresses: PinnedAddress[]): LookupFunction {
       return (
         callback as unknown as (
           err: NodeJS.ErrnoException | null,
-          resolved: PinnedAddress[],
+          resolved: PinnedAddress[]
         ) => void
       )(null, addresses);
     }

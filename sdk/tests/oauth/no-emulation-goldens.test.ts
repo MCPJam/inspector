@@ -48,7 +48,7 @@ function buildMockRouter(version: OAuthProtocolVersion) {
   const asBase = authServerBaseFor(version);
   const challenge =
     version === "2025-03-26"
-      ? "Bearer realm=\"mcp\""
+      ? 'Bearer realm="mcp"'
       : `Bearer resource_metadata="${RESOURCE_METADATA_URL}"`;
 
   return async (request: OAuthHttpRequest) => {
@@ -197,7 +197,7 @@ async function stepUntil(
   machine: { proceedToNextStep: () => Promise<void> },
   getState: () => OAuthFlowState,
   targetStep: string,
-  maxSteps = 30,
+  maxSteps = 30
 ) {
   for (let index = 0; index < maxSteps; index += 1) {
     if (getState().currentStep === targetStep) {
@@ -205,7 +205,7 @@ async function stepUntil(
     }
     if (getState().error) {
       throw new Error(
-        `Flow errored at ${getState().currentStep}: ${getState().error}`,
+        `Flow errored at ${getState().currentStep}: ${getState().error}`
       );
     }
     await machine.proceedToNextStep();
@@ -217,7 +217,7 @@ async function stepUntil(
   }
   throw new Error(
     `Did not reach step "${targetStep}" within ${maxSteps} steps. ` +
-      `Current step: ${getState().currentStep}; error: ${getState().error ?? "none"}`,
+      `Current step: ${getState().currentStep}; error: ${getState().error ?? "none"}`
   );
 }
 
@@ -226,7 +226,10 @@ async function stepUntil(
  * with stable placeholders wherever they appear — authorize-URL params,
  * token-request bodies, and echoed body objects.
  */
-function normalize(text: string, replacements: Array<[string, string]>): string {
+function normalize(
+  text: string,
+  replacements: Array<[string, string]>
+): string {
   let result = text;
   for (const [value, placeholder] of replacements) {
     if (value) {
@@ -238,7 +241,7 @@ function normalize(text: string, replacements: Array<[string, string]>): string 
 
 function snapshotPayload(
   requests: OAuthHttpRequest[],
-  finalState: OAuthFlowState,
+  finalState: OAuthFlowState
 ) {
   // Each value is replaced in both raw and percent-encoded form: the
   // authorize URL and the form-encoded token body carry the URL-encoded
@@ -255,18 +258,18 @@ function snapshotPayload(
     // application/x-www-form-urlencoded encoding (URLSearchParams) differs
     // from encodeURIComponent — e.g. `~` → `%7E` only in the former — and
     // both machines' authorize URLs and token bodies use URLSearchParams.
-    const formEncoded = new URLSearchParams([["v", value]])
-      .toString()
-      .slice(2);
+    const formEncoded = new URLSearchParams([["v", value]]).toString().slice(2);
     const variants = new Set([value, encodeURIComponent(value), formEncoded]);
     return [...variants].map(
-      (variant) => [variant, placeholder] as [string, string],
+      (variant) => [variant, placeholder] as [string, string]
     );
   });
   const wire = requests.map((request) => ({
     url: normalize(request.url, replacements),
     method: request.method,
-    headers: JSON.parse(normalize(JSON.stringify(request.headers), replacements)),
+    headers: JSON.parse(
+      normalize(JSON.stringify(request.headers), replacements)
+    ),
     body:
       request.body === undefined || request.body === null
         ? null
@@ -303,6 +306,6 @@ describe("no-emulation wire goldens (baseline for OAuth client emulation)", () =
       await stepUntil(machine, getState, "complete");
 
       expect(snapshotPayload(requests, getState())).toMatchSnapshot();
-    },
+    }
   );
 });

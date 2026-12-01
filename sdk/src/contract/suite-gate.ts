@@ -71,7 +71,9 @@ import { isRequiredRole } from "../predicates/policy.js";
 /** Report / evaluator version, as a literal. Absence is not v1. */
 export const SUITE_GATE_SCHEMA_VERSION = 1;
 export type SuiteGateSchemaVersion = typeof SUITE_GATE_SCHEMA_VERSION;
-export const suiteGateSchemaVersionSchema = z.literal(SUITE_GATE_SCHEMA_VERSION);
+export const suiteGateSchemaVersionSchema = z.literal(
+  SUITE_GATE_SCHEMA_VERSION
+);
 
 /**
  * Evaluator version stamped on every report.
@@ -534,7 +536,10 @@ export function parseSuiteGatePolicyForAuthoring(
       'baseline kind "previous_completed" is reserved and cannot be written yet'
     );
   }
-  if (hasComparativeSuiteGateConditions(policy) && policy.baseline === undefined) {
+  if (
+    hasComparativeSuiteGateConditions(policy) &&
+    policy.baseline === undefined
+  ) {
     return policyParseError(
       "COMPARATIVE_WITHOUT_BASELINE",
       "comparative suite-gate conditions require a baseline selector"
@@ -659,9 +664,7 @@ function definitionsOf(
   return run?.evaluationConfig?.definitions ?? [];
 }
 
-function summariesFor(
-  run: SuiteGateRunEvidenceV1
-): SuiteGateScorerSummaryV1[] {
+function summariesFor(run: SuiteGateRunEvidenceV1): SuiteGateScorerSummaryV1[] {
   if (run.scorerSummaries) return run.scorerSummaries;
   const definitions = definitionsOf(run);
   const byHash = new Map(
@@ -889,7 +892,9 @@ function evaluatePassRateDrop(
   const baseById = new Map(
     baseSummaries.map((summary) => [summary.scorerId, summary])
   );
-  const subjectIds = new Set(gatingIdentities(evidence.subject).map((row) => row.scorerId));
+  const subjectIds = new Set(
+    gatingIdentities(evidence.subject).map((row) => row.scorerId)
+  );
   const baseIds = new Set(gatingIdentities(baseRun).map((row) => row.scorerId));
   const identities = [
     ...gatingIdentities(evidence.subject),
@@ -1117,7 +1122,9 @@ function evaluateDeterministicRegressions(
     );
   }
   if (
-    gatingIdentities(evidence.subject).some((row) => row.idSource === "generated") ||
+    gatingIdentities(evidence.subject).some(
+      (row) => row.idSource === "generated"
+    ) ||
     gatingIdentities(baseRun).some((row) => row.idSource === "generated")
   ) {
     return nonGateable(
@@ -1141,9 +1148,7 @@ function evaluateDeterministicRegressions(
       regressions.length === 0
         ? "no deterministic gating scorer regressed"
         : `${regressions.length} deterministic gating regression(s): ` +
-          regressions
-            .map((row) => `${row.caseKey}/${row.scorerId}`)
-            .join(", "),
+          regressions.map((row) => `${row.caseKey}/${row.scorerId}`).join(", "),
     observed: regressions.length,
   };
 }
@@ -1206,16 +1211,12 @@ export function evaluateSuiteGateEvidence(input: {
 }): SuiteGateReportV1 {
   const parsedPolicy = parseSuiteGatePolicyForRead(input.policy);
   if (!parsedPolicy.ok) {
-    return emptyReport(
-      {},
-      "non_gateable",
-      {
-        policyError: {
-          reason: parsedPolicy.reason,
-          message: parsedPolicy.message,
-        },
-      }
-    );
+    return emptyReport({}, "non_gateable", {
+      policyError: {
+        reason: parsedPolicy.reason,
+        message: parsedPolicy.message,
+      },
+    });
   }
   const policy = parsedPolicy.policy;
   const parsedEvidence = suiteGateEvidenceSchema.safeParse(input.evidence);
@@ -1306,10 +1307,7 @@ export type SuiteGateComposedReportV1 = {
   suite: SuiteGateReportV1;
 };
 
-function waiverInForce(
-  waiver: SuiteGateWaiverInput,
-  now: number
-): boolean {
+function waiverInForce(waiver: SuiteGateWaiverInput, now: number): boolean {
   return waiver.expiresAt > now;
 }
 
@@ -1362,7 +1360,11 @@ export function composeSuiteGateWithBaseReport(input: {
   waiver?: SuiteGateWaiverInput | null;
   now?: number;
 }): SuiteGateComposedReportV1 {
-  const base = applyBaseWaiver(input.base, input.waiver, input.now ?? Date.now());
+  const base = applyBaseWaiver(
+    input.base,
+    input.waiver,
+    input.now ?? Date.now()
+  );
   return {
     outcome: composeOutcomes(base.outcome, input.suite.outcome),
     base,

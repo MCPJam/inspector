@@ -119,7 +119,8 @@ export function createMockOAuthServer(
       if (acceptStaticCredential) {
         const supplied = Object.entries(request.headers).find(
           ([key]) =>
-            key.toLowerCase() === acceptStaticCredential.headerName.toLowerCase()
+            key.toLowerCase() ===
+            acceptStaticCredential.headerName.toLowerCase()
         );
         if (supplied?.[1] === acceptStaticCredential.value) {
           return json(200, { jsonrpc: "2.0", id: 1, result: mcpResult });
@@ -180,7 +181,10 @@ export function createMockOAuthServer(
       const body = (request.body ?? {}) as Record<string, unknown>;
       registrationBodies.push(body);
 
-      if (rejectRegistration && rejectRegistration.attempt === registrationCount) {
+      if (
+        rejectRegistration &&
+        rejectRegistration.attempt === registrationCount
+      ) {
         return json(
           rejectRegistration.status ?? 400,
           rejectRegistration.body ?? {
@@ -191,7 +195,9 @@ export function createMockOAuthServer(
       }
 
       registeredRedirectUris.push(
-        Array.isArray(body.redirect_uris) ? (body.redirect_uris as string[]) : []
+        Array.isArray(body.redirect_uris)
+          ? (body.redirect_uris as string[])
+          : []
       );
       return json(200, {
         client_id: `client-${registrationCount}`,

@@ -7,7 +7,7 @@
  */
 import type { OAuthProfileEvidence } from "../../src/host-config/internal";
 
-export const verified = <T,>(value: T): OAuthProfileEvidence<T> => ({
+export const verified = <T>(value: T): OAuthProfileEvidence<T> => ({
   status: "verified",
   value,
   source: "https://example.test/capture#L1",
@@ -18,7 +18,7 @@ export const verified = <T,>(value: T): OAuthProfileEvidence<T> => ({
  * A refuted claim carries the TRUE value — the disproven part is the claim,
  * not the recording — so the emulator uses it exactly like a verified one.
  */
-export const refuted = <T,>(value: T): OAuthProfileEvidence<T> => ({
+export const refuted = <T>(value: T): OAuthProfileEvidence<T> => ({
   status: "refuted",
   value,
   source: "https://example.test/refutation#L1",
@@ -26,7 +26,7 @@ export const refuted = <T,>(value: T): OAuthProfileEvidence<T> => ({
 });
 
 /** Carries no value, by construction. */
-export const unverifiable = <T,>(): OAuthProfileEvidence<T> => ({
+export const unverifiable = <T>(): OAuthProfileEvidence<T> => ({
   status: "unverifiable",
   reason: "closed-source client",
 });

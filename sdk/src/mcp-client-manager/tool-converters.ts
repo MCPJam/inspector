@@ -49,7 +49,7 @@ export function ensureJsonSchemaObject(schema: unknown): JSONSchema7 {
     const record = schema as Record<string, unknown>;
     const base: JSONSchema7 = record.jsonSchema
       ? ensureJsonSchemaObject(record.jsonSchema)
-      : { ...record } as JSONSchema7;
+      : ({ ...record } as JSONSchema7);
 
     // Many MCP tools omit the top-level type; Anthropic requires an object schema
     if (!("type" in base) || base.type === undefined) {
@@ -259,7 +259,10 @@ function mcpToolResultToModelOutput(
 export function projectMcpToolResultForModel(
   result: CallToolResult,
   toolMeta: Parameters<typeof isMcpAppTool>[0],
-  options: McpModelVisibleToolResultPolicy & { readResource?: McpLinkedResourceReader; abortSignal?: AbortSignal } = {}
+  options: McpModelVisibleToolResultPolicy & {
+    readResource?: McpLinkedResourceReader;
+    abortSignal?: AbortSignal;
+  } = {}
 ) {
   // A host that records its client's rule gets that client's view for App and
   // plain tools alike, from the raw result; hosts without one keep the scrubs.
@@ -267,7 +270,9 @@ export function projectMcpToolResultForModel(
   if (rule) return projectToolResultByRule(result, rule, options);
   const visible = isMcpAppTool(toolMeta)
     ? scrubMetaAndStructuredContentFromToolResult(result)
-    : isChatGPTAppTool(toolMeta) ? scrubStructuredContentFromToolResult(result) : result;
+    : isChatGPTAppTool(toolMeta)
+      ? scrubStructuredContentFromToolResult(result)
+      : result;
   return mcpToolResultToModelOutput(visible, options);
 }
 
@@ -317,8 +322,7 @@ export async function convertMCPToolsToVercelTools(
       ? toolDescriptionOverrides![name]
       : toolDescription.description;
     const toolMeta = toolDescription._meta as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
 
     // SEP-1865: hosts that negotiate `io.modelcontextprotocol/ui` MUST NOT
     // include tools whose visibility omits `"model"` in the agent's tool list.

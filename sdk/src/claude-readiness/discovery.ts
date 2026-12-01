@@ -48,7 +48,7 @@ export interface ClaudeDiscoveryOptions extends DirectoryDiscoveryOptions {}
  * `directory-readiness/discovery.ts`; this keeps the name Claude's callers use.
  */
 export async function traceConnectorRedirects(
-  options: ClaudeDiscoveryOptions,
+  options: ClaudeDiscoveryOptions
 ): Promise<ClaudeEndpointEvidence> {
   return traceRedirects(options);
 }
@@ -66,7 +66,7 @@ export async function traceConnectorRedirects(
  * it as authless.
  */
 async function probeUnauthenticated(
-  options: ClaudeDiscoveryOptions,
+  options: ClaudeDiscoveryOptions
 ): Promise<ClaudeAuthEvidence["unauthenticated"]> {
   const result = await fetchDiscoveryJson(options.enteredUrl, options, {
     method: "POST",
@@ -118,7 +118,7 @@ async function probeUnauthenticated(
  */
 async function discoverProtectedResourceMetadata(
   options: ClaudeDiscoveryOptions,
-  challengePointer: string | undefined,
+  challengePointer: string | undefined
 ): Promise<ClaudeAuthEvidence["prm"]> {
   return discoverPrm(options, challengePointer);
 }
@@ -135,7 +135,7 @@ async function discoverProtectedResourceMetadata(
  */
 async function fetchFirstAuthorizationServer(
   options: ClaudeDiscoveryOptions,
-  issuer: string | undefined,
+  issuer: string | undefined
 ): Promise<ClaudeAuthEvidence["firstAuthorizationServer"]> {
   if (!issuer) return undefined;
 
@@ -143,7 +143,7 @@ async function fetchFirstAuthorizationServer(
   try {
     candidates = authorizationServerMetadataUrls(
       issuer,
-      MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current,
+      MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current
     );
   } catch {
     return {
@@ -183,16 +183,16 @@ export async function discoverClaudeAuthEvidence(
     | "accessTokenAudience"
     | "resourceIndicatorsSent"
     | "insufficientScopeChallenge"
-  > = {},
+  > = {}
 ): Promise<ClaudeAuthEvidence> {
   const unauthenticated = await probeUnauthenticated(options);
   const challengePointer = parseBearerAuthenticateParameters(
-    unauthenticated?.wwwAuthenticate,
+    unauthenticated?.wwwAuthenticate
   ).resource_metadata;
 
   const { prm, firstAuthorizationServer } = await discoverClaudeAuthMetadata(
     options,
-    challengePointer,
+    challengePointer
   );
 
   return {
@@ -221,22 +221,22 @@ export async function discoverClaudeAuthEvidence(
  */
 export async function discoverClaudeAuthMetadata(
   options: ClaudeDiscoveryOptions,
-  challengePointer: string | undefined,
+  challengePointer: string | undefined
 ): Promise<Pick<ClaudeAuthEvidence, "prm" | "firstAuthorizationServer">> {
   const prm = await discoverProtectedResourceMetadata(
     options,
-    challengePointer,
+    challengePointer
   );
   const authorizationServers = Array.isArray(
-    prm?.document?.authorization_servers,
+    prm?.document?.authorization_servers
   )
     ? (prm.document.authorization_servers as unknown[]).filter(
-        (entry): entry is string => typeof entry === "string",
+        (entry): entry is string => typeof entry === "string"
       )
     : [];
   const firstAuthorizationServer = await fetchFirstAuthorizationServer(
     options,
-    authorizationServers[0],
+    authorizationServers[0]
   );
   return { prm, firstAuthorizationServer };
 }

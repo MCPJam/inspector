@@ -13,12 +13,10 @@ import {
 } from "../../src/oauth/client-identity.js";
 
 vi.mock("../../src/oauth-proxy.js", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("../../src/oauth-proxy.js")
-  >();
-  const { executeOAuthProxyViaFetch } = await import(
-    "../support/oauth-proxy-fetch-mock.js"
-  );
+  const actual =
+    await importOriginal<typeof import("../../src/oauth-proxy.js")>();
+  const { executeOAuthProxyViaFetch } =
+    await import("../support/oauth-proxy-fetch-mock.js");
   return {
     ...actual,
     // These flow tests model every remote endpoint with global.fetch. Metadata

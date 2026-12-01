@@ -595,7 +595,10 @@ export const evalSuiteFileCaseSchema = z
     suppressedSuiteStandardCheckIds:
       suppressedSuiteStandardCheckIdsSchema.optional(),
     /** @deprecated Use {@link EvalSuiteFileCase.checks}, which means exactly this. */
-    assertions: z.array(storedPredicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
+    assertions: z
+      .array(storedPredicateSchema)
+      .max(MAX_CASE_ASSERTIONS)
+      .optional(),
     ...caseMiddleShape,
     repetitions: iterationsSchema.optional(),
     ...caseTailShape,
@@ -613,7 +616,10 @@ export const evalSuiteFileCaseV2Schema = z
      * it is an unknown key, and the loader's finding says which dialect spells
      * it that way.
      */
-    assertions: z.array(storedPredicateSchema).max(MAX_CASE_ASSERTIONS).optional(),
+    assertions: z
+      .array(storedPredicateSchema)
+      .max(MAX_CASE_ASSERTIONS)
+      .optional(),
     suppressedSuiteStandardCheckIds:
       suppressedSuiteStandardCheckIdsSchema.optional(),
     ...caseMiddleShape,

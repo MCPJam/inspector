@@ -252,7 +252,7 @@ function buildDetailPayload(parts: Record<string, unknown>): unknown {
 }
 
 function summarizeHttpAttempts(
-  step: Pick<OAuthConformanceStepResult, "httpAttempts">,
+  step: Pick<OAuthConformanceStepResult, "httpAttempts">
 ): string | undefined {
   if (step.httpAttempts.length === 0) {
     return undefined;
@@ -271,7 +271,7 @@ function summarizeHttpAttempts(
 
 function reportCaseFromMcpCheck(
   check: MCPCheckResult,
-  pendingIds?: ReadonlySet<string>,
+  pendingIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   return {
     id: check.id,
@@ -306,7 +306,7 @@ function reportCaseFromMcpCheck(
  */
 function reportCaseFromCheck(
   check: MCPAppsCheckResult | MCPTasksCheckResult,
-  pendingIds?: ReadonlySet<string>,
+  pendingIds?: ReadonlySet<string>
 ): ConformanceReportCase {
   return {
     id: check.id,
@@ -401,7 +401,7 @@ function suiteOutcomeFields(
     passed: boolean;
     outcome?: string;
     incompleteReason?: string;
-  }>,
+  }>
 ): Pick<ConformanceReport, "outcome" | "incompleteReason"> {
   const outcomes = results.map(
     (entry) =>
@@ -413,14 +413,14 @@ function suiteOutcomeFields(
         ? "passed"
         : entry.passed
           ? "passed"
-          : "failed"),
+          : "failed")
   );
   if (outcomes.includes("failed")) {
     return { outcome: "failed" };
   }
   if (outcomes.includes("incomplete")) {
     const first = results.find(
-      (entry) => outcomeFields(entry).outcome === "incomplete",
+      (entry) => outcomeFields(entry).outcome === "incomplete"
     );
     return {
       outcome: "incomplete",
@@ -435,7 +435,7 @@ function suiteOutcomeFields(
 function mcpGroupFromResult(
   result: MCPConformanceResult,
   title: string,
-  index: number,
+  index: number
 ): ConformanceReportGroup {
   return {
     id: `mcp-${index + 1}`,
@@ -447,7 +447,7 @@ function mcpGroupFromResult(
     cases: (() => {
       const pendingIds = new Set(result.profile?.pendingCheckIds ?? []);
       return result.checks.map((check) =>
-        reportCaseFromMcpCheck(check, pendingIds),
+        reportCaseFromMcpCheck(check, pendingIds)
       );
     })(),
   };
@@ -457,14 +457,14 @@ function appsGroupFromResult(
   result: MCPAppsConformanceResult | MCPTasksConformanceResult,
   title: string,
   index: number,
-  idPrefix = "apps",
+  idPrefix = "apps"
 ): ConformanceReportGroup {
   // Read off the RESULT rather than passed in: the Tasks runner stamps its own
   // `mcp-tasks` profile, and reading it here keeps the two from disagreeing
   // about which checks that run scored.
   const pendingIds = new Set(
     (result as { profile?: { pendingCheckIds?: string[] } }).profile
-      ?.pendingCheckIds ?? [],
+      ?.pendingCheckIds ?? []
   );
   return {
     id: `${idPrefix}-${index + 1}`,
@@ -473,9 +473,7 @@ function appsGroupFromResult(
     passed: result.passed,
     durationMs: result.durationMs,
     summary: result.summary,
-    cases: result.checks.map((check) =>
-      reportCaseFromCheck(check, pendingIds),
-    ),
+    cases: result.checks.map((check) => reportCaseFromCheck(check, pendingIds)),
   };
 }
 
@@ -501,7 +499,7 @@ function oauthGroupFromResult(
 }
 
 function isMcpSingleResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is MCPConformanceResult {
   return (
     "checks" in result &&
@@ -512,13 +510,13 @@ function isMcpSingleResult(
 }
 
 function isAppsSingleResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is MCPAppsConformanceResult {
   return "checks" in result && !("results" in result) && "target" in result;
 }
 
 function isTasksSingleResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is MCPTasksConformanceResult {
   return (
     "checks" in result &&
@@ -530,13 +528,13 @@ function isTasksSingleResult(
 }
 
 function isOAuthSingleResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is OAuthConformanceResult {
   return "steps" in result && !("results" in result);
 }
 
 function isMcpSuiteResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is MCPConformanceSuiteResult {
   return (
     "results" in result &&
@@ -548,13 +546,13 @@ function isMcpSuiteResult(
 }
 
 function isAppsSuiteResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is MCPAppsConformanceSuiteResult {
   return "results" in result && "target" in result;
 }
 
 function isOAuthSuiteResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is OAuthConformanceSuiteResult {
   return (
     "results" in result &&
@@ -572,7 +570,7 @@ function isOAuthSuiteResult(
  * label that hid that would be worse than no label.
  */
 function sharedProfileFields(
-  results: ReadonlyArray<{ profile?: ConformanceProfileStamp }>,
+  results: ReadonlyArray<{ profile?: ConformanceProfileStamp }>
 ): { profile?: ConformanceProfileStamp } {
   const first = results[0]?.profile;
   if (!first) return {};
@@ -580,13 +578,13 @@ function sharedProfileFields(
     (entry) =>
       entry.profile?.profileId === first.profileId &&
       entry.profile?.profileVersion === first.profileVersion &&
-      entry.profile?.manifestDigest === first.manifestDigest,
+      entry.profile?.manifestDigest === first.manifestDigest
   );
   return same ? { profile: first } : {};
 }
 
 function createProtocolReport(
-  result: MCPConformanceResult | MCPConformanceSuiteResult,
+  result: MCPConformanceResult | MCPConformanceSuiteResult
 ): ConformanceReport {
   if ("results" in result) {
     return {
@@ -596,7 +594,7 @@ function createProtocolReport(
       passed: result.passed,
       ...suiteOutcomeFields(result.results),
       score: pooledConformanceScore(
-        result.results.map(scoreFromProtocolResult),
+        result.results.map(scoreFromProtocolResult)
       ),
       // Only when every run in the matrix asked the same questions. A suite
       // whose runs disagree (different profile versions, or one run without a
@@ -605,7 +603,7 @@ function createProtocolReport(
       ...sharedProfileFields(result.results),
       durationMs: result.durationMs,
       groups: result.results.map((entry, index) =>
-        mcpGroupFromResult(entry, entry.label, index),
+        mcpGroupFromResult(entry, entry.label, index)
       ),
       ...readinessAdvisoryFields(
         result.results.map((entry, index) => ({
@@ -638,7 +636,7 @@ function createProtocolReport(
 }
 
 function createAppsReport(
-  result: MCPAppsConformanceResult | MCPAppsConformanceSuiteResult,
+  result: MCPAppsConformanceResult | MCPAppsConformanceSuiteResult
 ): ConformanceReport {
   if ("results" in result) {
     return {
@@ -650,7 +648,7 @@ function createAppsReport(
       score: pooledConformanceScore(result.results.map(scoreFromAppsResult)),
       durationMs: result.durationMs,
       groups: result.results.map((entry, index) =>
-        appsGroupFromResult(entry, entry.label, index),
+        appsGroupFromResult(entry, entry.label, index)
       ),
       ...readinessAdvisoryFields(
         result.results.map((entry, index) => ({
@@ -866,7 +864,7 @@ interface GenericReadinessResult {
 }
 
 function isClaudeReadinessResult(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): result is ClaudeReadinessResult {
   return (
     "lanes" in result &&
@@ -897,12 +895,12 @@ export const CLAUDE_READINESS_REPORT_PROVIDER: DirectoryReadinessReportProvider<
     // finding.
     isDispositive: (finding) =>
       isDispositiveClaudeFinding(
-        finding as unknown as Pick<ClaudeReadinessFinding, "class">,
+        finding as unknown as Pick<ClaudeReadinessFinding, "class">
       ),
   };
 
 function readinessCaseStatus(
-  finding: GenericReadinessFinding,
+  finding: GenericReadinessFinding
 ): ConformanceReportCaseStatus {
   if (finding.status === "violated") return "failed";
   if (finding.status === "satisfied") return "passed";
@@ -918,7 +916,7 @@ function readinessCaseStatus(
  */
 function createDirectoryReadinessReport(
   result: GenericReadinessResult,
-  provider: DirectoryReadinessRenderPolicy,
+  provider: DirectoryReadinessRenderPolicy
 ): ConformanceReport {
   const isDispositiveFinding = provider.isDispositive;
   const advisories: ConformanceReportAdvisory[] = [];
@@ -930,7 +928,7 @@ function createDirectoryReadinessReport(
   const consumed = new Set<GenericReadinessFinding>();
   const groups: ConformanceReportGroup[] = result.lanes.map((lane) => {
     const laneFindings = result.findings.filter(
-      (finding) => finding.lane === lane.lane,
+      (finding) => finding.lane === lane.lane
     );
     for (const finding of laneFindings) {
       consumed.add(finding);
@@ -1068,7 +1066,7 @@ export const OPENAI_READINESS_REPORT_PROVIDER: DirectoryReadinessReportProvider<
         finding as unknown as Pick<
           DirectoryReadinessFinding<string, unknown, string>,
           "class"
-        >,
+        >
       ),
   };
 
@@ -1088,7 +1086,7 @@ export const MUSE_READINESS_REPORT_PROVIDER: DirectoryReadinessReportProvider<Mu
         finding as unknown as Pick<
           DirectoryReadinessFinding<string, unknown, string>,
           "class"
-        >,
+        >
       ),
   };
 
@@ -1125,29 +1123,29 @@ export function registerDirectoryReadinessProvider<
   // discriminators run first, and appending is the one operation that breaks
   // it silently.
   const catchAll = READINESS_REPORT_PROVIDERS.indexOf(
-    CLAUDE_READINESS_REPORT_PROVIDER as unknown as DirectoryReadinessReportProvider<never>,
+    CLAUDE_READINESS_REPORT_PROVIDER as unknown as DirectoryReadinessReportProvider<never>
   );
   READINESS_REPORT_PROVIDERS.splice(
     catchAll === -1 ? READINESS_REPORT_PROVIDERS.length : catchAll,
     0,
-    provider as unknown as DirectoryReadinessReportProvider<never>,
+    provider as unknown as DirectoryReadinessReportProvider<never>
   );
 }
 
 /** The first provider that recognises this result, if any. */
 function matchReadinessProvider(
-  result: SupportedConformanceResult,
+  result: SupportedConformanceResult
 ): DirectoryReadinessReportProvider<never> | undefined {
   return READINESS_REPORT_PROVIDERS.find((provider) =>
-    provider.isResult(result),
+    provider.isResult(result)
   );
 }
 
 export function toConformanceReport(
-  result: MCPConformanceResult,
+  result: MCPConformanceResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: MCPConformanceSuiteResult,
+  result: MCPConformanceSuiteResult
 ): ConformanceReport;
 export function toConformanceReport(
   result: OAuthConformanceResult,
@@ -1158,22 +1156,22 @@ export function toConformanceReport(
   options?: OAuthReportOptions
 ): ConformanceReport;
 export function toConformanceReport(
-  result: MCPAppsConformanceResult,
+  result: MCPAppsConformanceResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: MCPAppsConformanceSuiteResult,
+  result: MCPAppsConformanceSuiteResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: MCPTasksConformanceResult,
+  result: MCPTasksConformanceResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: ClaudeReadinessResult,
+  result: ClaudeReadinessResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: OpenAIReadinessResult,
+  result: OpenAIReadinessResult
 ): ConformanceReport;
 export function toConformanceReport(
-  result: MuseReadinessResult,
+  result: MuseReadinessResult
 ): ConformanceReport;
 export function toConformanceReport(
   result: SupportedConformanceResult,
@@ -1189,7 +1187,7 @@ export function toConformanceReport(
   if (readinessProvider) {
     return createDirectoryReadinessReport(
       result as unknown as GenericReadinessResult,
-      readinessProvider,
+      readinessProvider
     );
   }
 
@@ -1214,10 +1212,10 @@ export function toConformanceReport(
       ],
       ...readinessAdvisoryFields([
         {
-        readiness: result.readiness,
-        passedAdvice: result.passedAdvice,
-        group: "tasks-1",
-      },
+          readiness: result.readiness,
+          passedAdvice: result.passedAdvice,
+          group: "tasks-1",
+        },
       ]),
     };
   }
@@ -1234,14 +1232,14 @@ export function toConformanceReport(
 }
 
 export function renderConformanceReportJson(
-  report: ConformanceReport,
+  report: ConformanceReport
 ): ConformanceReport {
   return redactForTelemetry(report) as ConformanceReport;
 }
 
 function renderConformanceTestCase(
   testCase: ConformanceReportCase,
-  classname: string,
+  classname: string
 ): string {
   const name = escapeXml(testCase.title);
   const time = (testCase.durationMs / 1000).toFixed(3);
@@ -1258,7 +1256,7 @@ function renderConformanceTestCase(
   // teams actually gate on.
   if (testCase.pending) {
     const note = escapeXml(
-      `unscored by the active profile${testCase.error ? `: ${testCase.error}` : ""}`,
+      `unscored by the active profile${testCase.error ? `: ${testCase.error}` : ""}`
     );
     return `    <testcase name="${name}" classname="${escapedClassname}" time="${time}">\n      <skipped message="${note}"/>\n    </testcase>`;
   }
@@ -1287,7 +1285,7 @@ function renderConformanceTestCase(
  * so two lanes cannot collide.
  */
 function renderAdvisoryProperties(
-  advisories: ConformanceReportAdvisory[],
+  advisories: ConformanceReportAdvisory[]
 ): string {
   return advisories
     .map((advisory) => {
@@ -1295,7 +1293,7 @@ function renderAdvisoryProperties(
         ? `${advisory.kind}/${advisory.status}: ${advisory.title} — ${advisory.message}`
         : `${advisory.kind}/${advisory.status}: ${advisory.title}`;
       return `      <property name="mcpjam.advisory.${escapeXml(
-        sanitizeToken(advisory.id),
+        sanitizeToken(advisory.id)
       )}" value="${escapeXml(value)}"/>`;
     })
     .join("\n");
@@ -1304,7 +1302,7 @@ function renderAdvisoryProperties(
 function renderConformanceTestSuite(
   group: ConformanceReportGroup,
   score: ConformanceScore | undefined,
-  advisories: ConformanceReportAdvisory[] = [],
+  advisories: ConformanceReportAdvisory[] = []
 ): string {
   const name = escapeXml(group.title);
   const tests = group.cases.length;
@@ -1312,10 +1310,10 @@ function renderConformanceTestSuite(
   // contradict the elements beneath it: a pending check is emitted as
   // `<skipped>` regardless of its verdict, so it counts as skipped here.
   const failures = group.cases.filter(
-    (entry) => entry.status === "failed" && !entry.pending,
+    (entry) => entry.status === "failed" && !entry.pending
   ).length;
   const skipped = group.cases.filter(
-    (entry) => entry.status === "skipped" || entry.pending,
+    (entry) => entry.status === "skipped" || entry.pending
   ).length;
   const time = (group.durationMs / 1000).toFixed(3);
   const classname = group.target || `mcpjam.${sanitizeToken(group.id)}`;
@@ -1328,11 +1326,11 @@ function renderConformanceTestSuite(
     ? `      <property name="mcpjam.conformance.score" value="${
         score.score === null ? "not-scored" : String(score.score)
       }"/>\n      <property name="mcpjam.conformance.summary" value="${escapeXml(
-        describeConformanceScore(score),
+        describeConformanceScore(score)
       )}"/>`
     : "";
   const groupAdvisories = advisories.filter(
-    (advisory) => advisory.group === group.id,
+    (advisory) => advisory.group === group.id
   );
   const advisoryProperties = renderAdvisoryProperties(groupAdvisories);
   const propertyLines = [scoreProperties, advisoryProperties].filter(Boolean);
@@ -1360,7 +1358,7 @@ export interface ConformanceJUnitSuites {
 }
 
 export function renderConformanceReportJUnitXml(
-  report: ConformanceReport,
+  report: ConformanceReport
 ): string {
   const suites = renderConformanceReportJUnitSuites(report);
   const time = (suites.durationMs / 1000).toFixed(3);
@@ -1378,7 +1376,7 @@ export function renderConformanceReportJUnitSuites(
   const redactedReport = renderConformanceReportJson(report);
   const tests = redactedReport.groups.reduce(
     (sum, group) => sum + group.cases.length,
-    0,
+    0
   );
   // Same rule as the per-suite tallies: pending cases render as `<skipped>`,
   // so they are counted as skipped and never as failures.
@@ -1387,20 +1385,19 @@ export function renderConformanceReportJUnitSuites(
       sum +
       group.cases.filter((entry) => entry.status === "failed" && !entry.pending)
         .length,
-    0,
+    0
   );
   const skipped = redactedReport.groups.reduce(
     (sum, group) =>
       sum +
-      group.cases.filter(
-        (entry) => entry.status === "skipped" || entry.pending,
-      ).length,
-    0,
+      group.cases.filter((entry) => entry.status === "skipped" || entry.pending)
+        .length,
+    0
   );
   const advisories = redactedReport.advisories ?? [];
   const suites = redactedReport.groups
     .map((group) =>
-      renderConformanceTestSuite(group, redactedReport.score, advisories),
+      renderConformanceTestSuite(group, redactedReport.score, advisories)
     )
     .join("\n");
 
@@ -1408,15 +1405,15 @@ export function renderConformanceReportJUnitSuites(
   // filtered away in silence — present in the JSON report, absent from the
   // JUnit output, with nothing saying so. It gets its own suite instead.
   const renderedGroups = new Set(
-    redactedReport.groups.map((group) => group.id),
+    redactedReport.groups.map((group) => group.id)
   );
   const orphanedAdvisories = advisories.filter(
-    (advisory) => !renderedGroups.has(advisory.group),
+    (advisory) => !renderedGroups.has(advisory.group)
   );
   const orphanSuite =
     orphanedAdvisories.length > 0
       ? `\n  <testsuite name="mcpjam.advisories" tests="0" failures="0" skipped="0" time="0.000">\n    <properties>\n${renderAdvisoryProperties(
-          orphanedAdvisories,
+          orphanedAdvisories
         )}\n    </properties>\n  </testsuite>`
       : "";
 

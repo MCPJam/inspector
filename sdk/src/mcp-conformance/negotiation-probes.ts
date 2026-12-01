@@ -58,7 +58,7 @@ export function createNegotiationProbeHold(
 
 /** A pinned client can report a failed discovery probe as a version refusal. */
 export function pinnedDiscoveryFailure(
-  reply: RawHttpResult | undefined,
+  reply: RawHttpResult | undefined
 ): string | undefined {
   if (reply?.status !== 200) return undefined;
   const rpcError = jsonRpcError(reply);

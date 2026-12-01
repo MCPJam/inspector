@@ -393,8 +393,7 @@ export type EvalSetupLatencyAggregate = z.infer<
  */
 export function latencyMeanMs(
   aggregate:
-    | Pick<EvalStageLatencyAggregate, "sampleCount" | "totalMs">
-    | undefined
+    Pick<EvalStageLatencyAggregate, "sampleCount" | "totalMs"> | undefined
 ): number | null {
   if (aggregate === undefined || aggregate.sampleCount <= 0) return null;
   return aggregate.totalMs / aggregate.sampleCount;

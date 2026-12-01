@@ -146,8 +146,7 @@ export type OpenAIExternalPolicyPage =
 
 /** Every page in the corpus, whichever host serves it. */
 export type OpenAIPolicyPage =
-  | OpenAIPluginsPolicyPage
-  | OpenAIExternalPolicyPage;
+  OpenAIPluginsPolicyPage | OpenAIExternalPolicyPage;
 
 function isDeprecated(
   page: OpenAIPolicyPage
@@ -239,7 +238,7 @@ export const OPENAI_POLICY_MANIFEST: Readonly<
   Object.fromEntries(ENTRIES.map((entry) => [entry.page, entry])) as Record<
     PinnedPolicyPage,
     OpenAIPolicySourceEntry
-  >,
+  >
 );
 
 /**
@@ -251,7 +250,7 @@ export const OPENAI_POLICY_MANIFEST: Readonly<
  */
 export function openaiPolicySource(
   page: OpenAIPolicyPage,
-  section: string,
+  section: string
 ): OpenAIPolicySourceRef {
   const entry =
     OPENAI_POLICY_MANIFEST[isDeprecated(page) ? DEPRECATED_PAGES[page] : page];
@@ -273,6 +272,6 @@ export function openaiPolicySource(
  */
 export function isOpenAIPolicyCorpusVerified(): boolean {
   return Object.values(OPENAI_POLICY_MANIFEST).every(
-    (entry) => entry.revision !== null,
+    (entry) => entry.revision !== null
   );
 }

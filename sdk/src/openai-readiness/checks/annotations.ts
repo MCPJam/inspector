@@ -383,7 +383,9 @@ export function runOpenAIAnnotationChecks(
  * A declaration that is present but malformed is worse than an absent one —
  * the host cannot read it, and the submitter believes they declared something.
  */
-export function securitySchemesShapeProblem(value: unknown): string | undefined {
+export function securitySchemesShapeProblem(
+  value: unknown
+): string | undefined {
   if (!Array.isArray(value)) return "is not an array";
   if (value.length === 0) return "is an empty array";
   for (const [index, entry] of value.entries()) {

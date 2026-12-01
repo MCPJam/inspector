@@ -1488,7 +1488,9 @@ export const callServerToolOperation: PlatformOperation<
         body: {
           toolName: input.toolName,
           parameters: input.parameters ?? {},
-          ...(input.operationKey !== undefined && { operationKey: input.operationKey }),
+          ...(input.operationKey !== undefined && {
+            operationKey: input.operationKey,
+          }),
         },
       },
       { signal }
@@ -2618,7 +2620,6 @@ const ENVIRONMENT_SELECTOR_DESCRIPTION = "Project environment name or ID.";
 const SUITE_ENVIRONMENT_SELECTOR_DESCRIPTION =
   "Project environment name or ID. Must be one the suite has attached (set them with set_eval_suite_environments). Omit it when the suite has exactly one attached environment — that one is used; a suite with several requires naming one. Mutually exclusive with `servers`: an environment supplies its own closed server set.";
 
-
 // ── client / host, one selector ─────────────────────────────────────────────
 //
 // CLIENT is the product noun. `mcpjam-inspector/server/routes/v1/clients.ts`
@@ -2659,7 +2660,7 @@ function foldClientSelectors<
     hosts?: string[];
     client?: string;
     clients?: string[];
-  }
+  },
 >(input: T): T {
   if (input.client !== undefined && input.host !== undefined) {
     throw operationInputError(
@@ -2698,7 +2699,7 @@ function foldClientSelectors<
  */
 function foldComposeClientSelector<
   C extends { host?: string; client?: string },
-  T extends { compose?: C }
+  T extends { compose?: C },
 >(input: T): T & { compose?: C & { host: string } } {
   const compose = input.compose;
   if (!compose) return input as T & { compose?: C & { host: string } };
@@ -3090,8 +3091,10 @@ export function expandComposeModelChoices(stack: {
   ];
   const includeDefault =
     explicit.length === 0 ? true : stack.includeClientDefault === true;
-  const choices: Array<{ modelId: string | undefined; selection?: ModelSelection }> =
-    [];
+  const choices: Array<{
+    modelId: string | undefined;
+    selection?: ModelSelection;
+  }> = [];
   if (includeDefault) choices.push({ modelId: undefined });
   for (const modelId of explicit) {
     const selections = selectionsByModel.get(modelId.trim());
@@ -4172,14 +4175,23 @@ const RUN_KNOB_FIELDS = {
     ),
 } as const;
 
-const evalAccountSelectionsSchema = z.array(z.object({
-  serverId: z.string().trim().min(1),
-  accountId: z.string().trim().min(1),
-}).strict()).min(1).max(32);
+const evalAccountSelectionsSchema = z
+  .array(
+    z
+      .object({
+        serverId: z.string().trim().min(1),
+        accountId: z.string().trim().min(1),
+      })
+      .strict()
+  )
+  .min(1)
+  .max(32);
 
-const evalRunAccountSelectionSchema = evalAccountSelectionsSchema.optional().describe(
-  "Project account IDs to use for this run only, one for each selected MCP server ID. Explicit case selections still apply."
-);
+const evalRunAccountSelectionSchema = evalAccountSelectionsSchema
+  .optional()
+  .describe(
+    "Project account IDs to use for this run only, one for each selected MCP server ID. Explicit case selections still apply."
+  );
 
 const runEvalSuiteInput = z
   .object({
@@ -4504,7 +4516,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       project,
       suite,
       detail,
-      input.environment ? [input.environment] : input.environments ?? [],
+      input.environment ? [input.environment] : (input.environments ?? []),
       signal
     );
     const selectedClients = await resolveSuiteHostTargets(
@@ -4512,7 +4524,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       project,
       suite,
       detail,
-      input.host ? [input.host] : input.hosts ?? [],
+      input.host ? [input.host] : (input.hosts ?? []),
       signal
     );
 
@@ -4652,8 +4664,8 @@ export const runEvalSuiteOperation: PlatformOperation<
             ...(disclosureEnvironmentIds.length === 1
               ? { environmentId: disclosureEnvironmentIds[0]! }
               : disclosureEnvironmentIds.length > 1
-              ? { environmentIds: disclosureEnvironmentIds }
-              : {}),
+                ? { environmentIds: disclosureEnvironmentIds }
+                : {}),
             ...(disclosureHostId ? { namedHostId: disclosureHostId } : {}),
           },
           { signal: disclosureBound.signal }
@@ -5089,7 +5101,9 @@ export const runEvalCaseOperation: PlatformOperation<
             ...(composed ? { environmentId: composed.environment.id } : {}),
             ...(environment ? { environmentId: environment.id } : {}),
             ...(host ? { namedHostId: host.id } : {}),
-            ...(clientEnvironment ? { environmentId: clientEnvironment.id } : {}),
+            ...(clientEnvironment
+              ? { environmentId: clientEnvironment.id }
+              : {}),
             ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
             ...(input.iterations !== undefined ||
             input.repetitions !== undefined
@@ -5712,7 +5726,7 @@ export const getEvalRunDisclosureOperation: PlatformOperation<
       project,
       suite,
       detail,
-      input.environment ? [input.environment] : input.environments ?? [],
+      input.environment ? [input.environment] : (input.environments ?? []),
       signal
     );
     // SAME plan resolution `run_eval_suite` uses — including its
@@ -5807,8 +5821,8 @@ export const getEvalRunDisclosureOperation: PlatformOperation<
         ...(disclosureEnvironmentIds.length === 1
           ? { environmentId: disclosureEnvironmentIds[0]! }
           : disclosureEnvironmentIds.length > 1
-          ? { environmentIds: disclosureEnvironmentIds }
-          : {}),
+            ? { environmentIds: disclosureEnvironmentIds }
+            : {}),
         ...(disclosureHostId ? { namedHostId: disclosureHostId } : {}),
       },
       { signal }
@@ -6770,7 +6784,9 @@ export const updateEvalCaseOperation: PlatformOperation<
           // field either, so it is added here rather than widening that shape.
           body: {
             ...buildCaseBody(input),
-            ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
+            ...(input.accounts !== undefined
+              ? { accounts: input.accounts }
+              : {}),
             ...(input.declaredSuiteId
               ? { declaredSuiteId: input.declaredSuiteId }
               : {}),
@@ -8166,7 +8182,7 @@ export const listEvalSuiteStageAnalyticsOperation: PlatformOperation<
   description:
     "List a suite's materialized user-value-chain funnels, newest run-completion first — one complete document per run. It is a trend series, not an aggregate: nothing here sums or averages runs. " +
     'Two runs\' funnels are comparable only when they match on every field the parity contract pins: `runGroupId`, `configRevision`, `caseSetFingerprint`, `stageAnalyzerVersion`, `measurementsSchemaVersion`, and `materializationState: "final"`. An absent `runGroupId`, `configRevision` or `caseSetFingerprint` makes a run incomparable, since two runs that both record nothing would otherwise match while sharing nothing. A row carrying `sourceStageAnalyzerVersions` or `sourceMeasurementsSchemaVersions` aggregated more than one version and is comparable to no other row. ' +
-    'Across non-matching runs, a difference can reflect a change in what was measured rather than a change in the server. ' +
+    "Across non-matching runs, a difference can reflect a change in what was measured rather than a change in the server. " +
     STAGE_ANALYTICS_READING_RULES,
   readOnly: true,
   permalink: derivePermalinks((result) =>
@@ -9444,7 +9460,10 @@ export const sendChatMessageOperation: PlatformOperation<
   ),
   inputSchema: sendChatMessageInput,
   async execute(input, { client, signal, onScopeResolved }) {
-    if (input.reasoningEffort !== undefined && input.temperature !== undefined) {
+    if (
+      input.reasoningEffort !== undefined &&
+      input.temperature !== undefined
+    ) {
       throw operationInputError(
         "Provide either `reasoningEffort` or `temperature`, not both: a reasoning effort replaces the sampling temperature."
       );
@@ -9666,12 +9685,12 @@ export const driveChatSessionBrowserOperation: PlatformOperation<
       input.op === "navigate"
         ? { op: "navigate", url: input.url }
         : input.op === "invoke"
-        ? {
-            op: "invoke_page_tool",
-            toolKey: input.toolKey,
-            input: input.input,
-          }
-        : { ...input.command, op: "act" };
+          ? {
+              op: "invoke_page_tool",
+              toolKey: input.toolKey,
+              input: input.input,
+            }
+          : { ...input.command, op: "act" };
     return client.chatSessionBrowser(
       input.sessionId,
       "command",
@@ -10541,7 +10560,12 @@ export const updateClientOperation: PlatformOperation<
       // Read the current config to find the selection to edit. The write is
       // still guarded by `expectedConfigId`, so an edit landing between the
       // read and the write is refused rather than overwritten.
-      const current = await resolveClient(client, project, input.client, signal);
+      const current = await resolveClient(
+        client,
+        project,
+        input.client,
+        signal
+      );
       body.set = {
         ...(input.set ?? {}),
         modelSelection: selectionWithReasoningEffort(
@@ -11440,8 +11464,8 @@ export const createEnvironmentOperation: PlatformOperation<
           ...(input.modelId !== undefined
             ? { modelId: input.modelId }
             : input.modelSelection !== undefined
-            ? { modelId: input.modelSelection.modelId }
-            : {}),
+              ? { modelId: input.modelSelection.modelId }
+              : {}),
           ...(input.modelSelection !== undefined
             ? { modelSelection: input.modelSelection }
             : {}),
@@ -11699,7 +11723,7 @@ async function resolveComposeServerGroup(
  * Callers run this once, up front.
  */
 async function materializeComposeServers<
-  T extends { serverGroup?: string; server?: string; servers?: string[] }
+  T extends { serverGroup?: string; server?: string; servers?: string[] },
 >(
   client: PlatformApiClient,
   project: PlatformProject,
@@ -11754,7 +11778,11 @@ async function resolveComposeStack(
   },
   signal: AbortSignal | undefined
 ): Promise<PlatformAdhocEnvironmentBody> {
-  refuseSelectionForOtherModel(stack.model, stack.modelSelection, "modelSelection");
+  refuseSelectionForOtherModel(
+    stack.model,
+    stack.modelSelection,
+    "modelSelection"
+  );
   const host = await resolveHost(client, project, stack.host, signal);
   const image = stack.computer
     ? await resolveImage(client, project, stack.computer, signal)
@@ -11767,8 +11795,8 @@ async function resolveComposeStack(
     ...(stack.model
       ? { modelId: stack.model }
       : stack.modelSelection
-      ? { modelId: stack.modelSelection.modelId }
-      : {}),
+        ? { modelId: stack.modelSelection.modelId }
+        : {}),
     ...(stack.modelSelection ? { modelSelection: stack.modelSelection } : {}),
     ...(image ? { sandboxImageId: image.id } : {}),
     ...(stack.skills ? { skillSelection: stack.skills } : {}),

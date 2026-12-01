@@ -45,7 +45,10 @@ describe("argMatch", () => {
     // exact
     {
       name: "exact: deep equality passes",
-      matcher: { args: { airline: "DL", seat: "1A" }, argumentMatching: "exact" },
+      matcher: {
+        args: { airline: "DL", seat: "1A" },
+        argumentMatching: "exact",
+      },
       actual: { airline: "DL", seat: "1A" },
       expected: true,
     },

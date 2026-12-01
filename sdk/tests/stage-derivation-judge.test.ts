@@ -142,14 +142,17 @@ describe("a scored verdict decides userValue when nothing deterministic did", ()
 
 describe("what the judge is not allowed to touch", () => {
   test("a failed predicate stands, even against a passing judge", () => {
-    const { stageResults } = derive({ status: "scored", verdict: "pass" }, {
-      evidence: {
-        spans: [toolSpan],
-        prompts: [cleanTurn],
-        predicateResults: [{ passed: false, reason: "wrong city" }],
-        judgeEvidence: { status: "scored", verdict: "pass" },
-      },
-    });
+    const { stageResults } = derive(
+      { status: "scored", verdict: "pass" },
+      {
+        evidence: {
+          spans: [toolSpan],
+          prompts: [cleanTurn],
+          predicateResults: [{ passed: false, reason: "wrong city" }],
+          judgeEvidence: { status: "scored", verdict: "pass" },
+        },
+      }
+    );
     expect(userValue(stageResults)).toMatchObject({
       state: "failed",
       reason: "predicateFailed",
@@ -229,10 +232,12 @@ describe("nothing to say", () => {
   test("pending with no kind reads as scheduled — a verdict may still arrive", () => {
     // `not_requested` is the stronger claim (nobody ever owed one) and is only
     // made when the caller says so.
-    expect(userValue(derive({ status: "pending" }).stageResults)).toMatchObject({
-      state: "notMeasured",
-      reason: "judgePending",
-    });
+    expect(userValue(derive({ status: "pending" }).stageResults)).toMatchObject(
+      {
+        state: "notMeasured",
+        reason: "judgePending",
+      }
+    );
   });
 
   test("no judge evidence at all is indistinguishable from before this wave", () => {

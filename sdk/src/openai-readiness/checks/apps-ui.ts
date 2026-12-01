@@ -160,7 +160,7 @@ const ALL: OpenAICheckDefinition[] = [
 
 export function runOpenAIAppsUiChecks(
   evidence: OpenAIAppsUiEvidence | undefined,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   if (!evidence?.resources) {
     return ALL.map((definition) =>
@@ -168,8 +168,8 @@ export function runOpenAIAppsUiChecks(
         definition,
         stamp,
         "this run observed no UI resources",
-        missingInput(OPENAI_READINESS_INPUTS.serverUrl),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.serverUrl)
+      )
     );
   }
 
@@ -180,13 +180,9 @@ export function runOpenAIAppsUiChecks(
     // do not apply to it. The screenshot rule INVERTS: screenshots without a
     // template are the exclusion the portal reports.
     const findings = ALL.filter(
-      (definition) => definition !== SCREENSHOTS_WITH_UI,
+      (definition) => definition !== SCREENSHOTS_WITH_UI
     ).map((definition) =>
-      notApplicable(
-        definition,
-        stamp,
-        "this submission renders no UI template",
-      ),
+      notApplicable(definition, stamp, "this submission renders no UI template")
     );
     findings.push(
       (evidence.screenshotCount ?? 0) > 0
@@ -200,13 +196,13 @@ export function runOpenAIAppsUiChecks(
                   observed: evidence.screenshotCount,
                 }),
               ],
-            },
+            }
           )
         : notApplicable(
             SCREENSHOTS_WITH_UI,
             stamp,
-            "this submission renders no UI template and supplies no screenshots",
-          ),
+            "this submission renders no UI template and supplies no screenshots"
+          )
     );
     return findings;
   }
@@ -216,13 +212,13 @@ export function runOpenAIAppsUiChecks(
   const wrongMime = resources.filter(
     (resource) =>
       (resource.mimeType ?? "").replace(/\s+/g, "").toLowerCase() !==
-      OPENAI_APP_HTML_MIME,
+      OPENAI_APP_HTML_MIME
   );
   findings.push(
     wrongMime.length === 0
       ? derivedFrom(
           satisfied(MIME_PROFILE, stamp, { resources: resources.length }),
-          "apps-conformance:apps-resource-mime",
+          "apps-conformance:apps-resource-mime"
         )
       : violated(
           MIME_PROFILE,
@@ -233,10 +229,10 @@ export function runOpenAIAppsUiChecks(
               openaiPortalIssue("mcp-ui-mime-invalid", {
                 subject: resource.uri,
                 observed: resource.mimeType,
-              }),
+              })
             ),
-          },
-        ),
+          }
+        )
   );
 
   const noDomain = resources.filter((resource) => !resource.domain);
@@ -251,10 +247,10 @@ export function runOpenAIAppsUiChecks(
             portalIssues: noDomain.map((resource) =>
               openaiPortalIssue("mcp-ui-domain-missing", {
                 subject: resource.uri,
-              }),
+              })
             ),
-          },
-        ),
+          }
+        )
   );
 
   // The half a check is likely to miss, and the half with a security
@@ -280,10 +276,10 @@ export function runOpenAIAppsUiChecks(
             .join("; ")}.`,
           {
             portalIssues: shared.map(([domain]) =>
-              openaiPortalIssue("mcp-ui-domain-duplicate", { subject: domain }),
+              openaiPortalIssue("mcp-ui-domain-duplicate", { subject: domain })
             ),
-          },
-        ),
+          }
+        )
   );
 
   // ------------------------------------------------------------------- CSP
@@ -294,7 +290,7 @@ export function runOpenAIAppsUiChecks(
       if (observed === undefined) return undefined;
       const missing = observed.filter((domain) => !declared.has(domain));
       const unused = [...declared].filter(
-        (domain) => !observed.includes(domain),
+        (domain) => !observed.includes(domain)
       );
       return missing.length > 0 || unused.length > 0
         ? { uri: resource.uri, missing, unused }
@@ -303,7 +299,7 @@ export function runOpenAIAppsUiChecks(
     .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
 
   const anyObserved = resources.some(
-    (resource) => resource.observedDomains !== undefined,
+    (resource) => resource.observedDomains !== undefined
   );
 
   findings.push(
@@ -333,7 +329,7 @@ export function runOpenAIAppsUiChecks(
                     problem.unused.length > 0
                       ? `allowlists ${problem.unused.join(", ")} without loading them`
                       : ""
-                  }`,
+                  }`
               )
               .join(". "),
             {
@@ -344,18 +340,18 @@ export function runOpenAIAppsUiChecks(
                   openaiPortalIssue("mcp-csp-domain-missing", {
                     subject: problem.uri,
                     observed: problem.missing.join(", "),
-                  }),
+                  })
                 ),
-            },
-          ),
+            }
+          )
   );
 
   // -------------------------------------------------------- schema and text
   const schemaKnown = resources.filter(
-    (resource) => resource.outputSchemaCoversRenderedData !== undefined,
+    (resource) => resource.outputSchemaCoversRenderedData !== undefined
   );
   const schemaBad = schemaKnown.filter(
-    (resource) => resource.outputSchemaCoversRenderedData === false,
+    (resource) => resource.outputSchemaCoversRenderedData === false
   );
   findings.push(
     schemaKnown.length === 0
@@ -375,17 +371,17 @@ export function runOpenAIAppsUiChecks(
             `These templates render data their tool's outputSchema does not describe: ${schemaBad
               .map((resource) => resource.uri)
               .join(
-                ", ",
+                ", "
               )}. The model reads the schema and the template reads the data; a divergence is invisible until a user sees an empty widget.`,
-            { resources: schemaBad.map((resource) => resource.uri) },
-          ),
+            { resources: schemaBad.map((resource) => resource.uri) }
+          )
   );
 
   const usefulKnown = resources.filter(
-    (resource) => resource.usefulWithoutUi !== undefined,
+    (resource) => resource.usefulWithoutUi !== undefined
   );
   const notUseful = usefulKnown.filter(
-    (resource) => resource.usefulWithoutUi === false,
+    (resource) => resource.usefulWithoutUi === false
   );
   findings.push(
     usefulKnown.length === 0
@@ -403,11 +399,11 @@ export function runOpenAIAppsUiChecks(
             `These tools are meaningless where no UI renders — Codex among them: ${notUseful
               .map(
                 (resource) =>
-                  resource.referencedByTools?.join(", ") ?? resource.uri,
+                  resource.referencedByTools?.join(", ") ?? resource.uri
               )
               .join("; ")}.`,
-            { resources: notUseful.map((resource) => resource.uri) },
-          ),
+            { resources: notUseful.map((resource) => resource.uri) }
+          )
   );
 
   findings.push(
@@ -419,8 +415,8 @@ export function runOpenAIAppsUiChecks(
           SCREENSHOTS_WITH_UI,
           stamp,
           { screenshots: 0 },
-          "This submission renders a UI template and supplies no screenshots; a reviewer will have nothing to look at.",
-        ),
+          "This submission renders a UI template and supplies no screenshots; a reviewer will have nothing to look at."
+        )
   );
 
   return findings;

@@ -20,7 +20,8 @@ const PROJECT = {
   updatedAt: 2,
 };
 const PROJECT_INFO = { id: "project-1", name: "Acme", organizationId: "org-a" };
-const BASE = "/api/v1/projects/project-1/directory-submissions/sub-1/reviewer-attempts";
+const BASE =
+  "/api/v1/projects/project-1/directory-submissions/sub-1/reviewer-attempts";
 const ATTEMPT = {
   id: "att-1",
   submissionId: "sub-1",
@@ -40,7 +41,11 @@ const PASSWORD = "reviewer-password-sample";
 
 /** A client whose API answers from `routes`, recording each call. */
 function clientWith(routes: Record<string, unknown>) {
-  const requests: Array<{ key: string; query: Record<string, string>; body: unknown }> = [];
+  const requests: Array<{
+    key: string;
+    query: Record<string, string>;
+    body: unknown;
+  }> = [];
   const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input));
     const key = `${init?.method ?? "GET"} ${url.pathname}`;
@@ -87,16 +92,28 @@ describe("reviewer attempt operations", () => {
       attempt: ATTEMPT,
       run: RUN,
     });
-    expect(scopes).toEqual([{ projectId: "project-1", organizationId: "org-a" }]);
+    expect(scopes).toEqual([
+      { projectId: "project-1", organizationId: "org-a" },
+    ]);
   });
 
   it("creates a one-use browser handoff on the same attempt", async () => {
-    const handoff = { handoffUrl: "https://app.test/connect/server/one-use", expiresAt: 100 };
-    const { client, requests } = clientWith({ [`POST ${BASE}/att-1/handoff`]: handoff });
+    const handoff = {
+      handoffUrl: "https://app.test/connect/server/one-use",
+      expiresAt: 100,
+    };
+    const { client, requests } = clientWith({
+      [`POST ${BASE}/att-1/handoff`]: handoff,
+    });
     const result = await createReviewerHandoffOperation.execute(
-      { submission: "sub-1", attempt: "att-1" }, { client },
+      { submission: "sub-1", attempt: "att-1" },
+      { client }
     );
-    expect(result).toEqual({ project: PROJECT_INFO, submissionId: "sub-1", ...handoff });
+    expect(result).toEqual({
+      project: PROJECT_INFO,
+      submissionId: "sub-1",
+      ...handoff,
+    });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.key).toBe(`POST ${BASE}/att-1/handoff`);
   });
@@ -104,7 +121,7 @@ describe("reviewer attempt operations", () => {
   it("refuse a credential value under any key they do not name, quoting nothing", () => {
     const operations = [
       createReviewerAttemptOperation,
-  createReviewerHandoffOperation,
+      createReviewerHandoffOperation,
       listReviewerAttemptsOperation,
       getReviewerAttemptOperation,
       resumeReviewerAttemptOperation,
@@ -118,7 +135,9 @@ describe("reviewer attempt operations", () => {
         password: PASSWORD,
       });
       expect(parsed.success, operation.name).toBe(false);
-      expect(JSON.stringify(parsed.error), operation.name).not.toContain(PASSWORD);
+      expect(JSON.stringify(parsed.error), operation.name).not.toContain(
+        PASSWORD
+      );
     }
     // A value is not a secret's name.
     const valued = createReviewerAttemptOperation.inputSchema.safeParse({
@@ -136,10 +155,22 @@ describe("reviewer attempt operations", () => {
       [`POST ${BASE}/att-1/cancel`]: { ...ATTEMPT, state: "cancelled" },
     });
     const scope = { submission: "sub-1" };
-    const listed = await listReviewerAttemptsOperation.execute({ ...scope, limit: 5 }, { client });
-    const read = await getReviewerAttemptOperation.execute({ ...scope, attempt: "att-1" }, { client });
-    const resumed = await resumeReviewerAttemptOperation.execute({ ...scope, attempt: "att-1" }, { client });
-    const cancelled = await cancelReviewerAttemptOperation.execute({ ...scope, attempt: "att-1" }, { client });
+    const listed = await listReviewerAttemptsOperation.execute(
+      { ...scope, limit: 5 },
+      { client }
+    );
+    const read = await getReviewerAttemptOperation.execute(
+      { ...scope, attempt: "att-1" },
+      { client }
+    );
+    const resumed = await resumeReviewerAttemptOperation.execute(
+      { ...scope, attempt: "att-1" },
+      { client }
+    );
+    const cancelled = await cancelReviewerAttemptOperation.execute(
+      { ...scope, attempt: "att-1" },
+      { client }
+    );
 
     expect(requests.map((request) => request.key)).toEqual([
       `GET ${BASE}`,
@@ -148,7 +179,11 @@ describe("reviewer attempt operations", () => {
       `POST ${BASE}/att-1/cancel`,
     ]);
     expect(requests[0]!.query).toEqual({ limit: "5" });
-    expect(listed).toEqual({ project: PROJECT_INFO, submissionId: "sub-1", attempts: [ATTEMPT] });
+    expect(listed).toEqual({
+      project: PROJECT_INFO,
+      submissionId: "sub-1",
+      attempts: [ATTEMPT],
+    });
     expect(read.attempt).toEqual(ATTEMPT);
     expect(resumed).toMatchObject({ attempt: ATTEMPT, run: RUN });
     expect(cancelled.attempt.state).toBe("cancelled");
@@ -156,7 +191,9 @@ describe("reviewer attempt operations", () => {
 
   it("tell an agent the password is saved as a secret first, by name only", () => {
     expect(createReviewerAttemptOperation.description).toMatch(/write-only/);
-    expect(createReviewerAttemptOperation.description).toMatch(/MCPJAM_REVIEWER_/);
+    expect(createReviewerAttemptOperation.description).toMatch(
+      /MCPJAM_REVIEWER_/
+    );
     expect(cancelReviewerAttemptOperation.readOnly).toBe(false);
   });
 });

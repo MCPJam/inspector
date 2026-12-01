@@ -165,9 +165,7 @@ export type ClaudeIntrusiveness = DirectoryIntrusiveness;
  * screen, and that is a property of the run, not a defect in the server.
  */
 export type ClaudeReadinessAuthMode =
-  | "headless"
-  | "interactive"
-  | "provided-token";
+  "headless" | "interactive" | "provided-token";
 
 /**
  * A capability the RUNNER may or may not have. Surfaces differ — a CLI on a
@@ -293,7 +291,7 @@ export const CLAUDE_REQUIRED_LANES: readonly ClaudeReadinessLane[] = [
  * findings.
  */
 export function rollUpLaneStatus(
-  lanes: ClaudeReadinessLaneResult[],
+  lanes: ClaudeReadinessLaneResult[]
 ): ClaudeLaneStatus {
   return rollUpDirectoryLaneStatus(lanes, CLAUDE_REQUIRED_LANES);
 }
@@ -307,7 +305,7 @@ export function rollUpLaneStatus(
  * report would contradict the verdict it is reporting.
  */
 export function isDispositiveClaudeFinding(
-  finding: Pick<ClaudeReadinessFinding, "class">,
+  finding: Pick<ClaudeReadinessFinding, "class">
 ): boolean {
   return isDispositiveDirectoryFinding(finding);
 }

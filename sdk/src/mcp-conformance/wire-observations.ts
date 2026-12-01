@@ -133,7 +133,7 @@ function sameId(a: ObservedRequestId, b: ObservedRequestId): boolean {
  */
 function idEchoMismatchOf(
   sent: ObservedRequestId,
-  echoed: ObservedRequestId,
+  echoed: ObservedRequestId
 ): ObservedWireMessage["idEchoMismatch"] {
   if (sent === undefined || echoed === undefined) return undefined;
   if (sent === null || echoed === null) return undefined;
@@ -162,7 +162,10 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
-    this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
+    this.recordResponseHeaders(
+      requestMethod ?? exchange.request.method,
+      exchange.response.headers
+    );
     const requestId = request?.id as ObservedRequestId;
     // A body that did not parse, or parsed without an `id`, gives the server
     // nothing to echo. `null` counts as undeterminable too: it is what a
@@ -207,7 +210,11 @@ export class WireObservationRecorder {
    */
   recordStreamMessages(
     messages: readonly unknown[],
-    options: { origin: string; requestMethod?: string; requestId?: ObservedRequestId },
+    options: {
+      origin: string;
+      requestMethod?: string;
+      requestId?: ObservedRequestId;
+    }
   ): void {
     for (const message of messages) {
       const record = asRecord(message);

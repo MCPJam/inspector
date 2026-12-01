@@ -45,7 +45,9 @@ describe("conformance profile manifest", () => {
     // v2026-11-02.1 scored Multiple POST Streams. The check is gone from the
     // suite, so it must be gone from the manifest too: an entry for a deleted
     // check shrinks nothing visibly and still changes the digest.
-    expect(PROFILE.scored).not.toContain("server-accepts-multiple-post-streams");
+    expect(PROFILE.scored).not.toContain(
+      "server-accepts-multiple-post-streams"
+    );
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
   });
 
@@ -66,7 +68,7 @@ describe("conformance profile manifest", () => {
       scored: [...PROFILE.scored].reverse(),
     };
     expect(conformanceProfileDigest(reordered)).toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 
@@ -80,7 +82,7 @@ describe("conformance profile manifest", () => {
       scored: PROFILE.scored.slice(1),
     };
     expect(conformanceProfileDigest(edited)).not.toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 });
@@ -96,7 +98,7 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.id).toBe("mcp-tasks");
     expect(TASKS.id).not.toBe(PROFILE.id);
     expect(conformanceProfileDigest(TASKS)).not.toBe(
-      conformanceProfileDigest(PROFILE),
+      conformanceProfileDigest(PROFILE)
     );
   });
 
@@ -182,7 +184,7 @@ describe("partitioning", () => {
   it("splits by manifest membership at write time", () => {
     const { scored, pending } = partitionByProfile(
       [passed("ping"), passed("brand-new-check")],
-      PROFILE,
+      PROFILE
     );
     expect(scored.map((c) => c.id)).toEqual(["ping"]);
     expect(pending.map((c) => c.id)).toEqual(["brand-new-check"]);

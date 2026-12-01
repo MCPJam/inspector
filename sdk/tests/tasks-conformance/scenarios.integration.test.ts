@@ -50,7 +50,7 @@ function quickPhases(): TaskPhase[] {
 
 async function serve(
   phases: TaskPhase[],
-  options: ExtensionTasksFixtureOptions = {},
+  options: ExtensionTasksFixtureOptions = {}
 ): Promise<ServedExtensionTasksFixture> {
   const fixture = await serveExtensionTasksFixture({
     tools: { [TASK_TOOL_NAME]: taskTool(phases) },
@@ -63,7 +63,7 @@ async function serve(
 async function run(
   fixture: ServedExtensionTasksFixture,
   checkIds: MCPTasksCheckId[],
-  overrides: Record<string, unknown> = {},
+  overrides: Record<string, unknown> = {}
 ): Promise<MCPTasksConformanceResult> {
   return await new MCPTasksConformanceTest({
     url: fixture.url,
@@ -78,7 +78,7 @@ async function run(
 
 function check(
   result: MCPTasksConformanceResult,
-  id: MCPTasksCheckId,
+  id: MCPTasksCheckId
 ): MCPTasksCheckResult {
   const found = result.checks.find((entry) => entry.id === id);
   if (!found) throw new Error(`check ${id} was not produced`);
@@ -158,25 +158,31 @@ describe("tasks-status-payload-shape", () => {
     async (resultType) => {
       const entry = check(
         await run(
-          await serve(quickPhases(), { misbehave: { getResultType: resultType } }),
-          [ID],
+          await serve(quickPhases(), {
+            misbehave: { getResultType: resultType },
+          }),
+          [ID]
         ),
-        ID,
+        ID
       );
       expect(entry.status).toBe("failed");
       expect(entry.error?.message).toContain(
-        `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(resultType)}`,
+        `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(resultType)}`
       );
-    },
+    }
   );
 
   it("fails a tasks/get result with no resultType", async () => {
     const entry = check(
-      await run(await serve(quickPhases(), { emitTaskResultType: false }), [ID]),
-      ID,
+      await run(await serve(quickPhases(), { emitTaskResultType: false }), [
+        ID,
+      ]),
+      ID
     );
     expect(entry.status).toBe("failed");
-    expect(entry.error?.message).toContain('missing the required resultType "complete"');
+    expect(entry.error?.message).toContain(
+      'missing the required resultType "complete"'
+    );
   });
 
   it("fails a completed task with no result field", async () => {
@@ -214,7 +220,7 @@ describe("tasks-status-payload-shape", () => {
             result: { action: "accept", content: { name: "Ada" } },
           },
         },
-      },
+      }
     );
 
     const entry = check(result, ID);
@@ -224,9 +230,9 @@ describe("tasks-status-payload-shape", () => {
     expect(Number(entry.details?.inspectedPayloads)).toBeGreaterThan(1);
 
     // The decoded view never saw the state the raw frame was rejected for.
-    expect(
-      check(result, "tasks-update-ack-shape").error?.message,
-    ).toContain("never reported input_required");
+    expect(check(result, "tasks-update-ack-shape").error?.message).toContain(
+      "never reported input_required"
+    );
   });
 
   it("reports a repeated bad snapshot once, not once per poll", async () => {
@@ -234,15 +240,14 @@ describe("tasks-status-payload-shape", () => {
     // the gate is open. One finding, not N copies of it.
     const phases = defaultTaskPhases();
     const gateIndex = phases.findIndex(
-      (phase) => phase.status === "input_required",
+      (phase) => phase.status === "input_required"
     );
     phases[gateIndex] = { ...phases[gateIndex]!, omit: ["inputRequests"] };
 
     const entry = check(await run(await serve(phases), [ID]), ID);
     expect(entry.status).toBe("failed");
-    const occurrences = (
-      entry.error?.message.match(/`inputRequests`/g) ?? []
-    ).length;
+    const occurrences = (entry.error?.message.match(/`inputRequests`/g) ?? [])
+      .length;
     expect(occurrences).toBe(1);
     expect(Number(entry.details?.inspectedPayloads)).toBeGreaterThan(1);
   });
@@ -286,16 +291,16 @@ describe("tasks-status-payload-shape", () => {
   // A `null` never reaches this path end to end: the client's task schema
   // rejects it first. The helper's own test covers it.
   it("advises, not passes, when a failed task's statusMessage is blank", async () => {
-      const phases = failedTaskPhases();
-      phases[phases.length - 1] = {
-        ...phases[phases.length - 1]!,
-        statusMessage: "  ",
-      };
-      const result = await run(await serve(phases), [ID]);
-      expect(result.passedAdvice).toBeUndefined();
-      expect(result.readiness).toEqual([
-        expect.objectContaining({ id: "tasks-readiness-failed-status-message" }),
-      ]);
+    const phases = failedTaskPhases();
+    phases[phases.length - 1] = {
+      ...phases[phases.length - 1]!,
+      statusMessage: "  ",
+    };
+    const result = await run(await serve(phases), [ID]);
+    expect(result.passedAdvice).toBeUndefined();
+    expect(result.readiness).toEqual([
+      expect.objectContaining({ id: "tasks-readiness-failed-status-message" }),
+    ]);
   });
 
   it("says the failed-task advice was not checked when the task did not fail", async () => {
@@ -385,7 +390,7 @@ describe("tasks-ttl-integer-shape", () => {
     const entry = check(await run(await serve(phases), [ID]), ID);
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "tasks/get working: pollIntervalMs is 2.5, which is not an integer",
+      "tasks/get working: pollIntervalMs is 2.5, which is not an integer"
     );
   });
 
@@ -395,13 +400,13 @@ describe("tasks-ttl-integer-shape", () => {
     const entry = check(
       await run(
         await serve(phases, { misbehave: { getResultType: "bogus" } }),
-        [ID],
+        [ID]
       ),
-      ID,
+      ID
     );
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "tools/call: ttlMs is 1500.5, which is not an integer",
+      "tools/call: ttlMs is 1500.5, which is not an integer"
     );
   });
 
@@ -411,13 +416,13 @@ describe("tasks-ttl-integer-shape", () => {
     const entry = check(
       await run(
         await serve(phases, { misbehave: { omitCreateResultType: true } }),
-        [ID],
+        [ID]
       ),
-      ID,
+      ID
     );
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "tools/call: ttlMs is 1500.5, which is not an integer",
+      "tools/call: ttlMs is 1500.5, which is not an integer"
     );
   });
 
@@ -448,7 +453,7 @@ describe("tasks-ttl-integer-shape", () => {
     const entry = check(await run(await serve(phases), [ID]), ID);
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "tools/call: ttlMs is 1500.5, which is not an integer",
+      "tools/call: ttlMs is 1500.5, which is not an integer"
     );
   });
 
@@ -458,7 +463,7 @@ describe("tasks-ttl-integer-shape", () => {
     const entry = check(await run(await serve(phases), [ID]), ID);
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "outside the schema's integer range",
+      "outside the schema's integer range"
     );
   });
 
@@ -506,15 +511,27 @@ describe("tasks-update-ack-shape", () => {
   });
 
   it("reports the answered key at timeout without sending it twice", async () => {
-    const gate = defaultTaskPhases().find(phase => phase.status === "input_required")!;
-    const fixture = await serve([{ ...gate, extra: { inputRequests: gate.inputRequests } }]);
+    const gate = defaultTaskPhases().find(
+      (phase) => phase.status === "input_required"
+    )!;
+    const fixture = await serve([
+      { ...gate, extra: { inputRequests: gate.inputRequests } },
+    ]);
     const id = "tasks-inline-result";
-    const entry = check(await run(fixture, [id], { inputResponses: RESPONSES, pollTimeoutMs: 1000 }), id);
+    const entry = check(
+      await run(fixture, [id], {
+        inputResponses: RESPONSES,
+        pollTimeoutMs: 1000,
+      }),
+      id
+    );
     expect(entry.skipReason).toBe("could-not-run");
     expect(entry.error?.message).toContain("already answered");
     expect(entry.error?.message).toContain(DEFAULT_INPUT_REQUEST_KEY);
     expect(entry.error?.message).not.toContain("--poll-timeout");
-    expect(fixture.received.filter(r => r.method === "tasks/update")).toHaveLength(1);
+    expect(
+      fixture.received.filter((r) => r.method === "tasks/update")
+    ).toHaveLength(1);
     expect(entry.error?.message).toContain("polling deadline");
   });
 
@@ -539,7 +556,7 @@ describe("tasks-update-ack-shape", () => {
     expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
     // The wire is the witness: a `tasks/update` really left the process.
     expect(
-      fixture.received.filter((request) => request.method === "tasks/update"),
+      fixture.received.filter((request) => request.method === "tasks/update")
     ).not.toHaveLength(0);
   });
 
@@ -548,14 +565,14 @@ describe("tasks-update-ack-shape", () => {
     // input, and sets no deadline. A task still running when polling gives up
     // is behavior the spec permits, so the acknowledgement alone decides.
     const phases = defaultTaskPhases().filter(
-      (phase) => phase.status !== "completed",
+      (phase) => phase.status !== "completed"
     );
     const entry = check(
       await run(await serve(phases), [ID], {
         inputResponses: RESPONSES,
         pollTimeoutMs: 300,
       }),
-      ID,
+      ID
     );
     expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
   });
@@ -567,9 +584,9 @@ describe("tasks-update-ack-shape", () => {
           misbehave: { updateAckExtras: { status: "working" } },
         }),
         [ID],
-        { inputResponses: RESPONSES },
+        { inputResponses: RESPONSES }
       ),
-      ID,
+      ID
     );
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain("empty result");
@@ -585,9 +602,9 @@ describe("tasks-update-ack-shape", () => {
           misbehave: { updateAckOverride: "ok" },
         }),
         [ID],
-        { inputResponses: RESPONSES },
+        { inputResponses: RESPONSES }
       ),
-      ID,
+      ID
     );
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain("did not return a result object");
@@ -617,7 +634,7 @@ describe("tasks-update-ack-shape", () => {
     const fixture = await serve(defaultTaskPhases());
     await run(fixture, [ID], { pollTimeoutMs: 5_000 });
     const polls = fixture.received.filter(
-      (request) => request.method === "tasks/get",
+      (request) => request.method === "tasks/get"
     );
     expect(polls.length).toBeLessThanOrEqual(12);
   });
@@ -638,7 +655,7 @@ describe("tasks-update-ack-shape", () => {
     });
     const entry = check(
       await run(fixture, [ID], { inputResponses: RESPONSES }),
-      ID,
+      ID
     );
     expect([entry.status, entry.skipReason]).toEqual([
       "skipped",
@@ -665,7 +682,7 @@ describe("tasks-undeclared-capability-names-requirements", () => {
       ID,
     ]);
     expect(
-      result.checks.map((entry) => [entry.id, entry.status]).sort(),
+      result.checks.map((entry) => [entry.id, entry.status]).sort()
     ).toEqual([
       ["tasks-undeclared-capability-names-requirements", "passed"],
       ["tasks-undeclared-capability-rejected", "passed"],
@@ -683,7 +700,7 @@ describe("the mcp-tasks profile", () => {
     });
     const result = await run(fixture, ["tasks-invalid-task-id-rejected"]);
     expect(check(result, "tasks-invalid-task-id-rejected").status).toBe(
-      "failed",
+      "failed"
     );
     expect(result.outcome).toBe("failed");
     expect(result.profile).toMatchObject({
@@ -815,7 +832,7 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     });
     const entry = check(
       await run(fixture, ["tasks-result-type-discipline"]),
-      "tasks-result-type-discipline",
+      "tasks-result-type-discipline"
     );
 
     expect(entry.status).toBe("passed");
@@ -834,7 +851,7 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     });
     const entry = check(
       await run(fixture, ["tasks-undeclared-creation-refused"]),
-      "tasks-undeclared-creation-refused",
+      "tasks-undeclared-creation-refused"
     );
 
     expect(entry.status).toBe("passed");
@@ -849,7 +866,7 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     });
     const entry = check(
       await run(fixture, ["tasks-result-type-discipline"]),
-      "tasks-result-type-discipline",
+      "tasks-result-type-discipline"
     );
 
     expect(entry.status).toBe("failed");
@@ -862,7 +879,7 @@ describe("a normal result that carries a taskId (catalog T3.P5, T4.P2)", () => {
     });
     const entry = check(
       await run(fixture, ["tasks-undeclared-creation-refused"]),
-      "tasks-undeclared-creation-refused",
+      "tasks-undeclared-creation-refused"
     );
 
     expect(entry.status).toBe("failed");
@@ -891,7 +908,7 @@ describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
 
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "tasks/get was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request",
+      "tasks/get was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request"
     );
   });
 
@@ -918,7 +935,7 @@ describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain("does not name");
     expect(entry.error?.message).toContain(
-      "It also came on HTTP 200; on HTTP it must come with 400 Bad Request",
+      "It also came on HTTP 200; on HTTP it must come with 400 Bad Request"
     );
     expect(entry.details).toMatchObject({ httpStatus: 200 });
   });
@@ -931,7 +948,7 @@ describe("-32021 must come with HTTP 400 (catalog T4.F3, T5.F3)", () => {
 
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain(
-      "the undeclared tools/call was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request",
+      "the undeclared tools/call was rejected with -32021 on HTTP 200; on HTTP it must come with 400 Bad Request"
     );
   });
 });
@@ -947,7 +964,7 @@ describe("a malformed task the client refuses is still graded (catalog T6.F1, T1
   it("fails T10 for a status outside the five (T10.F2)", async () => {
     const result = await run(
       await serve(quickPhases(), { misbehave: { status: "paused" } }),
-      [T10],
+      [T10]
     );
     const entry = check(result, T10);
 
@@ -957,8 +974,11 @@ describe("a malformed task the client refuses is still graded (catalog T6.F1, T1
 
   it("passes T6 on the raw frames when only the status is wrong", async () => {
     const entry = check(
-      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), [T6]),
-      T6,
+      await run(
+        await serve(quickPhases(), { misbehave: { status: "paused" } }),
+        [T6]
+      ),
+      T6
     );
 
     expect(entry.status).toBe("passed");
@@ -967,21 +987,26 @@ describe("a malformed task the client refuses is still graded (catalog T6.F1, T1
   it("fails T6 for a task with no ttlMs (T6.F1)", async () => {
     const result = await run(
       await serve(quickPhases(), { misbehave: { omitTaskFields: ["ttlMs"] } }),
-      [T6],
+      [T6]
     );
     const entry = check(result, T6);
 
     expect(entry.status).toBe("failed");
     expect(entry.error?.message).toContain("TTL shape violation");
-    expect(JSON.stringify(entry.details)).toContain("extension task ttlMs must be a number or null");
+    expect(JSON.stringify(entry.details)).toContain(
+      "extension task ttlMs must be a number or null"
+    );
   });
 });
 
 describe("tasks-mcp-name-routing when the client refuses the routed task", () => {
   it("passes: the server served tasks/get with the header, and the payload is another check's", async () => {
     const entry = check(
-      await run(await serve(quickPhases(), { misbehave: { status: "paused" } }), ["tasks-mcp-name-routing"]),
-      "tasks-mcp-name-routing",
+      await run(
+        await serve(quickPhases(), { misbehave: { status: "paused" } }),
+        ["tasks-mcp-name-routing"]
+      ),
+      "tasks-mcp-name-routing"
     );
 
     expect(entry.status).toBe("passed");

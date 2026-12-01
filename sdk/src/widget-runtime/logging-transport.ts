@@ -21,7 +21,7 @@ export class LoggingTransport implements Transport {
     handlers: {
       onSend?: (message: JSONRPCMessage) => void;
       onReceive?: (message: JSONRPCMessage) => void;
-    },
+    }
   ) {
     this.inner = inner;
     this.onSend = handlers.onSend;

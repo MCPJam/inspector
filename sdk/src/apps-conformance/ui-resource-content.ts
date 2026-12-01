@@ -2,7 +2,9 @@
 
 import { Buffer } from "node:buffer";
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(
+  value: unknown
+): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -40,15 +42,14 @@ export function decodeHtmlPayload(content: Record<string, unknown>): {
 export function looksLikeHtmlDocument(html: string): boolean {
   const normalized = html.trim().toLowerCase();
   return (
-    normalized.startsWith("<!doctype html") ||
-    normalized.includes("<html")
+    normalized.startsWith("<!doctype html") || normalized.includes("<html")
   );
 }
 
 export function validateUiMeta(
   meta: unknown,
   uri: string,
-  contentIndex: number,
+  contentIndex: number
 ): string[] {
   if (meta === undefined) {
     return [];
@@ -71,7 +72,9 @@ export function validateUiMeta(
   const csp = ui.csp;
   if (csp !== undefined) {
     if (!isPlainObject(csp)) {
-      violations.push(`${uri} contents[${contentIndex}] _meta.ui.csp must be an object`);
+      violations.push(
+        `${uri} contents[${contentIndex}] _meta.ui.csp must be an object`
+      );
     } else {
       for (const key of [
         "connectDomains",
@@ -83,10 +86,12 @@ export function validateUiMeta(
         if (
           value !== undefined &&
           (!Array.isArray(value) ||
-            value.some((entry) => typeof entry !== "string" || entry.trim().length === 0))
+            value.some(
+              (entry) => typeof entry !== "string" || entry.trim().length === 0
+            ))
         ) {
           violations.push(
-            `${uri} contents[${contentIndex}] _meta.ui.csp.${key} must be an array of non-empty strings`,
+            `${uri} contents[${contentIndex}] _meta.ui.csp.${key} must be an array of non-empty strings`
           );
         }
       }
@@ -97,7 +102,7 @@ export function validateUiMeta(
   if (permissions !== undefined) {
     if (!isPlainObject(permissions)) {
       violations.push(
-        `${uri} contents[${contentIndex}] _meta.ui.permissions must be an object`,
+        `${uri} contents[${contentIndex}] _meta.ui.permissions must be an object`
       );
     } else {
       const allowedPermissions = new Set([
@@ -109,13 +114,13 @@ export function validateUiMeta(
       for (const [key, value] of Object.entries(permissions)) {
         if (!allowedPermissions.has(key)) {
           violations.push(
-            `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} is not a recognized permission`,
+            `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} is not a recognized permission`
           );
           continue;
         }
         if (!isPlainObject(value)) {
           violations.push(
-            `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} must be an object`,
+            `${uri} contents[${contentIndex}] _meta.ui.permissions.${key} must be an object`
           );
         }
       }
@@ -125,17 +130,14 @@ export function validateUiMeta(
   if (ui.domain !== undefined) {
     if (typeof ui.domain !== "string" || ui.domain.trim().length === 0) {
       violations.push(
-        `${uri} contents[${contentIndex}] _meta.ui.domain must be a non-empty string`,
+        `${uri} contents[${contentIndex}] _meta.ui.domain must be a non-empty string`
       );
     }
   }
 
-  if (
-    ui.prefersBorder !== undefined &&
-    typeof ui.prefersBorder !== "boolean"
-  ) {
+  if (ui.prefersBorder !== undefined && typeof ui.prefersBorder !== "boolean") {
     violations.push(
-      `${uri} contents[${contentIndex}] _meta.ui.prefersBorder must be a boolean`,
+      `${uri} contents[${contentIndex}] _meta.ui.prefersBorder must be a boolean`
     );
   }
 
@@ -160,7 +162,10 @@ function issuePath(path: Array<string | number> = []): string {
     .join("");
 }
 
-function describeIssue(issue: SchemaIssue, prefix: Array<string | number> = []): string {
+function describeIssue(
+  issue: SchemaIssue,
+  prefix: Array<string | number> = []
+): string {
   const path = [...prefix, ...(issue.path ?? [])];
   const message = (issue.message ?? "invalid").replace(/^Invalid input: /, "");
   return path.length > 0 ? `${issuePath(path)}: ${message}` : message;
@@ -178,7 +183,9 @@ function sortIssue(issue: SchemaIssue, refusal: ContentRefusal): void {
   const path = issue.path ?? [];
   const branches = issue.code === "invalid_union" ? issue.errors : undefined;
   if (!branches?.length) {
-    (path[2] === "mimeType" ? refusal.mimeType : refusal.payload).push(describeIssue(issue));
+    (path[2] === "mimeType" ? refusal.mimeType : refusal.payload).push(
+      describeIssue(issue)
+    );
     return;
   }
   const closest = branches.reduce((best, branch) =>
@@ -187,10 +194,16 @@ function sortIssue(issue: SchemaIssue, refusal: ContentRefusal): void {
   for (const inner of closest.filter(isMimeTypeIssue)) {
     refusal.mimeType.push(describeIssue(inner, path));
   }
-  const rest = branches.map((branch) => branch.filter((inner) => !isMimeTypeIssue(inner)));
+  const rest = branches.map((branch) =>
+    branch.filter((inner) => !isMimeTypeIssue(inner))
+  );
   if (
     rest.every((branch) => branch.length > 0) &&
-    rest.flat().every((inner) => inner.path?.[0] === "text" || inner.path?.[0] === "blob")
+    rest
+      .flat()
+      .every(
+        (inner) => inner.path?.[0] === "text" || inner.path?.[0] === "blob"
+      )
   ) {
     // Neither the text branch nor the blob branch had the member it needs.
     refusal.payload.push(`${issuePath(path)} has neither a text nor a blob`);
@@ -214,13 +227,17 @@ export interface ContentRefusal {
  * refusal about something else in the answer (a 2026-07-28 `cacheScope`, say):
  * those leave the content unseen, so they judge nothing here.
  */
-export function clientRejectedContent(error: unknown): ContentRefusal | undefined {
+export function clientRejectedContent(
+  error: unknown
+): ContentRefusal | undefined {
   if ((error as { code?: unknown } | null)?.code !== INVALID_RESULT_CODE) {
     return undefined;
   }
   const message = error instanceof Error ? error.message : String(error);
   const issues = parseIssues(message.slice(message.indexOf("[")));
-  const contentIssues = issues?.filter((issue) => issue.path?.[0] === "contents");
+  const contentIssues = issues?.filter(
+    (issue) => issue.path?.[0] === "contents"
+  );
   if (!contentIssues?.length) return undefined;
 
   const refusal: ContentRefusal = { mimeType: [], payload: [] };

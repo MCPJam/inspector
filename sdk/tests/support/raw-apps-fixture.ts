@@ -25,11 +25,15 @@ export interface ServedRawAppsFixture {
   close(): Promise<void>;
 }
 
-export type RawToolList = Record<string, unknown> | ((cursor?: string) => Record<string, unknown>);
+export type RawToolList =
+  Record<string, unknown> | ((cursor?: string) => Record<string, unknown>);
 export async function serveRawAppsFixture(
   toolsListResult: RawToolList
 ): Promise<ServedRawAppsFixture> {
-  const resultFor = (method: string, cursor?: string): Record<string, unknown> | undefined => {
+  const resultFor = (
+    method: string,
+    cursor?: string
+  ): Record<string, unknown> | undefined => {
     switch (method) {
       case "initialize":
         return {
@@ -38,11 +42,17 @@ export async function serveRawAppsFixture(
           serverInfo: { name: "raw-apps-fixture", version: "1.0.0" },
         };
       case "tools/list":
-        return typeof toolsListResult === "function" ? toolsListResult(cursor) : toolsListResult;
+        return typeof toolsListResult === "function"
+          ? toolsListResult(cursor)
+          : toolsListResult;
       case "resources/list":
         return {
           resources: [
-            { uri: RAW_APPS_UI_URI, name: "chart", mimeType: RAW_APPS_HTML_MIME },
+            {
+              uri: RAW_APPS_UI_URI,
+              name: "chart",
+              mimeType: RAW_APPS_HTML_MIME,
+            },
           ],
         };
       case "resources/read":

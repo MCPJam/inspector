@@ -24,11 +24,11 @@ const sdkRoot = path.resolve(__dirname, "..");
 
 const source = fs.readFileSync(
   path.join(sdkRoot, "src/McpAppsOpenAICompatibleRuntime.ts"),
-  "utf-8",
+  "utf-8"
 );
 const bundle = fs.readFileSync(
   path.join(sdkRoot, "src/McpAppsOpenAICompatibleRuntime.bundled.ts"),
-  "utf-8",
+  "utf-8"
 );
 
 const fingerprints: Array<[string, string]> = [

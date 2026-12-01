@@ -120,7 +120,8 @@ export class ObservableResponseCache implements ResponseCacheStore {
     // Report only FRESH hits: a stored-but-stale entry (no `expiresAt`, or one
     // in the past) is never served, so it is not provenance-worthy. This
     // mirrors the client's own freshness gate (`expiresAt > now`).
-    const fresh = entry?.expiresAt !== undefined && entry.expiresAt > this.now();
+    const fresh =
+      entry?.expiresAt !== undefined && entry.expiresAt > this.now();
     if (!fresh) {
       // Miss or stale: the inner store either evicted this key (its own
       // size-cap / TTL policy, which this wrapper is never told about) or is

@@ -60,7 +60,13 @@ async function readRecording(
   openingToolCallId?: string
 ) {
   const trace = await context.client.getChatSessionTrace(
-    { sessionId, projectId, includeSpans: false, includeAppRecording: true, openingToolCallId },
+    {
+      sessionId,
+      projectId,
+      includeSpans: false,
+      includeAppRecording: true,
+      openingToolCallId,
+    },
     { signal: context.signal }
   );
   return {
@@ -122,8 +128,9 @@ export const compileRecordedAppCaseOperation: PlatformOperation<
       throw operationInputError(
         "No rendered app matches that tool call in this session."
       );
-    const questionAndApproval = [...(trace.clientActions ?? [])]
-      .sort((left, right) => left.order - right.order);
+    const questionAndApproval = [...(trace.clientActions ?? [])].sort(
+      (left, right) => left.order - right.order
+    );
     const approvals = questionAndApproval.filter(
       ({ kind }) => kind === "approval"
     );
@@ -150,11 +157,16 @@ export const compileRecordedAppCaseOperation: PlatformOperation<
       }
     }
     const openingEvidence = trace.recordedAppOpening;
-    const allowedCallIds = new Set([input.toolCallId, ...denied.map((receipt) => receipt.invocationId)]);
+    const allowedCallIds = new Set([
+      input.toolCallId,
+      ...denied.map((receipt) => receipt.invocationId),
+    ]);
     if (
       !openingEvidence ||
       openingEvidence.toolCallIds.some((id) => !allowedCallIds.has(id)) ||
-      recording.actions.some((step) => step.promptIndex !== openingEvidence.promptIndex)
+      recording.actions.some(
+        (step) => step.promptIndex !== openingEvidence.promptIndex
+      )
     ) {
       throw operationInputError(
         "The recording needs a readable opening turn with no additional model actions. Record and replay the app in a single interaction phase."

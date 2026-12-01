@@ -247,8 +247,7 @@ export const AUTHORIZATION_EXTENSION_FEATURES: readonly FeatureDefinition[] = [
     name: "Identity provider token exchange",
     summary:
       "The identity provider exchanges the user's ID token for an ID-JAG (RFC 8693).",
-    howTo:
-      "Configure token exchange for ID-JAG on your identity provider.",
+    howTo: "Configure token exchange for ID-JAG on your identity provider.",
     owner: "identity-provider",
     spec: specAt("enterprise-managed-authorization", "4-token-exchange"),
     assessment: {
@@ -279,8 +278,7 @@ export const AUTHORIZATION_EXTENSION_FEATURES: readonly FeatureDefinition[] = [
     name: "SAML assertion to ID-JAG",
     summary:
       "An identity provider that uses SAML issues a refresh token, then an ID-JAG, for the user.",
-    howTo:
-      "Configure the SAML exchange on your identity provider.",
+    howTo: "Configure the SAML exchange on your identity provider.",
     owner: "identity-provider",
     spec: specAt("enterprise-managed-authorization", "4-token-exchange"),
     assessment: {

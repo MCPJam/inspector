@@ -165,7 +165,7 @@ const legacyBuilders: Record<string, () => EvalTest> = {
       scorers: [
         predicateScorer(
           { type: "finalAssistantMessageNonEmpty" },
-          { id: "nonempty-answer" },
+          { id: "nonempty-answer" }
         ),
       ],
     }),
@@ -185,7 +185,9 @@ const legacyBuilders: Record<string, () => EvalTest> = {
       id: "c_anonymous",
       name: "anonymous",
       test: passing,
-      scorers: [predicateScorer({ type: "responseContains", needle: "refund" })],
+      scorers: [
+        predicateScorer({ type: "responseContains", needle: "refund" }),
+      ],
     }),
 
   [POLICY_LABEL]: () =>
@@ -214,9 +216,11 @@ const legacyBuilders: Record<string, () => EvalTest> = {
  * its job — no vocabulary step may move an authored id or hash — while the
  * platform pair is pinned on its own below.
  */
-function authored(snapshot: EvaluationConfigSnapshot): EvaluationConfigSnapshot {
+function authored(
+  snapshot: EvaluationConfigSnapshot
+): EvaluationConfigSnapshot {
   return buildEvaluationConfigSnapshot(
-    snapshot.definitions.filter((d) => d.idSource !== "platform"),
+    snapshot.definitions.filter((d) => d.idSource !== "platform")
   );
 }
 
@@ -237,7 +241,7 @@ const PLATFORM_GATES_GATING = [
 describe("evaluation config identity is frozen", () => {
   it("covers every golden row with a builder, and every builder with a row", () => {
     expect(Object.keys(legacyBuilders).sort()).toEqual(
-      goldenCases.map((entry) => entry.label).sort(),
+      goldenCases.map((entry) => entry.label).sort()
     );
   });
 
@@ -245,7 +249,7 @@ describe("evaluation config identity is frozen", () => {
     describe(entry.label, () => {
       it("produces the pinned snapshot", () => {
         const built = authored(
-          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot(),
+          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot()
         );
         expect(built).toEqual(entry.snapshot);
       });
@@ -256,25 +260,23 @@ describe("evaluation config identity is frozen", () => {
         // alone would keep every other assertion green while breaking the
         // `ScoreResult.definitionHash` joins this contract freezes.
         const built = authored(
-          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot(),
+          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot()
         );
         expect(
           Object.fromEntries(
-            built.definitions.map((d) => [d.scorerId, definitionHash(d)]),
-          ),
+            built.definitions.map((d) => [d.scorerId, definitionHash(d)])
+          )
         ).toEqual(entry.definitionHashes);
       });
 
       it("keeps every evaluator id and id source, in order", () => {
         const built = authored(
-          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot(),
+          legacyBuilders[entry.label]!().getEvaluationConfigSnapshot()
         );
         expect(
-          built.definitions.map((d) => `${d.scorerId} (${d.idSource})`),
+          built.definitions.map((d) => `${d.scorerId} (${d.idSource})`)
         ).toEqual(
-          entry.snapshot.definitions.map(
-            (d) => `${d.scorerId} (${d.idSource})`,
-          ),
+          entry.snapshot.definitions.map((d) => `${d.scorerId} (${d.idSource})`)
         );
       });
 
@@ -283,7 +285,7 @@ describe("evaluation config identity is frozen", () => {
           .getEvaluationConfigSnapshot()
           .definitions.filter((d) => d.idSource === "platform");
         expect(
-          platform.map((d) => [d.scorerId, d.role, definitionHash(d)]),
+          platform.map((d) => [d.scorerId, d.role, definitionHash(d)])
         ).toEqual(PLATFORM_GATES_GATING);
       });
     });
@@ -295,34 +297,32 @@ describe("evaluation config identity is frozen", () => {
     // otherwise get wrong: a built-in row minted against the wrong definition
     // carries a hash that joins to nothing, and the gate's fail-closed join
     // reads an unjoinable row as tampering.
-    expect(
-      () =>
-        new EvalTest({
-          id: "c_reserved",
-          name: "reserved",
-          test: passing,
-          scorers: [
-            predicateScorer({ type: "noToolErrors" }, { id: "tool-match" }),
-          ],
-        }).getEvaluationConfigSnapshot(),
+    expect(() =>
+      new EvalTest({
+        id: "c_reserved",
+        name: "reserved",
+        test: passing,
+        scorers: [
+          predicateScorer({ type: "noToolErrors" }, { id: "tool-match" }),
+        ],
+      }).getEvaluationConfigSnapshot()
     ).toThrow(/already used by this test's built-in scorers/);
   });
 
   it("refuses one id standing for two different evaluations", () => {
-    expect(
-      () =>
-        new EvalTest({
-          id: "c_conflict",
-          name: "conflict",
-          test: passing,
-          scorers: [
-            predicateScorer({ type: "noToolErrors" }, { id: "same" }),
-            predicateScorer(
-              { type: "finalAssistantMessageNonEmpty" },
-              { id: "same" },
-            ),
-          ],
-        }).getEvaluationConfigSnapshot(),
+    expect(() =>
+      new EvalTest({
+        id: "c_conflict",
+        name: "conflict",
+        test: passing,
+        scorers: [
+          predicateScorer({ type: "noToolErrors" }, { id: "same" }),
+          predicateScorer(
+            { type: "finalAssistantMessageNonEmpty" },
+            { id: "same" }
+          ),
+        ],
+      }).getEvaluationConfigSnapshot()
     ).toThrow();
   });
 
@@ -338,7 +338,7 @@ describe("evaluation config identity is frozen", () => {
     }).getEvaluationConfigSnapshot();
 
     expect(
-      snapshot.definitions.filter((d) => d.scorerId === "same"),
+      snapshot.definitions.filter((d) => d.scorerId === "same")
     ).toHaveLength(1);
   });
 
@@ -346,10 +346,10 @@ describe("evaluation config identity is frozen", () => {
     const row = goldenCases.find(
       (entry) =>
         entry.label ===
-        "anonymous assertion through scorers — the content-derived id",
+        "anonymous assertion through scorers — the content-derived id"
     )!;
     const generated = row.snapshot.definitions.find(
-      (definition) => definition.idSource === "generated",
+      (definition) => definition.idSource === "generated"
     )!;
 
     // A standalone evaluator has no position, so its id comes from its rule's
@@ -358,19 +358,17 @@ describe("evaluation config identity is frozen", () => {
     // covers that path: the `predicates` rows are positional and the other
     // scorer row is explicitly named.
     expect(generated.scorerId).toMatch(
-      /^predicate:responseContains#[0-9a-f]{64}$/,
+      /^predicate:responseContains#[0-9a-f]{64}$/
     );
     // Equal HERE only because this rule carries no policy fields. The row
     // below is the general case, where the two diverge.
-    expect(generated.implementationHash).toBe(
-      generated.scorerId.split("#")[1],
-    );
+    expect(generated.implementationHash).toBe(generated.scorerId.split("#")[1]);
   });
 
   it("pins an anonymous assertion whose rule carries policy", () => {
     const row = goldenCases.find((entry) => entry.label === POLICY_LABEL)!;
     const generated = row.snapshot.definitions.find(
-      (definition) => definition.idSource === "generated",
+      (definition) => definition.idSource === "generated"
     )!;
 
     // The id digests the whole rule; the implementation hash digests it with
@@ -378,23 +376,23 @@ describe("evaluation config identity is frozen", () => {
     // POLICY-FREE rule's id suffix, which is why asserting the two are equal
     // in general would have frozen the wrong rule.
     expect(generated.scorerId).toBe(
-      "predicate:responseContains#f54cf792125b3846651c875cae4d417bb1adf5d6dab0992cca5f661142c6d779",
+      "predicate:responseContains#f54cf792125b3846651c875cae4d417bb1adf5d6dab0992cca5f661142c6d779"
     );
     expect(generated.implementationHash).toBe(
-      "1ed825dd8c4484fa231d4b04177afae713ed9ab60de848091d076ea2af8d00e1",
+      "1ed825dd8c4484fa231d4b04177afae713ed9ab60de848091d076ea2af8d00e1"
     );
     expect(generated.implementationHash).not.toBe(
-      generated.scorerId.split("#")[1],
+      generated.scorerId.split("#")[1]
     );
     expect(generated.role).toBe("advisory");
   });
 
   it("pins a real judge's rubric-and-template hash", () => {
     const row = goldenCases.find((entry) =>
-      entry.label.startsWith("a real judge"),
+      entry.label.startsWith("a real judge")
     )!;
     const judge = row.snapshot.definitions.find(
-      (definition) => definition.deterministic === false,
+      (definition) => definition.deterministic === false
     )!;
 
     // Derived by `judgeScorer` from the rubric, the prompt TEMPLATE VERSION and
@@ -459,12 +457,15 @@ describe("required is a spelling, not a new evaluator", () => {
   const idOf = (rule: Predicate) => predicateScorer(rule).definition;
 
   it("mints the BARE rule's identity for an authored `required`", () => {
-    const required = idOf({ type: "noToolErrors", role: "required" } as Predicate);
+    const required = idOf({
+      type: "noToolErrors",
+      role: "required",
+    } as Predicate);
     const bare = idOf({ type: "noToolErrors" } as Predicate);
     expect(required.scorerId).toBe(bare.scorerId);
     expect(required.implementationHash).toBe(bare.implementationHash);
     expect(definitionHash(resolveForHash(required))).toBe(
-      definitionHash(resolveForHash(bare)),
+      definitionHash(resolveForHash(bare))
     );
     // The spelling this build EMITS, which is now the canonical one. The
     // digest above is identical either way, which is what made flipping it
@@ -499,13 +500,14 @@ describe("required is a spelling, not a new evaluator", () => {
       expect(built.scorerId).toBe(ids[0].scorerId);
       expect(built.implementationHash).toBe(ids[0].implementationHash);
       expect(definitionHash(resolveForHash(built))).toBe(
-        definitionHash(resolveForHash(ids[0])),
+        definitionHash(resolveForHash(ids[0]))
       );
     }
     // And the rule it carries is in the storage spelling, because `EvalTest`
     // uploads this object per iteration.
-    expect(assertion({ type: "noToolErrors", role: "required" } as never).rule)
-      .toEqual({ type: "noToolErrors" });
+    expect(
+      assertion({ type: "noToolErrors", role: "required" } as never).rule
+    ).toEqual({ type: "noToolErrors" });
   });
 
   it("keeps advisory a different tier — this collapses a spelling, not a tier", () => {
@@ -519,7 +521,7 @@ describe("required is a spelling, not a new evaluator", () => {
     } as never).definition;
     expect(advisory.role).toBe("advisory");
     expect(definitionHash(resolveForHash(advisory))).not.toBe(
-      definitionHash(resolveForHash(required)),
+      definitionHash(resolveForHash(required))
     );
     // Same rule, though: policy is stripped from identity, so flipping the
     // tier must not renumber score rows or read as a different scorer.
@@ -553,10 +555,10 @@ describe("required is a spelling, not a new evaluator", () => {
       onSkipped: "fail" as const,
     };
     expect(definitionHash({ ...base, role: "required" })).toBe(
-      definitionHash({ ...base, role: "gating" }),
+      definitionHash({ ...base, role: "gating" })
     );
     expect(definitionHash({ ...base, role: "advisory" })).not.toBe(
-      definitionHash({ ...base, role: "gating" }),
+      definitionHash({ ...base, role: "gating" })
     );
   });
 });
@@ -580,7 +582,7 @@ describe("emitting the canonical spelling is gated on the deployment", () => {
     // vocabulary and not this value — exactly the case a version check or a
     // "does it have `vocabulary`?" test would get wrong.
     expect(
-      capabilityAcceptsCanonicalRole({ vocabulary: { version: 2, fields: {} } }),
+      capabilityAcceptsCanonicalRole({ vocabulary: { version: 2, fields: {} } })
     ).toBe(false);
     expect(capabilityAcceptsCanonicalRole(undefined)).toBe(false);
     expect(capabilityAcceptsCanonicalRole({})).toBe(false);
@@ -630,7 +632,7 @@ describe("emitting the canonical spelling is gated on the deployment", () => {
       },
     ];
     expect(definitionsForDeployment(definitions, WITH_CAPABILITY)).toBe(
-      definitions,
+      definitions
     );
     expect(definitionsForDeployment(definitions, undefined)).toBe(definitions);
   });

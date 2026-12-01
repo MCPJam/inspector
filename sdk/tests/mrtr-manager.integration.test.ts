@@ -32,11 +32,14 @@ interface ServedFixture {
 async function serveFixture(): Promise<ServedFixture> {
   const handler = createMrtrFixtureHandler();
   const httpServer = http.createServer(toNodeHandler(handler));
-  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) =>
+    httpServer.listen(0, "127.0.0.1", resolve)
+  );
   const address = httpServer.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => httpServer.close(() => resolve())),
   };
 }
 
@@ -151,7 +154,8 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
     }));
     manager.setMrtrInputCollector("fixture", acceptAllCollector("blue"), {
       aroundLeg: async ({ round, send }) => {
-        if (round > 0) await new Promise((resolve) => setTimeout(resolve, 1600));
+        if (round > 0)
+          await new Promise((resolve) => setTimeout(resolve, 1600));
         sent.push(round);
         return send();
       },
@@ -208,10 +212,13 @@ describe("MCPClientManager × modern MRTR fixture over HTTP", () => {
     await connect();
     const error = await manager
       .executeTool("fixture", "confirm", { topic: "x" })
-      .then(() => undefined, (e: unknown) => e);
+      .then(
+        () => undefined,
+        (e: unknown) => e
+      );
     expect((error as { code?: number })?.code).toBe(-32021);
     expect((error as { message?: string })?.message).toMatch(
-      /client capabilities do not declare/i,
+      /client capabilities do not declare/i
     );
   });
 });
@@ -268,7 +275,10 @@ describe("post-negotiation capability re-resolution (eraCapabilities.modern)", (
     });
     const error = await manager
       .executeTool("fixture", "confirm-url", { topic: "x" })
-      .then(() => undefined, (e: unknown) => e);
+      .then(
+        () => undefined,
+        (e: unknown) => e
+      );
     expect((error as { code?: number })?.code).toBe(-32021);
   });
 
@@ -289,7 +299,10 @@ describe("post-negotiation capability re-resolution (eraCapabilities.modern)", (
 
     const error = await manager
       .executeTool("fixture", "confirm-url", { topic: "x" })
-      .then(() => undefined, (e: unknown) => e);
+      .then(
+        () => undefined,
+        (e: unknown) => e
+      );
     expect((error as { code?: number })?.code).toBe(-32021);
   });
 
@@ -343,7 +356,10 @@ describe("post-negotiation capability re-resolution (eraCapabilities.modern)", (
     it("withholds a legacy handler's claim once AUTO negotiation lands modern", async () => {
       // No server-to-client request exists on 2026-07-28, so a claim only
       // such a request could honor must not ride the per-request envelope.
-      manager = new MCPClientManager({}, { extensionRequestHandlers: legacyForm() });
+      manager = new MCPClientManager(
+        {},
+        { extensionRequestHandlers: legacyForm() }
+      );
       await manager.connectToServer("fixture", {
         url: served.url,
         timeout: 10_000,
@@ -356,19 +372,27 @@ describe("post-negotiation capability re-resolution (eraCapabilities.modern)", (
     });
 
     it("drops the extensions field when the claim was its only key", async () => {
-      manager = new MCPClientManager({}, { extensionRequestHandlers: legacyForm() });
+      manager = new MCPClientManager(
+        {},
+        { extensionRequestHandlers: legacyForm() }
+      );
       await manager.connectToServer("fixture", {
         url: served.url,
         timeout: 10_000,
-        clientCapabilities: { extensions: { "fixture/elicitation": { form: {} } } },
+        clientCapabilities: {
+          extensions: { "fixture/elicitation": { form: {} } },
+        },
       });
-      const caps = (manager.getInitializationInfo("fixture")?.clientCapabilities ??
-        {}) as Record<string, unknown>;
+      const caps = (manager.getInitializationInfo("fixture")
+        ?.clientCapabilities ?? {}) as Record<string, unknown>;
       expect(caps.extensions).toBeUndefined();
     });
 
     it("keeps the claim on a 2025-era connection, where the handler answers", async () => {
-      manager = new MCPClientManager({}, { extensionRequestHandlers: legacyForm() });
+      manager = new MCPClientManager(
+        {},
+        { extensionRequestHandlers: legacyForm() }
+      );
       await manager.connectToServer("fixture", {
         url: served.url,
         mcpProtocolVersion: "2025-11-25",
@@ -387,8 +411,8 @@ describe("post-negotiation capability re-resolution (eraCapabilities.modern)", (
         timeout: 10_000,
         clientCapabilities: exact,
       });
-      const caps = (manager.getInitializationInfo("fixture")?.clientCapabilities ??
-        {}) as Record<string, unknown>;
+      const caps = (manager.getInitializationInfo("fixture")
+        ?.clientCapabilities ?? {}) as Record<string, unknown>;
       expect(caps.extensions).toEqual(exact.extensions);
     });
   });
@@ -530,7 +554,10 @@ describe("supportsMrtr: false — a client that never implemented MRTR", () => {
 
     const error = await manager
       .executeTool("fixture", "confirm", { topic: "x" })
-      .then(() => undefined, (e: unknown) => e);
+      .then(
+        () => undefined,
+        (e: unknown) => e
+      );
 
     // The server refuses to embed the elicitation because the client never
     // declared the capability — same failure a genuinely non-MRTR client

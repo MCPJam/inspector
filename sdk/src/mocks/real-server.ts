@@ -77,7 +77,8 @@ export type MockForwardDecision =
     };
 
 /** The list families a version's pinned discovery contract holds. Skills are resources with `skill://` URIs. */
-export type MockListingFamily = "tools" | "prompts" | "resources" | "resourceTemplates";
+export type MockListingFamily =
+  "tools" | "prompts" | "resources" | "resourceTemplates";
 
 /** One saved entry of a family, as an MCP list returns it. */
 export type MockPinnedEntry<F extends MockListingFamily> = F extends "tools"
@@ -109,7 +110,9 @@ export interface MockRealServer {
    * shareable or caller-private rule) and `[]` when nothing was captured.
    * Optional: a mock with no base has nothing pinned.
    */
-  pinnedListing?<F extends MockListingFamily>(family: F): Promise<MockPinnedEntry<F>[]>;
+  pinnedListing?<F extends MockListingFamily>(
+    family: F
+  ): Promise<MockPinnedEntry<F>[]>;
   /**
    * Whether the forward may happen now. The host checks the current policy,
    * the caller's access and the caller's credentials here, on every call. If

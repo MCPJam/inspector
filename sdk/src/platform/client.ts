@@ -767,8 +767,8 @@ export class PlatformApiClient extends ExportDestinationClient {
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
-      ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
-      : DEFAULT_PLATFORM_USER_AGENT;
+        ? `${options.userAgent} ${DEFAULT_PLATFORM_USER_AGENT}`
+        : DEFAULT_PLATFORM_USER_AGENT;
     this.launchHeaders = buildLaunchHeaders(options);
     this.clientHeaders = clientDeclarationHeaders(
       this.launchHeaders?.[RUN_LAUNCH_HEADERS.launcher]
@@ -961,8 +961,8 @@ export class PlatformApiClient extends ExportDestinationClient {
             params.connectableOnly === undefined
               ? undefined
               : params.connectableOnly
-              ? "true"
-              : "false",
+                ? "true"
+                : "false",
           ...pageQuery({ cursor: params.cursor, limit: params.limit }),
         },
       },
@@ -1480,7 +1480,8 @@ export class PlatformApiClient extends ExportDestinationClient {
           turnId: params.turnId,
           afterPromptIndex: params.afterPromptIndex,
           limit: params.limit,
-          includeAppRecording: params.includeAppRecording === true ? "true" : undefined,
+          includeAppRecording:
+            params.includeAppRecording === true ? "true" : undefined,
           openingToolCallId: params.openingToolCallId,
           // Serialized explicitly: the query builder takes string|number, and
           // `false` is the value that MATTERS here (it selects the cheap
@@ -6558,9 +6559,7 @@ export class PlatformApiClient extends ExportDestinationClient {
       projectId
     )}/shares/${encodeURIComponent(
       storedNounValue(resourceType)
-    )}/${encodeURIComponent(
-      resourceId
-    )}`;
+    )}/${encodeURIComponent(resourceId)}`;
   }
 
   getShareSettings(

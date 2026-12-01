@@ -32,7 +32,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid tool definitions at indexes: ${invalidTools.join(", ")}`,
             {
               toolCount: result.tools?.length ?? 0,
-            },
+            }
           );
         }
 
@@ -78,17 +78,15 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
         const unsupported: typeof violations = [];
 
         for (const tool of tools) {
-          const schema = tool.inputSchema as Record<string, unknown> | undefined;
+          const schema = tool.inputSchema as
+            Record<string, unknown> | undefined;
           if (!schema) {
             violations.push({ tool: tool.name, reason: "missing inputSchema" });
             continue;
           }
 
           const violationCount = violations.length;
-          if (
-            schema.type !== undefined &&
-            schema.type !== "object"
-          ) {
+          if (schema.type !== undefined && schema.type !== "object") {
             violations.push({
               tool: tool.name,
               reason: `inputSchema.type is "${String(schema.type)}", expected "object"`,
@@ -132,7 +130,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
             this,
             Date.now() - startedAt,
             `${violations.length} tool(s) have invalid inputSchema: ${violations.map((v) => `${v.tool} (${v.reason})`).join(", ")}`,
-            { violations, ...(unsupported.length > 0 ? { unsupported } : {}) },
+            { violations, ...(unsupported.length > 0 ? { unsupported } : {}) }
           );
         }
 
@@ -140,7 +138,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
           return couldNotRunResult(
             this,
             `Could not validate inputSchema for ${unsupported.map(({ tool, reason }) => `${tool} (${reason})`).join(", ")}`,
-            { unsupported },
+            { unsupported }
           );
         }
 

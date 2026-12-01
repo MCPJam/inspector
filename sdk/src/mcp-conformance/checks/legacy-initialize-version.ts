@@ -1,4 +1,7 @@
-import { isJSONRPCResultResponse, isSpecType } from "@modelcontextprotocol/client";
+import {
+  isJSONRPCResultResponse,
+  isSpecType,
+} from "@modelcontextprotocol/client";
 import { isStatefulProtocolVersion } from "../../mcp-client-manager/mcp-protocol-version.js";
 import { jsonRpcMessages, type RawHttpResult } from "../raw-http.js";
 

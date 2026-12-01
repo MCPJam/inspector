@@ -99,7 +99,10 @@ export class TaskOperations {
     const sentBefore = sent.length;
     const receivedBefore = received.length;
     const finalResult = () =>
-      findToolCallResult(sent.slice(sentBefore), received.slice(receivedBefore));
+      findToolCallResult(
+        sent.slice(sentBefore),
+        received.slice(receivedBefore)
+      );
     const observed = await this.responseStatuses.capture("tools/call", () =>
       manager.executeTool(serverId, toolName, this.config.toolArguments ?? {})
     );

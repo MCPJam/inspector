@@ -25,7 +25,7 @@ function testCases(count: number, kind: string) {
 }
 
 export function completeSubmissionProfile(
-  overrides: Partial<OpenAISubmissionProfile> = {},
+  overrides: Partial<OpenAISubmissionProfile> = {}
 ): Record<string, unknown> {
   return {
     name: "Weather",
@@ -37,11 +37,11 @@ export function completeSubmissionProfile(
     testCases: {
       successful: testCases(
         OPENAI_SUBMISSION_TEST_CASES.successCount,
-        "successful",
+        "successful"
       ),
       gracefulFailure: testCases(
         OPENAI_SUBMISSION_TEST_CASES.failureCount,
-        "failing",
+        "failing"
       ),
     },
     demoCredentials: { provided: true, delivery: "in-submission-form" },
@@ -57,7 +57,7 @@ export function completeSubmissionProfile(
     lastScanAt: "2026-08-19T10:00:00.000Z",
     hasPublishedVersion: false,
     attestations: Object.fromEntries(
-      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true]),
+      OPENAI_ATTESTATIONS.map((attestation) => [attestation, true])
     ),
     ...overrides,
   };

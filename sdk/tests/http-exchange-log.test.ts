@@ -21,7 +21,10 @@ describe("wrapFetchForHttpLogging", () => {
   it("records the request and response header sets", async () => {
     const { events, log } = collector();
     const base = vi.fn(async () =>
-      okResponse({ "mcp-session-id": "sess-1", "content-type": "application/json" }),
+      okResponse({
+        "mcp-session-id": "sess-1",
+        "content-type": "application/json",
+      })
     ) as unknown as typeof fetch;
 
     const wrapped = wrapFetchForHttpLogging("srv", log, base);
@@ -45,7 +48,7 @@ describe("wrapFetchForHttpLogging", () => {
   it("redacts credential headers but keeps the auth scheme", async () => {
     const { events, log } = collector();
     const base = vi.fn(async () =>
-      okResponse({ "set-cookie": "session=abc" }),
+      okResponse({ "set-cookie": "session=abc" })
     ) as unknown as typeof fetch;
 
     const wrapped = wrapFetchForHttpLogging("srv", log, base);
@@ -69,13 +72,16 @@ describe("wrapFetchForHttpLogging", () => {
   it("redacts the server's own credential headers, in both directions", async () => {
     const { events, log } = collector();
     const base = vi.fn(async () =>
-      okResponse({ "X-Tenant-Key": "tok_EFTW41_SECRET_echoed" }),
+      okResponse({ "X-Tenant-Key": "tok_EFTW41_SECRET_echoed" })
     ) as unknown as typeof fetch;
 
     const wrapped = wrapFetchForHttpLogging("srv", log, base, ["x-tenant-KEY"]);
     await wrapped("https://example.test/mcp", {
       method: "POST",
-      headers: { "X-Tenant-Key": "tok_EFTW41 SECRET_header", "Mcp-Method": "tools/list" },
+      headers: {
+        "X-Tenant-Key": "tok_EFTW41 SECRET_header",
+        "Mcp-Method": "tools/list",
+      },
     });
 
     expect(events[0].request.headers["x-tenant-key"]).toBe("<redacted>");
@@ -92,7 +98,7 @@ describe("wrapFetchForHttpLogging", () => {
 
     const wrapped = wrapFetchForHttpLogging("srv", log, base);
     await expect(
-      wrapped("https://example.test/mcp", { method: "POST" }),
+      wrapped("https://example.test/mcp", { method: "POST" })
     ).rejects.toThrow("ECONNREFUSED");
 
     expect(events).toHaveLength(1);
@@ -107,10 +113,10 @@ describe("wrapFetchForHttpLogging", () => {
       () => {
         throw new Error("logger bug");
       },
-      base,
+      base
     );
     await expect(
-      wrapped("https://example.test/mcp", { method: "POST" }),
+      wrapped("https://example.test/mcp", { method: "POST" })
     ).resolves.toBeInstanceOf(Response);
   });
 
@@ -120,7 +126,9 @@ describe("wrapFetchForHttpLogging", () => {
     const base = vi.fn(async () => response) as unknown as typeof fetch;
     const wrapped = wrapFetchForHttpLogging("srv", log, base);
 
-    const returned = await wrapped("https://example.test/mcp", { method: "POST" });
+    const returned = await wrapped("https://example.test/mcp", {
+      method: "POST",
+    });
     expect(returned.bodyUsed).toBe(false);
     await expect(returned.text()).resolves.toBe("{}");
   });
@@ -132,7 +140,7 @@ describe("wrapFetchForHttpLogging", () => {
     const { events, log } = collector();
     const base = vi.fn(async () => okResponse()) as unknown as typeof fetch;
     const fetchFn = wrapFetchForTaskRouting(
-      wrapFetchForHttpLogging("srv", log, base),
+      wrapFetchForHttpLogging("srv", log, base)
     );
 
     await fetchFn("https://example.test/mcp", {
@@ -163,8 +171,8 @@ describe("deriveMirroredBodyValues", () => {
             name: "execute_sql",
             _meta: { "io.modelcontextprotocol/protocolVersion": MODERN },
           },
-        }),
-      ),
+        })
+      )
     ).toEqual({
       method: "tools/call",
       name: "execute_sql",
@@ -180,8 +188,8 @@ describe("deriveMirroredBodyValues", () => {
           id: 1,
           method: "resources/read",
           params: { uri: "file:///a.txt" },
-        }),
-      ),
+        })
+      )
     ).toEqual({
       method: "resources/read",
       name: "file:///a.txt",
@@ -199,8 +207,8 @@ describe("deriveMirroredBodyValues", () => {
           id: 1,
           method: "tasks/get",
           params: { taskId: "task-42" },
-        }),
-      ),
+        })
+      )
     ).toEqual({
       method: "tasks/get",
       name: "task-42",
@@ -218,8 +226,8 @@ describe("deriveMirroredBodyValues", () => {
           id: 1,
           method: "tasks/list",
           params: { taskId: "task-42" },
-        }),
-      ),
+        })
+      )
     ).toEqual({
       method: "tasks/list",
       name: undefined,
@@ -228,7 +236,9 @@ describe("deriveMirroredBodyValues", () => {
   });
 
   it("returns nothing for a batch, a non-JSON body, or a non-string body", () => {
-    expect(deriveMirroredBodyValues(JSON.stringify([{ method: "a" }]))).toBeUndefined();
+    expect(
+      deriveMirroredBodyValues(JSON.stringify([{ method: "a" }]))
+    ).toBeUndefined();
     expect(deriveMirroredBodyValues("not json")).toBeUndefined();
     expect(deriveMirroredBodyValues(undefined)).toBeUndefined();
     expect(deriveMirroredBodyValues(new Uint8Array([1, 2]))).toBeUndefined();

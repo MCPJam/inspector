@@ -69,13 +69,10 @@ export function containsRootPlaceholder(value: string): boolean {
 
 /** Does the value reference either runtime placeholder? */
 export function containsPluginPlaceholder(value: string): boolean {
-  return PLUGIN_PLACEHOLDERS.some((placeholder) =>
-    value.includes(placeholder)
-  );
+  return PLUGIN_PLACEHOLDERS.some((placeholder) => value.includes(placeholder));
 }
 
 const SERVER_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
 
 export interface PluginEnvRequirement {
   name: string;
@@ -260,7 +257,11 @@ function readDeclaredTransport(
   issues: PluginIssueCollector
 ): ApDeclaredTransport | null {
   const declared = record.type;
-  if (declared === "stdio" || declared === "streamable-http" || declared === "sse") {
+  if (
+    declared === "stdio" ||
+    declared === "streamable-http" ||
+    declared === "sse"
+  ) {
     return declared;
   }
   issues.error(
@@ -343,9 +344,13 @@ function normalizeServer(
     if (command.startsWith("./")) {
       const resolved = resolveContainedPath("", command);
       if (!resolved.ok) {
-        issues.error(resolved.code, `server "${serverKey}": ${resolved.message}`, {
-          componentKey,
-        });
+        issues.error(
+          resolved.code,
+          `server "${serverKey}": ${resolved.message}`,
+          {
+            componentKey,
+          }
+        );
         return null;
       }
       command = `${PLUGIN_ROOT_PLACEHOLDER}/${resolved.path}`;
@@ -499,7 +504,11 @@ export type PluginMcpSelectionFailureReason =
   | "server-map-not-an-object";
 
 export type PluginMcpServerMapSelection =
-  | { ok: true; wrapperKey: PluginMcpWrapperKey; servers: PluginMcpServerEntry[] }
+  | {
+      ok: true;
+      wrapperKey: PluginMcpWrapperKey;
+      servers: PluginMcpServerEntry[];
+    }
   | {
       ok: false;
       code: PluginIssueCode;
@@ -708,11 +717,10 @@ export function normalizePluginMcpConfig(
   const skip = (key: string, scoped: PluginIssueCollector): void => {
     const reason = scoped.firstErrorMessage() ?? "invalid server entry";
     issues.absorbDemoted(scoped);
-    issues.warn(
-      "COMPONENT_SKIPPED",
-      `server "${key}" was skipped: ${reason}`,
-      { path: sourcePath, componentKey: `server:${key}` }
-    );
+    issues.warn("COMPONENT_SKIPPED", `server "${key}" was skipped: ${reason}`, {
+      path: sourcePath,
+      componentKey: `server:${key}`,
+    });
     skipped.push({ kind: "server", key, reason });
   };
 

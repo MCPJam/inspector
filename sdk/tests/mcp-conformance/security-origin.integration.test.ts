@@ -17,7 +17,7 @@ import type { MCPCheckId } from "../../src/mcp-conformance/types.js";
 import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validation.js";
 
 async function serveStatus(
-  status: number,
+  status: number
 ): Promise<{ url: string; stop: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
@@ -25,7 +25,10 @@ async function serveStatus(
     // Keyed on the ORIGIN as well as the Host: the requirement under test is
     // about a present-and-invalid `Origin`, so a fixture that rejected on Host
     // alone would stay green even if the probe stopped sending Origin at all.
-    if (host.includes("evil.example.com") && origin === "http://evil.example.com") {
+    if (
+      host.includes("evil.example.com") &&
+      origin === "http://evil.example.com"
+    ) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "rejected" }));
       return;
@@ -42,7 +45,7 @@ async function serveStatus(
     url: `http://127.0.0.1:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
+        server.close((error) => (error ? reject(error) : resolve()))
       ),
   };
 }
@@ -60,7 +63,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
@@ -79,7 +82,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("failed");
@@ -103,7 +106,7 @@ describe("Origin rejection status by protocol version", () => {
       expect(config.protocolVersion).toBeUndefined();
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");
@@ -122,7 +125,7 @@ describe("Origin rejection status by protocol version", () => {
       });
       const results = await runSecurityChecks(
         { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED,
+        SELECTED
       );
       expect(results).toHaveLength(1);
       expect(results[0].status).toBe("passed");

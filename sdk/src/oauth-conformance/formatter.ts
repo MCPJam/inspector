@@ -38,21 +38,18 @@ function truncate(value: string, maxLength = BODY_SNIPPET_LIMIT): string {
 
 function redactSensitiveStrings(value: string): string {
   return value
-    .replace(
-      /(authorization\s*:\s*bearer\s+)([^\s,;]+)/gi,
-      "$1[REDACTED]",
-    )
+    .replace(/(authorization\s*:\s*bearer\s+)([^\s,;]+)/gi, "$1[REDACTED]")
     .replace(
       new RegExp(`([?&](?:${SENSITIVE_OAUTH_KEYS})=)([^&#\\s]+)`, "gi"),
-      "$1[REDACTED]",
+      "$1[REDACTED]"
     )
     .replace(
       new RegExp(`("(?:${SENSITIVE_OAUTH_KEYS})"\\s*:\\s*")([^"]*)(")`, "gi"),
-      '$1[REDACTED]$3',
+      "$1[REDACTED]$3"
     )
     .replace(
       new RegExp(`('(?:${SENSITIVE_OAUTH_KEYS})'\\s*:\\s*')([^']*)(')`, "gi"),
-      "$1[REDACTED]$3",
+      "$1[REDACTED]$3"
     );
 }
 
@@ -68,7 +65,7 @@ function decodeHtmlEntities(value: string): string {
 
 function looksLikeHtml(
   body: unknown,
-  contentType: string | undefined,
+  contentType: string | undefined
 ): body is string {
   if (typeof body !== "string") {
     return false;
@@ -81,7 +78,9 @@ function looksLikeHtml(
   return /<!doctype html|<html[\s>]|<body[\s>]|<title[\s>]/i.test(body);
 }
 
-function summarizeObjectBody(body: Record<string, unknown>): string | undefined {
+function summarizeObjectBody(
+  body: Record<string, unknown>
+): string | undefined {
   const prioritizedKeys = [
     "error_description",
     "error",
@@ -115,8 +114,8 @@ function summarizeHtmlBody(body: string): BodySummary {
         .replace(/<style[\s\S]*?<\/style>/gi, " ")
         .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
         .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-        .replace(/<[^>]+>/g, " "),
-    ),
+        .replace(/<[^>]+>/g, " ")
+    )
   );
 
   let snippet = visibleText;
@@ -133,7 +132,7 @@ function summarizeHtmlBody(body: string): BodySummary {
 
 function summarizeBody(
   body: unknown,
-  contentType: string | undefined,
+  contentType: string | undefined
 ): BodySummary | undefined {
   if (body === undefined || body === null) {
     return undefined;
@@ -163,11 +162,12 @@ function findFailureStep(result: ConformanceResult): StepResult | undefined {
 function deriveHint(
   step: StepResult,
   contentType: string | undefined,
-  bodySummary: BodySummary | undefined,
+  bodySummary: BodySummary | undefined
 ): string | undefined {
   if (
     step.step === "received_authorization_code" &&
-    (bodySummary?.kind === "html" || contentType?.toLowerCase().includes("text/html"))
+    (bodySummary?.kind === "html" ||
+      contentType?.toLowerCase().includes("text/html"))
   ) {
     return "Authorization endpoint returned an HTML login page instead of redirecting back to the callback URL.";
   }
@@ -191,7 +191,9 @@ function extractEvidence(details: unknown): string | undefined {
 function countStatuses(result: ConformanceResult): string {
   const passed = result.steps.filter((step) => step.status === "passed").length;
   const failed = result.steps.filter((step) => step.status === "failed").length;
-  const skipped = result.steps.filter((step) => step.status === "skipped").length;
+  const skipped = result.steps.filter(
+    (step) => step.status === "skipped"
+  ).length;
 
   return [
     pluralize(passed, "passed step", "passed steps"),
@@ -206,7 +208,8 @@ function formatFailureLines(result: ConformanceResult): string[] {
     return [];
   }
 
-  const http = failure.http ?? failure.httpAttempts[failure.httpAttempts.length - 1];
+  const http =
+    failure.http ?? failure.httpAttempts[failure.httpAttempts.length - 1];
   const response = http?.response;
   const contentType = response?.headers?.["content-type"];
   const bodySummary = summarizeBody(response?.body, contentType);
@@ -217,9 +220,7 @@ function formatFailureLines(result: ConformanceResult): string[] {
     `Step: ${failure.step}`,
     `Title: ${failure.title}`,
     ...(failure.error?.message ? [`Error: ${failure.error.message}`] : []),
-    ...(response
-      ? [`HTTP: ${response.status} ${response.statusText}`]
-      : []),
+    ...(response ? [`HTTP: ${response.status} ${response.statusText}`] : []),
     ...(http?.request?.url ? [`URL: ${http.request.url}`] : []),
     ...(contentType ? [`Content-Type: ${contentType}`] : []),
   ];
@@ -278,9 +279,7 @@ function formatOutcome(outcome: ConformanceResult["outcome"]): string {
   return outcome === "passed" ? "PASSED" : "FAILED";
 }
 
-export function formatOAuthConformanceHuman(
-  result: ConformanceResult,
-): string {
+export function formatOAuthConformanceHuman(result: ConformanceResult): string {
   const lines = [
     `OAuth conformance: ${formatOutcome(result.outcome)}`,
     `Server: ${result.serverUrl}`,
@@ -304,7 +303,7 @@ export function formatOAuthConformanceHuman(
 }
 
 export function formatOAuthConformanceSuiteHuman(
-  result: OAuthConformanceSuiteResult,
+  result: OAuthConformanceSuiteResult
 ): string {
   const lines = [
     // Worst-of the flows, not a flattened boolean: a suite whose only
@@ -332,7 +331,7 @@ export function formatOAuthConformanceSuiteHuman(
               : flow.outcome === "passed"
                 ? "PASS"
                 : "FAIL"
-        } ${flow.label}`,
+        } ${flow.label}`
     ),
   ];
 

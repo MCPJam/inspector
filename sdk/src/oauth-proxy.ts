@@ -59,10 +59,7 @@ export interface OAuthProxyResponse {
 // SSRF IP classifier + host check moved to the browser-safe `oauth/ssrf-guard`
 // so the machine executor path can reuse it; the Node-only DNS resolution below
 // stays here. Re-exported to preserve the public `isDisallowedIpAddress` symbol.
-import {
-  isDisallowedIpAddress,
-  isPrivateHost,
-} from "./oauth/ssrf-guard.js";
+import { isDisallowedIpAddress, isPrivateHost } from "./oauth/ssrf-guard.js";
 // The DNS half — resolve once, classify, pin — lives in its own node-only
 // module so the streaming transport in `oauth/pinned-stream-fetch.ts` shares
 // this exact implementation rather than forking a second one.
@@ -96,13 +93,13 @@ function parseAndValidateUrl(url: string, httpsOnly = false): URL {
   if (targetUrl.username || targetUrl.password) {
     throw new OAuthProxyError(
       400,
-      "OAuth target URL must not contain credentials",
+      "OAuth target URL must not contain credentials"
     );
   }
   if (httpsOnly && targetUrl.protocol !== "https:") {
     throw new OAuthProxyError(
       400,
-      "Only HTTPS targets are allowed in hosted mode",
+      "Only HTTPS targets are allowed in hosted mode"
     );
   }
 
@@ -120,7 +117,7 @@ export interface ValidateUrlOptions {
 }
 
 function toValidateOptions(
-  options: boolean | ValidateUrlOptions | undefined,
+  options: boolean | ValidateUrlOptions | undefined
 ): ValidateUrlOptions {
   if (typeof options === "boolean") return { httpsOnly: options };
   return options ?? {};
@@ -128,7 +125,7 @@ function toValidateOptions(
 
 export async function validateUrl(
   url: string,
-  options: boolean | ValidateUrlOptions = false,
+  options: boolean | ValidateUrlOptions = false
 ): Promise<ValidatedUrl> {
   const { httpsOnly = false, allowPrivateNetwork } = toValidateOptions(options);
   const targetUrl = parseAndValidateUrl(url, httpsOnly);
@@ -144,7 +141,7 @@ export async function validateUrl(
 
 function requestTimeoutSignal(
   timeoutMs: number | undefined,
-  external?: AbortSignal,
+  external?: AbortSignal
 ): AbortSignal | undefined {
   if (timeoutMs !== undefined) {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -158,7 +155,7 @@ function requestTimeoutSignal(
 }
 
 function buildRequestHeaders(
-  customHeaders: Record<string, string> | undefined,
+  customHeaders: Record<string, string> | undefined
 ): Record<string, string> {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(customHeaders ?? {})) {
@@ -193,19 +190,21 @@ function buildRequestHeaders(
 function encodeRequestBody(
   method: string,
   body: unknown,
-  contentType: string | undefined,
+  contentType: string | undefined
 ): string | undefined {
   if (method !== "POST" || body === undefined || body === null) {
     return undefined;
   }
 
   const isFormUrlEncoded = contentType?.includes(
-    "application/x-www-form-urlencoded",
+    "application/x-www-form-urlencoded"
   );
 
   if (isFormUrlEncoded && typeof body === "object") {
     const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    for (const [key, value] of Object.entries(
+      body as Record<string, unknown>
+    )) {
       params.append(key, String(value));
     }
     return params.toString();
@@ -232,23 +231,24 @@ export async function fetchPinnedPublicDocument(
     headers?: Record<string, string>;
     timeoutMs?: number;
     maxBytes?: number;
-  } = {},
+  } = {}
 ): Promise<OAuthProxyResponse> {
   const url = new URL(urlString);
   if (url.protocol !== "https:") {
     throw new OAuthProxyError(
       400,
-      "The client metadata document must be served over HTTPS",
+      "The client metadata document must be served over HTTPS"
     );
   }
   // Reject a literal private/reserved host before opening any connection.
   if (isPrivateHost(url.hostname)) {
     throw new OAuthProxyError(
       400,
-      `The client metadata host is a private or reserved address (${url.hostname})`,
+      `The client metadata host is a private or reserved address (${url.hostname})`
     );
   }
-  const maxBytes = opts.maxBytes && opts.maxBytes > 0 ? opts.maxBytes : 5 * 1024;
+  const maxBytes =
+    opts.maxBytes && opts.maxBytes > 0 ? opts.maxBytes : 5 * 1024;
   const timeoutMs =
     opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 5000;
 
@@ -268,7 +268,7 @@ export async function fetchPinnedPublicDocument(
         return callback(
           new OAuthProxyError(400, `Could not resolve ${hostname}`),
           "",
-          0,
+          0
         );
       }
       for (const a of list) {
@@ -276,10 +276,10 @@ export async function fetchPinnedPublicDocument(
           return callback(
             new OAuthProxyError(
               400,
-              `${hostname} resolves to a private or reserved address (${a.address})`,
+              `${hostname} resolves to a private or reserved address (${a.address})`
             ),
             "",
-            0,
+            0
           );
         }
       }
@@ -287,7 +287,7 @@ export async function fetchPinnedPublicDocument(
         return (
           callback as unknown as (
             err: NodeJS.ErrnoException | null,
-            addresses: { address: string; family: number }[],
+            addresses: { address: string; family: number }[]
           ) => void
         )(null, list);
       }
@@ -304,7 +304,10 @@ export async function fetchPinnedPublicDocument(
       url,
       {
         method: "GET",
-        headers: { "User-Agent": getDefaultUserAgent(), ...(opts.headers ?? {}) },
+        headers: {
+          "User-Agent": getDefaultUserAgent(),
+          ...(opts.headers ?? {}),
+        },
         lookup: pinningLookup,
         servername: url.hostname,
         signal: deadline,
@@ -329,8 +332,8 @@ export async function fetchPinnedPublicDocument(
             reject(
               new OAuthProxyError(
                 400,
-                `The client metadata document exceeds the ${maxBytes}-byte cap`,
-              ),
+                `The client metadata document exceeds the ${maxBytes}-byte cap`
+              )
             );
             return;
           }
@@ -356,16 +359,16 @@ export async function fetchPinnedPublicDocument(
           });
         });
         res.on("error", reject);
-      },
+      }
     );
     request.on("error", (err) => {
       reject(
         deadline.aborted
           ? new OAuthProxyError(
               400,
-              `The client metadata document request exceeded the ${timeoutMs}ms deadline`,
+              `The client metadata document request exceeded the ${timeoutMs}ms deadline`
             )
-          : err,
+          : err
       );
     });
     request.end();
@@ -556,7 +559,7 @@ async function executePinnedOAuthRequest(req: OAuthProxyRequest): Promise<{
     admitPrivateDestination: req.admitPrivateDestination,
     startUrl: initialUrl.toString(),
   });
-  const redirectMode = req.httpsOnly ? "manual" : req.redirect ?? "follow";
+  const redirectMode = req.httpsOnly ? "manual" : (req.redirect ?? "follow");
   const signal = requestTimeoutSignal(req.timeoutMs, req.signal);
   let currentUrl = initialUrl;
   let requestInit = prepareOAuthRequest(req);

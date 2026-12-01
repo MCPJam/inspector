@@ -45,7 +45,7 @@ const BASE = {
 };
 
 function evidence(
-  overrides: Partial<OpenAIReadinessEvidence> & { mode: OpenAISubmissionMode },
+  overrides: Partial<OpenAIReadinessEvidence> & { mode: OpenAISubmissionMode }
 ): OpenAIReadinessEvidence {
   return { ...BASE, ...overrides };
 }
@@ -59,7 +59,7 @@ const lane = (result: OpenAIReadinessResult, name: string) =>
 async function cleanPackage() {
   return readOpenAIPluginPackage(
     new InMemoryOpenAIPackageSource(cleanSkillsPackage()),
-    { archive: archiveObservations() },
+    { archive: archiveObservations() }
   );
 }
 
@@ -109,7 +109,7 @@ describe("mode decides applicability", () => {
         // the stage rollup must not carry the lane.
         expect(packageLane.summary).toContain("Not applicable");
         expect(stage(result, "technical-preflight").lanes).not.toContain(
-          "plugin-package",
+          "plugin-package"
         );
       }
     });
@@ -118,10 +118,10 @@ describe("mode decides applicability", () => {
   it("marks the endpoint lane inapplicable for a skills-only submission", () => {
     const result = gradeOpenAIReadiness(evidence({ mode: "skills-only" }));
     expect(lane(result, "runtime-compatibility").summary).toContain(
-      "Not applicable",
+      "Not applicable"
     );
     expect(stage(result, "submission-ready").lanes).not.toContain(
-      "runtime-compatibility",
+      "runtime-compatibility"
     );
   });
 
@@ -134,11 +134,11 @@ describe("mode decides applicability", () => {
     // nothing, which contradicts itself inside one sentence.
     const result = gradeOpenAIReadiness(evidence({ mode: "mcp-only" }));
     const exclusions = result.findings.find(
-      (finding) => finding.id === "openai.package.exclusions",
+      (finding) => finding.id === "openai.package.exclusions"
     )!;
     expect(exclusions.status).toBe("satisfied");
     expect(JSON.stringify(exclusions.details)).not.toContain(
-      "uploads a package",
+      "uploads a package"
     );
   });
 
@@ -160,7 +160,7 @@ describe("the two stages are free to disagree", () => {
 
   it("keeps the package lane ready while submission artifacts are missing", async () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "skills-only", package: await cleanPackage() }),
+      evidence({ mode: "skills-only", package: await cleanPackage() })
     );
     // The whole reason the rollup is staged: a submitter checking their package
     // has not written their attestations yet, and failing the package on that
@@ -169,17 +169,17 @@ describe("the two stages are free to disagree", () => {
     expect(lane(result, "plugin-package").status).toBe("ready");
     expect(lane(result, "submission-artifacts").status).toBe("incomplete");
     expect(
-      lane(result, "submission-artifacts").coverage.missingInputs,
+      lane(result, "submission-artifacts").coverage.missingInputs
     ).toContain("submissionProfile");
   });
 
   it("puts submission-artifacts in only the broader stage", () => {
     const result = gradeOpenAIReadiness(evidence({ mode: "skills-only" }));
     expect(stage(result, "technical-preflight").lanes).not.toContain(
-      "submission-artifacts",
+      "submission-artifacts"
     );
     expect(stage(result, "submission-ready").lanes).toContain(
-      "submission-artifacts",
+      "submission-artifacts"
     );
   });
 
@@ -189,7 +189,7 @@ describe("the two stages are free to disagree", () => {
         mode: "skills-only",
         package: await cleanPackage(),
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     expect(lane(result, "submission-artifacts").status).toBe("ready");
     expect(lane(result, "plugin-package").status).toBe("ready");
@@ -201,14 +201,14 @@ describe("the two stages are free to disagree", () => {
         ...cleanSkillsPackage(),
         ".codex-plugin/plugin.json": "{ not json",
       }),
-      { archive: archiveObservations() },
+      { archive: archiveObservations() }
     );
     const result = gradeOpenAIReadiness(
       evidence({
         mode: "skills-only",
         package: evidenceWithBadPackage,
         submissionProfile: completeSubmissionProfile(),
-      }),
+      })
     );
     // `not-ready` dominates `incomplete`: an established violation must not be
     // softened by an unrelated coverage gap in the same stage.
@@ -232,16 +232,16 @@ describe("the release-contract lane", () => {
   it("is outside the submission stage on a first submission", () => {
     const result = gradeOpenAIReadiness(evidence({ mode: "mcp-only" }));
     expect(stage(result, "submission-ready").lanes).not.toContain(
-      "release-contract",
+      "release-contract"
     );
   });
 
   it("joins the submission stage once a version is published", () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", hasPublishedVersion: true }),
+      evidence({ mode: "mcp-only", hasPublishedVersion: true })
     );
     expect(stage(result, "submission-ready").lanes).toContain(
-      "release-contract",
+      "release-contract"
     );
   });
 
@@ -254,10 +254,10 @@ describe("the release-contract lane", () => {
           hasPublishedVersion: true,
           releaseNotes: "Fixed a thing.",
         }),
-      }),
+      })
     );
     expect(stage(result, "submission-ready").lanes).toContain(
-      "release-contract",
+      "release-contract"
     );
   });
 
@@ -279,10 +279,10 @@ describe("the release-contract lane", () => {
         mode: "mcp-only",
         hasPublishedVersion: true,
         submissionProfile: profile,
-      }),
+      })
     );
     expect(stage(result, "submission-ready").lanes).toContain(
-      "release-contract",
+      "release-contract"
     );
   });
 });
@@ -290,10 +290,10 @@ describe("the release-contract lane", () => {
 describe("a malformed profile is a caller's mistake, reported as one", () => {
   it("does not read as 'no profile supplied'", () => {
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", submissionProfile: { name: "only" } }),
+      evidence({ mode: "mcp-only", submissionProfile: { name: "only" } })
     );
     const profileValid = result.findings.find(
-      (finding) => finding.id === "openai.submission.profile-valid",
+      (finding) => finding.id === "openai.submission.profile-valid"
     );
     expect(profileValid?.status).toBe("violated");
     expect(profileValid?.details?.issues).toBeInstanceOf(Array);
@@ -304,12 +304,12 @@ describe("a malformed profile is a caller's mistake, reported as one", () => {
     // "no input" branch hides a mistake behind a status that reads like our
     // limitation.
     const result = gradeOpenAIReadiness(
-      evidence({ mode: "mcp-only", submissionProfile: null }),
+      evidence({ mode: "mcp-only", submissionProfile: null })
     );
     expect(
       result.findings.find(
-        (finding) => finding.id === "openai.submission.profile-valid",
-      )?.status,
+        (finding) => finding.id === "openai.submission.profile-valid"
+      )?.status
     ).toBe("violated");
   });
 });
@@ -326,10 +326,10 @@ describe("gatherOpenAIReadinessEvidence", () => {
     // The split only buys anything if the evidence can cross a process
     // boundary: gather on one node, grade on another.
     const roundTripped = JSON.parse(
-      JSON.stringify(gathered),
+      JSON.stringify(gathered)
     ) as OpenAIReadinessEvidence;
     expect(gradeOpenAIReadiness(roundTripped)).toEqual(
-      gradeOpenAIReadiness(gathered),
+      gradeOpenAIReadiness(gathered)
     );
   });
 
@@ -341,7 +341,7 @@ describe("gatherOpenAIReadinessEvidence", () => {
       now: () => new Date("2026-08-19T12:00:00.000Z"),
     };
     expect(await gatherOpenAIReadinessEvidence(options)).toEqual(
-      await gatherOpenAIReadinessEvidence(options),
+      await gatherOpenAIReadinessEvidence(options)
     );
   });
 

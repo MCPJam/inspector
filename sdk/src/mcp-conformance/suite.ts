@@ -9,7 +9,7 @@ import type {
 
 function buildRunLabel(
   run: MCPConformanceSuiteConfig["runs"][number],
-  index: number,
+  index: number
 ): string {
   if (run.label?.trim()) {
     return run.label.trim();
@@ -27,7 +27,7 @@ function buildRunLabel(
 }
 
 function buildSuiteSummary(
-  results: Array<MCPConformanceResult & { label: string }>,
+  results: Array<MCPConformanceResult & { label: string }>
 ): string {
   const passedCount = results.filter((result) => result.passed).length;
   if (passedCount === results.length) {

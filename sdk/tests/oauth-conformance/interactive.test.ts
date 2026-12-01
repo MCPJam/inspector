@@ -58,7 +58,7 @@ describe("interactive authorization session", () => {
         timeoutMs: 2_000,
         openUrl: async () => {
           await fetch(
-            `${session.redirectUrl}?code=test-code&state=expected-state`,
+            `${session.redirectUrl}?code=test-code&state=expected-state`
           );
         },
       });

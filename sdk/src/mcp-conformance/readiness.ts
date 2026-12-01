@@ -27,9 +27,7 @@ import {
   type MCPServerSurfaceSnapshot,
   type RawHttpCheckContext,
 } from "./types.js";
-import {
-  legacyInitialize,
-} from "./legacy-handshake.js";
+import { legacyInitialize } from "./legacy-handshake.js";
 import {
   SERVER_INFO_META_KEY,
   isWellFormedIdentity,
@@ -628,7 +626,10 @@ async function listedInputSchema(
     startId,
     request: ({ id, cursor }) =>
       rawRequest(ctx, {
-        headers: modernHeaders({ protocolVersion: version, method: "tools/list" }),
+        headers: modernHeaders({
+          protocolVersion: version,
+          method: "tools/list",
+        }),
         body: modernRequestBody({
           id,
           method: "tools/list",

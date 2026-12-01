@@ -34,8 +34,7 @@ import {
  * normalizes away the `_meta` envelope.
  */
 
-const TRACEPARENT =
-  "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
+const TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
 const TRACESTATE = "rojo=00f067aa0ba902b7";
 const BAGGAGE = "userId=alice";
 
@@ -49,10 +48,10 @@ interface ServedFixture {
 
 async function serveFixture(): Promise<ServedFixture> {
   const httpServer = http.createServer(
-    toNodeHandler(createLoggingFixtureHandler()),
+    toNodeHandler(createLoggingFixtureHandler())
   );
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -66,12 +65,9 @@ async function serveFixture(): Promise<ServedFixture> {
 function requestExchanges(exchanges: RawExchange[], from = 0): RawExchange[] {
   return exchanges.slice(from).filter((e) => {
     const json = e.request.json as
-      | { method?: unknown; id?: unknown }
-      | undefined;
+      { method?: unknown; id?: unknown } | undefined;
     return (
-      json != null &&
-      typeof json.method === "string" &&
-      json.id !== undefined
+      json != null && typeof json.method === "string" && json.id !== undefined
     );
   });
 }
@@ -104,7 +100,7 @@ describe("trace context — wire propagation", () => {
           tracestate: TRACESTATE,
           baggage: BAGGAGE,
         }),
-      },
+      }
     );
     await manager.connectToServer("srv", {
       url: served.url,
@@ -121,14 +117,18 @@ describe("trace context — wire propagation", () => {
     for (const ex of routed) {
       const method = getWireField(ex.request.json, "method");
       expect(
-        getWireField(ex.request.json, ["params", "_meta", TRACEPARENT_META_KEY]),
-        `${method} carries traceparent`,
+        getWireField(ex.request.json, [
+          "params",
+          "_meta",
+          TRACEPARENT_META_KEY,
+        ]),
+        `${method} carries traceparent`
       ).toBe(TRACEPARENT);
       expect(
-        getWireField(ex.request.json, ["params", "_meta", TRACESTATE_META_KEY]),
+        getWireField(ex.request.json, ["params", "_meta", TRACESTATE_META_KEY])
       ).toBe(TRACESTATE);
       expect(
-        getWireField(ex.request.json, ["params", "_meta", BAGGAGE_META_KEY]),
+        getWireField(ex.request.json, ["params", "_meta", BAGGAGE_META_KEY])
       ).toBe(BAGGAGE);
       // The keys are deliberately NOT under the MCP prefix.
       expect(
@@ -136,7 +136,7 @@ describe("trace context — wire propagation", () => {
           "params",
           "_meta",
           "io.modelcontextprotocol/traceparent",
-        ]),
+        ])
       ).toBe(false);
     }
   });
@@ -159,7 +159,7 @@ describe("trace context — wire propagation", () => {
       ]) {
         expect(
           hasWireField(ex.request.json, ["params", "_meta", key]),
-          `${getWireField(ex.request.json, "method")} omits ${key}`,
+          `${getWireField(ex.request.json, "method")} omits ${key}`
         ).toBe(false);
       }
     }
@@ -176,7 +176,7 @@ describe("trace context — wire propagation", () => {
             tracestate: TRACESTATE,
             baggage: BAGGAGE,
           }),
-        },
+        }
       );
       await manager.connectToServer("srv", {
         url: served.url,
@@ -197,10 +197,10 @@ describe("trace context — wire propagation", () => {
         ]) {
           expect(
             hasWireField(ex.request.json, ["params", "_meta", key]),
-            `${version} ${getWireField(ex.request.json, "method")} omits ${key}`,
+            `${version} ${getWireField(ex.request.json, "method")} omits ${key}`
           ).toBe(false);
         }
       }
-    },
+    }
   );
 });

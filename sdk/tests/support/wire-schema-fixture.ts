@@ -36,7 +36,7 @@ const SERVER_INFO = { name: "mcpjam-wire-fixture", version: "1.0.0" };
 
 function resultFor(
   method: string,
-  options: WireFixtureOptions,
+  options: WireFixtureOptions
 ): Record<string, unknown> | undefined {
   const cacheHints = options.omitCacheHints
     ? {}
@@ -77,7 +77,7 @@ function resultFor(
  * Serve the fixture on a loopback port. Returns the URL; the caller closes it.
  */
 export async function serveWireFixture(
-  options: WireFixtureOptions = {},
+  options: WireFixtureOptions = {}
 ): Promise<{ url: string; close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0];
@@ -122,7 +122,7 @@ export async function serveWireFixture(
             jsonrpc: "2.0",
             id,
             error: { code: -32601, message: `Method not found: ${method}` },
-          }),
+          })
         );
         return;
       }
@@ -133,9 +133,7 @@ export async function serveWireFixture(
     })();
   });
 
-  await new Promise<void>((resolve) =>
-    server.listen(0, "127.0.0.1", resolve),
-  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/mcp`,

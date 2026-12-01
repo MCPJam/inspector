@@ -102,7 +102,7 @@ function buildTransportFailure(
     body?: Record<string, unknown>;
   },
   error: unknown,
-  messagePrefix: string,
+  messagePrefix: string
 ): OAuthServerObligationOutcome {
   return {
     step,
@@ -122,7 +122,7 @@ function buildTransportFailure(
  * these checks stay correct against a custom fetch that does not normalize. */
 function getHeaderValue(
   headers: Record<string, string> | undefined,
-  name: string,
+  name: string
 ): string | undefined {
   if (!headers) {
     return undefined;
@@ -150,7 +150,7 @@ function challengeOffersBearer(wwwAuthenticate: string): boolean {
  * matching. */
 function extractResourceMetadata(wwwAuthenticate: string): string | undefined {
   const match = wwwAuthenticate.match(
-    /(?:^|[\s,])resource_metadata\s*=\s*(?:"([^"]*)"|([^",\s]+))/i,
+    /(?:^|[\s,])resource_metadata\s*=\s*(?:"([^"]*)"|([^",\s]+))/i
   );
   if (!match) {
     return undefined;
@@ -182,7 +182,7 @@ function bodyIsParseable(body: unknown): boolean {
 // needs exactly this request: version-aware (no `MCP-Protocol-Version` on
 // 2025-03-26) and deliberately tokenless.
 export function buildUnauthenticatedMcpRequest(
-  config: NormalizedOAuthConformanceConfig,
+  config: NormalizedOAuthConformanceConfig
 ): {
   method: string;
   url: string;
@@ -255,7 +255,7 @@ export function buildUnauthenticatedMcpRequest(
  * silently accepted.
  */
 export async function runUnauthenticatedChallengeCheck(
-  input: OAuthServerObligationInput,
+  input: OAuthServerObligationInput
 ): Promise<OAuthServerObligationOutcome> {
   const startedAt = Date.now();
   const request = buildUnauthenticatedMcpRequest(input.config);
@@ -269,7 +269,7 @@ export async function runUnauthenticatedChallengeCheck(
       startedAt,
       request,
       error,
-      "Unauthenticated MCP request failed",
+      "Unauthenticated MCP request failed"
     );
   }
 
@@ -358,7 +358,7 @@ export async function runUnauthenticatedChallengeCheck(
  * the protected-resource metadata document.
  */
 export async function runResourceMetadataChallengeCheck(
-  input: OAuthServerObligationInput,
+  input: OAuthServerObligationInput
 ): Promise<OAuthServerObligationOutcome> {
   // RFC 9728 protected-resource metadata entered the MCP authorization spec at
   // 2025-06-18; a 2025-03-26 server owes no resource_metadata parameter, so
@@ -387,7 +387,7 @@ export async function runResourceMetadataChallengeCheck(
       startedAt,
       request,
       error,
-      "Unauthenticated MCP request failed",
+      "Unauthenticated MCP request failed"
     );
   }
 
@@ -520,7 +520,7 @@ export async function runResourceMetadataChallengeCheck(
  * Authorization variant — discovery is defined unauthenticated.
  */
 async function probeWellKnownResourceMetadata(
-  input: OAuthServerObligationInput,
+  input: OAuthServerObligationInput
 ): Promise<{
   served: boolean;
   url?: string;
@@ -633,7 +633,7 @@ function safeJsonParse(text: string): unknown {
 // of whether the consumer applies the report-level redaction.
 function buildStaleSessionMcpRequest(
   config: NormalizedOAuthConformanceConfig,
-  accessToken: string,
+  accessToken: string
 ): {
   method: string;
   url: string;
@@ -675,7 +675,7 @@ function buildStaleSessionMcpRequest(
  * reported as evidence but does not fail the check; only a 5xx crash does.
  */
 export async function runStaleSessionRejectionCheck(
-  input: OAuthServerObligationInput,
+  input: OAuthServerObligationInput
 ): Promise<OAuthServerObligationOutcome> {
   const startedAt = Date.now();
 
@@ -716,7 +716,7 @@ export async function runStaleSessionRejectionCheck(
       startedAt,
       request,
       error,
-      "Stale-session MCP request failed",
+      "Stale-session MCP request failed"
     );
   }
 
@@ -746,12 +746,12 @@ export async function runStaleSessionRejectionCheck(
     const warnings: string[] = [];
     if (response.status !== 404) {
       warnings.push(
-        `Rejected with HTTP ${response.status} (the transport spec prefers 404)`,
+        `Rejected with HTTP ${response.status} (the transport spec prefers 404)`
       );
     }
     if (!bodyIsParseable(response.body)) {
       warnings.push(
-        `Rejected with ${response.status} but the response body was empty or unparseable`,
+        `Rejected with ${response.status} but the response body was empty or unparseable`
       );
     }
     return {

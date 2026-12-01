@@ -40,7 +40,9 @@ afterEach(async () => {
 });
 
 function inline(result: MCPTasksConformanceResult): MCPTasksCheckResult {
-  const found = result.checks.find((entry) => entry.id === "tasks-inline-result");
+  const found = result.checks.find(
+    (entry) => entry.id === "tasks-inline-result"
+  );
   if (!found) throw new Error("tasks-inline-result was not produced");
   return found;
 }
@@ -128,7 +130,10 @@ describe("2026-07-28: a completed task without its result fails (T7.F1)", () => 
           {
             status: "completed",
             ttlMs: 30_000,
-            result: { content: [{ type: "text", text: "done" }], isError: false },
+            result: {
+              content: [{ type: "text", text: "done" }],
+              isError: false,
+            },
           },
         ]),
       },
@@ -155,10 +160,14 @@ describe("2026-07-28: a completed task without its result fails (T7.F1)", () => 
 });
 
 describe("the result and error are checked against the schema (Nacho's review on #8485)", () => {
-  const related = { _meta: { [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } } };
+  const related = {
+    _meta: { [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } },
+  };
 
   it("2025-11-25: fails a content entry that is not a content block", async () => {
-    const check = await runLegacy({ tasksResultAnswer: { content: [{}], ...related } });
+    const check = await runLegacy({
+      tasksResultAnswer: { content: [{}], ...related },
+    });
 
     expect(verdict(check)).toBe("failed");
     expect(check.error?.message).toContain(
@@ -166,7 +175,7 @@ describe("the result and error are checked against the schema (Nacho's review on
     );
   });
 
-  it("2025-11-25: passes a valid result that also carries resultType \"task\"", async () => {
+  it('2025-11-25: passes a valid result that also carries resultType "task"', async () => {
     // The 2025-11-25 CallToolResult allows extra members, and resultType is
     // the extension's discriminator, not this wire's.
     const check = await runLegacy({
@@ -199,7 +208,11 @@ describe("the result and error are checked against the schema (Nacho's review on
   }
 
   it("2026-07-28: fails a completed task whose result is a string", async () => {
-    const check = await runExtension({ status: "completed", result: {}, extra: { result: "done" } });
+    const check = await runExtension({
+      status: "completed",
+      result: {},
+      extra: { result: "done" },
+    });
 
     expect(verdict(check)).toBe("failed");
     expect(check.error?.message).toContain(
@@ -208,10 +221,15 @@ describe("the result and error are checked against the schema (Nacho's review on
   });
 
   it("2026-07-28: fails a completed task whose result has a content entry that is not a content block", async () => {
-    const check = await runExtension({ status: "completed", result: { content: [{}] } });
+    const check = await runExtension({
+      status: "completed",
+      result: { content: [{}] },
+    });
 
     expect(verdict(check)).toBe("failed");
-    expect(check.error?.message).toContain("result content[0] is not a valid content block");
+    expect(check.error?.message).toContain(
+      "result content[0] is not a valid content block"
+    );
   });
 
   it("2026-07-28: fails a completed tool result with non-object metadata", async () => {
@@ -239,10 +257,20 @@ describe("the result and error are checked against the schema (Nacho's review on
 
   it("2026-07-28: still passes a completed task with a valid result and a failed one with a valid error", async () => {
     expect(
-      verdict(await runExtension({ status: "completed", result: { content: [{ type: "text", text: "done" }], isError: false } }))
+      verdict(
+        await runExtension({
+          status: "completed",
+          result: { content: [{ type: "text", text: "done" }], isError: false },
+        })
+      )
     ).toBe("passed");
     expect(
-      verdict(await runExtension({ status: "failed", error: { code: -32603, message: "it broke" } }))
+      verdict(
+        await runExtension({
+          status: "failed",
+          error: { code: -32603, message: "it broke" },
+        })
+      )
     ).toBe("passed");
   });
 });

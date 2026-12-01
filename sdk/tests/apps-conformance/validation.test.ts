@@ -22,9 +22,8 @@ describe("normalizeMCPAppsConformanceConfig", () => {
       },
     });
     expect(
-      (
-        normalized.serverConfig.clientCapabilities as Record<string, unknown>
-      ).extensions,
+      (normalized.serverConfig.clientCapabilities as Record<string, unknown>)
+        .extensions
     ).toEqual({
       [MCP_UI_EXTENSION_ID]: {
         mimeTypes: [MCP_UI_RESOURCE_MIME_TYPE],

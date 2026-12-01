@@ -221,7 +221,7 @@ export const CHECK_INTRUSIVENESS: Readonly<
 
 /** A check's level, or `undefined` for a ref this build does not know. */
 export function checkIntrusiveness(
-  ref: ConformanceCheckRef,
+  ref: ConformanceCheckRef
 ): DirectoryIntrusiveness | undefined {
   const separator = ref.indexOf(":");
   const suite = ref.slice(0, separator);
@@ -244,7 +244,7 @@ export class BackgroundCheckRefusedError extends Error {
   readonly ref: string;
   constructor(ref: string) {
     super(
-      `Check ${ref} is not passive or read-only, so it runs only when a person starts a conformance run.`,
+      `Check ${ref} is not passive or read-only, so it runs only when a person starts a conformance run.`
     );
     this.name = "BackgroundCheckRefusedError";
     this.ref = ref;

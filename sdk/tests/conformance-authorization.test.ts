@@ -37,14 +37,12 @@ async function serveStatus(status: number): Promise<string> {
     res
       .writeHead(status, {
         "Content-Type": "application/json",
-        ...(status === 401
-          ? { "WWW-Authenticate": 'Bearer realm="mcp"' }
-          : {}),
+        ...(status === 401 ? { "WWW-Authenticate": 'Bearer realm="mcp"' } : {}),
       })
       .end(JSON.stringify({ error: "refused" }));
   });
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const { port } = httpServer.address() as AddressInfo;
   closers.push(
@@ -52,7 +50,7 @@ async function serveStatus(status: number): Promise<string> {
       new Promise<void>((resolve) => {
         httpServer.closeAllConnections();
         httpServer.close(() => resolve());
-      }),
+      })
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -68,11 +66,11 @@ describe("protocol conformance against a server that requires authorization", ()
     expect(result.outcome).toBe("incomplete");
     expect(result.passed).toBe(false);
     expect(result.checks.filter((check) => check.status === "failed")).toEqual(
-      [],
+      []
     );
 
     const initialize = result.checks.find(
-      (check) => check.id === "server-initialize",
+      (check) => check.id === "server-initialize"
     );
     expect(initialize).toMatchObject({
       status: "skipped",
@@ -141,9 +139,7 @@ describe("protocol conformance against a server that requires authorization", ()
       checkTimeout: 5_000,
     }).run();
 
-    expect(
-      result.checks.map((check) => [check.id, check.skipReason]),
-    ).toEqual([
+    expect(result.checks.map((check) => [check.id, check.skipReason])).toEqual([
       ["server-initialize", "could-not-run"],
       ["modern-client-handshake", "could-not-run"],
     ]);
@@ -164,7 +160,7 @@ describe("protocol conformance against a server that requires authorization", ()
     }).run();
 
     const byId = Object.fromEntries(
-      result.checks.map((check) => [check.id, check]),
+      result.checks.map((check) => [check.id, check])
     );
     // The pin names the era, so the other era's check does not apply.
     expect(byId["modern-client-handshake"]).toMatchObject({
@@ -250,7 +246,7 @@ describe("protocol conformance against a server that requires authorization", ()
 
     expect(result.outcome).toBe("failed");
     expect(
-      result.checks.some((check) => isAuthorizationRequiredCheck(check)),
+      result.checks.some((check) => isAuthorizationRequiredCheck(check))
     ).toBe(false);
   }, 60_000);
 
@@ -264,7 +260,7 @@ describe("protocol conformance against a server that requires authorization", ()
 
     expect(result.outcome).toBe("failed");
     expect(
-      result.checks.some((check) => isAuthorizationRequiredCheck(check)),
+      result.checks.some((check) => isAuthorizationRequiredCheck(check))
     ).toBe(false);
   }, 60_000);
 });

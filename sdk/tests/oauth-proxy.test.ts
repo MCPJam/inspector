@@ -204,9 +204,7 @@ describe("oauth-proxy helpers", () => {
       executeOAuthProxy({ url: "https://attacker.example/oauth/token" })
     ).rejects.toMatchObject({
       status: 400,
-      message: expect.stringContaining(
-        "link-local or cloud-metadata address"
-      ),
+      message: expect.stringContaining("link-local or cloud-metadata address"),
     });
     expect(httpsRequestMock).not.toHaveBeenCalled();
   });
@@ -366,8 +364,7 @@ describe("oauth-proxy helpers", () => {
       ) =>
         callback(null, [
           {
-            address:
-              hostname === "localhost" ? "127.0.0.1" : "93.184.216.34",
+            address: hostname === "localhost" ? "127.0.0.1" : "93.184.216.34",
             family: 4,
           },
         ])
@@ -723,8 +720,7 @@ describe("oauth-proxy helpers", () => {
       ) =>
         callback(null, [
           {
-            address:
-              hostname === "localhost" ? "127.0.0.1" : "93.184.216.34",
+            address: hostname === "localhost" ? "127.0.0.1" : "93.184.216.34",
             family: 4,
           },
         ])
@@ -889,7 +885,12 @@ describe("oauth-proxy helpers", () => {
   it("cancels metadata resolution without starting the HTTP request", async () => {
     dnsLookupMock.mockImplementation(() => {});
     const controller = new AbortController();
-    const pending = fetchOAuthMetadata("https://example.com/.well-known/oauth", false, 30_000, controller.signal);
+    const pending = fetchOAuthMetadata(
+      "https://example.com/.well-known/oauth",
+      false,
+      30_000,
+      controller.signal
+    );
     const rejected = expect(pending).rejects.toThrow();
     await Promise.resolve();
     controller.abort(new DOMException("cancelled", "AbortError"));
@@ -1161,8 +1162,10 @@ describe("allowPrivateNetwork (local inspector)", () => {
     const options = httpRequestMock.mock.calls[0][1];
     expect(options.lookup).toBeTypeOf("function");
     const pinned = await new Promise((resolve) =>
-      options.lookup("mcp.corp.internal", { all: true }, (_e: unknown, a: unknown) =>
-        resolve(a)
+      options.lookup(
+        "mcp.corp.internal",
+        { all: true },
+        (_e: unknown, a: unknown) => resolve(a)
       )
     );
     expect(pinned).toEqual([{ address: "10.0.0.5", family: 4 }]);

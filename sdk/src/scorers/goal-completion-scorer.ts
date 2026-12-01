@@ -95,7 +95,8 @@ function defaultJudgeEvidence(context: ScorerContextV1): JudgeEvidence {
     },
     toolDefinitions: context.toolDefinitions,
     unavailable: context.evidenceUnavailable,
-    uncaptured: context.toolDefinitions === undefined ? ["toolDefinitions"] : [],
+    uncaptured:
+      context.toolDefinitions === undefined ? ["toolDefinitions"] : [],
   };
 }
 

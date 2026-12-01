@@ -1,15 +1,7 @@
-import {
-  buildActions_2025_03_26,
-} from "./state-machines/debug-oauth-2025-03-26.js";
-import {
-  buildActions_2025_06_18,
-} from "./state-machines/debug-oauth-2025-06-18.js";
-import {
-  buildActions_2025_11_25,
-} from "./state-machines/debug-oauth-2025-11-25.js";
-import {
-  buildActions_2026_07_28,
-} from "./state-machines/debug-oauth-2026-07-28.js";
+import { buildActions_2025_03_26 } from "./state-machines/debug-oauth-2025-03-26.js";
+import { buildActions_2025_06_18 } from "./state-machines/debug-oauth-2025-06-18.js";
+import { buildActions_2025_11_25 } from "./state-machines/debug-oauth-2025-11-25.js";
+import { buildActions_2026_07_28 } from "./state-machines/debug-oauth-2026-07-28.js";
 import type {
   OAuthFlowState,
   OAuthProtocolVersion,
@@ -39,12 +31,12 @@ export function buildOAuthSequenceActions({
     case "2025-03-26":
       return buildActions_2025_03_26(
         flowState,
-        registrationStrategy === "cimd" ? "dcr" : registrationStrategy,
+        registrationStrategy === "cimd" ? "dcr" : registrationStrategy
       );
     case "2025-06-18":
       return buildActions_2025_06_18(
         flowState,
-        registrationStrategy === "cimd" ? "dcr" : registrationStrategy,
+        registrationStrategy === "cimd" ? "dcr" : registrationStrategy
       );
     case "2025-11-25":
       return buildActions_2025_11_25(flowState, registrationStrategy);

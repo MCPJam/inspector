@@ -50,7 +50,9 @@ export type UIToolReference = {
 
 export type MCPListedTool = NonNullable<ListToolsResult["tools"]>[number];
 
-function extractUiToolReference(tool: MCPListedTool): UIToolReference | undefined {
+function extractUiToolReference(
+  tool: MCPListedTool
+): UIToolReference | undefined {
   const toolMeta = isPlainObject(tool._meta) ? tool._meta : undefined;
   const nested = isPlainObject(toolMeta?.ui) ? toolMeta.ui : undefined;
   const nestedResourceUri =
@@ -90,7 +92,7 @@ function violationsResult(
   violations: string[],
   subject: string,
   failDetails: Record<string, unknown>,
-  passDetails: Record<string, unknown>,
+  passDetails: Record<string, unknown>
 ): MCPAppsCheckResult {
   const durationMs = Date.now() - stepStartedAt;
   return violations.length > 0
@@ -98,7 +100,7 @@ function violationsResult(
         id,
         durationMs,
         `${violations.length} ${subject} violation(s) found`,
-        { violations, ...failDetails },
+        { violations, ...failDetails }
       )
     : passedResult(id, durationMs, passDetails);
 }
@@ -114,7 +116,7 @@ export interface MCPAppsResourceReadPlan {
 /** Which UI resources grading needs read, from the two lists. */
 export function planMCPAppsResourceReads(
   tools: MCPListedTool[],
-  resources: MCPResource[],
+  resources: MCPResource[]
 ): MCPAppsResourceReadPlan {
   const uiTools = tools
     .map((tool) => extractUiToolReference(tool))
@@ -123,13 +125,13 @@ export function planMCPAppsResourceReads(
   const listedUiResourceUris = new Set(
     listedUiResources
       .map((resource) => resource.uri)
-      .filter((uri): uri is string => typeof uri === "string"),
+      .filter((uri): uri is string => typeof uri === "string")
   );
   const uris = Array.from(
     new Set([
       ...uiTools.map((tool) => tool.resourceUri),
       ...listedUiResourceUris,
-    ]),
+    ])
   );
   return { uiTools, listedUiResources, listedUiResourceUris, uris };
 }
@@ -194,7 +196,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         : skippedResult(
             id,
             "could-not-run",
-            "Skipping check because tools/list did not complete",
+            "Skipping check because tools/list did not complete"
           );
 
   if (selectedCheckIds.has("ui-tools-present")) {
@@ -208,8 +210,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               Date.now() - stepStartedAt,
               `tools/list failed: ${errorMessage(toolsError)}`,
               undefined,
-              toolsError,
-            ),
+              toolsError
+            )
       );
     } else if (
       uiTools.length === 0 &&
@@ -221,11 +223,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       })
     ) {
       checks.push(
-        skippedResult(
-          "ui-tools-present",
-          "not-applicable",
-          "Not applicable"
-        )
+        skippedResult("ui-tools-present", "not-applicable", "Not applicable")
       );
     } else if (uiTools.length === 0) {
       checks.push(
@@ -236,8 +234,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           {
             toolCount: tools.length,
             listedUiResourceCount: listedUiResources.length,
-          },
-        ),
+          }
+        )
       );
     } else {
       checks.push(
@@ -246,7 +244,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           uiToolCount: uiTools.length,
           uiToolNames: uiTools.map((tool) => tool.name),
           resourceUris: uiTools.map((tool) => tool.resourceUri),
-        }),
+        })
       );
     }
   }
@@ -260,8 +258,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         skippedResult(
           "ui-tool-metadata-valid",
           "not-applicable",
-          "Skipping check because no MCP Apps tools were discovered",
-        ),
+          "Skipping check because no MCP Apps tools were discovered"
+        )
       );
     } else {
       const violations: string[] = [];
@@ -288,32 +286,32 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           nestedResourceUri !== legacyResourceUri
         ) {
           violations.push(
-            `Tool ${tool.name} defines conflicting ui.resourceUri and ui/resourceUri values`,
+            `Tool ${tool.name} defines conflicting ui.resourceUri and ui/resourceUri values`
           );
         }
 
         if (!tool.resourceUri.startsWith("ui://")) {
           violations.push(
-            `Tool ${tool.name} references "${tool.resourceUri}", which must use the ui:// scheme`,
+            `Tool ${tool.name} references "${tool.resourceUri}", which must use the ui:// scheme`
           );
         }
 
         if (nested?.visibility !== undefined) {
           if (!Array.isArray(nested.visibility)) {
             violations.push(
-              `Tool ${tool.name} _meta.ui.visibility must be an array`,
+              `Tool ${tool.name} _meta.ui.visibility must be an array`
             );
           } else if (nested.visibility.length === 0) {
             violations.push(
-              `Tool ${tool.name} _meta.ui.visibility must not be empty`,
+              `Tool ${tool.name} _meta.ui.visibility must not be empty`
             );
           } else {
             const invalidValues = nested.visibility.filter(
-              (value) => value !== "model" && value !== "app",
+              (value) => value !== "model" && value !== "app"
             );
             if (invalidValues.length > 0) {
               violations.push(
-                `Tool ${tool.name} uses unsupported visibility values: ${invalidValues.join(", ")}`,
+                `Tool ${tool.name} uses unsupported visibility values: ${invalidValues.join(", ")}`
               );
             }
           }
@@ -362,8 +360,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           {
             uiToolCount: uiTools.length,
             uiToolNames: uiTools.map((tool) => tool.name),
-          },
-        ),
+          }
+        )
       );
     }
   }
@@ -377,16 +375,16 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           Date.now() - stepStartedAt,
           `resources/list failed: ${errorMessage(resourcesError)}`,
           undefined,
-          resourcesError,
-        ),
+          resourcesError
+        )
       );
     } else if (listedUiResources.length === 0) {
       checks.push(
         skippedResult(
           "ui-listed-resources-valid",
           "not-applicable",
-          "Skipping check because resources/list did not expose any UI resources",
-        ),
+          "Skipping check because resources/list did not expose any UI resources"
+        )
       );
     } else {
       const violations: string[] = [];
@@ -396,7 +394,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       for (const resource of listedUiResources) {
         if (!resource.uri.startsWith("ui://")) {
           violations.push(
-            `Listed resource ${resource.name} uses "${resource.uri}" but UI resources must use the ui:// scheme`,
+            `Listed resource ${resource.name} uses "${resource.uri}" but UI resources must use the ui:// scheme`
           );
         }
         // apps.mdx:92-96: the listed mimeType "SHOULD be" the Apps one. The
@@ -411,7 +409,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         }
       }
 
-      const mimeAdvice = APPS_READINESS_CATALOG["apps-readiness-listed-ui-mime-type"];
+      const mimeAdvice =
+        APPS_READINESS_CATALOG["apps-readiness-listed-ui-mime-type"];
       if (otherMimeTypes.length > 0) {
         readiness.push({
           id: "apps-readiness-listed-ui-mime-type",
@@ -424,9 +423,11 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               ({ uri, mimeType }) =>
                 `${uri} is listed with ${
                   mimeType === null ? "no mimeType" : JSON.stringify(mimeType)
-                }`,
+                }`
             )
-            .join("; ")}. A listed UI resource should carry "${MCP_UI_RESOURCE_MIME_TYPE}".`,
+            .join(
+              "; "
+            )}. A listed UI resource should carry "${MCP_UI_RESOURCE_MIME_TYPE}".`,
           details: { resources: otherMimeTypes },
           informational: true,
         });
@@ -439,7 +440,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       }
 
       const listedUiResourceUris = listedUiResources.map(
-        (resource) => resource.uri,
+        (resource) => resource.uri
       );
       checks.push(
         violationsResult(
@@ -451,8 +452,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           {
             listedUiResourceCount: listedUiResources.length,
             listedUiResourceUris,
-          },
-        ),
+          }
+        )
       );
     }
   }
@@ -464,8 +465,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         skippedResult(
           "ui-resources-readable",
           "not-applicable",
-          "Skipping check because no UI resources were discovered",
-        ),
+          "Skipping check because no UI resources were discovered"
+        )
       );
     } else {
       const failures = readOutcomes.filter((outcome) => outcome.error);
@@ -482,24 +483,26 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
                 listed: outcome.listed,
                 error: errorMessage(outcome.error),
               })),
-            },
-          ),
+            }
+          )
         );
       } else {
         checks.push(
           passedResult("ui-resources-readable", Date.now() - stepStartedAt, {
             checkedUiResourceCount: readOutcomes.length,
             resourceUris: readOutcomes.map((outcome) => outcome.uri),
-          }),
+          })
         );
       }
     }
   }
 
   const successfulReads = readOutcomes.filter(
-    (outcome): outcome is MCPAppsResourceReadOutcome & {
+    (
+      outcome
+    ): outcome is MCPAppsResourceReadOutcome & {
       result: MCPReadResourceResult;
-    } => outcome.result !== undefined,
+    } => outcome.result !== undefined
   );
   const successfulReadDetails = {
     checkedUiResourceCount: successfulReads.length,
@@ -512,17 +515,23 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
   // blob or a blob that is not base64 the payload check's (apps.mdx:268,
   // A6.F2, A6.F4). A refused read shows neither check what the other grades.
   const rejectedReads = readOutcomes.flatMap((outcome) => {
-    const reason = outcome.result ? undefined : clientRejectedContent(outcome.error);
+    const reason = outcome.result
+      ? undefined
+      : clientRejectedContent(outcome.error);
     return reason ? [{ uri: outcome.uri, reason }] : [];
   });
-  const mimeRejections = rejectedReads.filter(({ reason }) => reason.mimeType.length > 0);
-  const payloadRejections = rejectedReads.filter(({ reason }) => reason.payload.length > 0);
+  const mimeRejections = rejectedReads.filter(
+    ({ reason }) => reason.mimeType.length > 0
+  );
+  const payloadRejections = rejectedReads.filter(
+    ({ reason }) => reason.payload.length > 0
+  );
   const unreadUris = readOutcomes
     .filter(
       (outcome) =>
         outcome.error !== undefined &&
         !outcome.result &&
-        !rejectedReads.some((rejected) => rejected.uri === outcome.uri),
+        !rejectedReads.some((rejected) => rejected.uri === outcome.uri)
     )
     .map((outcome) => outcome.uri);
 
@@ -539,16 +548,23 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
     ];
     // `contents: []` carries no mimeType either: nothing to grade is not a pass.
     const emptyUris = successfulReads
-      .filter((outcome) => !Array.isArray(outcome.result.contents) || outcome.result.contents.length === 0)
+      .filter(
+        (outcome) =>
+          !Array.isArray(outcome.result.contents) ||
+          outcome.result.contents.length === 0
+      )
       .map((outcome) => outcome.uri);
-    if (emptyUris.length === successfulReads.length && mimeRejections.length === 0) {
+    if (
+      emptyUris.length === successfulReads.length &&
+      mimeRejections.length === 0
+    ) {
       const unchecked = [...unseenUris, ...emptyUris];
       checks.push(
         unchecked.length === 0
           ? skippedResult(
               "ui-resource-mime-type-valid",
               "not-applicable",
-              "Skipping check because no UI resources were read successfully",
+              "Skipping check because no UI resources were read successfully"
             )
           : skippedResult(
               "ui-resource-mime-type-valid",
@@ -556,24 +572,34 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               emptyUris.length > 0
                 ? `No UI resource content came back with a mimeType to check (resources/read returned no content entries for ${emptyUris.join(", ")})${unseenUris.length > 0 ? `; not read: ${unseenUris.join(", ")}` : ""}`
                 : `UI resources exist but none came back from resources/read, so their mimeType was not checked: ${unseenUris.join(", ")}`,
-              { unreadUris: unseenUris, ...(emptyUris.length > 0 ? { emptyContentUris: emptyUris } : {}) },
-            ),
+              {
+                unreadUris: unseenUris,
+                ...(emptyUris.length > 0
+                  ? { emptyContentUris: emptyUris }
+                  : {}),
+              }
+            )
       );
     } else {
       const refusedMimeTypes = mimeRejections.map(
         ({ uri, reason }) =>
-          `${uri} resources/read returned a mimeType the MCP client rejects: ${reason.mimeType.join("; ")}`,
+          `${uri} resources/read returned a mimeType the MCP client rejects: ${reason.mimeType.join("; ")}`
       );
-      const violations = refusedMimeTypes.concat(successfulReads.flatMap((outcome) =>
-        (Array.isArray(outcome.result.contents) ? outcome.result.contents : []).flatMap(
-          (content, index) =>
-            isPlainObject(content) && content.mimeType !== MCP_UI_RESOURCE_MIME_TYPE
+      const violations = refusedMimeTypes.concat(
+        successfulReads.flatMap((outcome) =>
+          (Array.isArray(outcome.result.contents)
+            ? outcome.result.contents
+            : []
+          ).flatMap((content, index) =>
+            isPlainObject(content) &&
+            content.mimeType !== MCP_UI_RESOURCE_MIME_TYPE
               ? [
                   `${outcome.uri} contents[${index}] returned mimeType "${String(content.mimeType ?? "<missing>")}" instead of "${MCP_UI_RESOURCE_MIME_TYPE}"`,
                 ]
-              : [],
-        ),
-      ));
+              : []
+          )
+        )
+      );
       checks.push(
         violationsResult(
           "ui-resource-mime-type-valid",
@@ -581,8 +607,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           violations,
           "UI resource MIME type",
           {},
-          successfulReadDetails,
-        ),
+          successfulReadDetails
+        )
       );
     }
   }
@@ -595,7 +621,9 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
       ...unreadUris,
       ...rejectedReads
         .filter(({ reason }) => reason.payload.length === 0)
-        .map(({ uri }) => `${uri} (refused by the MCP client for its mimeType)`),
+        .map(
+          ({ uri }) => `${uri} (refused by the MCP client for its mimeType)`
+        ),
     ];
     if (successfulReads.length === 0 && payloadRejections.length === 0) {
       checks.push(
@@ -605,18 +633,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               "ui-resource-contents-valid",
               "could-not-run",
               `UI resources exist but could not be read, so their content was not checked: ${payloadUnseen.join(", ")}`,
-              { unreadUris: payloadUnseen },
+              { unreadUris: payloadUnseen }
             )
           : skippedResult(
               "ui-resource-contents-valid",
               "not-applicable",
-              "Skipping check because no UI resources were read successfully",
-            ),
+              "Skipping check because no UI resources were read successfully"
+            )
       );
     } else {
       const violations: string[] = payloadRejections.map(
         ({ uri, reason }) =>
-          `${uri} resources/read returned content the MCP client rejects: ${reason.payload.join("; ")}`,
+          `${uri} resources/read returned content the MCP client rejects: ${reason.payload.join("; ")}`
       );
 
       for (const outcome of successfulReads) {
@@ -626,7 +654,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
 
         if (contents.length !== 1) {
           violations.push(
-            `${outcome.uri} must return exactly one content entry from resources/read (got ${contents.length})`,
+            `${outcome.uri} must return exactly one content entry from resources/read (got ${contents.length})`
           );
           continue;
         }
@@ -634,24 +662,22 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         contents.forEach((content, index) => {
           if (!isPlainObject(content)) {
             violations.push(
-              `${outcome.uri} contents[${index}] must be an object`,
+              `${outcome.uri} contents[${index}] must be an object`
             );
             return;
           }
 
           if (content.uri !== outcome.uri) {
             violations.push(
-              `${outcome.uri} contents[${index}] returned uri "${String(content.uri)}" instead of "${outcome.uri}"`,
+              `${outcome.uri} contents[${index}] returned uri "${String(content.uri)}" instead of "${outcome.uri}"`
             );
           }
 
-          const hasText =
-            "text" in content && typeof content.text === "string";
-          const hasBlob =
-            "blob" in content && typeof content.blob === "string";
+          const hasText = "text" in content && typeof content.text === "string";
+          const hasBlob = "blob" in content && typeof content.blob === "string";
           if (hasText === hasBlob) {
             violations.push(
-              `${outcome.uri} contents[${index}] must provide exactly one of text or blob`,
+              `${outcome.uri} contents[${index}] must provide exactly one of text or blob`
             );
             return;
           }
@@ -660,16 +686,16 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
             const payload = decodeHtmlPayload(content);
             if (payload.html.trim().length === 0) {
               violations.push(
-                `${outcome.uri} contents[${index}] HTML payload must not be empty`,
+                `${outcome.uri} contents[${index}] HTML payload must not be empty`
               );
             } else if (!looksLikeHtmlDocument(payload.html)) {
               violations.push(
-                `${outcome.uri} contents[${index}] must contain an HTML document`,
+                `${outcome.uri} contents[${index}] must contain an HTML document`
               );
             }
           } catch (error) {
             violations.push(
-              `${outcome.uri} contents[${index}] blob could not be decoded as UTF-8 HTML: ${errorMessage(error)}`,
+              `${outcome.uri} contents[${index}] blob could not be decoded as UTF-8 HTML: ${errorMessage(error)}`
             );
           }
         });
@@ -682,8 +708,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           violations,
           "UI resource content",
           {},
-          successfulReadDetails,
-        ),
+          successfulReadDetails
+        )
       );
     }
   }
@@ -696,8 +722,8 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         skippedResult(
           "ui-resource-meta-valid",
           "not-applicable",
-          "Skipping check because no UI resources were read successfully",
-        ),
+          "Skipping check because no UI resources were read successfully"
+        )
       );
     } else {
       const violations: string[] = [];
@@ -710,9 +736,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           if (!isPlainObject(content)) {
             return;
           }
-          violations.push(
-            ...validateUiMeta(content._meta, outcome.uri, index),
-          );
+          violations.push(...validateUiMeta(content._meta, outcome.uri, index));
         });
       }
 
@@ -723,23 +747,29 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
           violations,
           "UI resource metadata",
           {},
-          successfulReadDetails,
-        ),
+          successfulReadDetails
+        )
       );
     }
   }
 
   return {
     checks: checks.map((check) => {
-      if (!input.partialToolList || check.id === "ui-listed-resources-valid") return check;
+      if (!input.partialToolList || check.id === "ui-listed-resources-valid")
+        return check;
       // Presence needs only one witness. Other checks can prove a violation
       // from received pages, but cannot establish a pass across unseen tools.
-      const conclusive = check.id === "ui-tools-present"
-        ? uiTools.length > 0
-        : check.status === "failed";
-      return conclusive ? check : skippedResult(
-        check.id, "could-not-run", "tools/list stopped before the final page"
-      );
+      const conclusive =
+        check.id === "ui-tools-present"
+          ? uiTools.length > 0
+          : check.status === "failed";
+      return conclusive
+        ? check
+        : skippedResult(
+            check.id,
+            "could-not-run",
+            "tools/list stopped before the final page"
+          );
     }),
     readiness,
     passedAdvice,

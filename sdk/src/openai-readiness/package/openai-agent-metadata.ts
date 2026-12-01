@@ -95,7 +95,7 @@ function readString(
   container: Record<string, unknown>,
   key: string,
   path: string,
-  issues: OpenAIAgentMetadataIssue[],
+  issues: OpenAIAgentMetadataIssue[]
 ): string | undefined {
   const value = container[key];
   if (value === undefined || value === null) return undefined;
@@ -116,7 +116,7 @@ function checkTextField(
   value: string | undefined,
   path: string,
   maxLength: number | undefined,
-  issues: OpenAIAgentMetadataIssue[],
+  issues: OpenAIAgentMetadataIssue[]
 ): void {
   if (value === undefined) return;
   if (value.trim().length === 0) {
@@ -153,7 +153,7 @@ function checkTextField(
  * portal does not.
  */
 export function parseOpenAIAgentMetadata(
-  source: string,
+  source: string
 ): OpenAIAgentMetadataParse {
   const issues: OpenAIAgentMetadataIssue[] = [];
 
@@ -199,56 +199,56 @@ export function parseOpenAIAgentMetadata(
         interfaceSection,
         "display_name",
         "interface.display_name",
-        issues,
+        issues
       );
       interfaceValue.shortDescription = readString(
         interfaceSection,
         "short_description",
         "interface.short_description",
-        issues,
+        issues
       );
       interfaceValue.iconSmall = readString(
         interfaceSection,
         "icon_small",
         "interface.icon_small",
-        issues,
+        issues
       );
       interfaceValue.iconLarge = readString(
         interfaceSection,
         "icon_large",
         "interface.icon_large",
-        issues,
+        issues
       );
       interfaceValue.brandColor = readString(
         interfaceSection,
         "brand_color",
         "interface.brand_color",
-        issues,
+        issues
       );
       interfaceValue.defaultPrompt = readString(
         interfaceSection,
         "default_prompt",
         "interface.default_prompt",
-        issues,
+        issues
       );
 
       checkTextField(
         interfaceValue.displayName,
         "interface.display_name",
         OPENAI_FIELD_LIMITS.displayNameMaxLength,
-        issues,
+        issues
       );
       checkTextField(
         interfaceValue.shortDescription,
         "interface.short_description",
         OPENAI_FIELD_LIMITS.shortDescriptionMaxLength,
-        issues,
+        issues
       );
       checkTextField(
         interfaceValue.defaultPrompt,
         "interface.default_prompt",
         OPENAI_FIELD_LIMITS.defaultPromptMaxLength,
-        issues,
+        issues
       );
 
       if (interfaceValue.brandColor !== undefined) {
@@ -334,7 +334,7 @@ export function parseOpenAIAgentMetadata(
               entry,
               "transport",
               `${path}.transport`,
-              issues,
+              issues
             ),
             url: readString(entry, "url", `${path}.url`, issues),
           };
@@ -382,7 +382,7 @@ export function parseOpenAIAgentMetadata(
  */
 export function crossCheckToolDependencies(
   tools: readonly OpenAIAgentToolDependency[],
-  declaredServerNames: readonly string[],
+  declaredServerNames: readonly string[]
 ): OpenAIAgentMetadataIssue[] {
   const issues: OpenAIAgentMetadataIssue[] = [];
   const declared = new Set(declaredServerNames);

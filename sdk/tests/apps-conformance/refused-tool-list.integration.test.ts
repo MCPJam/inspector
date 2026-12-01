@@ -64,9 +64,11 @@ describe("Apps discovery after the client refuses a tool entry", () => {
   });
 
   it("keeps the first page's UI tool when the second page has a malformed tool", async () => {
-    const result = await runApps((cursor) => cursor === "second"
-      ? { tools: [{ name: "plain", inputSchema: null }] }
-      : { tools: [rawUiTool()], nextCursor: "second" });
+    const result = await runApps((cursor) =>
+      cursor === "second"
+        ? { tools: [{ name: "plain", inputSchema: null }] }
+        : { tools: [rawUiTool()], nextCursor: "second" }
+    );
 
     expect(result.discovery.toolCount).toBe(2);
     expect(result.discovery.uiToolCount).toBe(1);
@@ -76,7 +78,8 @@ describe("Apps discovery after the client refuses a tool entry", () => {
   it("reports incomplete when a refused page points to an unread page", async () => {
     const result = await runApps((cursor) => {
       if (!cursor) return { tools: [rawUiTool()], nextCursor: "second" };
-      if (cursor === "second") return { tools: [{ name: "plain" }], nextCursor: "third" };
+      if (cursor === "second")
+        return { tools: [{ name: "plain" }], nextCursor: "third" };
       return { tools: [rawUiTool("last")] };
     });
 
@@ -91,15 +94,19 @@ describe("Apps discovery after the client refuses a tool entry", () => {
     const result = await runApps({ tools: "not a list" });
 
     expect(verdict(result, "ui-tools-present")).toBe("failed");
-    expect(result.checks.find((entry) => entry.id === "ui-tools-present")?.error?.message).toContain(
-      "tools/list failed"
-    );
+    expect(
+      result.checks.find((entry) => entry.id === "ui-tools-present")?.error
+        ?.message
+    ).toContain("tools/list failed");
   });
 
   it("still hands every message to the caller's rpcLogger", async () => {
     const events: RpcLogEvent[] = [];
     const { inputSchema: _valid, ...tool } = rawUiTool();
-    await runApps({ tools: [tool] }, { rpcLogger: (event: RpcLogEvent) => events.push(event) });
+    await runApps(
+      { tools: [tool] },
+      { rpcLogger: (event: RpcLogEvent) => events.push(event) }
+    );
 
     expect(
       events.some(

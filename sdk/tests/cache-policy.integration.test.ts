@@ -46,7 +46,7 @@ describe("cache policy · ttl fixture · modern (2026-07-28)", () => {
     served = await serveCountingFixtureOnPort(createCacheFixtureHandler());
     manager = new MCPClientManager(
       {},
-      { cacheEventLogger: (e) => cacheEvents.push(e) },
+      { cacheEventLogger: (e) => cacheEvents.push(e) }
     );
     await manager.connectToServer("fixture", connectConfig(served.url, MODERN));
     cacheEvents.length = 0;
@@ -87,7 +87,9 @@ describe("cache policy · ttl fixture · modern (2026-07-28)", () => {
 
     expect(served.count("tools/list")).toBe(before + 1);
     // A refresh fetches; it never serves, so no serve event fired.
-    expect(cacheEvents.filter((e) => e.method === "tools/list")).toHaveLength(0);
+    expect(cacheEvents.filter((e) => e.method === "tools/list")).toHaveLength(
+      0
+    );
   });
 
   it("(c) cacheMode 'bypass' hits the wire and leaves the stored entry intact", async () => {
@@ -115,7 +117,9 @@ describe("cache policy · ttl fixture · modern (2026-07-28)", () => {
 
     // The snapshot re-fetched despite a fresh cached entry, and never served.
     expect(served.count("tools/list")).toBe(before + 1);
-    expect(cacheEvents.filter((e) => e.method === "tools/list")).toHaveLength(0);
+    expect(cacheEvents.filter((e) => e.method === "tools/list")).toHaveLength(
+      0
+    );
   });
 });
 
@@ -130,7 +134,7 @@ describe("cache policy · ttl fixture · legacy (2025-06-18)", () => {
     served = await serveCountingFixtureOnPort(createCacheFixtureHandler());
     manager = new MCPClientManager(
       {},
-      { cacheEventLogger: (e) => cacheEvents.push(e) },
+      { cacheEventLogger: (e) => cacheEvents.push(e) }
     );
     await manager.connectToServer("fixture", connectConfig(served.url, LEGACY));
     cacheEvents.length = 0;
@@ -169,11 +173,11 @@ for (const era of [
       served = await serveCountingFixtureOnPort(createNoTtlFixtureHandler());
       manager = new MCPClientManager(
         {},
-        { cacheEventLogger: (e) => cacheEvents.push(e) },
+        { cacheEventLogger: (e) => cacheEvents.push(e) }
       );
       await manager.connectToServer(
         "fixture",
-        connectConfig(served.url, era.pin),
+        connectConfig(served.url, era.pin)
       );
       cacheEvents.length = 0;
     });

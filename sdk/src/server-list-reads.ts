@@ -56,7 +56,8 @@ export async function readServerEventTypes(
         signal ? { signal } : undefined
       );
       events.push(...result.events);
-      if (result.nextCursor === undefined || result.nextCursor === cursor) break;
+      if (result.nextCursor === undefined || result.nextCursor === cursor)
+        break;
       cursor = result.nextCursor;
       truncated = page === maxPages - 1;
     }

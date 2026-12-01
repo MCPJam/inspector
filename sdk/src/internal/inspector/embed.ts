@@ -21,7 +21,11 @@ import {
   type InspectorAttachState,
 } from "./attach-client.js";
 import { isInspectorError, operationalError } from "./errors.js";
-import { holdInspector, inspectorHoldersDir, otherInspectorHolders } from "./holders.js";
+import {
+  holdInspector,
+  inspectorHoldersDir,
+  otherInspectorHolders,
+} from "./holders.js";
 import { delay, openUrl } from "./launch.js";
 import { DEFAULT_INSPECTOR_PORT, choosePort, isPortFree } from "./ports.js";
 import {
@@ -95,7 +99,7 @@ export interface EmbeddedInspector {
  * engine behind `launchInspector()` and the Vite plugin.
  */
 export async function embedInspector(
-  options: EmbedInspectorOptions,
+  options: EmbedInspectorOptions
 ): Promise<EmbeddedInspector> {
   const preferred = options.port ?? DEFAULT_INSPECTOR_PORT;
   const raceWaitMs = options.startRaceWaitMs ?? START_RACE_WAIT_MS;
@@ -105,7 +109,7 @@ export async function embedInspector(
     if (!release && !warned) {
       warned = true;
       options.onWarning?.(
-        `Could not share MCPJam with other dev commands: ${inspectorHoldersDir(port)} is not writable. MCPJam stops when this command quits.`,
+        `Could not share MCPJam with other dev commands: ${inspectorHoldersDir(port)} is not writable. MCPJam stops when this command quits.`
       );
     }
     return release;
@@ -130,7 +134,10 @@ export async function embedInspector(
   if (options.reuse) {
     const running = await reuseRunning(preferred, 0);
     if (running) return running;
-    if (!(await isPortFree(preferred)) && otherInspectorHolders(preferred) > 0) {
+    if (
+      !(await isPortFree(preferred)) &&
+      otherInspectorHolders(preferred) > 0
+    ) {
       // Two dev commands started together (for example `turbo dev`) both look
       // for MCPJam before either has bound the port. A live holder file means
       // another dev command is bringing it up, so give it a moment before
@@ -163,7 +170,15 @@ export async function embedInspector(
     }
     throw error;
   }
-  const inspector = handle({ port, token, started: true, release, options, child, held });
+  const inspector = handle({
+    port,
+    token,
+    started: true,
+    release,
+    options,
+    child,
+    held,
+  });
   if (held && options.open) openUrl(inspector.url);
   return inspector;
 }
@@ -171,7 +186,9 @@ export async function embedInspector(
 function exitedEarly(error: unknown): boolean {
   if (!isInspectorError(error)) return false;
   const { details } = error;
-  return typeof details === "object" && details !== null && "earlyExit" in details;
+  return (
+    typeof details === "object" && details !== null && "earlyExit" in details
+  );
 }
 
 async function reusableToken(port: number): Promise<string | undefined> {
@@ -186,7 +203,11 @@ async function reusableToken(port: number): Promise<string | undefined> {
   }
 }
 
-function accessLink(baseUrl: string, token: string | undefined, tab: string | undefined) {
+function accessLink(
+  baseUrl: string,
+  token: string | undefined,
+  tab: string | undefined
+) {
   if (!token) return `${baseUrl}/${tab ? `#${tab}` : ""}`;
   return `${baseUrl}/#${new URLSearchParams({ token, ...(tab ? { tab } : {}) })}`;
 }
@@ -227,7 +248,9 @@ function handle(args: {
       stopped = true;
       const attachIds = [...attached];
       await Promise.all(
-        attachIds.map((attachId) => releaseInspectorAttach(apiBase, token, attachId)),
+        attachIds.map((attachId) =>
+          releaseInspectorAttach(apiBase, token, attachId)
+        )
       );
       // True while another launch in this process still holds the same MCPJam.
       const heldHere = release?.() ?? false;
@@ -240,7 +263,7 @@ function handle(args: {
         apiBase,
         token,
         attachIds,
-        options.releaseWaitMs ?? RELEASE_WAIT_MS,
+        options.releaseWaitMs ?? RELEASE_WAIT_MS
       );
       await stopChild(child);
     },
@@ -293,7 +316,7 @@ async function startAndWait(args: {
           : options.silent
             ? ["ignore", "pipe", "pipe"]
             : "inherit",
-    },
+    }
   );
   if (logFd !== undefined) closeSync(logFd);
   if (held) child.unref();
@@ -324,38 +347,46 @@ async function startAndWait(args: {
       fn();
     };
     child.once("error", (error) =>
-      settle(() => reject(operationalError(`Could not start MCPJam: ${error.message}`))),
+      settle(() =>
+        reject(operationalError(`Could not start MCPJam: ${error.message}`))
+      )
     );
     child.once("exit", (code, signal) =>
       settle(() => {
         const reason = signal ? `signal ${signal}` : `code ${code}`;
         void waitForClose(child, OUTPUT_DRAIN_MS).then(() =>
           reject(
-            operationalError(withOutput(`MCPJam exited before it was ready (${reason}).`), {
-              earlyExit: true,
-            }),
-          ),
-        );
-      }),
-    );
-    waitForReady(port, token, readiness.signal, options.readyTimeoutMs ?? READY_TIMEOUT_MS).then(
-      (ready) => {
-        if (ready) {
-          settle(resolve);
-          return;
-        }
-        settle(() => {
-          child.kill("SIGTERM");
-          reject(
             operationalError(
-              withOutput(
-                `MCPJam did not start within ${options.readyTimeoutMs ?? READY_TIMEOUT_MS}ms.`,
-              ),
-            ),
-          );
-        });
-      },
+              withOutput(`MCPJam exited before it was ready (${reason}).`),
+              {
+                earlyExit: true,
+              }
+            )
+          )
+        );
+      })
     );
+    waitForReady(
+      port,
+      token,
+      readiness.signal,
+      options.readyTimeoutMs ?? READY_TIMEOUT_MS
+    ).then((ready) => {
+      if (ready) {
+        settle(resolve);
+        return;
+      }
+      settle(() => {
+        child.kill("SIGTERM");
+        reject(
+          operationalError(
+            withOutput(
+              `MCPJam did not start within ${options.readyTimeoutMs ?? READY_TIMEOUT_MS}ms.`
+            )
+          )
+        );
+      });
+    });
   });
   return child;
 }
@@ -368,7 +399,7 @@ async function waitForReady(
   port: number,
   token: string | undefined,
   signal: AbortSignal,
-  timeoutMs: number,
+  timeoutMs: number
 ): Promise<boolean> {
   const url = token
     ? `http://127.0.0.1:${port}/api/session-token`
@@ -377,7 +408,9 @@ async function waitForReady(
   while (!signal.aborted && Date.now() < deadline) {
     try {
       const res = await fetch(url, {
-        headers: token ? { "X-MCP-Session-Auth": `Bearer ${token}` } : undefined,
+        headers: token
+          ? { "X-MCP-Session-Auth": `Bearer ${token}` }
+          : undefined,
         signal,
       });
       if (res.ok) return true;
@@ -412,7 +445,8 @@ function waitForClose(child: ChildProcess, timeoutMs: number) {
 }
 
 function stopChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  if (child.exitCode !== null || child.signalCode !== null)
+    return Promise.resolve();
   return new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
@@ -453,6 +487,8 @@ function readTail(file: string): string {
 
 function stringEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    Object.entries(env).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined
+    )
   );
 }

@@ -191,7 +191,9 @@ export function validateTaskStatusPayload(task: unknown): ShapeVerdict {
   }
   // Every tasks/get response is complete, even while its task is working.
   if (task.resultType === undefined) {
-    violations.push('a tasks/get result is missing the required resultType "complete"');
+    violations.push(
+      'a tasks/get result is missing the required resultType "complete"'
+    );
   } else if (task.resultType !== "complete") {
     violations.push(
       `a tasks/get result must carry resultType "complete"; got ${JSON.stringify(task.resultType)}`
@@ -243,8 +245,7 @@ export function failedTaskLacksStatusMessage(task: unknown): boolean {
   return (
     isRecord(task) &&
     task.status === "failed" &&
-    (typeof task.statusMessage !== "string" ||
-      task.statusMessage.trim() === "")
+    (typeof task.statusMessage !== "string" || task.statusMessage.trim() === "")
   );
 }
 

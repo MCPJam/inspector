@@ -86,7 +86,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   // ---- Lifecycle ----
   connect(
     transport: Parameters<Client["connect"]>[0],
-    options?: ManagedMcpClientConnectOptions,
+    options?: ManagedMcpClientConnectOptions
   ): Promise<void> {
     // Upstream `Client.connect` accepts `RequestOptions`. Our
     // `ManagedMcpClientConnectOptions` is a strict subset; widen at the
@@ -133,7 +133,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   // ---- RPC ----
   listTools(
     params?: Parameters<Client["listTools"]>[0],
-    options?: Parameters<Client["listTools"]>[1],
+    options?: Parameters<Client["listTools"]>[1]
   ) {
     return this.inner.listTools(params, options) as ReturnType<
       ManagedMcpClient["listTools"]
@@ -141,7 +141,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   callTool(
     params: Parameters<Client["callTool"]>[0],
-    options?: Parameters<Client["callTool"]>[1],
+    options?: Parameters<Client["callTool"]>[1]
   ) {
     return this.inner.callTool(params, options) as ReturnType<
       ManagedMcpClient["callTool"]
@@ -157,7 +157,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   requestWithSchema<TSchema extends StandardSchemaV1>(
     req: Request,
     resultSchema: TSchema,
-    options?: RequestOptions,
+    options?: RequestOptions
   ): Promise<StandardSchemaV1.InferOutput<TSchema>> {
     // Upstream `Protocol.request`'s explicit-result-schema overload
     // (`request(request, resultSchema, options)`). Pure pass-through: the
@@ -166,12 +166,12 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
     return this.inner.request(
       req as never,
       resultSchema as never,
-      options as never,
+      options as never
     ) as Promise<StandardSchemaV1.InferOutput<TSchema>>;
   }
   listResources(
     params?: Parameters<Client["listResources"]>[0],
-    options?: Parameters<Client["listResources"]>[1],
+    options?: Parameters<Client["listResources"]>[1]
   ) {
     return this.inner.listResources(params, options) as ReturnType<
       ManagedMcpClient["listResources"]
@@ -179,7 +179,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   readResource(
     params: Parameters<Client["readResource"]>[0],
-    options?: Parameters<Client["readResource"]>[1],
+    options?: Parameters<Client["readResource"]>[1]
   ) {
     return this.inner.readResource(params, options) as ReturnType<
       ManagedMcpClient["readResource"]
@@ -187,7 +187,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   listResourceTemplates(
     params?: Parameters<Client["listResourceTemplates"]>[0],
-    options?: Parameters<Client["listResourceTemplates"]>[1],
+    options?: Parameters<Client["listResourceTemplates"]>[1]
   ) {
     return this.inner.listResourceTemplates(params, options) as ReturnType<
       ManagedMcpClient["listResourceTemplates"]
@@ -195,7 +195,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   listPrompts(
     params?: Parameters<Client["listPrompts"]>[0],
-    options?: Parameters<Client["listPrompts"]>[1],
+    options?: Parameters<Client["listPrompts"]>[1]
   ) {
     return this.inner.listPrompts(params, options) as ReturnType<
       ManagedMcpClient["listPrompts"]
@@ -203,7 +203,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   getPrompt(
     params: Parameters<Client["getPrompt"]>[0],
-    options?: Parameters<Client["getPrompt"]>[1],
+    options?: Parameters<Client["getPrompt"]>[1]
   ) {
     return this.inner.getPrompt(params, options) as ReturnType<
       ManagedMcpClient["getPrompt"]
@@ -211,7 +211,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   complete(
     params: Parameters<Client["complete"]>[0],
-    options?: Parameters<Client["complete"]>[1],
+    options?: Parameters<Client["complete"]>[1]
   ) {
     return this.inner.complete(params, options) as ReturnType<
       ManagedMcpClient["complete"]
@@ -225,7 +225,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   subscribeResource(
     params: Parameters<Client["subscribeResource"]>[0],
-    options?: Parameters<Client["subscribeResource"]>[1],
+    options?: Parameters<Client["subscribeResource"]>[1]
   ) {
     return this.inner.subscribeResource(params, options) as ReturnType<
       ManagedMcpClient["subscribeResource"]
@@ -233,7 +233,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   unsubscribeResource(
     params: Parameters<Client["unsubscribeResource"]>[0],
-    options?: Parameters<Client["unsubscribeResource"]>[1],
+    options?: Parameters<Client["unsubscribeResource"]>[1]
   ) {
     return this.inner.unsubscribeResource(params, options) as ReturnType<
       ManagedMcpClient["unsubscribeResource"]
@@ -241,13 +241,13 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   listen(
     filter: Parameters<Client["listen"]>[0],
-    options?: Parameters<Client["listen"]>[1],
+    options?: Parameters<Client["listen"]>[1]
   ) {
     return this.inner.listen(filter, options);
   }
   async setLoggingLevel(
     level: Parameters<Client["setLoggingLevel"]>[0],
-    options?: Parameters<Client["setLoggingLevel"]>[1],
+    options?: Parameters<Client["setLoggingLevel"]>[1]
   ): Promise<void> {
     // Upstream returns `EmptyResult`; manager doesn't use it. Discard so
     // adapter signatures stay aligned with the void interface contract.
@@ -257,7 +257,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   // ---- Handlers ----
   setNotificationHandler(
     method: ManagedMcpClientNotificationMethod,
-    handler: ManagedMcpClientNotificationHandler,
+    handler: ManagedMcpClientNotificationHandler
   ): void {
     if (isExtensionNotificationMethod(method)) {
       // Three-argument form: the handler is called with the validated params,
@@ -266,7 +266,7 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
         method as never,
         { params: PassthroughNotificationParamsSchema } as never,
         ((_params: unknown, notification: unknown) =>
-          handler(notification as never)) as never,
+          handler(notification as never)) as never
       );
       return;
     }
@@ -277,13 +277,11 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   setRequestHandler(
     method: ManagedMcpClientRequestMethod,
     handler: ManagedMcpClientRequestHandler,
-    schemas?: ManagedMcpClientRequestSchemas,
+    schemas?: ManagedMcpClientRequestSchemas
   ): void {
     if (schemas) {
-      this.inner.setRequestHandler(
-        method,
-        schemas,
-        (params) => handler({ method, params: params as Record<string, unknown> }),
+      this.inner.setRequestHandler(method, schemas, (params) =>
+        handler({ method, params: params as Record<string, unknown> })
       );
       return;
     }

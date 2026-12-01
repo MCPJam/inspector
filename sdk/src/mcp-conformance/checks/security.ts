@@ -130,7 +130,7 @@ function answeredOnStream(bodyText: string, id: unknown): boolean {
  */
 async function sendRaw(
   serverUrl: string,
-  options: RawSendOptions,
+  options: RawSendOptions
 ): Promise<RawHttpResponse> {
   const target = new URL(serverUrl);
   const requestImpl = target.protocol === "https:" ? httpsRequest : httpRequest;
@@ -175,7 +175,7 @@ async function sendRaw(
               headers: res.headers,
               body: undefined,
               bodyText: "",
-            }),
+            })
           );
           res.destroy();
           return;
@@ -190,7 +190,7 @@ async function sendRaw(
               headers: res.headers,
               body: parseResponseBody(bodyText),
               bodyText,
-            }),
+            })
           );
         };
         res.on("data", (chunk) => {
@@ -208,17 +208,15 @@ async function sendRaw(
         // `close` after `end` finds the promise settled and does nothing.
         res.on("close", () =>
           settle(() =>
-            reject(
-              new Error("The connection closed before the response ended"),
-            ),
-          ),
+            reject(new Error("The connection closed before the response ended"))
+          )
         );
-      },
+      }
     );
 
     const deadline = setTimeout(() => {
       settle(() =>
-        reject(new Error(`Request timed out after ${options.timeoutMs}ms`)),
+        reject(new Error(`Request timed out after ${options.timeoutMs}ms`))
       );
       req.destroy();
     }, options.timeoutMs);
@@ -235,7 +233,7 @@ async function sendRequest(
   headers: Record<string, string>,
   timeoutMs: number,
   protocolVersion: string,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<RawHttpResponse> {
   return await sendRaw(serverUrl, {
     method: "POST",
@@ -288,7 +286,7 @@ async function finishHandshake(
   ctx: RawHttpCheckContext,
   probeHeaders: Record<string, string>,
   answer: RawHttpResponse,
-  requestedVersion: string,
+  requestedVersion: string
 ): Promise<Record<string, unknown>> {
   const plan = planHandshakeFollowUp(answer, requestedVersion);
   const outcome: Record<string, unknown> = {};
@@ -303,7 +301,7 @@ async function finishHandshake(
   /** One best-effort request. Not sent, and not caught, once the run is cancelled. */
   const followUp = async (
     method: "POST" | "DELETE",
-    message?: unknown,
+    message?: unknown
   ): Promise<{ status: number } | { error: string }> => {
     ctx.config.signal?.throwIfAborted();
     try {
@@ -363,7 +361,7 @@ function buildBaseHeaders(ctx: RawHttpCheckContext): Record<string, string> {
 
 export async function runSecurityChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>,
+  selectedCheckIds: Set<MCPCheckId>
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
@@ -389,8 +387,8 @@ export async function runSecurityChecks(
       results.push(
         notApplicableResult(
           SECURITY_CHECK_METADATA[id],
-          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
-        ),
+          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
+        )
       );
     }
   }
@@ -410,8 +408,8 @@ export async function runSecurityChecks(
             "Security host-header checks only apply to localhost servers",
             {
               serverUrl: ctx.serverUrl,
-            },
-          ),
+            }
+          )
         );
       }
     }
@@ -434,7 +432,7 @@ export async function runSecurityChecks(
         },
         ctx.config.checkTimeout,
         protocolVersion,
-        ctx.config.signal,
+        ctx.config.signal
       );
       // 2025-11-25 sharpened the requirement (changelog PR #1439): "If the
       // Origin header is present and invalid, servers MUST respond with HTTP
@@ -459,8 +457,9 @@ export async function runSecurityChecks(
               Date.now() - startedAt,
               {
                 statusCode: response.statusCode,
-                body: response.body as Record<string, unknown> | string | undefined,
-              },
+                body: response.body as
+                  Record<string, unknown> | string | undefined,
+              }
             )
           : failedResult(
               SECURITY_CHECK_METADATA["localhost-host-rebinding-rejected"],
@@ -470,9 +469,10 @@ export async function runSecurityChecks(
                 : `Expected a 4xx response for invalid Host/Origin headers, got ${response.statusCode}`,
               {
                 statusCode: response.statusCode,
-                body: response.body as Record<string, unknown> | string | undefined,
-              },
-            ),
+                body: response.body as
+                  Record<string, unknown> | string | undefined,
+              }
+            )
       );
     } catch (error) {
       ctx.config.signal?.throwIfAborted();
@@ -482,8 +482,8 @@ export async function runSecurityChecks(
           Date.now() - startedAt,
           error instanceof Error ? error.message : String(error),
           undefined,
-          error,
-        ),
+          error
+        )
       );
     }
   }
@@ -501,10 +501,9 @@ export async function runSecurityChecks(
         probeHeaders,
         ctx.config.checkTimeout,
         protocolVersion,
-        ctx.config.signal,
+        ctx.config.signal
       );
-      const accepted =
-        response.statusCode >= 200 && response.statusCode < 300;
+      const accepted = response.statusCode >= 200 && response.statusCode < 300;
       // The verdict is settled here. What follows only ends the session this
       // probe opened, the way any client would.
       const durationMs = Date.now() - startedAt;
@@ -512,7 +511,7 @@ export async function runSecurityChecks(
         ctx,
         probeHeaders,
         response,
-        protocolVersion,
+        protocolVersion
       );
       results.push(
         accepted
@@ -521,9 +520,10 @@ export async function runSecurityChecks(
               durationMs,
               {
                 statusCode: response.statusCode,
-                body: response.body as Record<string, unknown> | string | undefined,
+                body: response.body as
+                  Record<string, unknown> | string | undefined,
                 handshake,
-              },
+              }
             )
           : failedResult(
               SECURITY_CHECK_METADATA["localhost-host-valid-accepted"],
@@ -531,10 +531,11 @@ export async function runSecurityChecks(
               `Expected a 2xx response for valid localhost headers, got ${response.statusCode}`,
               {
                 statusCode: response.statusCode,
-                body: response.body as Record<string, unknown> | string | undefined,
+                body: response.body as
+                  Record<string, unknown> | string | undefined,
                 handshake,
-              },
-            ),
+              }
+            )
       );
     } catch (error) {
       ctx.config.signal?.throwIfAborted();
@@ -544,8 +545,8 @@ export async function runSecurityChecks(
           Date.now() - startedAt,
           error instanceof Error ? error.message : String(error),
           undefined,
-          error,
-        ),
+          error
+        )
       );
     }
   }

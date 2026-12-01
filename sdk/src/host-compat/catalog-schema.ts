@@ -105,7 +105,7 @@ type _SchemaKeys = keyof z.infer<typeof mcpAppsCapabilitiesSchema>;
 type _TypeKeys = keyof McpAppsCapabilities;
 const _capabilityKeyParity: [
   _TypeKeys extends _SchemaKeys ? true : never,
-  _SchemaKeys extends _TypeKeys ? true : never
+  _SchemaKeys extends _TypeKeys ? true : never,
 ] = [true, true];
 void _capabilityKeyParity;
 

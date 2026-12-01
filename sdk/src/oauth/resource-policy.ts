@@ -27,10 +27,7 @@
 // warn that spec-strict clients may refuse.
 
 export type ResourceIndicatorSource =
-  | "prm"
-  | "authorization"
-  | "configured"
-  | "server";
+  "prm" | "authorization" | "configured" | "server";
 
 export type ResourceIndicatorStatus = "valid" | "incompatible" | "invalid";
 
@@ -178,8 +175,8 @@ function evaluateCandidate(
     parsed.protocol !== "https:"
       ? `Resource indicator "${candidate}" must use the https scheme to comply with RFC 9728.`
       : !strictClientCompatible
-      ? `Resource indicator "${candidate}" does not satisfy the protected-resource binding for server URL "${serverUrl}" required for RFC 9728 conformance.`
-      : undefined;
+        ? `Resource indicator "${candidate}" does not satisfy the protected-resource binding for server URL "${serverUrl}" required for RFC 9728 conformance.`
+        : undefined;
 
   return {
     // Echo the advertised value verbatim: the authorization server compares

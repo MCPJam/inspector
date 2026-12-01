@@ -38,7 +38,8 @@ export function toolsFromRefusedList(
   if (
     !issues?.length ||
     !issues.every(
-      (issue) => issue.path?.[0] === "tools" && typeof issue.path[1] === "number"
+      (issue) =>
+        issue.path?.[0] === "tools" && typeof issue.path[1] === "number"
     )
   ) {
     return undefined;
@@ -57,15 +58,20 @@ export function toolsFromRefusedList(
       isPlainObject(message.result) &&
       Array.isArray(message.result.tools)
     ) {
-      return [{ tools: message.result.tools, nextCursor: message.result.nextCursor }];
+      return [
+        { tools: message.result.tools, nextCursor: message.result.nextCursor },
+      ];
     }
     return [];
   });
   if (!pages.length) return undefined;
   return {
-    tools: pages.flatMap((page) => page.tools).filter(
-      (tool): tool is MCPListedTool => isPlainObject(tool) && typeof tool.name === "string"
-    ),
+    tools: pages
+      .flatMap((page) => page.tools)
+      .filter(
+        (tool): tool is MCPListedTool =>
+          isPlainObject(tool) && typeof tool.name === "string"
+      ),
     partial: pages[pages.length - 1].nextCursor !== undefined,
   };
 }

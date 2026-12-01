@@ -534,7 +534,9 @@ export async function collectTaskInputResponses(args: {
       // an `{action:"bogus"}` elicitation answer or a sampling result with no
       // `model` is refused here, not submitted via `tasks/update`.
       const shapes = TASK_INPUT_RESPONSE_SCHEMAS[method];
-      const outcomes = shapes.map((shape) => validateCanonical(shape, response));
+      const outcomes = shapes.map((shape) =>
+        validateCanonical(shape, response)
+      );
       if (!outcomes.some((outcome) => outcome.ok)) {
         const first = outcomes[0];
         rejections.push({

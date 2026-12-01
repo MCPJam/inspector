@@ -54,7 +54,7 @@ describe("listResources", () => {
     expect(manager.listResources).toHaveBeenCalledWith(
       "srv",
       { cursor: "cur" },
-      undefined,
+      undefined
     );
     expect(result.resources).toHaveLength(1);
     expect(result.nextCursor).toBe("next");
@@ -67,7 +67,7 @@ describe("listResources", () => {
     expect(manager.listResources).toHaveBeenCalledWith(
       "srv",
       undefined,
-      undefined,
+      undefined
     );
   });
 
@@ -100,7 +100,7 @@ describe("readResource", () => {
     expect(manager.readResource).toHaveBeenCalledWith(
       "srv",
       { uri: "file:///test.txt" },
-      undefined,
+      undefined
     );
     expect(result.content).toEqual(content);
   });
@@ -225,7 +225,7 @@ describe("listTools", () => {
     expect(manager.listTools).toHaveBeenCalledWith(
       "srv",
       { cursor: "cur" },
-      undefined,
+      undefined
     );
   });
 
@@ -294,13 +294,13 @@ describe("pagination guards", () => {
       1,
       "srv",
       undefined,
-      undefined,
+      undefined
     );
     expect(manager.listTools).toHaveBeenNthCalledWith(
       2,
       "srv",
       { cursor: "cursor-1" },
-      undefined,
+      undefined
     );
   });
 });
@@ -394,7 +394,7 @@ describe("listAllResourceTemplates", () => {
     });
 
     await expect(
-      listAllResourceTemplates(manager, { serverId: "srv" }),
+      listAllResourceTemplates(manager, { serverId: "srv" })
     ).rejects.toThrow("socket hang up");
   });
 });
@@ -413,7 +413,7 @@ describe("listAllTools", () => {
     });
 
     await expect(listAllTools(manager, { serverId: "srv" })).rejects.toThrow(
-      "Exceeded 1000 pages while draining tools/list.",
+      "Exceeded 1000 pages while draining tools/list."
     );
   });
 
@@ -447,13 +447,13 @@ describe("listAllTools", () => {
       1,
       "srv",
       undefined,
-      undefined,
+      undefined
     );
     expect(manager.listTools).toHaveBeenNthCalledWith(
       2,
       "srv",
       { cursor: "" },
-      undefined,
+      undefined
     );
   });
 
@@ -491,7 +491,7 @@ describe("listAllTools", () => {
       // Not truncated at page two — walked until OUR OWN limit says stop, and
       // the stop is a throw, so a partial listing is never returned as whole.
       await expect(listAllTools(manager, { serverId: "srv" })).rejects.toThrow(
-        "Exceeded 1000 pages while draining tools/list.",
+        "Exceeded 1000 pages while draining tools/list."
       );
       expect(manager.listTools).toHaveBeenCalledTimes(1000);
     }
@@ -515,8 +515,8 @@ describe("withEphemeralClient", () => {
       withEphemeralClient(
         { command: "node", args: ["-e", ""] } as never,
         fn as never,
-        { beforeConnect },
-      ),
+        { beforeConnect }
+      )
     ).rejects.toThrow("before-connect boom");
 
     expect(beforeConnect).toHaveBeenCalledTimes(1);
@@ -533,13 +533,13 @@ describe("withEphemeralClient", () => {
       withEphemeralClient(
         { url: "https://bart.example.com/mcp" } as never,
         jest.fn() as never,
-        { beforeConnect },
-      ),
+        { beforeConnect }
+      )
     ).rejects.toThrow("stop before connecting");
 
     expect(beforeConnect).toHaveBeenCalledWith(
       expect.anything(),
-      "bart.example.com",
+      "bart.example.com"
     );
   });
 });
@@ -547,10 +547,10 @@ describe("withEphemeralClient", () => {
 describe("ephemeralServerId", () => {
   it("is the endpoint's host, port included, for an HTTP server", () => {
     expect(ephemeralServerId({ url: "https://bart.example.com/mcp" })).toBe(
-      "bart.example.com",
+      "bart.example.com"
     );
     expect(ephemeralServerId({ url: "http://localhost:3000/mcp" })).toBe(
-      "localhost:3000",
+      "localhost:3000"
     );
   });
 
@@ -561,14 +561,14 @@ describe("ephemeralServerId", () => {
   it("is the command's name for a stdio server", () => {
     expect(ephemeralServerId({ command: "/usr/local/bin/node" })).toBe("node");
     expect(ephemeralServerId({ command: "C:\\tools\\server.exe" })).toBe(
-      "server.exe",
+      "server.exe"
     );
   });
 
   it("is what a protocol-version refusal names", () => {
     const error = new ProtocolVersionPinUnsupported(
       ephemeralServerId({ url: "https://bart.example.com/mcp" }),
-      "2026-07-28",
+      "2026-07-28"
     );
     expect(error.message).toContain('MCP server "bart.example.com"');
     expect(error.message).not.toContain("__ephemeral__");

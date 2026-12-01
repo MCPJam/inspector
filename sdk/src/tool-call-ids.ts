@@ -25,13 +25,17 @@ function createToolCallIdNormalizer(used: Set<string>, step: number) {
 
 function reserveToolCallIds(
   used: Set<string>,
-  messages: readonly { content: unknown }[],
+  messages: readonly { content: unknown }[]
 ) {
   for (const message of messages) {
     if (!Array.isArray(message.content)) continue;
     for (const part of message.content as unknown[]) {
-      if (part && typeof part === "object" && "toolCallId" in part &&
-          typeof part.toolCallId === "string") {
+      if (
+        part &&
+        typeof part === "object" &&
+        "toolCallId" in part &&
+        typeof part.toolCallId === "string"
+      ) {
         used.add(part.toolCallId);
       }
     }
@@ -39,7 +43,10 @@ function reserveToolCallIds(
 }
 
 /** Keep the provider's first ID where possible and reserve prior prompt IDs. */
-export function withUniqueToolCallIds(model: Model, history: readonly ModelMessage[] = []) {
+export function withUniqueToolCallIds(
+  model: Model,
+  history: readonly ModelMessage[] = []
+) {
   const used = new Set<string>();
   reserveToolCallIds(used, history);
   let step = 0;
@@ -68,22 +75,37 @@ export function withUniqueToolCallIds(model: Model, history: readonly ModelMessa
         const result = await doStream();
         return {
           ...result,
-          stream: result.stream.pipeThrough(new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
-            transform(part, controller) {
-              if ("toolCallId" in part) {
-                const toolCallId = part.type === "tool-call"
-                  ? normalize.reserve(part.toolCallId)
-                  : normalize.resolve(part.toolCallId);
-                controller.enqueue({ ...part, toolCallId });
-              } else if (part.type === "tool-input-start") {
-                controller.enqueue({ ...part, id: normalize.reserve(part.id) });
-              } else if (part.type === "tool-input-delta" || part.type === "tool-input-end") {
-                controller.enqueue({ ...part, id: normalize.resolve(part.id) });
-              } else {
-                controller.enqueue(part);
-              }
-            },
-          })),
+          stream: result.stream.pipeThrough(
+            new TransformStream<
+              LanguageModelV4StreamPart,
+              LanguageModelV4StreamPart
+            >({
+              transform(part, controller) {
+                if ("toolCallId" in part) {
+                  const toolCallId =
+                    part.type === "tool-call"
+                      ? normalize.reserve(part.toolCallId)
+                      : normalize.resolve(part.toolCallId);
+                  controller.enqueue({ ...part, toolCallId });
+                } else if (part.type === "tool-input-start") {
+                  controller.enqueue({
+                    ...part,
+                    id: normalize.reserve(part.id),
+                  });
+                } else if (
+                  part.type === "tool-input-delta" ||
+                  part.type === "tool-input-end"
+                ) {
+                  controller.enqueue({
+                    ...part,
+                    id: normalize.resolve(part.id),
+                  });
+                } else {
+                  controller.enqueue(part);
+                }
+              },
+            })
+          ),
         };
       },
     },

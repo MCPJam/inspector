@@ -14,7 +14,7 @@ function bindsFree(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer();
     server.once("error", (error: NodeJS.ErrnoException) =>
-      resolve(NO_SUCH_ADDRESS.has(error.code ?? "")),
+      resolve(NO_SUCH_ADDRESS.has(error.code ?? ""))
     );
     server.listen(port, host, () => {
       server.close(() => resolve(true));
@@ -50,7 +50,7 @@ export async function choosePort(options: {
   if (await isFree(preferred)) return preferred;
   if (options.strictPort) {
     throw operationalError(
-      `Port ${preferred} is in use. Free it, or launch without strictPort to use the next free port.`,
+      `Port ${preferred} is in use. Free it, or launch without strictPort to use the next free port.`
     );
   }
   const last = Math.min(preferred + PORT_SCAN_WINDOW, 65_535);
@@ -58,6 +58,6 @@ export async function choosePort(options: {
     if (await isFree(port)) return port;
   }
   throw operationalError(
-    `Ports ${preferred} to ${last} are all in use. Free one, or pass another port.`,
+    `Ports ${preferred} to ${last} are all in use. Free one, or pass another port.`
   );
 }

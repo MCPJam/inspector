@@ -81,7 +81,7 @@ function gatedServer() {
             serverInfo: { name: "gated", version: "1.0.0" },
           },
         },
-        { "mcp-session-id": SESSION_ID },
+        { "mcp-session-id": SESSION_ID }
       );
     }
     if (body?.id === undefined) return new Response(null, { status: 202 });
@@ -123,64 +123,65 @@ async function run(protocolVersion: (typeof LEGACY_VERSIONS)[number]) {
   };
   const results = await runTransportChecks(ctx, new Set([SSE]));
   const probes = server.seen.filter(
-    (request) => request.body?.method === "tools/list",
+    (request) => request.body?.method === "tools/list"
   );
   return { results, probes, server };
 }
 
-describe.each(LEGACY_VERSIONS)("the three concurrent requests on %s", (version) => {
-  it("are open at the same time, each on a stream of its own", async () => {
-    const { results, probes, server } = await run(version);
+describe.each(LEGACY_VERSIONS)(
+  "the three concurrent requests on %s",
+  (version) => {
+    it("are open at the same time, each on a stream of its own", async () => {
+      const { results, probes, server } = await run(version);
 
-    expect(probes).toHaveLength(3);
-    // "The client MAY remain connected to multiple SSE streams simultaneously."
-    expect(server.peak()).toBe(3);
-    const [sse] = results;
-    expect(sse?.status).toBe("passed");
-    expect(sse?.details).toMatchObject({ sseStreamCount: 3 });
-  });
+      expect(probes).toHaveLength(3);
+      // "The client MAY remain connected to multiple SSE streams simultaneously."
+      expect(server.peak()).toBe(3);
+      const [sse] = results;
+      expect(sse?.status).toBe("passed");
+      expect(sse?.details).toMatchObject({ sseStreamCount: 3 });
+    });
 
-  it("are POSTs that accept both JSON and an event stream", async () => {
-    const { probes } = await run(version);
+    it("are POSTs that accept both JSON and an event stream", async () => {
+      const { probes } = await run(version);
 
-    for (const probe of probes) {
-      expect(probe.httpMethod).toBe("POST");
-      const accept = probe.headers.get("accept") ?? "";
-      expect(accept).toContain("application/json");
-      expect(accept).toContain("text/event-stream");
-    }
-  });
+      for (const probe of probes) {
+        expect(probe.httpMethod).toBe("POST");
+        const accept = probe.headers.get("accept") ?? "";
+        expect(accept).toContain("application/json");
+        expect(accept).toContain("text/event-stream");
+      }
+    });
 
-  it("carry the session id the server gave at initialize", async () => {
-    const { probes } = await run(version);
+    it("carry the session id the server gave at initialize", async () => {
+      const { probes } = await run(version);
 
-    expect(probes.map((probe) => probe.headers.get("mcp-session-id"))).toEqual([
-      SESSION_ID,
-      SESSION_ID,
-      SESSION_ID,
-    ]);
-  });
+      expect(
+        probes.map((probe) => probe.headers.get("mcp-session-id"))
+      ).toEqual([SESSION_ID, SESSION_ID, SESSION_ID]);
+    });
 
-  it("each use a request id nothing else on the session has used", async () => {
-    const { probes, server } = await run(version);
+    it("each use a request id nothing else on the session has used", async () => {
+      const { probes, server } = await run(version);
 
-    const ids = probes.map((probe) => probe.body?.id);
-    for (const id of ids) {
-      expect(["string", "number"]).toContain(typeof id);
-    }
-    expect(new Set(ids).size).toBe(3);
-    const earlier = server.seen
-      .filter((request) => request.body?.method === "initialize")
-      .map((request) => request.body?.id);
-    for (const id of ids) expect(earlier).not.toContain(id);
-  });
+      const ids = probes.map((probe) => probe.body?.id);
+      for (const id of ids) {
+        expect(["string", "number"]).toContain(typeof id);
+      }
+      expect(new Set(ids).size).toBe(3);
+      const earlier = server.seen
+        .filter((request) => request.body?.method === "initialize")
+        .map((request) => request.body?.id);
+      for (const id of ids) expect(earlier).not.toContain(id);
+    });
 
-  it("produce no result for the check that used to grade them", async () => {
-    const { results } = await run(version);
+    it("produce no result for the check that used to grade them", async () => {
+      const { results } = await run(version);
 
-    expect(results.map((result) => result.id)).toEqual([SSE]);
-  });
-});
+      expect(results.map((result) => result.id)).toEqual([SSE]);
+    });
+  }
+);
 
 describe.each(["2025-06-18", "2025-11-25"] as const)(
   "the protocol version header on %s",
@@ -189,8 +190,8 @@ describe.each(["2025-06-18", "2025-11-25"] as const)(
       const { probes } = await run(version);
 
       expect(
-        probes.map((probe) => probe.headers.get("mcp-protocol-version")),
+        probes.map((probe) => probe.headers.get("mcp-protocol-version"))
       ).toEqual([version, version, version]);
     });
-  },
+  }
 );

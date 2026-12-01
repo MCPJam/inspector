@@ -15,7 +15,9 @@ let sseConstructedCount = 0;
 vi.mock("@modelcontextprotocol/client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@modelcontextprotocol/client")>();
-  class SpyStreamableHTTPClientTransport extends actual.StreamableHTTPClientTransport {
+  class SpyStreamableHTTPClientTransport
+    extends actual.StreamableHTTPClientTransport
+  {
     constructor(url: URL, opts?: Record<string, unknown>) {
       super(url, opts as never);
       capturedStreamableOpts.push({ ...(opts ?? {}) });
@@ -82,7 +84,7 @@ describe("MCPClientManager step-up transport wiring (SEP-2350)", () => {
       // The client transport constructs this as a `URL` (it parses the
       // `WWW-Authenticate` header via `new URL(...)`); mirror that here.
       resourceMetadataUrl: new URL(
-        "https://rs.example/.well-known/oauth-protected-resource",
+        "https://rs.example/.well-known/oauth-protected-resource"
       ),
     });
     streamableStartError = challenge;
@@ -94,7 +96,7 @@ describe("MCPClientManager step-up transport wiring (SEP-2350)", () => {
         () => {
           throw new Error("expected connectToServer to reject");
         },
-        (error) => error,
+        (error) => error
       );
 
     // The SAME instance is rethrown — brand + challenge fields intact, never
@@ -104,7 +106,7 @@ describe("MCPClientManager step-up transport wiring (SEP-2350)", () => {
     expect(rejection).toBeInstanceOf(InsufficientScopeError);
     expect(rejection.name).not.toBe("MCPAuthError");
     expect((rejection as InsufficientScopeError).requiredScope).toBe(
-      "read write admin",
+      "read write admin"
     );
     // SSE cannot repair scope, so the fallback must be skipped entirely.
     expect(sseConstructedCount).toBe(0);

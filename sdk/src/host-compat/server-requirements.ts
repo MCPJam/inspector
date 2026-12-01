@@ -40,7 +40,7 @@ export interface HostCompatToolsInput {
 export function deriveServerRequirements(
   toolsData?: HostCompatToolsInput | null,
   widgetUsage?: WidgetUsage,
-  connectionFacts?: ConnectionFacts,
+  connectionFacts?: ConnectionFacts
 ): ServerRequirements {
   const unknownDimensions: string[] = [];
 

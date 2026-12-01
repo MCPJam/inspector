@@ -173,9 +173,7 @@ function parseJsonFile(
   file: LoadedFile,
   issues: PluginIssueCollector,
   invalidJsonCode:
-    | "MANIFEST_INVALID_JSON"
-    | "MCP_INVALID_CONFIG"
-    | "APP_INVALID_CONFIG"
+    "MANIFEST_INVALID_JSON" | "MCP_INVALID_CONFIG" | "APP_INVALID_CONFIG"
 ): unknown | null {
   const text = decodeUtf8(file, issues);
   if (text === null) return null;
@@ -324,7 +322,11 @@ export async function parsePluginBundle(
   const { manifest, onboardingSkill } =
     resolved.record === null || manifestFile === undefined
       ? { manifest: null as NormalizedPluginManifest | null }
-      : normalizePluginManifest(resolved.record, { filePaths, issues, profile });
+      : normalizePluginManifest(resolved.record, {
+          filePaths,
+          issues,
+          profile,
+        });
   if (manifest === null || manifestFile === undefined) {
     throw new PluginBundleError(issues.issues());
   }

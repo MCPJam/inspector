@@ -45,7 +45,7 @@ const MODERN_METHOD_NOT_FOUND_STATUS = 404;
  */
 export function invalidMethodStatusProblem(
   era: RawHttpCheckContext["config"]["era"],
-  status: number,
+  status: number
 ): string | undefined {
   if (era !== "modern" || status === MODERN_METHOD_NOT_FOUND_STATUS) {
     return undefined;
@@ -84,7 +84,7 @@ const INVALID_METHOD = "nonexistent/method_that_does_not_exist";
  *     would never exercise unknown-method handling at all.
  */
 async function sendInvalidMethodProbe(
-  ctx: RawHttpCheckContext,
+  ctx: RawHttpCheckContext
 ): Promise<RawHttpResult | { stop: LegacyHandshakeStop }> {
   if (ctx.config.era === "modern") {
     const version =
@@ -135,7 +135,7 @@ async function sendInvalidMethodProbe(
 
 export async function runProtocolChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>,
+  selectedCheckIds: Set<MCPCheckId>
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
@@ -154,8 +154,8 @@ export async function runProtocolChecks(
     results.push(
       notApplicableResult(
         PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
-        eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
-      ),
+        eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
+      )
     );
     return results;
   }
@@ -168,8 +168,8 @@ export async function runProtocolChecks(
         couldNotRunResult(
           PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
           response.stop.message,
-          response.stop.details,
-        ),
+          response.stop.details
+        )
       );
       return results;
     }
@@ -187,8 +187,8 @@ export async function runProtocolChecks(
         couldNotRunResult(
           PROTOCOL_CHECK_METADATA["protocol-invalid-method-error"],
           unread,
-          { status: response.status },
-        ),
+          { status: response.status }
+        )
       );
       return results;
     }
@@ -208,8 +208,8 @@ export async function runProtocolChecks(
           {
             status: response.status,
             body: response.json ?? response.bodyText,
-          },
-        ),
+          }
+        )
       );
       return results;
     }
@@ -223,8 +223,8 @@ export async function runProtocolChecks(
           {
             status: response.status,
             error: rpcError,
-          },
-        ),
+          }
+        )
       );
       return results;
     }
@@ -232,7 +232,7 @@ export async function runProtocolChecks(
     // The code is right. On 2026-07-28 the status it rides on is graded too.
     const statusProblem = invalidMethodStatusProblem(
       ctx.config.era,
-      response.status,
+      response.status
     );
     if (statusProblem !== undefined) {
       results.push(
@@ -244,8 +244,8 @@ export async function runProtocolChecks(
             status: response.status,
             expectedStatus: MODERN_METHOD_NOT_FOUND_STATUS,
             error: rpcError,
-          },
-        ),
+          }
+        )
       );
       return results;
     }
@@ -258,8 +258,8 @@ export async function runProtocolChecks(
           status: response.status,
           errorCode: rpcError.code,
           errorMessage: rpcError.message,
-        },
-      ),
+        }
+      )
     );
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
@@ -269,8 +269,8 @@ export async function runProtocolChecks(
         Date.now() - startedAt,
         error instanceof Error ? error.message : String(error),
         undefined,
-        error,
-      ),
+        error
+      )
     );
   }
 

@@ -89,9 +89,6 @@ export {
   type PluginTokenEndpointAuthMethod,
 } from "./openai-auth.js";
 
-export {
-  type ParsedPluginSkill,
-  type ParsedPluginSkillFile,
-} from "./skill.js";
+export { type ParsedPluginSkill, type ParsedPluginSkillFile } from "./skill.js";
 
 export { type ParsedPluginApp, type PluginAppBinding } from "./app-config.js";

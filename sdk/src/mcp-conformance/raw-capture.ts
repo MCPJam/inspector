@@ -208,8 +208,8 @@ async function captureRequest(
     typeof input === "string"
       ? input
       : input instanceof URL
-      ? input.href
-      : (input as Request).url;
+        ? input.href
+        : (input as Request).url;
   const method = (
     init?.method ?? (isRequest ? (input as Request).method : "GET")
   ).toUpperCase();
@@ -386,7 +386,11 @@ export function createCapturingFetch(
   const wrapped: FetchLike = async (input, init) => {
     const request = await captureRequest(input, init);
     const response = await underlying(input, init);
-    const captured = await captureResponse(response, options, init?.signal ?? undefined);
+    const captured = await captureResponse(
+      response,
+      options,
+      init?.signal ?? undefined
+    );
     exchanges.push({ request, response: captured });
     return response;
   };

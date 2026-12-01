@@ -69,7 +69,9 @@ async function serve(options: FixtureOptions = {}): Promise<{
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
       const text = Buffer.concat(chunks).toString("utf8");
-      const body = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+      const body = text
+        ? (JSON.parse(text) as Record<string, unknown>)
+        : undefined;
       seen.push({ method: req.method ?? "", headers: req.headers, body });
 
       if (body?.method !== "initialize" && options.silentFollowUps) {
@@ -105,7 +107,7 @@ async function serve(options: FixtureOptions = {}): Promise<{
                 jsonrpc: "2.0",
                 id: body.id,
                 error: { code: -32000, message: "Host not allowed" },
-              }),
+              })
             );
             return;
           }
@@ -128,14 +130,17 @@ async function serve(options: FixtureOptions = {}): Promise<{
             timers.add(timer);
             return;
           }
-          res.writeHead(200, { "Content-Type": "application/json", ...session });
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            ...session,
+          });
           if (options.initializeBody === "error") {
             res.end(
               JSON.stringify({
                 jsonrpc: "2.0",
                 id: body.id,
                 error: { code: -32603, message: "initialize handler threw" },
-              }),
+              })
             );
           } else if (options.initializeBody === "no-result") {
             res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id }));
@@ -191,7 +196,7 @@ async function run(
   selected: Set<MCPCheckId>,
   protocolVersion?: string,
   checkTimeout = 3_000,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ) {
   const config = normalizeMCPConformanceConfig({
     serverUrl: url,
@@ -201,14 +206,14 @@ async function run(
   });
   return await runSecurityChecks(
     { config, serverUrl: url, fetchFn: config.fetchFn },
-    selected,
+    selected
   );
 }
 
 /** `METHOD` for a request with no body, else the JSON-RPC method. */
 function wire(seen: SeenRequest[]): string[] {
   return seen.map((request) =>
-    request.body ? String(request.body.method) : request.method,
+    request.body ? String(request.body.method) : request.method
   );
 }
 
@@ -256,7 +261,7 @@ describe("the valid-host probe finishes its handshake", () => {
       } finally {
         await server.stop();
       }
-    },
+    }
   );
 
   it("sends initialized and no DELETE when the server gives no session id", async () => {
@@ -276,7 +281,10 @@ describe("the valid-host probe finishes its handshake", () => {
   });
 
   it("keeps the verdict when the server refuses the notification", async () => {
-    const server = await serve({ sessionId: "strict", notificationStatus: 400 });
+    const server = await serve({
+      sessionId: "strict",
+      notificationStatus: 400,
+    });
     try {
       const results = await run(server.url, VALID_HOST, "2025-11-25");
 
@@ -336,7 +344,7 @@ describe("answers that do not finish the handshake", () => {
         expect(wire(server.seen)).toEqual(["initialize", "DELETE"]);
         // The DELETE carries the version the run asked for, not the answer.
         expect(server.seen[1].headers["mcp-protocol-version"]).toBe(
-          "2025-11-25",
+          "2025-11-25"
         );
         expect(results[0].details?.handshake).toMatchObject({
           initialized: "not sent",
@@ -345,7 +353,7 @@ describe("answers that do not finish the handshake", () => {
       } finally {
         await server.stop();
       }
-    },
+    }
   );
 
   it("still closes the session when the answered version cannot go in a header", async () => {
@@ -360,7 +368,7 @@ describe("answers that do not finish the handshake", () => {
 
       expect(wire(server.seen)).toEqual(["initialize", "DELETE"]);
       expect(results[0].details?.handshake).not.toHaveProperty(
-        "sessionCloseError",
+        "sessionCloseError"
       );
     } finally {
       await server.stop();
@@ -371,7 +379,10 @@ describe("answers that do not finish the handshake", () => {
     // The official TS SDK hands out the session id before the server's
     // initialize handler runs, so a handler that throws answers 200 with a
     // session id and a JSON-RPC error. There is a session to close.
-    const server = await serve({ sessionId: "errored", initializeBody: "error" });
+    const server = await serve({
+      sessionId: "errored",
+      initializeBody: "error",
+    });
     try {
       const results = await run(server.url, VALID_HOST, "2025-11-25");
 
@@ -450,7 +461,7 @@ describe("a run that is cancelled", () => {
         VALID_HOST,
         "2025-11-25",
         3_000,
-        controller.signal,
+        controller.signal
       );
       setTimeout(() => controller.abort(), 100);
 

@@ -21,7 +21,7 @@
  * @returns true if the tool is app-only (must be hidden from the model)
  */
 export function isAppOnlyTool(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): boolean {
   if (!toolMeta) return false;
   const visibility = (toolMeta as { ui?: { visibility?: unknown } }).ui

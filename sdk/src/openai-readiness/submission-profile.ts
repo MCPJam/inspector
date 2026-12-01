@@ -222,13 +222,13 @@ export interface OpenAISubmissionProfileParse {
 }
 
 export function parseOpenAISubmissionProfile(
-  input: unknown,
+  input: unknown
 ): OpenAISubmissionProfileParse {
   const parsed = openaiSubmissionProfileSchema.safeParse(input);
   if (parsed.success) return { profile: parsed.data, issues: [] };
   return {
     issues: parsed.error.issues.map(
-      (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+      (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`
     ),
   };
 }

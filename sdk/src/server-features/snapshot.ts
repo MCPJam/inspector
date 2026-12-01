@@ -109,7 +109,10 @@ export interface ServerFeatureSnapshotServerV3 {
   skills?: SnapshotSkillV3[];
   /** Cache hints and page counts seen on each list result. */
   listHints?: Partial<
-    Record<"tools" | "resources" | "resourceTemplates" | "prompts", ListCacheHints>
+    Record<
+      "tools" | "resources" | "resourceTemplates" | "prompts",
+      ListCacheHints
+    >
   >;
   /** Transport the connection used. */
   transport?: "stdio" | "streamable-http" | "sse";

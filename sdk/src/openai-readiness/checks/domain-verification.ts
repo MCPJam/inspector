@@ -77,7 +77,7 @@ export interface OpenAIDomainVerificationInput {
 
 export function runOpenAIDomainVerificationChecks(
   input: OpenAIDomainVerificationInput,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   const findings: OpenAIReadinessFinding[] = [];
   const { evidence, declaredToken } = input;
@@ -88,16 +88,19 @@ export function runOpenAIDomainVerificationChecks(
         definition,
         stamp,
         "this run was given no endpoint whose origin could be probed",
-        missingInput(OPENAI_READINESS_INPUTS.serverUrl),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.serverUrl)
+      )
     );
   }
 
   const success =
-    evidence.status !== undefined && evidence.status >= 200 && evidence.status < 300;
+    evidence.status !== undefined &&
+    evidence.status >= 200 &&
+    evidence.status < 300;
   // A single-page app can serve its HTML shell at every unknown path.
   const unusableBody =
-    success && evidence.body !== undefined &&
+    success &&
+    evidence.body !== undefined &&
     (!evidence.body.trim() || /^\s*</.test(evidence.body));
   const responseDetail = unusableBody
     ? "returned an empty body or markup instead of a plain-text challenge"
@@ -109,22 +112,27 @@ export function runOpenAIDomainVerificationChecks(
         CHALLENGE_SERVED,
         stamp,
         `the challenge path could not be reached: ${evidence.fetchError}`,
-        { url: evidence.url },
-      ),
+        { url: evidence.url }
+      )
     );
   } else if (success && evidence.body === undefined) {
     findings.push(
-      notEvaluated(CHALLENGE_SERVED, stamp, "the response body was unavailable", {
-        url: evidence.url,
-        status: evidence.status,
-      }),
+      notEvaluated(
+        CHALLENGE_SERVED,
+        stamp,
+        "the response body was unavailable",
+        {
+          url: evidence.url,
+          status: evidence.status,
+        }
+      )
     );
   } else if (success && !unusableBody) {
     findings.push(
       satisfied(CHALLENGE_SERVED, stamp, {
         url: evidence.url,
         status: evidence.status,
-      }),
+      })
     );
   } else if ((evidence.status === 404 || unusableBody) && !declaredToken) {
     findings.push({
@@ -132,11 +140,14 @@ export function runOpenAIDomainVerificationChecks(
         CHALLENGE_SERVED,
         stamp,
         `the challenge path ${responseDetail} and this run has no verification token to compare`,
-        missingInput(input.declaredTokenInput ?? OPENAI_READINESS_INPUTS.submissionProfile, {
-          field: "domainVerificationToken",
-          url: evidence.url,
-          status: evidence.status,
-        })
+        missingInput(
+          input.declaredTokenInput ?? OPENAI_READINESS_INPUTS.submissionProfile,
+          {
+            field: "domainVerificationToken",
+            url: evidence.url,
+            status: evidence.status,
+          }
+        )
       ),
       remediation: `When the portal shows your verification token, serve exactly that token as plain text at ${OPENAI_DOMAIN_VERIFICATION_PATH} on the server's origin, then add the token to this run.`,
     });
@@ -146,8 +157,8 @@ export function runOpenAIDomainVerificationChecks(
         CHALLENGE_SERVED,
         stamp,
         `Serve the verification token at ${OPENAI_DOMAIN_VERIFICATION_PATH} on the endpoint's own origin; it ${responseDetail}.`,
-        { url: evidence.url, status: evidence.status },
-      ),
+        { url: evidence.url, status: evidence.status }
+      )
     );
   }
 
@@ -157,10 +168,13 @@ export function runOpenAIDomainVerificationChecks(
         CHALLENGE_MATCHES,
         stamp,
         "No expected domain verification token was supplied. Copy the token from the publisher dashboard to compare it with the served challenge.",
-        missingInput(input.declaredTokenInput ?? OPENAI_READINESS_INPUTS.submissionProfile, {
-          field: "domainVerificationToken",
-        }),
-      ),
+        missingInput(
+          input.declaredTokenInput ?? OPENAI_READINESS_INPUTS.submissionProfile,
+          {
+            field: "domainVerificationToken",
+          }
+        )
+      )
     );
     return findings;
   }
@@ -171,8 +185,8 @@ export function runOpenAIDomainVerificationChecks(
         CHALLENGE_MATCHES,
         stamp,
         "the challenge path returned no body to compare",
-        { url: evidence.url },
-      ),
+        { url: evidence.url }
+      )
     );
     return findings;
   }
@@ -195,8 +209,8 @@ export function runOpenAIDomainVerificationChecks(
             matched: false,
             servedLength: evidence.body.length,
             declaredLength: declaredToken.length,
-          },
-        ),
+          }
+        )
   );
 
   return findings;

@@ -311,7 +311,9 @@ describe("per-skill limits", () => {
     const listing = await listServerSkillCatalog(manager, SERVER_ID);
     expect(listing.skills).toEqual([]);
     expect(listing.rejected).toHaveLength(1);
-    expect(listing.rejected[0]?.reason).toContain("outside the skill directory");
+    expect(listing.rejected[0]?.reason).toContain(
+      "outside the skill directory"
+    );
   });
 
   it("refuses a manifest whose declared bytes exceed the budget", async () => {
@@ -671,7 +673,11 @@ describe("transport-shaped failures", () => {
       },
       contents: {
         [SKILL_URI]: [
-          { uri: SKILL_URI, blob: "AAAA", mimeType: "application/octet-stream" },
+          {
+            uri: SKILL_URI,
+            blob: "AAAA",
+            mimeType: "application/octet-stream",
+          },
         ],
       },
     });
@@ -804,16 +810,16 @@ describe("probing for absence", () => {
 
   it("treats -32602 as proof the skill is gone", async () => {
     const manager = managerWith({ entry: {}, getSkillError: notFound() });
-    expect(
-      await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)
-    ).toBe(true);
+    expect(await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)).toBe(
+      true
+    );
   });
 
   it("treats a successful get as proof the skill is present", async () => {
     const manager = managerWith({ entry: { uri: SKILL_URI } });
-    expect(
-      await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)
-    ).toBe(false);
+    expect(await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)).toBe(
+      false
+    );
   });
 
   it("never tombstones a skill over a transport failure", async () => {
@@ -821,8 +827,8 @@ describe("probing for absence", () => {
       entry: {},
       getSkillError: new Error("socket hang up"),
     });
-    expect(
-      await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)
-    ).toBe(false);
+    expect(await probeServerSkillMissing(manager, SERVER_ID, SKILL_URI)).toBe(
+      false
+    );
   });
 });

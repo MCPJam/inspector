@@ -28,10 +28,7 @@ const AUTHORIZATION_CODE_CHALLENGE_METHOD = "S256";
 const LATEST_PROTOCOL_VERSION = "2025-11-25";
 
 type FetchFn = typeof fetch;
-type ClientAuthMethod =
-  | "client_secret_basic"
-  | "client_secret_post"
-  | "none";
+type ClientAuthMethod = "client_secret_basic" | "client_secret_post" | "none";
 
 type OAuthErrorResponse = {
   error?: string;
@@ -117,15 +114,14 @@ type RegisterClientOptions = {
 };
 
 type OAuthServerMetadata =
-  | AuthorizationServerMetadata
-  | OpenIdProviderDiscoveryMetadata;
+  AuthorizationServerMetadata | OpenIdProviderDiscoveryMetadata;
 
 function getFetch(fetchFn?: FetchFn): FetchFn {
   return fetchFn ?? fetch;
 }
 
 function isOAuthMetadataDocument(
-  value: OAuthServerMetadata | undefined,
+  value: OAuthServerMetadata | undefined
 ): value is OAuthMetadata {
   return (
     !!value &&
@@ -150,14 +146,15 @@ function isHttpsUrl(value: string | undefined): boolean {
 }
 
 function resourceUrlFromServerUrl(url: string | URL): URL {
-  const resourceUrl = typeof url === "string" ? new URL(url) : new URL(url.href);
+  const resourceUrl =
+    typeof url === "string" ? new URL(url) : new URL(url.href);
   resourceUrl.hash = "";
   return resourceUrl;
 }
 
 function selectClientAuthMethod(
   clientInformation: OAuthClientInformationMixed,
-  supportedMethods: string[],
+  supportedMethods: string[]
 ): ClientAuthMethod {
   const hasClientSecret =
     "client_secret" in clientInformation &&
@@ -199,7 +196,7 @@ function applyClientAuthentication(
   method: ClientAuthMethod,
   clientInformation: OAuthClientInformationMixed,
   headers: Headers,
-  params: URLSearchParams,
+  params: URLSearchParams
 ) {
   const clientId = clientInformation.client_id;
   const clientSecret =
@@ -211,7 +208,7 @@ function applyClientAuthentication(
     case "client_secret_basic": {
       if (!clientSecret) {
         throw new Error(
-          "client_secret_basic authentication requires a client_secret",
+          "client_secret_basic authentication requires a client_secret"
         );
       }
       const credentials = btoa(`${clientId}:${clientSecret}`);
@@ -250,7 +247,7 @@ async function parseErrorResponse(input: Response | string): Promise<Error> {
 async function fetchWithCorsRetry(
   url: string | URL,
   headers?: HeadersInit,
-  fetchFn: FetchFn = fetch,
+  fetchFn: FetchFn = fetch
 ): Promise<Response | undefined> {
   try {
     return await fetchFn(url, { headers });
@@ -277,7 +274,7 @@ async function fetchWithCorsRetry(
 function buildWellKnownPath(
   wellKnownPrefix: string,
   pathname = "",
-  options: { prependPathname?: boolean } = {},
+  options: { prependPathname?: boolean } = {}
 ) {
   const normalizedPath = pathname.endsWith("/")
     ? pathname.slice(0, -1)
@@ -300,8 +297,7 @@ const METADATA_REDIRECT_STATUSES: ReadonlySet<number> = new Set([
 ]);
 
 type MetadataRedirect =
-  | { kind: "follow"; url: URL }
-  | { kind: "refused"; reason: string };
+  { kind: "follow"; url: URL } | { kind: "refused"; reason: string };
 
 /**
  * What to do with a well-known metadata answer that redirects, or undefined
@@ -319,7 +315,7 @@ type MetadataRedirect =
  */
 function metadataRedirectTarget(
   response: Response,
-  currentUrl: URL,
+  currentUrl: URL
 ): MetadataRedirect | undefined {
   if (!METADATA_REDIRECT_STATUSES.has(response.status)) return undefined;
   const location = response.headers.get("location");
@@ -351,7 +347,7 @@ function metadataRedirectTarget(
 async function tryMetadataDiscovery(
   url: URL,
   protocolVersion: string,
-  fetchFn: FetchFn = fetch,
+  fetchFn: FetchFn = fetch
 ) {
   const headers = {
     "MCP-Protocol-Version": protocolVersion,
@@ -372,7 +368,7 @@ async function tryMetadataDiscovery(
     }
     if (redirectCount >= MAX_METADATA_DISCOVERY_REDIRECTS) {
       throw new Error(
-        `HTTP ${response.status}: Stopped after ${MAX_METADATA_DISCOVERY_REDIRECTS} redirects; last Location was ${redirect.url.href}`,
+        `HTTP ${response.status}: Stopped after ${MAX_METADATA_DISCOVERY_REDIRECTS} redirects; last Location was ${redirect.url.href}`
       );
     }
     currentUrl = redirect.url;
@@ -381,7 +377,7 @@ async function tryMetadataDiscovery(
 
 function shouldAttemptFallback(
   response: Response | undefined,
-  pathname: string,
+  pathname: string
 ): boolean {
   if (!response) return true;
   if (pathname === "/") return false;
@@ -399,7 +395,7 @@ async function discoverMetadataWithFallback(
   serverUrl: string | URL,
   wellKnownType: string,
   fetchFn: FetchFn,
-  opts?: DiscoverMetadataOptions,
+  opts?: DiscoverMetadataOptions
 ): Promise<{ response: Response | undefined; sawNoResponse: boolean }> {
   const issuer = new URL(serverUrl);
   const protocolVersion = opts?.protocolVersion ?? LATEST_PROTOCOL_VERSION;
@@ -420,7 +416,7 @@ async function discoverMetadataWithFallback(
     response = await tryMetadataDiscovery(
       new URL(`/.well-known/${wellKnownType}`, issuer),
       protocolVersion,
-      fetchFn,
+      fetchFn
     );
     sawNoResponse ||= !response;
   }
@@ -431,7 +427,7 @@ async function discoverMetadataWithFallback(
 function prepareAuthorizationCodeRequest(
   authorizationCode: string,
   codeVerifier: string,
-  redirectUri: string | URL,
+  redirectUri: string | URL
 ) {
   return new URLSearchParams({
     grant_type: "authorization_code",
@@ -457,7 +453,7 @@ async function executeTokenRequest(
     addClientAuthentication?: OAuthClientProvider["addClientAuthentication"];
     resource?: URL | string;
     fetchFn?: FetchFn;
-  },
+  }
 ) {
   const tokenEndpoint =
     metadata && "token_endpoint" in metadata && metadata.token_endpoint
@@ -472,21 +468,26 @@ async function executeTokenRequest(
   if (resource) {
     tokenRequestParams.set(
       "resource",
-      typeof resource === "string" ? resource : resource.href,
+      typeof resource === "string" ? resource : resource.href
     );
   }
 
   if (addClientAuthentication) {
-    await addClientAuthentication(headers, tokenRequestParams, tokenUrl, metadata);
+    await addClientAuthentication(
+      headers,
+      tokenRequestParams,
+      tokenUrl,
+      metadata
+    );
   } else if (clientInformation) {
     const supportedMethods = isOAuthMetadataDocument(metadata)
-      ? metadata.token_endpoint_auth_methods_supported ?? []
+      ? (metadata.token_endpoint_auth_methods_supported ?? [])
       : [];
     applyClientAuthentication(
       selectClientAuthMethod(clientInformation, supportedMethods),
       clientInformation,
       headers,
-      tokenRequestParams,
+      tokenRequestParams
     );
   }
 
@@ -519,7 +520,7 @@ export async function refreshAuthorization(
     resource?: URL | string;
     addClientAuthentication?: OAuthClientProvider["addClientAuthentication"];
     fetchFn?: FetchFn;
-  },
+  }
 ) {
   return {
     refresh_token: refreshToken,
@@ -545,13 +546,12 @@ export async function auth(
     scope?: string;
     resourceMetadataUrl?: string | URL;
     fetchFn?: FetchFn;
-  },
+  }
 ): Promise<AuthResult> {
   try {
     return await authInternal(provider, options);
   } catch (error) {
-    const code =
-      error instanceof OAuthResponseError ? error.code : undefined;
+    const code = error instanceof OAuthResponseError ? error.code : undefined;
 
     if (code === "invalid_client" || code === "unauthorized_client") {
       await provider.invalidateCredentials?.("all");
@@ -581,7 +581,7 @@ async function authInternal(
     scope?: string;
     resourceMetadataUrl?: string | URL;
     fetchFn?: FetchFn;
-  },
+  }
 ): Promise<AuthResult> {
   const cachedState = await provider.discoveryState?.();
   const effectiveResourceMetadataUrl =
@@ -605,7 +605,7 @@ async function authInternal(
           {
             resourceMetadataUrl: effectiveResourceMetadataUrl,
           },
-          fetchFn,
+          fetchFn
         );
       } catch {
         // Ignore RFC 9728 discovery failures here; we can still continue.
@@ -651,14 +651,14 @@ async function authInternal(
   const resource = await selectResourceForAuth(
     serverUrl,
     provider,
-    resourceMetadata,
+    resourceMetadata
   );
 
   let clientInformation = await provider.clientInformation();
   if (!clientInformation) {
     if (authorizationCode !== undefined) {
       throw new Error(
-        "Existing OAuth client information is required when exchanging an authorization code",
+        "Existing OAuth client information is required when exchanging an authorization code"
       );
     }
 
@@ -670,7 +670,7 @@ async function authInternal(
 
     if (clientMetadataUrl && !isHttpsUrl(clientMetadataUrl)) {
       throw new Error(
-        `clientMetadataUrl must be a valid HTTPS URL with a non-root pathname, got: ${clientMetadataUrl}`,
+        `clientMetadataUrl must be a valid HTTPS URL with a non-root pathname, got: ${clientMetadataUrl}`
       );
     }
 
@@ -682,7 +682,7 @@ async function authInternal(
     } else {
       if (!provider.saveClientInformation) {
         throw new Error(
-          "OAuth client information must be saveable for dynamic registration",
+          "OAuth client information must be saveable for dynamic registration"
         );
       }
 
@@ -711,14 +711,17 @@ async function authInternal(
   const existingTokens = await provider.tokens();
   if (existingTokens?.refresh_token) {
     try {
-      const refreshedTokens = await refreshAuthorization(authorizationServerUrl, {
-        metadata,
-        clientInformation,
-        refreshToken: existingTokens.refresh_token,
-        resource,
-        addClientAuthentication: provider.addClientAuthentication,
-        fetchFn,
-      });
+      const refreshedTokens = await refreshAuthorization(
+        authorizationServerUrl,
+        {
+          metadata,
+          clientInformation,
+          refreshToken: existingTokens.refresh_token,
+          resource,
+          addClientAuthentication: provider.addClientAuthentication,
+          fetchFn,
+        }
+      );
       await provider.saveTokens(refreshedTokens);
       return "AUTHORIZED";
     } catch (error) {
@@ -746,7 +749,7 @@ async function authInternal(
       redirectUrl: provider.redirectUrl,
       scope: resolvedScope,
       resource,
-    },
+    }
   );
   await provider.saveCodeVerifier(codeVerifier);
   await provider.redirectToAuthorization(authorizationUrl);
@@ -756,12 +759,15 @@ async function authInternal(
 async function selectResourceForAuth(
   serverUrl: string | URL,
   provider: OAuthClientProvider,
-  resourceMetadata?: OAuthProtectedResourceMetadata,
+  resourceMetadata?: OAuthProtectedResourceMetadata
 ): Promise<URL | string | undefined> {
   const defaultResource = resourceUrlFromServerUrl(serverUrl);
 
   if (provider.validateResourceURL) {
-    return provider.validateResourceURL(defaultResource, resourceMetadata?.resource);
+    return provider.validateResourceURL(
+      defaultResource,
+      resourceMetadata?.resource
+    );
   }
 
   if (!resourceMetadata) {
@@ -772,7 +778,7 @@ async function selectResourceForAuth(
   // broken metadata, not license to fall back to the server URL.
   if (!resourceMetadata.resource?.trim()) {
     throw new Error(
-      `Protected resource metadata for ${defaultResource} is missing its required "resource" identifier (RFC 9728 §2)`,
+      `Protected resource metadata for ${defaultResource} is missing its required "resource" identifier (RFC 9728 §2)`
     );
   }
 
@@ -788,7 +794,7 @@ async function selectResourceForAuth(
     throw new Error(
       `Protected resource ${resourceMetadata.resource} does not match expected ${defaultResource} (or origin)${
         decision.reason ? `: ${decision.reason}` : ""
-      }`,
+      }`
     );
   }
 
@@ -798,12 +804,12 @@ async function selectResourceForAuth(
 export async function selectResourceURL(
   serverUrl: string | URL,
   provider: OAuthClientProvider,
-  resourceMetadata?: OAuthProtectedResourceMetadata,
+  resourceMetadata?: OAuthProtectedResourceMetadata
 ): Promise<URL | undefined> {
   const resource = await selectResourceForAuth(
     serverUrl,
     provider,
-    resourceMetadata,
+    resourceMetadata
   );
 
   // Backward compatibility for direct consumers of this public helper. auth()
@@ -815,7 +821,7 @@ export async function selectResourceURL(
 export async function discoverOAuthProtectedResourceMetadata(
   serverUrl: string | URL,
   opts?: DiscoverProtectedResourceMetadataOptions,
-  fetchFn: FetchFn = fetch,
+  fetchFn: FetchFn = fetch
 ): Promise<OAuthProtectedResourceMetadata> {
   const { response, sawNoResponse } = await discoverMetadataWithFallback(
     serverUrl,
@@ -824,7 +830,7 @@ export async function discoverOAuthProtectedResourceMetadata(
     {
       protocolVersion: opts?.protocolVersion,
       metadataUrl: opts?.resourceMetadataUrl,
-    },
+    }
   );
 
   if (!response) {
@@ -837,14 +843,14 @@ export async function discoverOAuthProtectedResourceMetadata(
     throw new Error(
       sawNoResponse
         ? RESOURCE_METADATA_NO_RESPONSE
-        : RESOURCE_METADATA_NOT_IMPLEMENTED,
+        : RESOURCE_METADATA_NOT_IMPLEMENTED
     );
   }
 
   if (!response.ok) {
     await response.text().catch(() => {});
     throw new Error(
-      `HTTP ${response.status} trying to load well-known OAuth protected resource metadata.`,
+      `HTTP ${response.status} trying to load well-known OAuth protected resource metadata.`
     );
   }
 
@@ -859,7 +865,7 @@ export async function discoverOAuthProtectedResourceMetadata(
       response.headers.get("content-type")?.split(";")[0]?.trim() ||
       "no content type";
     throw new Error(
-      `Protected resource metadata is not valid JSON (got ${contentType}).`,
+      `Protected resource metadata is not valid JSON (got ${contentType}).`
     );
   }
 }
@@ -870,13 +876,13 @@ export async function discoverOAuthMetadata(
     authorizationServerUrl,
     protocolVersion,
   }: DiscoverOAuthMetadataOptions = {},
-  fetchFn: FetchFn = fetch,
+  fetchFn: FetchFn = fetch
 ): Promise<OAuthMetadata | undefined> {
   const issuerUrl = typeof issuer === "string" ? new URL(issuer) : issuer;
   const authServerUrl =
     typeof authorizationServerUrl === "string"
       ? new URL(authorizationServerUrl)
-      : authorizationServerUrl ?? issuerUrl;
+      : (authorizationServerUrl ?? issuerUrl);
 
   const { response } = await discoverMetadataWithFallback(
     authServerUrl,
@@ -885,7 +891,7 @@ export async function discoverOAuthMetadata(
     {
       protocolVersion: protocolVersion ?? LATEST_PROTOCOL_VERSION,
       metadataServerUrl: authServerUrl,
-    },
+    }
   );
 
   if (!response || response.status === 404) {
@@ -896,7 +902,7 @@ export async function discoverOAuthMetadata(
   if (!response.ok) {
     await response.text().catch(() => {});
     throw new Error(
-      `HTTP ${response.status} trying to load well-known OAuth metadata`,
+      `HTTP ${response.status} trying to load well-known OAuth metadata`
     );
   }
 
@@ -908,7 +914,7 @@ export async function discoverAuthorizationServerMetadata(
   {
     fetchFn = fetch,
     protocolVersion = LATEST_PROTOCOL_VERSION,
-  }: DiscoverAuthorizationServerMetadataOptions = {},
+  }: DiscoverAuthorizationServerMetadataOptions = {}
 ): Promise<OAuthServerMetadata | undefined> {
   const headers = {
     "MCP-Protocol-Version": protocolVersion,
@@ -917,7 +923,7 @@ export async function discoverAuthorizationServerMetadata(
 
   for (const { url, kind } of authorizationServerMetadataUrls(
     authorizationServerUrl,
-    MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current,
+    MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current
   )) {
     const response = await fetchWithCorsRetry(new URL(url), headers, fetchFn);
 
@@ -937,7 +943,7 @@ export async function discoverAuthorizationServerMetadata(
       throw new Error(
         `HTTP ${response.status} trying to load ${
           kind === "oauth" ? "OAuth" : "OpenID provider"
-        } metadata from ${url}`,
+        } metadata from ${url}`
       );
     }
 
@@ -975,7 +981,7 @@ function isTransientMetadataFailure(error: unknown): boolean {
 
 export async function discoverOAuthServerInfo(
   serverUrl: string | URL,
-  opts?: DiscoverOAuthServerInfoOptions,
+  opts?: DiscoverOAuthServerInfoOptions
 ): Promise<OAuthServerInfo> {
   let resourceMetadata: OAuthProtectedResourceMetadata | undefined;
   let authorizationServerUrl: string | URL | undefined;
@@ -986,7 +992,7 @@ export async function discoverOAuthServerInfo(
       {
         resourceMetadataUrl: opts?.resourceMetadataUrl,
       },
-      opts?.fetchFn,
+      opts?.fetchFn
     );
     // JSON `null` or another non-object is no metadata, the same as a failed
     // fetch. An object keeps its `resource` for the resource indicator; with
@@ -1015,7 +1021,7 @@ export async function discoverOAuthServerInfo(
 
   const authorizationServerMetadata = await discoverAuthorizationServerMetadata(
     authorizationServerUrl,
-    { fetchFn: opts?.fetchFn },
+    { fetchFn: opts?.fetchFn }
   );
 
   return {
@@ -1034,7 +1040,7 @@ export async function startAuthorization(
     scope,
     state,
     resource,
-  }: StartAuthorizationOptions,
+  }: StartAuthorizationOptions
 ): Promise<{ authorizationUrl: URL; codeVerifier: string }> {
   let authorizationUrl: URL;
 
@@ -1048,10 +1054,12 @@ export async function startAuthorization(
     if (
       "response_types_supported" in metadata &&
       metadata.response_types_supported &&
-      !metadata.response_types_supported.includes(AUTHORIZATION_CODE_RESPONSE_TYPE)
+      !metadata.response_types_supported.includes(
+        AUTHORIZATION_CODE_RESPONSE_TYPE
+      )
     ) {
       throw new Error(
-        `Incompatible auth server: does not support response type ${AUTHORIZATION_CODE_RESPONSE_TYPE}`,
+        `Incompatible auth server: does not support response type ${AUTHORIZATION_CODE_RESPONSE_TYPE}`
       );
     }
 
@@ -1059,11 +1067,11 @@ export async function startAuthorization(
       "code_challenge_methods_supported" in metadata &&
       metadata.code_challenge_methods_supported &&
       !metadata.code_challenge_methods_supported.includes(
-        AUTHORIZATION_CODE_CHALLENGE_METHOD,
+        AUTHORIZATION_CODE_CHALLENGE_METHOD
       )
     ) {
       throw new Error(
-        `Incompatible auth server: does not support code challenge method ${AUTHORIZATION_CODE_CHALLENGE_METHOD}`,
+        `Incompatible auth server: does not support code challenge method ${AUTHORIZATION_CODE_CHALLENGE_METHOD}`
       );
     }
   } else {
@@ -1076,13 +1084,13 @@ export async function startAuthorization(
 
   authorizationUrl.searchParams.set(
     "response_type",
-    AUTHORIZATION_CODE_RESPONSE_TYPE,
+    AUTHORIZATION_CODE_RESPONSE_TYPE
   );
   authorizationUrl.searchParams.set("client_id", clientInformation.client_id);
   authorizationUrl.searchParams.set("code_challenge", codeChallenge);
   authorizationUrl.searchParams.set(
     "code_challenge_method",
-    AUTHORIZATION_CODE_CHALLENGE_METHOD,
+    AUTHORIZATION_CODE_CHALLENGE_METHOD
   );
   authorizationUrl.searchParams.set("redirect_uri", String(redirectUrl));
 
@@ -1098,7 +1106,7 @@ export async function startAuthorization(
   if (resource) {
     authorizationUrl.searchParams.set(
       "resource",
-      typeof resource === "string" ? resource : resource.href,
+      typeof resource === "string" ? resource : resource.href
     );
   }
 
@@ -1119,14 +1127,14 @@ export async function exchangeAuthorization(
     resource,
     addClientAuthentication,
     fetchFn,
-  }: ExchangeAuthorizationOptions,
+  }: ExchangeAuthorizationOptions
 ): Promise<OAuthTokens> {
   return executeTokenRequest(authorizationServerUrl, {
     metadata,
     tokenRequestParams: prepareAuthorizationCodeRequest(
       authorizationCode,
       codeVerifier,
-      redirectUri,
+      redirectUri
     ),
     clientInformation,
     addClientAuthentication,
@@ -1144,7 +1152,7 @@ export async function fetchToken(
     authorizationCode,
     scope,
     fetchFn,
-  }: FetchTokenOptions = {},
+  }: FetchTokenOptions = {}
 ): Promise<OAuthTokens> {
   const effectiveScope = scope ?? provider.clientMetadata.scope;
   let tokenRequestParams = await provider.prepareTokenRequest?.(effectiveScope);
@@ -1152,7 +1160,7 @@ export async function fetchToken(
   if (!tokenRequestParams) {
     if (!authorizationCode) {
       throw new Error(
-        "Either provider.prepareTokenRequest() or authorizationCode is required",
+        "Either provider.prepareTokenRequest() or authorizationCode is required"
       );
     }
     if (!provider.redirectUrl) {
@@ -1161,7 +1169,7 @@ export async function fetchToken(
     tokenRequestParams = prepareAuthorizationCodeRequest(
       authorizationCode,
       await provider.codeVerifier(),
-      provider.redirectUrl,
+      provider.redirectUrl
     );
   }
 
@@ -1178,12 +1186,7 @@ export async function fetchToken(
 
 export async function registerClient(
   authorizationServerUrl: string | URL,
-  {
-    metadata,
-    clientMetadata,
-    scope,
-    fetchFn,
-  }: RegisterClientOptions,
+  { metadata, clientMetadata, scope, fetchFn }: RegisterClientOptions
 ): Promise<OAuthClientInformationFull> {
   let registrationUrl: URL;
 

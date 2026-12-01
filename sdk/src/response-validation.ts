@@ -132,7 +132,11 @@ export function validateToolCallEnvelope(
     }
 
     result.content.forEach((entry) => {
-      if (isRecord(entry) && typeof entry.type === "string" && entry.type.length > 0) {
+      if (
+        isRecord(entry) &&
+        typeof entry.type === "string" &&
+        entry.type.length > 0
+      ) {
         contentItemTypes.push(entry.type);
       }
     });
@@ -338,7 +342,9 @@ function summarizeToolCallResultForReport(result: unknown): unknown {
   }
 
   if (isRecord(result.structuredContent)) {
-    summary.structuredContentKeys = Object.keys(result.structuredContent).sort();
+    summary.structuredContentKeys = Object.keys(
+      result.structuredContent
+    ).sort();
   }
 
   if (isRecord(result._meta)) {

@@ -14,9 +14,9 @@ import {
   passedResult,
 } from "./helpers.js";
 
-function selectCompletionReference(ctx: Parameters<
-  MCPClientCheckDefinition["run"]
->[0]) {
+function selectCompletionReference(
+  ctx: Parameters<MCPClientCheckDefinition["run"]>[0]
+) {
   if (ctx.availablePrompts[0]) {
     return {
       ref: {
@@ -49,13 +49,13 @@ function selectCompletionReference(ctx: Parameters<
 function checkCapabilityConsistency(
   caps: Record<string, unknown>,
   ctx: MCPClientCheckContext,
-  mismatches: string[],
+  mismatches: string[]
 ) {
   const hasToolsCap = !!caps.tools;
   const hasTools = ctx.availableTools.length > 0;
   if (hasTools && !hasToolsCap) {
     mismatches.push(
-      "Server returned tools but does not advertise capabilities.tools",
+      "Server returned tools but does not advertise capabilities.tools"
     );
   }
 
@@ -63,7 +63,7 @@ function checkCapabilityConsistency(
   const hasPrompts = ctx.availablePrompts.length > 0;
   if (hasPrompts && !hasPromptsCap) {
     mismatches.push(
-      "Server returned prompts but does not advertise capabilities.prompts",
+      "Server returned prompts but does not advertise capabilities.prompts"
     );
   }
 
@@ -73,7 +73,7 @@ function checkCapabilityConsistency(
     ctx.availableResourceTemplates.length > 0;
   if (hasResources && !hasResourcesCap) {
     mismatches.push(
-      "Server returned resources but does not advertise capabilities.resources",
+      "Server returned resources but does not advertise capabilities.resources"
     );
   }
 }
@@ -92,7 +92,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           durationMs,
-          "Initialization info is unavailable after connecting to the server",
+          "Initialization info is unavailable after connecting to the server"
         );
       }
 
@@ -142,7 +142,8 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           skipReason: "not-applicable" as const,
           durationMs: 0,
           error: {
-            message: "Server does not advertise the optional logging capability",
+            message:
+              "Server does not advertise the optional logging capability",
           },
         };
       }
@@ -193,7 +194,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         // failed listing could be hiding the very prompt or template, so that
         // case stays untested rather than excused.
         const unread = (ctx.unlisted ?? []).some(
-          (listing) => listing === "prompts" || listing === "resourceTemplates",
+          (listing) => listing === "prompts" || listing === "resourceTemplates"
         );
         return {
           ...this,
@@ -221,7 +222,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
             "completion/complete did not return a values array",
             {
               result: result as Record<string, unknown>,
-            },
+            }
           );
         }
 
@@ -251,7 +252,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           Date.now() - startedAt,
-          "Initialization info is unavailable after connecting to the server",
+          "Initialization info is unavailable after connecting to the server"
         );
       }
 
@@ -262,7 +263,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
       const problems: string[] = [];
       if (info.protocolVersion !== ctx.config.protocolVersion) {
         problems.push(
-          `negotiated protocol version ${String(info.protocolVersion)} does not match the pinned ${String(ctx.config.protocolVersion)}`,
+          `negotiated protocol version ${String(info.protocolVersion)} does not match the pinned ${String(ctx.config.protocolVersion)}`
         );
       }
       if (!info.serverCapabilities) {
@@ -283,7 +284,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           {
             protocolVersion: info.protocolVersion,
             serverVersion: info.serverVersion as Record<string, unknown>,
-          },
+          }
         );
       }
 
@@ -313,7 +314,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return failedResult(
           this,
           Date.now() - startedAt,
-          "Server capabilities are unavailable after initialization",
+          "Server capabilities are unavailable after initialization"
         );
       }
 
@@ -336,7 +337,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
           this,
           Date.now() - startedAt,
           `Capability mismatches: ${mismatches.join("; ")}`,
-          { mismatches, ...details },
+          { mismatches, ...details }
         );
       }
 
@@ -349,7 +350,7 @@ export const CORE_CHECKS: MCPClientCheckDefinition[] = [
         return couldNotRunResult(
           this,
           `${unanswered.method} got no usable list to compare with the declaration (${unanswered.message}), so this check could not run`,
-          details,
+          details
         );
       }
 

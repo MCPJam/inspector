@@ -33,10 +33,8 @@ const SCRIPT = fileURLToPath(
 
 function countSpawns(logPath: string): number {
   if (!existsSync(logPath)) return 0;
-  return readFileSync(logPath, "utf8")
-    .trim()
-    .split("\n")
-    .filter(Boolean).length;
+  return readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean)
+    .length;
 }
 
 describe("stdio auto-negotiation (always on)", () => {
@@ -94,11 +92,13 @@ it("rejects an unrecognized discovery reply before exposing the stdio client", a
     });
   `;
   try {
-    await expect(manager.connectToServer("modern", {
-      command: process.execPath,
-      args: ["-e", script],
-      timeout: 5000,
-    })).rejects.toThrow('Unrecognized resultType "partial"');
+    await expect(
+      manager.connectToServer("modern", {
+        command: process.execPath,
+        args: ["-e", script],
+        timeout: 5000,
+      })
+    ).rejects.toThrow('Unrecognized resultType "partial"');
     expect(manager.getManagedClient("modern")).toBeUndefined();
   } finally {
     await manager.disconnectAllServers();

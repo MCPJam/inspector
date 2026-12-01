@@ -16,10 +16,7 @@
 
 export const MCPJAM_PLATFORM = "web" as const;
 
-const MCPJAM_LIGHT_DARK_VARS: Record<
-  string,
-  [light: string, dark: string]
-> = {
+const MCPJAM_LIGHT_DARK_VARS: Record<string, [light: string, dark: string]> = {
   // Surfaces — mirror design-system --background, --card, --popover, --accent.
   "--color-background-primary": [
     "oklch(0.9818 0.0054 95.0986)",
@@ -49,11 +46,11 @@ const MCPJAM_LIGHT_DARK_VARS: Record<
     "oklch(0.94 0.04 25.331)",
     "oklch(0.32 0.08 25.331)",
   ],
-  "--color-background-success": ["oklch(0.94 0.05 152.5)", "oklch(0.3 0.07 152)"],
-  "--color-background-warning": [
-    "oklch(0.95 0.06 85.3)",
-    "oklch(0.3 0.09 55)",
+  "--color-background-success": [
+    "oklch(0.94 0.05 152.5)",
+    "oklch(0.3 0.07 152)",
   ],
+  "--color-background-warning": ["oklch(0.95 0.06 85.3)", "oklch(0.3 0.09 55)"],
   "--color-background-disabled": [
     "oklch(0.9818 0.0054 95.0986 / 0.5)",
     "oklch(0.2679 0.0036 106.6427 / 0.5)",
@@ -71,16 +68,16 @@ const MCPJAM_LIGHT_DARK_VARS: Record<
     "oklch(0.4334 0.0177 98.6048)",
     "oklch(0.7713 0.0169 99.0657 / 0.8)",
   ],
-  "--color-text-inverse": [
-    "oklch(1 0 0)",
-    "oklch(0.2679 0.0036 106.6427)",
-  ],
+  "--color-text-inverse": ["oklch(1 0 0)", "oklch(0.2679 0.0036 106.6427)"],
   "--color-text-ghost": [
     "oklch(0.6059 0.0075 97.4233 / 0.5)",
     "oklch(0.7713 0.0169 99.0657 / 0.5)",
   ],
   "--color-text-info": ["oklch(0.623 0.214 259)", "oklch(0.7 0.18 259)"],
-  "--color-text-danger": ["oklch(0.6261 0.2077 25.2698)", "oklch(0.6368 0.2078 25.3313)"],
+  "--color-text-danger": [
+    "oklch(0.6261 0.2077 25.2698)",
+    "oklch(0.6368 0.2078 25.3313)",
+  ],
   "--color-text-success": ["oklch(0.696 0.17 152.5)", "oklch(0.78 0.16 152)"],
   "--color-text-warning": ["oklch(0.769 0.188 85.3)", "oklch(0.83 0.17 85.3)"],
   "--color-text-disabled": [
@@ -109,7 +106,10 @@ const MCPJAM_LIGHT_DARK_VARS: Record<
     "oklch(0.3618 0.0101 106.8928 / 0)",
   ],
   "--color-border-info": ["oklch(0.623 0.214 259)", "oklch(0.7 0.18 259)"],
-  "--color-border-danger": ["oklch(0.6261 0.2077 25.2698)", "oklch(0.6368 0.2078 25.3313)"],
+  "--color-border-danger": [
+    "oklch(0.6261 0.2077 25.2698)",
+    "oklch(0.6368 0.2078 25.3313)",
+  ],
   "--color-border-success": ["oklch(0.696 0.17 152.5)", "oklch(0.78 0.16 152)"],
   // `--color-border-warning` is the source `getScenarioShellStyle` reads
   // to produce shadcn `--primary` for the claude visual family. We pipe
@@ -137,7 +137,10 @@ const MCPJAM_LIGHT_DARK_VARS: Record<
     "oklch(1 0 0 / 0.7)",
     "oklch(0.2679 0.0036 106.6427 / 0.7)",
   ],
-  "--color-ring-info": ["oklch(0.623 0.214 259 / 0.5)", "oklch(0.7 0.18 259 / 0.5)"],
+  "--color-ring-info": [
+    "oklch(0.623 0.214 259 / 0.5)",
+    "oklch(0.7 0.18 259 / 0.5)",
+  ],
   "--color-ring-danger": [
     "oklch(0.6261 0.2077 25.2698 / 0.5)",
     "oklch(0.6368 0.2078 25.3313 / 0.5)",
@@ -203,7 +206,7 @@ const MCPJAM_STATIC_VARS: Record<string, string> = {
 };
 
 export function getMcpJamStyleVariables(
-  theme: "light" | "dark",
+  theme: "light" | "dark"
 ): Record<string, string> {
   const idx = theme === "light" ? 0 : 1;
   const resolved: Record<string, string> = {};

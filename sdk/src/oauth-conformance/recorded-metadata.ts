@@ -6,15 +6,21 @@ import type { NormalizedOAuthConformanceConfig, StepResult } from "./types.js";
 export function gradeRecordedMetadata(
   steps: StepResult[],
   state: OAuthFlowState,
-  version: NormalizedOAuthConformanceConfig["protocolVersion"],
+  version: NormalizedOAuthConformanceConfig["protocolVersion"]
 ): void {
-  const step = steps.find((row) => row.step === "received_authorization_server_metadata");
+  const step = steps.find(
+    (row) => row.step === "received_authorization_server_metadata"
+  );
   if (!step) return;
 
   const metadata = state.authorizationServerMetadata;
   const errors = [
-    describePkceMetadataNonConformance(metadata?.code_challenge_methods_supported, version),
-    version === "2026-07-28" && metadata?.issuer !== state.authorizationServerUrl
+    describePkceMetadataNonConformance(
+      metadata?.code_challenge_methods_supported,
+      version
+    ),
+    version === "2026-07-28" &&
+    metadata?.issuer !== state.authorizationServerUrl
       ? "The recorded metadata issuer did not match the authorization server URL used for discovery."
       : undefined,
   ].filter(Boolean);

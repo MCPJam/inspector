@@ -163,7 +163,10 @@ const CHALLENGE_NAMES_METADATA: ClaudeCheckDefinition = {
   title: "The 401 challenge points at the Protected Resource Metadata",
   lane: "runtime-compatibility",
   class: "runtime-blocker",
-  source: claudePolicySource("authentication", "§Discovery → resource_metadata"),
+  source: claudePolicySource(
+    "authentication",
+    "§Discovery → resource_metadata"
+  ),
   provenance: "wire",
 };
 
@@ -373,7 +376,7 @@ export function challengesProtectedCall(
 
 export function runClaudeAuthChecks(
   evidence: ClaudeAuthEvidence,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeAuthCheckOutput {
   const findings: ClaudeReadinessFinding[] = [];
   const warning = scopeFallbackWarning(evidence);
@@ -381,7 +384,7 @@ export function runClaudeAuthChecks(
 
   const probe = evidence.unauthenticated;
   const challengeParams = parseBearerAuthenticateParameters(
-    probe?.wwwAuthenticate,
+    probe?.wwwAuthenticate
   );
   const requiresAuth = probe?.status === 401;
   const servedWithoutAuth = probe?.servedWithoutCredentials === true;
@@ -397,7 +400,7 @@ export function runClaudeAuthChecks(
     evidence,
     requiresAuth,
     servedWithoutAuth,
-    challengedProtectedCall,
+    challengedProtectedCall
   );
   badges.push({
     id: "claude.auth.mode",
@@ -438,7 +441,7 @@ export function runClaudeAuthChecks(
       const details = { missingInput: CLAUDE_LAZY_AUTH_PROBE_INPUT };
       findings.push(notEvaluated(CHALLENGE_PRESENT, stamp, reason, details));
       findings.push(
-        notEvaluated(CHALLENGE_NAMES_METADATA, stamp, reason, details),
+        notEvaluated(CHALLENGE_NAMES_METADATA, stamp, reason, details)
       );
     } else {
       const reason =
@@ -452,9 +455,9 @@ export function runClaudeAuthChecks(
             WWW_AUTH_ON_SUCCESS,
             stamp,
             "This response both succeeded and carried a `WWW-Authenticate` challenge. Claude reads the challenge and starts an authorization it did not need.",
-            { status: probe.status, wwwAuthenticate: probe.wwwAuthenticate },
+            { status: probe.status, wwwAuthenticate: probe.wwwAuthenticate }
           )
-        : satisfied(WWW_AUTH_ON_SUCCESS, stamp, { status: probe.status }),
+        : satisfied(WWW_AUTH_ON_SUCCESS, stamp, { status: probe.status })
     );
   } else {
     findings.push(
@@ -464,8 +467,8 @@ export function runClaudeAuthChecks(
             CHALLENGE_PRESENT,
             stamp,
             `An unauthenticated request answered ${probe.status}. Claude needs a 401 with a \`WWW-Authenticate: Bearer\` challenge to begin authorization.`,
-            { status: probe.status },
-          ),
+            { status: probe.status }
+          )
     );
     findings.push(
       challengeParams.resource_metadata
@@ -475,9 +478,9 @@ export function runClaudeAuthChecks(
         : violated(
             CHALLENGE_NAMES_METADATA,
             stamp,
-            "Add `resource_metadata=\"…\"` to the `WWW-Authenticate` challenge so Claude can find the Protected Resource Metadata without guessing a well-known path.",
-            { wwwAuthenticate: probe.wwwAuthenticate },
-          ),
+            'Add `resource_metadata="…"` to the `WWW-Authenticate` challenge so Claude can find the Protected Resource Metadata without guessing a well-known path.',
+            { wwwAuthenticate: probe.wwwAuthenticate }
+          )
     );
     // A challenge on a 401 IS the point; this check is only about a challenge
     // riding on a response that succeeded.
@@ -485,15 +488,16 @@ export function runClaudeAuthChecks(
       notApplicable(
         WWW_AUTH_ON_SUCCESS,
         stamp,
-        "the probed response was an auth denial, which is where a challenge belongs",
-      ),
+        "the probed response was an auth denial, which is where a challenge belongs"
+      )
     );
   }
 
   // ── PRM ──────────────────────────────────────────────────────────────
   const prm = evidence.prm;
   if (!prm) {
-    const reason = "the run did not attempt Protected Resource Metadata discovery";
+    const reason =
+      "the run did not attempt Protected Resource Metadata discovery";
     findings.push(notEvaluated(PRM_DISCOVERABLE, stamp, reason));
     findings.push(notEvaluated(PRM_RESOURCE_MATCHES_ENTERED, stamp, reason));
   } else if (authless && prm.discoveredVia === "not-found") {
@@ -530,7 +534,7 @@ export function runClaudeAuthChecks(
               ...(prm.rejectedPointer
                 ? { rejectedPointer: prm.rejectedPointer }
                 : {}),
-            },
+            }
           )
         : prm.rejectedPointer
           ? // Discovery SUCCEEDED, via a fallback — and the server still
@@ -545,12 +549,12 @@ export function runClaudeAuthChecks(
                 discoveredVia: prm.discoveredVia,
                 url: prm.url,
                 rejectedPointer: prm.rejectedPointer,
-              },
+              }
             )
           : satisfied(PRM_DISCOVERABLE, stamp, {
               discoveredVia: prm.discoveredVia,
               url: prm.url,
-            }),
+            })
     );
 
     // TWO DIFFERENT REQUIREMENTS, deliberately not one check. This one is
@@ -565,22 +569,24 @@ export function runClaudeAuthChecks(
           ? notEvaluated(
               PRM_RESOURCE_MATCHES_ENTERED,
               stamp,
-              "no Protected Resource Metadata document was retrieved",
+              "no Protected Resource Metadata document was retrieved"
             )
           : violated(
               PRM_RESOURCE_MATCHES_ENTERED,
               stamp,
               "The Protected Resource Metadata document has no `resource` field.",
-              { document: prm.document },
+              { document: prm.document }
             )
         : declared === evidence.enteredUrl
-          ? satisfied(PRM_RESOURCE_MATCHES_ENTERED, stamp, { resource: declared })
+          ? satisfied(PRM_RESOURCE_MATCHES_ENTERED, stamp, {
+              resource: declared,
+            })
           : violated(
               PRM_RESOURCE_MATCHES_ENTERED,
               stamp,
               `PRM declares \`resource: "${declared}"\` but the connector URL is "${evidence.enteredUrl}". Claude compares these exactly — a trailing slash or a different host is a mismatch.`,
-              { declared, entered: evidence.enteredUrl },
-            ),
+              { declared, entered: evidence.enteredUrl }
+            )
     );
   }
 
@@ -600,13 +606,12 @@ export function runClaudeAuthChecks(
         {
           expectedCanonicalForm: canonical,
           missingInput: CLAUDE_AUTHORIZATION_REQUESTS_INPUT,
-        },
-      ),
+        }
+      )
     );
   } else {
     const wrong = (["authorize", "token"] as const).filter(
-      (endpoint) =>
-        sent[endpoint] !== undefined && sent[endpoint] !== canonical,
+      (endpoint) => sent[endpoint] !== undefined && sent[endpoint] !== canonical
     );
     findings.push(
       wrong.length === 0
@@ -622,8 +627,8 @@ export function runClaudeAuthChecks(
               canonical,
               sent,
               endpoints: wrong,
-            },
-          ),
+            }
+          )
     );
   }
 
@@ -631,7 +636,8 @@ export function runClaudeAuthChecks(
   const authServers = stringArray(prm?.document?.authorization_servers);
   const first = evidence.firstAuthorizationServer;
   if (!prm || prm.discoveredVia === "not-found") {
-    const reason = "no Protected Resource Metadata document named an authorization server";
+    const reason =
+      "no Protected Resource Metadata document named an authorization server";
     for (const definition of [
       FIRST_AS_USABLE,
       PKCE_S256,
@@ -641,7 +647,7 @@ export function runClaudeAuthChecks(
       findings.push(
         authless
           ? notApplicable(definition, stamp, "the server is authless")
-          : notEvaluated(definition, stamp, reason),
+          : notEvaluated(definition, stamp, reason)
       );
     }
   } else if (authServers.length === 0) {
@@ -650,16 +656,20 @@ export function runClaudeAuthChecks(
         FIRST_AS_USABLE,
         stamp,
         "Protected Resource Metadata lists no `authorization_servers`, so Claude has nowhere to send the user.",
-        { document: prm.document },
-      ),
+        { document: prm.document }
+      )
     );
-    for (const definition of [PKCE_S256, CIMD_FLAG_CONSISTENT, CLIENT_ACQUISITION_PATH]) {
+    for (const definition of [
+      PKCE_S256,
+      CIMD_FLAG_CONSISTENT,
+      CLIENT_ACQUISITION_PATH,
+    ]) {
       findings.push(
         notEvaluated(
           definition,
           stamp,
-          "no authorization server was named, so its metadata could not be read",
-        ),
+          "no authorization server was named, so its metadata could not be read"
+        )
       );
     }
   } else if (!first || !first.reachable || !first.document) {
@@ -675,16 +685,20 @@ export function runClaudeAuthChecks(
           // Naming the alternatives makes the "no fallback" rule concrete for
           // a submitter whose second entry is perfectly healthy.
           otherEntries: authServers.slice(1),
-        },
-      ),
+        }
+      )
     );
-    for (const definition of [PKCE_S256, CIMD_FLAG_CONSISTENT, CLIENT_ACQUISITION_PATH]) {
+    for (const definition of [
+      PKCE_S256,
+      CIMD_FLAG_CONSISTENT,
+      CLIENT_ACQUISITION_PATH,
+    ]) {
       findings.push(
         notEvaluated(
           definition,
           stamp,
-          "the first authorization server's metadata could not be read",
-        ),
+          "the first authorization server's metadata could not be read"
+        )
       );
     }
   } else {
@@ -693,7 +707,7 @@ export function runClaudeAuthChecks(
       satisfied(FIRST_AS_USABLE, stamp, {
         issuer: first.issuer,
         metadataUrl: first.metadataUrl,
-      }),
+      })
     );
 
     const pkceMethods = stringArray(document.code_challenge_methods_supported);
@@ -704,8 +718,8 @@ export function runClaudeAuthChecks(
             PKCE_S256,
             stamp,
             "Advertise `S256` in `code_challenge_methods_supported`. Claude always sends a PKCE challenge, and a server that does not advertise S256 support cannot be assumed to verify it.",
-            { methods: pkceMethods },
-          ),
+            { methods: pkceMethods }
+          )
     );
 
     // THE CIMD READING, stated so a reviewer can correct it: an advertisement
@@ -724,8 +738,8 @@ export function runClaudeAuthChecks(
         notApplicable(
           CIMD_FLAG_CONSISTENT,
           stamp,
-          "the authorization server does not advertise client-ID-metadata-document support",
-        ),
+          "the authorization server does not advertise client-ID-metadata-document support"
+        )
       );
     } else if (typeof cimdFlag !== "boolean") {
       findings.push(
@@ -733,8 +747,8 @@ export function runClaudeAuthChecks(
           CIMD_FLAG_CONSISTENT,
           stamp,
           "`client_id_metadata_document_supported` must be a JSON boolean; a string is not read as a claim of support.",
-          { value: cimdFlag },
-        ),
+          { value: cimdFlag }
+        )
       );
     } else if (cimdFlag && !responseTypes.includes("code")) {
       findings.push(
@@ -742,15 +756,15 @@ export function runClaudeAuthChecks(
           CIMD_FLAG_CONSISTENT,
           stamp,
           "The server advertises client-ID-metadata-document support but no `code` response type, so the flow a CIMD client would run is not offered.",
-          { responseTypes },
-        ),
+          { responseTypes }
+        )
       );
     } else {
       findings.push(
         satisfied(CIMD_FLAG_CONSISTENT, stamp, {
           clientIdMetadataDocumentSupported: cimdFlag,
           responseTypes,
-        }),
+        })
       );
     }
 
@@ -761,13 +775,16 @@ export function runClaudeAuthChecks(
         satisfied(CLIENT_ACQUISITION_PATH, stamp, {
           dynamicClientRegistration: hasDcr,
           clientIdMetadataDocument: hasCimd,
-        }),
+        })
       );
       badges.push({
         id: "claude.auth.client-acquisition",
         title: "Client acquisition",
         state: "supported",
-        detail: [hasDcr && "dynamic registration", hasCimd && "client ID metadata document"]
+        detail: [
+          hasDcr && "dynamic registration",
+          hasCimd && "client ID metadata document",
+        ]
           .filter(Boolean)
           .join(" + "),
         provenance: "wire",
@@ -787,8 +804,11 @@ export function runClaudeAuthChecks(
               CLIENT_ACQUISITION_PATH,
               stamp,
               "The authorization server offers neither dynamic registration nor client-ID-metadata-document support. If clients are preregistered out of band, declare `oauth-preregistered` in the submission profile so this is classified rather than flagged.",
-              { registrationEndpoint, clientIdMetadataDocumentSupported: cimdFlag },
-            ),
+              {
+                registrationEndpoint,
+                clientIdMetadataDocumentSupported: cimdFlag,
+              }
+            )
       );
       badges.push({
         id: "claude.auth.client-acquisition",
@@ -820,8 +840,8 @@ export function runClaudeAuthChecks(
             SCOPE_CHALLENGE_SHAPE,
             stamp,
             "no insufficient_scope challenge was observed; eliciting one takes a call with a token that lacks the tool's scope, which only the intrusive step-up probe makes",
-            { missingInput: "intrusive" },
-          ),
+            { missingInput: "intrusive" }
+          )
     );
   } else {
     const params = parseBearerAuthenticateParameters(stepUp.header);
@@ -838,8 +858,8 @@ export function runClaudeAuthChecks(
             SCOPE_CHALLENGE_SHAPE,
             stamp,
             'A step-up challenge must carry `error="insufficient_scope"` so Claude re-authorizes instead of treating it as a permanent denial.',
-            { header: stepUp.header, error: params.error },
-          ),
+            { header: stepUp.header, error: params.error }
+          )
     );
   }
 
@@ -849,7 +869,7 @@ export function runClaudeAuthChecks(
       ? notApplicable(
           TOKEN_AUDIENCE,
           stamp,
-          "no JWT access token was available to inspect",
+          "no JWT access token was available to inspect"
         )
       : informational(
           TOKEN_AUDIENCE,
@@ -862,8 +882,8 @@ export function runClaudeAuthChecks(
           // mismatch: the server may bind the audience by an equivalent
           // identifier, and an opaque token has no `aud` to read at all. This
           // is recorded so a reviewer can weigh it, never graded.
-          "An audience that does not name the connector URL is not by itself a defect — audience binding can be equivalent rather than literal, and opaque tokens carry no `aud` at all.",
-        ),
+          "An audience that does not name the connector URL is not by itself a defect — audience binding can be equivalent rather than literal, and opaque tokens carry no `aud` at all."
+        )
   );
 
   return { findings, badges };
@@ -880,7 +900,7 @@ export function runClaudeAuthChecks(
  */
 function gradeProtectedCallChallenge(
   call: NonNullable<DirectoryLazyAuthProbeEvidence["protectedCall"]>,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding[] {
   const signal = call.challenge;
   const details = {
@@ -893,7 +913,8 @@ function gradeProtectedCallChallenge(
   };
 
   if (call.invalidArguments) {
-    const reason = "the protected call rejected the probe inputs, so its sign-in behavior was not evaluated";
+    const reason =
+      "the protected call rejected the probe inputs, so its sign-in behavior was not evaluated";
     return [
       notEvaluated(CHALLENGE_PRESENT, stamp, reason, details),
       notEvaluated(CHALLENGE_NAMES_METADATA, stamp, reason, details),
@@ -910,7 +931,10 @@ function gradeProtectedCallChallenge(
     ];
   }
 
-  if (call.outcome === "unauthorized" && signal?.facets.challengeHeader === "bearer") {
+  if (
+    call.outcome === "unauthorized" &&
+    signal?.facets.challengeHeader === "bearer"
+  ) {
     return [
       satisfied(CHALLENGE_PRESENT, stamp, details),
       signal.resourceMetadataUrl
@@ -922,7 +946,7 @@ function gradeProtectedCallChallenge(
             CHALLENGE_NAMES_METADATA,
             stamp,
             `The 401 on "${call.toolName}" carries no resource_metadata. Add \`resource_metadata="…"\` to its \`WWW-Authenticate\` challenge so Claude can find the Protected Resource Metadata without guessing a well-known path.`,
-            details,
+            details
           ),
     ];
   }
@@ -938,13 +962,13 @@ function gradeProtectedCallChallenge(
       CHALLENGE_PRESENT,
       stamp,
       `An unauthenticated call to the protected tool "${call.toolName}" ${refusal}. ${claudeSignInTrigger(call.outcome !== "unauthorized" && signal?.source === "tool_result_meta")}. Refuse it with HTTP 401 and \`WWW-Authenticate: Bearer resource_metadata="…"\`.`,
-      details,
+      details
     ),
     notEvaluated(
       CHALLENGE_NAMES_METADATA,
       stamp,
       "the protected call returned no 401 challenge whose resource_metadata could be read",
-      details,
+      details
     ),
   ];
 }
@@ -961,14 +985,20 @@ function classifyAuthMode(
   evidence: ClaudeAuthEvidence,
   requiresAuth: boolean,
   servedWithoutAuth: boolean,
-  challengedProtectedCall: boolean,
+  challengedProtectedCall: boolean
 ): { detail: string; confident: boolean } {
   const document = evidence.firstAuthorizationServer?.document;
   if (document?.registration_endpoint) {
-    return { detail: "OAuth with dynamic client registration", confident: true };
+    return {
+      detail: "OAuth with dynamic client registration",
+      confident: true,
+    };
   }
   if (document?.client_id_metadata_document_supported === true) {
-    return { detail: "OAuth with a client ID metadata document", confident: true };
+    return {
+      detail: "OAuth with a client ID metadata document",
+      confident: true,
+    };
   }
   if (requiresAuth && evidence.prm?.discoveredVia !== "not-found") {
     return {

@@ -364,15 +364,19 @@ export type TestStep = z.infer<typeof testStepSchema>;
 export const MAX_TEST_STEPS = 200;
 export const stepsSchema = z.array(testStepSchema).max(MAX_TEST_STEPS);
 /** Suite-file reads allow legacy schema roots so those assertions stay repairable. */
-export const storedStepsSchema = z.array(z.discriminatedUnion("kind", [
-  ...actionStepSchemas,
-  assertStepSchema.extend({
-    assertion: z.union([
-      widgetAssertionSchema,
-      z.intersection(storedPredicateSchema, notAWidgetAssertion),
-    ]),
-  }),
-])).max(MAX_TEST_STEPS);
+export const storedStepsSchema = z
+  .array(
+    z.discriminatedUnion("kind", [
+      ...actionStepSchemas,
+      assertStepSchema.extend({
+        assertion: z.union([
+          widgetAssertionSchema,
+          z.intersection(storedPredicateSchema, notAWidgetAssertion),
+        ]),
+      }),
+    ])
+  )
+  .max(MAX_TEST_STEPS);
 
 // ── narrowing helpers ────────────────────────────────────────────────────────
 export const isPromptStep = (s: TestStep): s is PromptStep =>

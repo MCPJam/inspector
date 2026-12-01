@@ -8,10 +8,7 @@ import {
   loginRequiredDetails,
   type ConformanceCredentialSource,
 } from "../conformance-login.js";
-import {
-  blockedByDetails,
-  blockedByMessage,
-} from "../conformance-blocked.js";
+import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
 import { deepJsonSafe } from "../json-safe.js";
 import type {
   MCPAppsCheckId,
@@ -84,7 +81,7 @@ export function passedResult(
   id: MCPAppsCheckId,
   durationMs: number,
   details?: Record<string, unknown>,
-  warnings?: string[],
+  warnings?: string[]
 ): MCPAppsCheckResult {
   return {
     ...APPS_CHECK_METADATA[id],
@@ -101,7 +98,7 @@ export function failedResult(
   message: string,
   details?: Record<string, unknown>,
   rawError?: unknown,
-  warnings?: string[],
+  warnings?: string[]
 ): MCPAppsCheckResult {
   return {
     ...APPS_CHECK_METADATA[id],
@@ -124,7 +121,7 @@ export function skippedResult(
   id: MCPAppsCheckId,
   skipReason: MCPAppsSkipReason,
   message: string,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPAppsCheckResult {
   return {
     ...APPS_CHECK_METADATA[id],
@@ -139,13 +136,13 @@ export function skippedResult(
 /** A check that never ran because `blockerId` broke first. */
 export function blockedSkip(
   id: MCPAppsCheckId,
-  blockerId: MCPAppsCheckId,
+  blockerId: MCPAppsCheckId
 ): MCPAppsCheckResult {
   return skippedResult(
     id,
     "could-not-run",
     blockedByMessage(APPS_CHECK_METADATA[blockerId].title),
-    blockedByDetails(blockerId),
+    blockedByDetails(blockerId)
   );
 }
 
@@ -153,12 +150,12 @@ export function blockedSkip(
 export function loginSkip(
   id: MCPAppsCheckId,
   credentials: ConformanceCredentialSource | undefined,
-  error: unknown,
+  error: unknown
 ): MCPAppsCheckResult {
   return skippedResult(
     id,
     "could-not-run",
     AUTHORIZATION_REQUIRED_MESSAGE,
-    loginRequiredDetails(error, credentials),
+    loginRequiredDetails(error, credentials)
   );
 }

@@ -87,9 +87,7 @@ export const MAX_TOOLS_LIST_PAGES = 64;
 
 /** Why a {@link walkToolsList} walk stopped. Only `complete` covered every tool. */
 export type ToolsListWalkTermination =
-  | "complete"
-  | "repeated-cursor"
-  | "page-cap";
+  "complete" | "repeated-cursor" | "page-cap";
 
 export type ToolsListWalk = {
   /** Every tool entry read, in page order. Non-object entries are dropped. */
@@ -153,7 +151,11 @@ export async function walkToolsList(options: {
     for (const entry of pageTools) {
       // Entries come off the wire and can be anything; a non-object one is
       // dropped rather than crashing every caller that reads `.name`.
-      if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+      if (
+        entry !== null &&
+        typeof entry === "object" &&
+        !Array.isArray(entry)
+      ) {
         tools.push(entry as Record<string, unknown>);
       }
     }
@@ -274,7 +276,6 @@ export interface RawHttpResult {
   resumed?: PolledStreamResume;
 }
 
-
 export interface JsonRpcErrorShape {
   code: number;
   message: string;
@@ -380,8 +381,7 @@ export function mcpParamHeaders(
 /** Whether the server refused the request's headers: HTTP 400, `-32020`. */
 export function isHeaderMismatch(result: RawHttpResult): boolean {
   return (
-    result.status === 400 &&
-    jsonRpcError(result)?.code === HEADER_MISMATCH_CODE
+    result.status === 400 && jsonRpcError(result)?.code === HEADER_MISMATCH_CODE
   );
 }
 
@@ -542,7 +542,11 @@ export async function rawHeadersProbe(
     RawHttpRequestOptions,
     "url" | "method" | "headers" | "timeoutMs" | "includeBaseHeaders"
   > = {}
-): Promise<{ status: number; statusText: string; headers: Record<string, string> }> {
+): Promise<{
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+}> {
   // Same base-header semantics as `rawRequest`, so a probe does not silently
   // acquire auth it meant to omit just because it reads headers only.
   const headers = new Headers(

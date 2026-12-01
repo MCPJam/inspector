@@ -20,7 +20,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 /** A `fetchFn` that answers each JSON-RPC method from a queue of replies. */
 function routedFetch(
   routes: Record<string, unknown[]>,
-  onCall?: (method: string, params: unknown) => void,
+  onCall?: (method: string, params: unknown) => void
 ): { fetchFn: typeof fetch; calls: { method: string; params: any }[] } {
   const calls: { method: string; params: any }[] = [];
   const cursors: Record<string, number> = {};
@@ -65,8 +65,8 @@ describe("dialInitialize", () => {
               "content-type": "application/json",
               "mcp-session-id": "sess-1",
             },
-          },
-        ),
+          }
+        )
     ) as unknown as typeof fetch;
 
     const evidence = await dialInitialize({
@@ -84,7 +84,7 @@ describe("dialInitialize", () => {
       fetchFn: (async () =>
         jsonResponse(
           { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "nope" } },
-          200,
+          200
         )) as unknown as typeof fetch,
     });
     expect(refusing.ok).toBe(false);
@@ -234,7 +234,7 @@ describe("dialAppResources", () => {
       [
         { name: "show", _meta: { "openai/outputTemplate": "ui://a" } },
         { name: "also_show", _meta: { "mcp/ui": { uri: "ui://a" } } },
-      ],
+      ]
     );
     // `ui://b` is collected so the MIME check can GRADE it; dropping it here
     // would make a non-conforming template vanish rather than fail.
@@ -258,7 +258,7 @@ describe("dialMcpServer", () => {
       initialize: [
         jsonResponse(
           { jsonrpc: "2.0", id: 1, error: { code: -32001, message: "auth" } },
-          401,
+          401
         ),
       ],
     });
@@ -294,7 +294,7 @@ describe("dialMcpServer", () => {
               "content-type": "application/json",
               "mcp-session-id": "sess-9",
             },
-          },
+          }
         );
       }
       return jsonResponse({
@@ -347,7 +347,7 @@ describe("the handshake a server is entitled to insist on", () => {
             "content-type": "application/json",
             "mcp-session-id": "sess-9",
           },
-        },
+        }
       );
     }) as unknown as typeof fetch;
 
@@ -364,7 +364,11 @@ describe("the handshake a server is entitled to insist on", () => {
       if (body.method === "notifications/initialized") {
         throw new Error("connection reset");
       }
-      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: INITIALIZE_OK });
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: INITIALIZE_OK,
+      });
     }) as unknown as typeof fetch;
 
     const evidence = await dialInitialize({
@@ -388,7 +392,7 @@ describe("a listing that stopped halfway is not a listing", () => {
             id: 99,
             error: { code: -32601, message: "method not found" },
           }),
-          { status: 200, headers: { "content-type": "application/json" } },
+          { status: 200, headers: { "content-type": "application/json" } }
         ),
       ],
     });

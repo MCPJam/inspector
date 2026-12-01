@@ -359,10 +359,7 @@ export type BrowserAgentRefusalCode =
 
 /** Why an outcome is unknowable. @see BrowserAgentResult */
 export type BrowserAgentUnknownReason =
-  | "expired"
-  | "unknown_boot"
-  | "transport"
-  | "interrupted";
+  "expired" | "unknown_boot" | "transport" | "interrupted";
 
 /**
  * The one shape every browser command answers with.

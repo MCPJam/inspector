@@ -1,7 +1,5 @@
 export type PreregisteredClientAuthMethod =
-  | "client_secret_basic"
-  | "client_secret_post"
-  | "none";
+  "client_secret_basic" | "client_secret_post" | "none";
 
 export type PreregisteredClientAuthResolution =
   | {
@@ -16,7 +14,7 @@ export type PreregisteredClientAuthResolution =
     };
 
 export function normalizeTokenEndpointAuthMethods(
-  metadata: Record<string, unknown> | undefined,
+  metadata: Record<string, unknown> | undefined
 ): string[] {
   const raw = metadata?.token_endpoint_auth_methods_supported;
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -24,7 +22,7 @@ export function normalizeTokenEndpointAuthMethods(
   }
 
   const filtered = raw.filter(
-    (method): method is string => typeof method === "string",
+    (method): method is string => typeof method === "string"
   );
   return filtered.length > 0 ? filtered : ["client_secret_basic"];
 }
@@ -34,7 +32,7 @@ export function resolvePreregisteredClientAuthMethod(input: {
   hasClientSecret: boolean;
 }): PreregisteredClientAuthResolution {
   const supportedMethods = normalizeTokenEndpointAuthMethods(
-    input.authorizationServerMetadata,
+    input.authorizationServerMetadata
   );
 
   if (input.hasClientSecret) {
@@ -106,7 +104,7 @@ export function buildTokenRequestClientAuth(input: {
 
   if (clientSecret && tokenEndpointAuthMethod === "client_secret_basic") {
     const credentials = btoa(
-      `${formUrlEncode(clientId ?? "")}:${formUrlEncode(clientSecret)}`,
+      `${formUrlEncode(clientId ?? "")}:${formUrlEncode(clientSecret)}`
     );
     return {
       headers: { Authorization: `Basic ${credentials}` },

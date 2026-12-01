@@ -70,7 +70,10 @@ export function startProgressiveTurn(args: {
   // share-of-context one.
   const plan = decideProgressivePlan({
     catalog,
-    options: { enabled: args.mode, runUnloadedToolCalls: args.runUnloadedToolCalls },
+    options: {
+      enabled: args.mode,
+      runUnloadedToolCalls: args.runUnloadedToolCalls,
+    },
   });
   if (!plan.enabled) return undefined;
 

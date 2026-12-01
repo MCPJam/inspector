@@ -52,7 +52,9 @@ describe("oauth conformance unit checks", () => {
   it("turns invalid-redirect transport errors into failed checks", async () => {
     const result = await runInvalidRedirectCheck({
       ...(baseNegativeInput as any),
-      trackedRequest: jest.fn().mockRejectedValue(new Error("connection reset")),
+      trackedRequest: jest
+        .fn()
+        .mockRejectedValue(new Error("connection reset")),
     });
 
     expect(result).toMatchObject({
@@ -254,7 +256,8 @@ describe("oauth conformance unit checks", () => {
         status: 302,
         statusText: "Found",
         headers: {
-          location: "http://127.0.0.1:3333/callback?invalid=1&error=invalid_request",
+          location:
+            "http://127.0.0.1:3333/callback?invalid=1&error=invalid_request",
         },
         body: undefined,
       }),
@@ -481,7 +484,7 @@ describe("oauth server obligation checks", () => {
     it("strips Authorization variants supplied via customHeaders", async () => {
       const trackedRequest = jest.fn().mockImplementation(async (request) => {
         const authKeys = Object.keys(request.headers).filter(
-          (key: string) => key.toLowerCase() === "authorization",
+          (key: string) => key.toLowerCase() === "authorization"
         );
         expect(authKeys).toEqual([]);
         expect(request.headers["X-Gateway"]).toBe("bypass");
@@ -609,7 +612,11 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_unauthenticated_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("without a WWW-Authenticate Bearer challenge") },
+        error: {
+          message: expect.stringContaining(
+            "without a WWW-Authenticate Bearer challenge"
+          ),
+        },
       });
     });
 
@@ -654,7 +661,7 @@ describe("oauth server obligation checks", () => {
         status: "skipped",
         error: {
           message: expect.stringContaining(
-            "accepted an unauthenticated initialize",
+            "accepted an unauthenticated initialize"
           ),
         },
       });
@@ -700,7 +707,9 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_unauthenticated_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("expected HTTP 401, received 403") },
+        error: {
+          message: expect.stringContaining("expected HTTP 401, received 403"),
+        },
       });
     });
 
@@ -877,10 +886,10 @@ describe("oauth server obligation checks", () => {
       });
       // 2025-11-25 lists the path-scoped URI before the root.
       const wellKnownRequests = requested.filter((url) =>
-        url.includes("/.well-known/"),
+        url.includes("/.well-known/")
       );
       expect(wellKnownRequests[0]).toBe(
-        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp",
+        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp"
       );
     });
 
@@ -938,7 +947,9 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_resource_metadata_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("must be an absolute http(s) URL") },
+        error: {
+          message: expect.stringContaining("must be an absolute http(s) URL"),
+        },
       });
     });
 
@@ -1026,10 +1037,13 @@ describe("oauth server obligation checks", () => {
     });
 
     it("holds a well-known 200 to RFC 9728: JSON media type and a resource that identifies the server under test", async () => {
-      const requested: Array<{ url: string; headers: Record<string, string> }> = [];
+      const requested: Array<{ url: string; headers: Record<string, string> }> =
+        [];
       const trackedRequest = jest.fn().mockImplementation(async (request) => {
         requested.push({ url: request.url, headers: request.headers });
-        if (request.url.endsWith("/.well-known/oauth-protected-resource/api/mcp")) {
+        if (
+          request.url.endsWith("/.well-known/oauth-protected-resource/api/mcp")
+        ) {
           // JSON-looking body under the wrong media type (§3.2).
           return {
             ok: true,
@@ -1081,14 +1095,16 @@ describe("oauth server obligation checks", () => {
       expect(JSON.stringify(details)).toContain("different resource");
 
       // The probe carries the run's routing headers but never credentials.
-      const wellKnown = requested.filter((r) => r.url.includes("/.well-known/"));
+      const wellKnown = requested.filter((r) =>
+        r.url.includes("/.well-known/")
+      );
       expect(wellKnown.length).toBeGreaterThan(0);
       for (const request of wellKnown) {
         expect(request.headers["x-gateway-key"]).toBe("route-me");
         expect(
           Object.keys(request.headers).some(
-            (key) => key.toLowerCase() === "authorization",
-          ),
+            (key) => key.toLowerCase() === "authorization"
+          )
         ).toBe(false);
       }
     });
@@ -1127,7 +1143,7 @@ describe("oauth server obligation checks", () => {
       expect(result.status).toBe("passed");
       // RFC 9728 §3: the well-known segment precedes path AND query.
       expect(requested).toContain(
-        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp?tenant=a",
+        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp?tenant=a"
       );
     });
 
@@ -1291,7 +1307,11 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_stale_session_rejection",
         status: "skipped",
-        error: { message: expect.stringContaining("does not appear to enforce session state") },
+        error: {
+          message: expect.stringContaining(
+            "does not appear to enforce session state"
+          ),
+        },
       });
     });
 

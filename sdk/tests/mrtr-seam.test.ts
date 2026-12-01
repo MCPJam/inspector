@@ -14,15 +14,28 @@ import type { ManagedMcpClient } from "../src/mcp-client-manager/managed-mcp-cli
  *    otherwise every MRTR retry leg would silently drop the log level.
  */
 
-const SCHEMA = { "~standard": { version: 1, vendor: "t", validate: (v: unknown) => ({ value: v }) } };
-const REQ = { method: "tools/call", params: { name: "t" } } as unknown as Request;
+const SCHEMA = {
+  "~standard": {
+    version: 1,
+    vendor: "t",
+    validate: (v: unknown) => ({ value: v }),
+  },
+};
+const REQ = {
+  method: "tools/call",
+  params: { name: "t" },
+} as unknown as Request;
 
 describe("OfficialSdkClientAdapter.requestWithSchema", () => {
   it("forwards (req, resultSchema, options) verbatim to inner.request", async () => {
     const request = vi.fn().mockResolvedValue({ ok: true });
     const adapter = new OfficialSdkClientAdapter({ request } as never);
     const options = { allowInputRequired: true, timeout: 5 };
-    const result = await adapter.requestWithSchema(REQ, SCHEMA as never, options);
+    const result = await adapter.requestWithSchema(
+      REQ,
+      SCHEMA as never,
+      options
+    );
     expect(result).toEqual({ ok: true });
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][0]).toBe(REQ);

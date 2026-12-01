@@ -74,7 +74,12 @@ function compareWire(cases: PlatformRunCompareCase[]): PlatformRunCompare {
       summary: { total: 2, passed: 1, failed: 1, passRate: 0.5 },
     },
     passSummary: {
-      passRatePercent: { base: 100, compare: 50, delta: -50, percentDelta: -50 },
+      passRatePercent: {
+        base: 100,
+        compare: 50,
+        delta: -50,
+        percentDelta: -50,
+      },
       total: ZERO,
       passed: ZERO,
       failed: ZERO,

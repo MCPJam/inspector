@@ -383,7 +383,9 @@ export function buildHostSnapshotMetadata(
   }
 
   const policy = extractHostExecutionPolicy(hostConfig);
-  const meta: Record<string, string | number | boolean> = discoveryRunMetadata(policy.runUnloadedToolCalls);
+  const meta: Record<string, string | number | boolean> = discoveryRunMetadata(
+    policy.runUnloadedToolCalls
+  );
   if (policy.progressiveDiscoveryEnabled) {
     meta.progressive_discovery_enabled = true;
   }

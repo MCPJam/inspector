@@ -79,7 +79,9 @@ function makeRouter(state: {
       return Response.json(state.environment);
     }
     if (path === "/projects/project-1/environments") {
-      return Response.json({ items: state.environment ? [state.environment] : [] });
+      return Response.json({
+        items: state.environment ? [state.environment] : [],
+      });
     }
     if (path === "/projects/project-1/eval-suites") {
       return Response.json({ items: state.suite ? [state.suite] : [] });
@@ -87,17 +89,26 @@ function makeRouter(state: {
     if (/^\/projects\/project-1\/eval-suites\/[^/]+$/.test(path)) {
       return Response.json(state.suite);
     }
-    if (path === "/projects/project-1/hosts" || path === "/projects/project-1/clients") {
+    if (
+      path === "/projects/project-1/hosts" ||
+      path === "/projects/project-1/clients"
+    ) {
       return Response.json({ items: state.client ? [state.client] : [] });
     }
-    return Response.json(state.environment ?? state.client ?? state.suite ?? {});
+    return Response.json(
+      state.environment ?? state.client ?? state.suite ?? {}
+    );
   });
   const client = new PlatformApiClient({
     baseUrl: "https://api.example.com/api/v1",
     getAuth: () => "sk_test_token",
     fetch: fetchMock as unknown as typeof fetch,
   });
-  const context = { client, signal: undefined, onScopeResolved: () => {} } as never;
+  const context = {
+    client,
+    signal: undefined,
+    onScopeResolved: () => {},
+  } as never;
   return { client, context, writes, fetchMock };
 }
 
@@ -146,7 +157,9 @@ describe("send_chat_message reasoningEffort", () => {
       } as never,
       context
     );
-    const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0]![1] as RequestInit).body)
+    );
     expect(body.reasoningEffort).toBe("high");
     expect(body).not.toHaveProperty("temperature");
 
@@ -282,7 +295,10 @@ describe("update_client", () => {
           project: "Acme",
           client: "Reasoner",
           expectedConfigId: "cfg-1",
-          set: { modelId: "anthropic/claude-sonnet-4.5", modelSelection: SELECTION },
+          set: {
+            modelId: "anthropic/claude-sonnet-4.5",
+            modelSelection: SELECTION,
+          },
         },
         context
       )
@@ -342,7 +358,10 @@ describe("update_project_environment", () => {
   it("refuses the shorthand on a STORED legacy selection (own key only, no settings)", async () => {
     const legacyRow = {
       ...ENV_ROW,
-      modelSelection: { source: "legacy", modelId: ENV_ROW.modelSelection.modelId },
+      modelSelection: {
+        source: "legacy",
+        modelId: ENV_ROW.modelSelection.modelId,
+      },
       modelSelectionOrigin: "backfill",
     };
     const { context, writes } = makeRouter({ environment: legacyRow });
@@ -469,7 +488,11 @@ describe("update_eval_suite executionConfig", () => {
   it("edits the suite selection's effort and never sends the shorthand key", async () => {
     const { context, writes } = makeRouter({ suite: SUITE });
     await updateEvalSuiteOperation.execute(
-      { project: "Acme", suite: "suite-1", executionConfig: { reasoningEffort: "high" } },
+      {
+        project: "Acme",
+        suite: "suite-1",
+        executionConfig: { reasoningEffort: "high" },
+      },
       context
     );
     const config = writes[0]!.body.executionConfig as Row;
@@ -482,11 +505,22 @@ describe("update_eval_suite executionConfig", () => {
 
   it("refuses the shorthand on a suite with no selection", async () => {
     const { context } = makeRouter({
-      suite: { ...SUITE, executionConfig: { model: "openai/gpt-5", systemPrompt: "", temperature: 0.5 } },
+      suite: {
+        ...SUITE,
+        executionConfig: {
+          model: "openai/gpt-5",
+          systemPrompt: "",
+          temperature: 0.5,
+        },
+      },
     });
     const error = await refusal(
       updateEvalSuiteOperation.execute(
-        { project: "Acme", suite: "suite-1", executionConfig: { reasoningEffort: "high" } },
+        {
+          project: "Acme",
+          suite: "suite-1",
+          executionConfig: { reasoningEffort: "high" },
+        },
         context
       )
     );
@@ -522,7 +556,10 @@ describe("composed stacks", () => {
   });
 
   it("two efforts of one model are two cells, in the order given", () => {
-    const high = { ...SELECTION, settings: { reasoningEffort: "high" as const } };
+    const high = {
+      ...SELECTION,
+      settings: { reasoningEffort: "high" as const },
+    };
     expect(
       expandComposeModelChoices({
         models: ["openai/gpt-5"],

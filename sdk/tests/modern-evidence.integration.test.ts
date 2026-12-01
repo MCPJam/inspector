@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPClientManager } from "../src/mcp-client-manager/index.js";
 import { withEphemeralClient } from "../src/operations.js";
-import { serveMultiPageFixtureOnPort, type ServedMultiPageFixture } from "./support/multi-page-fixture.js";
+import {
+  serveMultiPageFixtureOnPort,
+  type ServedMultiPageFixture,
+} from "./support/multi-page-fixture.js";
 import { getWireField } from "./support/raw-capture.js";
 
 /**
@@ -155,15 +158,15 @@ describe("modern-era (2026-07-28) wire evidence", () => {
     expect(
       await manager.mrtrToolParamHeaders("fixture", "tool-0", {
         message: "hi",
-      }),
+      })
     ).toEqual({ "Mcp-Param-Message": "hi" });
   });
 
   it("mrtrToolParamHeaders returns {} for a tool that declares nothing", async () => {
     const { manager } = await connectModern();
-    expect(
-      await manager.mrtrToolParamHeaders("fixture", "tool-1", {}),
-    ).toEqual({});
+    expect(await manager.mrtrToolParamHeaders("fixture", "tool-1", {})).toEqual(
+      {}
+    );
   });
 
   it("a caller Mcp-Param-* is OVERWRITTEN while mirroring is on", async () => {
@@ -177,7 +180,7 @@ describe("modern-era (2026-07-28) wire evidence", () => {
       "fixture",
       "tool-0",
       { message: "hi" },
-      { headers: { "Mcp-Param-Message": "deliberately-wrong" } },
+      { headers: { "Mcp-Param-Message": "deliberately-wrong" } }
     );
 
     const headers = byMethod("tools/call")[0]!.request.headers;
@@ -437,7 +440,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
     expect(
       await manager.mrtrToolParamHeaders("fixture", "tool-0", {
         message: "hi",
-      }),
+      })
     ).toEqual({});
   });
 
@@ -459,7 +462,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
     expect(listed.tools.map((t) => t.name)).not.toContain("tool-0");
 
     await expect(
-      manager.executeTool("fixture", "tool-0", { message: "hi" }),
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
     ).rejects.toThrow(/Mcp-Param-Message header is absent/);
 
     // Exactly one attempt, with no mirrored header: suppression held and the
@@ -487,7 +490,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
       timeout: 10_000,
     });
     await expect(
-      manager.executeTool("fixture", "tool-0", { message: "hi" }),
+      manager.executeTool("fixture", "tool-0", { message: "hi" })
     ).rejects.toThrow();
     expect(toolCalls().length).toBeGreaterThan(1);
   });
@@ -502,7 +505,7 @@ describe("SEP-2243 mirroring disabled (mirrorToolParamHeaders: false)", () => {
       "fixture",
       "tool-0",
       { message: "hi" },
-      { headers: { "Mcp-Param-Message": "deliberately-wrong" } },
+      { headers: { "Mcp-Param-Message": "deliberately-wrong" } }
     );
 
     const headers = toolCalls()[0]!.request.headers;

@@ -37,7 +37,8 @@ const MAX_STEPS = 40;
 const RESOURCE_METADATA_URL = `${SERVER_ORIGIN}/.well-known/oauth-protected-resource/mcp`;
 const AUTH_SERVER_URL = "https://auth-server.example.com";
 const REDIRECT_URL = "http://localhost:3000/oauth/callback/debug";
-const CLIENT_ID_METADATA_URL = "https://www.mcpjam.com/.well-known/oauth/client-metadata.json";
+const CLIENT_ID_METADATA_URL =
+  "https://www.mcpjam.com/.well-known/oauth/client-metadata.json";
 const ACCESS_TOKEN = "access-token";
 
 const ALL_VERSIONS: OAuthProtocolVersion[] = [
@@ -71,7 +72,7 @@ type RegistrationStrategy = "dcr" | "preregistered" | "cimd";
 
 /** CIMD arrived with 2025-11-25; the factory rejects it for older eras. */
 function supportedStrategies(
-  version: OAuthProtocolVersion,
+  version: OAuthProtocolVersion
 ): RegistrationStrategy[] {
   return CURRENT_ERAS.includes(version)
     ? ["dcr", "preregistered", "cimd"]
@@ -99,7 +100,7 @@ interface RouterKnobs {
 
 function applyOverrides(
   base: Record<string, unknown>,
-  overrides: Record<string, unknown> | undefined,
+  overrides: Record<string, unknown> | undefined
 ): Record<string, unknown> {
   if (!overrides) return base;
   const merged = { ...base, ...overrides };
@@ -158,7 +159,7 @@ function buildRouter(version: OAuthProtocolVersion, knobs: RouterKnobs = {}) {
         headers: { "content-type": "application/json" },
         body: applyOverrides(
           { resource: SERVER_URL, authorization_servers: [AUTH_SERVER_URL] },
-          knobs.protectedResourceMetadata,
+          knobs.protectedResourceMetadata
         ),
         ok: true,
       };
@@ -183,7 +184,7 @@ function buildRouter(version: OAuthProtocolVersion, knobs: RouterKnobs = {}) {
             code_challenge_methods_supported: ["S256"],
             client_id_metadata_document_supported: true,
           },
-          knobs.authorizationServerMetadata,
+          knobs.authorizationServerMetadata
         ),
         ok: true,
       };
@@ -226,7 +227,10 @@ function buildRouter(version: OAuthProtocolVersion, knobs: RouterKnobs = {}) {
         status: 200,
         statusText: "OK",
         headers: { "content-type": "application/json" },
-        body: { client_id: "test-client-id", token_endpoint_auth_method: "none" },
+        body: {
+          client_id: "test-client-id",
+          token_endpoint_auth_method: "none",
+        },
         ok: true,
       };
     }
@@ -359,7 +363,7 @@ async function run(options: RunOptions): Promise<RunResult> {
   // Only "complete" or a recorded error is a terminal state.
   if (state.currentStep !== "complete" && !state.error) {
     throw new Error(
-      `step budget (${MAX_STEPS}) exhausted at "${state.currentStep}" without reaching a terminal state`,
+      `step budget (${MAX_STEPS}) exhausted at "${state.currentStep}" without reaching a terminal state`
     );
   }
 
@@ -371,7 +375,10 @@ async function run(options: RunOptions): Promise<RunResult> {
   };
 }
 
-function normalize(text: string, replacements: Array<[string, string]>): string {
+function normalize(
+  text: string,
+  replacements: Array<[string, string]>
+): string {
   let result = text;
   for (const [value, placeholder] of replacements) {
     if (value) result = result.split(value).join(placeholder);
@@ -390,9 +397,9 @@ function snapshotPayload(result: RunResult) {
   ).flatMap(([value, placeholder]) => {
     if (!value) return [];
     const formEncoded = new URLSearchParams([["v", value]]).toString().slice(2);
-    return [
-      ...new Set([value, encodeURIComponent(value), formEncoded]),
-    ].map((variant) => [variant, placeholder] as [string, string]);
+    return [...new Set([value, encodeURIComponent(value), formEncoded])].map(
+      (variant) => [variant, placeholder] as [string, string]
+    );
   });
 
   return {
@@ -400,7 +407,7 @@ function snapshotPayload(result: RunResult) {
       url: normalize(request.url, replacements),
       method: request.method,
       headers: JSON.parse(
-        normalize(JSON.stringify(request.headers), replacements),
+        normalize(JSON.stringify(request.headers), replacements)
       ),
       body:
         request.body == null
@@ -412,9 +419,7 @@ function snapshotPayload(result: RunResult) {
       ? normalize(result.state.authorizationUrl, replacements)
       : null,
     completed: result.completed,
-    error: result.error
-      ? normalize(result.error, replacements)
-      : null,
+    error: result.error ? normalize(result.error, replacements) : null,
   };
 }
 
@@ -423,9 +428,9 @@ function snapshotPayload(result: RunResult) {
 // ---------------------------------------------------------------------------
 
 function tokenRequest(result: RunResult) {
-  return result.requests.filter((request) =>
-    request.url.endsWith("/token"),
-  ).at(-1);
+  return result.requests
+    .filter((request) => request.url.endsWith("/token"))
+    .at(-1);
 }
 
 /**
@@ -433,7 +438,9 @@ function tokenRequest(result: RunResult) {
  * the executor a form-encoded string or an object. Asserting against one shape
  * only would silently pass on the eras that use the other.
  */
-function tokenParams(request: OAuthHttpRequest | undefined): Record<string, string> {
+function tokenParams(
+  request: OAuthHttpRequest | undefined
+): Record<string, string> {
   const body = request?.body;
   if (typeof body === "string") {
     return Object.fromEntries(new URLSearchParams(body).entries());
@@ -456,7 +463,10 @@ function authorizationUrl(result: RunResult): URL | undefined {
  * Applied to every successful run in the matrix, so a change that satisfies one
  * era/strategy pair and breaks another cannot pass.
  */
-function assertWireInvariants(result: RunResult, version: OAuthProtocolVersion) {
+function assertWireInvariants(
+  result: RunResult,
+  version: OAuthProtocolVersion
+) {
   const authorize = authorizationUrl(result);
   const token = tokenRequest(result);
   expect(authorize, "no authorization URL").toBeTruthy();
@@ -497,7 +507,7 @@ function assertWireInvariants(result: RunResult, version: OAuthProtocolVersion) 
     if (request.url === SERVER_URL) continue;
     expect(
       JSON.stringify(request.headers ?? {}),
-      `${request.method} ${request.url} carried the access token`,
+      `${request.method} ${request.url} carried the access token`
     ).not.toContain(ACCESS_TOKEN);
   }
 }
@@ -508,8 +518,9 @@ function assertWireInvariants(result: RunResult, version: OAuthProtocolVersion) 
 
 const ERA_STRATEGY_PAIRS = ALL_VERSIONS.flatMap((version) =>
   supportedStrategies(version).map(
-    (strategy) => [version, strategy] as [OAuthProtocolVersion, RegistrationStrategy],
-  ),
+    (strategy) =>
+      [version, strategy] as [OAuthProtocolVersion, RegistrationStrategy]
+  )
 );
 
 describe.each(ERA_STRATEGY_PAIRS)(
@@ -538,11 +549,11 @@ describe.each(ERA_STRATEGY_PAIRS)(
       });
 
       const registrations = result.requests.filter((request) =>
-        request.url.endsWith("/register"),
+        request.url.endsWith("/register")
       );
       expect(registrations.length).toBe(strategy === "dcr" ? 1 : 0);
     });
-  },
+  }
 );
 
 describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
@@ -630,7 +641,7 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
 
       expect(result.completed, result.error).toBe(true);
       assertWireInvariants(result, version);
-    },
+    }
   );
 
   // The conforming case above is where all three modes agree, so on its own it
@@ -666,12 +677,12 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
         // The advertised value is what gets bound, including when it is not
         // the server URL. That is the point of the non-strict modes.
         expect(authorizationUrl(result)!.searchParams.get("resource")).toBe(
-          `${SERVER_ORIGIN}/other`,
+          `${SERVER_ORIGIN}/other`
         );
       } else {
         expect(tokenRequest(result)).toBeUndefined();
       }
-    },
+    }
   );
 
   // A foreign origin is `status: "incompatible"`, which both reject modes
@@ -695,12 +706,12 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
       expect(result.completed, result.error).toBe(expectedToComplete);
       if (expectedToComplete) {
         expect(authorizationUrl(result)!.searchParams.get("resource")).toBe(
-          foreign,
+          foreign
         );
       } else {
         expect(tokenRequest(result)).toBeUndefined();
       }
-    },
+    }
   );
 
   it.each([true, false])(
@@ -715,7 +726,7 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
       // The opt-in must not change behavior when the issuer already matches.
       expect(result.completed, result.error).toBe(true);
       assertWireInvariants(result, version);
-    },
+    }
   );
 
   it("an issuer that does not match the discovery origin is handled per era", async () => {
@@ -804,7 +815,7 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
         expect(optedOut.completed, optedOut.error).toBe(true);
         expect(optedIn.completed, optedIn.error).toBe(true);
       }
-    },
+    }
   );
 
   // --- Required-metadata branches. Older eras genuinely differ here, but not
@@ -830,7 +841,7 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
         expect(tokenRequest(result)).toBeUndefined();
         // Specifically: it did NOT silently substitute the MCP server URL.
         expect(result.state.authorizationServerMetadata).toBeFalsy();
-      },
+      }
     );
 
     it("observe mode substitutes the server URL and records the finding", async () => {
@@ -843,7 +854,7 @@ describe.each(ALL_VERSIONS)("branch catalog (%s)", (version) => {
 
       expect(result.state.authorizationServerUrl).toBe(SERVER_URL);
       expect(JSON.stringify(result.state.infoLogs ?? [])).toContain(
-        "authorization-server-substituted",
+        "authorization-server-substituted"
       );
     });
   } else {

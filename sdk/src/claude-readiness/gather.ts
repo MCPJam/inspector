@@ -77,8 +77,10 @@ import type {
   ClaudeRunnerCapability,
 } from "./types.js";
 
-export interface GatherClaudeReadinessEvidenceOptions
-  extends Omit<DirectoryDialOptions, "enteredUrl" | "fetchFn"> {
+export interface GatherClaudeReadinessEvidenceOptions extends Omit<
+  DirectoryDialOptions,
+  "enteredUrl" | "fetchFn"
+> {
   /** The connector URL exactly as the user entered it. Never canonicalized. */
   enteredUrl: string;
   /**
@@ -156,7 +158,7 @@ export interface GatherClaudeReadinessEvidenceOptions
 
 /** Claim names, or the record, into the record the grader reads. */
 function claudeClaimedFeatures(
-  value: GatherClaudeReadinessEvidenceOptions["claimedFeatures"],
+  value: GatherClaudeReadinessEvidenceOptions["claimedFeatures"]
 ): ClaudeReadinessInput["claimedFeatures"] {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) {
@@ -175,7 +177,7 @@ function claudeClaimedFeatures(
 
 /** Read one dialled resource into the shape the apps checks grade. */
 function appResourceFrom(
-  resource: DirectoryResourceEvidence,
+  resource: DirectoryResourceEvidence
 ): ClaudeAppResourceEvidence {
   // `html` is deliberately absent. The listing describes a resource; it does
   // not serve one, and the design lints that read `html` must stay
@@ -200,7 +202,7 @@ const MAX_FAILURE_DETAIL_CHARS = 200;
 function serverFailureFrom(
   endpoint: ClaudeEndpointEvidence,
   auth: ClaudeAuthEvidence,
-  initialize: DirectoryInitializeEvidence | undefined,
+  initialize: DirectoryInitializeEvidence | undefined
 ): ClaudeServerFailure | undefined {
   const answered =
     (endpoint.redirectChain?.length ?? 0) > 0 ||
@@ -233,7 +235,7 @@ function initializeRefusal(initialize: DirectoryInitializeEvidence): string {
  * initialize opened.
  */
 export async function gatherClaudeReadinessEvidence(
-  options: GatherClaudeReadinessEvidenceOptions,
+  options: GatherClaudeReadinessEvidenceOptions
 ): Promise<ClaudeReadinessInput> {
   const now = options.now ?? (() => new Date());
   const startedAt = now().toISOString();
@@ -301,7 +303,8 @@ export async function gatherClaudeReadinessEvidence(
   // finished reading. The tools lane reporting its own gap does not repair
   // this one — they are different claims, and only one of them was hedged.
   const dialledApps = dialled?.appResources;
-  const toolListingUsable = hasSuppliedTools || dialled?.tools?.complete === true;
+  const toolListingUsable =
+    hasSuppliedTools || dialled?.tools?.complete === true;
   const appsFromDial: ClaudeAppsEvidence | undefined =
     dialledApps && dialledApps.listing.complete && toolListingUsable
       ? {
@@ -311,7 +314,7 @@ export async function gatherClaudeReadinessEvidence(
             .map((tool) => claudeAppToolEvidenceFrom(tool))
             .filter(
               (evidence): evidence is ClaudeAppToolEvidence =>
-                evidence !== undefined,
+                evidence !== undefined
             ),
           resources: dialledApps.appResources.map(appResourceFrom),
         }
@@ -327,7 +330,7 @@ export async function gatherClaudeReadinessEvidence(
     if (!mode.enabled) {
       lazyAuthProbe = refusedLazyAuthProbe(
         mode.reason,
-        DIRECTORY_DIAL_PROTOCOL_VERSION,
+        DIRECTORY_DIAL_PROTOCOL_VERSION
       );
     } else {
       lazyAuthProbe = await probeLazyAuthentication({
@@ -348,7 +351,7 @@ export async function gatherClaudeReadinessEvidence(
       if (trigger) {
         const rediscovered = await discoverClaudeAuthMetadata(
           discovery,
-          trigger.pointer,
+          trigger.pointer
         );
         // Keep a rediscovery that found nothing too when the first one found
         // nothing: it carries what following the challenge's pointer hit,
@@ -413,7 +416,7 @@ export async function gatherClaudeReadinessEvidence(
     evaluatedAt: finishedAt.toISOString(),
     durationMs: Math.max(
       0,
-      finishedAt.getTime() - new Date(startedAt).getTime(),
+      finishedAt.getTime() - new Date(startedAt).getTime()
     ),
     endpoint,
     auth,

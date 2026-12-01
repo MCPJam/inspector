@@ -9,7 +9,10 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import type {
-  MCPCheckSkipReason, MCPCheckEra, MCPCheckResult } from "../types.js";
+  MCPCheckSkipReason,
+  MCPCheckEra,
+  MCPCheckResult,
+} from "../types.js";
 
 type CheckMetadata = Pick<
   MCPCheckResult,
@@ -19,7 +22,7 @@ type CheckMetadata = Pick<
 export function passedResult(
   check: CheckMetadata,
   durationMs: number,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return {
     ...check,
@@ -34,7 +37,7 @@ export function failedResult(
   durationMs: number,
   message: string,
   details?: Record<string, unknown>,
-  errorDetails?: unknown,
+  errorDetails?: unknown
 ): MCPCheckResult {
   return {
     ...check,
@@ -56,7 +59,7 @@ function skipped(
   check: CheckMetadata,
   skipReason: MCPCheckSkipReason,
   message: string,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return {
     ...check,
@@ -79,7 +82,7 @@ function skipped(
 export function notApplicableResult(
   check: CheckMetadata,
   message: string,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return skipped(check, "not-applicable", message, details);
 }
@@ -93,7 +96,7 @@ export function notApplicableResult(
 export function couldNotRunResult(
   check: CheckMetadata,
   message: string,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return skipped(check, "could-not-run", message, details);
 }
@@ -106,7 +109,7 @@ export function couldNotRunResult(
 export function blockedResult(
   check: CheckMetadata,
   blocker: Pick<CheckMetadata, "id" | "title">,
-  details?: Record<string, unknown>,
+  details?: Record<string, unknown>
 ): MCPCheckResult {
   return couldNotRunResult(check, blockedByMessage(blocker.title), {
     ...details,
@@ -157,7 +160,7 @@ export function errorMessage(error: unknown): string {
  */
 export function eraSkipMessage(
   era: MCPCheckEra,
-  protocolVersion: string | undefined,
+  protocolVersion: string | undefined
 ): string {
   const pin = protocolVersion ?? "default";
   return `Not applicable to the ${era} era (run pinned to ${pin})`;

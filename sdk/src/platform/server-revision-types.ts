@@ -6,10 +6,7 @@
  */
 
 export type PlatformServerRevisionSource =
-  | "connect"
-  | "evalRun"
-  | "traceRepair"
-  | "chatSession";
+  "connect" | "evalRun" | "traceRepair" | "chatSession";
 
 export type PlatformServerRevisionSummary = {
   revisionNumber: number;

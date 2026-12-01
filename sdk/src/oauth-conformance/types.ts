@@ -263,10 +263,7 @@ export type OAuthSkipReason = ConformanceSkipReason;
  * expresses.
  */
 export type OAuthRunOutcome =
-  | "passed"
-  | "failed"
-  | "incomplete"
-  | "not-applicable";
+  "passed" | "failed" | "incomplete" | "not-applicable";
 
 export interface StepResult {
   intrusiveness?: "active" | "passive";
@@ -352,7 +349,7 @@ export interface TrackedRequestOptions {
 
 export type TrackedRequestFn = (
   request: OAuthHttpRequest,
-  options?: TrackedRequestOptions,
+  options?: TrackedRequestOptions
 ) => Promise<OAuthRequestResult>;
 
 export interface AuthorizationCodeResult {

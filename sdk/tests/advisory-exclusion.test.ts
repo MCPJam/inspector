@@ -58,7 +58,10 @@ function mockPrompt(text = "done", toolsCalled: string[] = ["search"]) {
   } as never);
 }
 
-function mockAgent(text = "done", toolsCalled: string[] = ["search"]): HostRunner {
+function mockAgent(
+  text = "done",
+  toolsCalled: string[] = ["search"]
+): HostRunner {
   const create = (): HostRunner => {
     let history: ReturnType<typeof mockPrompt>[] = [];
     return {
@@ -119,7 +122,10 @@ function derive(over: Partial<StageDerivationInput> = {}) {
   });
 }
 
-function advisoryScoreRows(test: EvalTest, scores: { scorerId: string; definitionHash: string }[]) {
+function advisoryScoreRows(
+  test: EvalTest,
+  scores: { scorerId: string; definitionHash: string }[]
+) {
   const config = test.getEvaluationConfigSnapshot();
   const advisory = config.definitions.filter((d) => d.role === "advisory");
   expect(advisory).toHaveLength(1);
@@ -269,7 +275,9 @@ describe("D9 role matrix — SDK (EvalTest)", () => {
     const config = test.getConfig();
     expect(config.expectedToolCalls ?? []).toEqual([]);
     expect(config.predicates).toEqual([assertion]);
-    const run = await test.run(mockAgent("done", ["search"]), { iterations: 1 });
+    const run = await test.run(mockAgent("done", ["search"]), {
+      iterations: 1,
+    });
     expect(run.iterationDetails[0]!.passed).toBe(true);
     expect(run.iterationDetails[0]!.toolMatch).toBeUndefined();
     advisoryScoreRows(test, run.iterationDetails[0]!.scores ?? []);

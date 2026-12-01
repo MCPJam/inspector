@@ -99,7 +99,8 @@ function runAgainst(
 
 function unrunChecks(result: MCPTasksConformanceResult) {
   return result.checks.filter(
-    (entry) => entry.status === "skipped" && entry.skipReason === "could-not-run"
+    (entry) =>
+      entry.status === "skipped" && entry.skipReason === "could-not-run"
   );
 }
 
@@ -294,7 +295,10 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     // caller) AND tasks.md:102 (no discriminator) at once. Before the raw
     // capture this scored a PASS, because the second violation hid the first.
     const fixture = await serve({
-      misbehave: { createTaskForUndeclaredCall: true, omitCreateResultType: true },
+      misbehave: {
+        createTaskForUndeclaredCall: true,
+        omitCreateResultType: true,
+      },
     });
     const result = await runAgainst(fixture);
 
@@ -316,7 +320,9 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     expect(result.outcome).toBe("passed");
     expect(result.passed).toBe(true);
     expect(result.incompleteReason).toBeUndefined();
-    expect(result.checks.some((entry) => entry.status === "failed")).toBe(false);
+    expect(result.checks.some((entry) => entry.status === "failed")).toBe(
+      false
+    );
 
     // Only the checks that need no created task genuinely ran; nothing else
     // may read as a pass, and none of the gaps may be excused as "not
@@ -403,7 +409,9 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     expect(fixture.tasks()[0].ttlMs).toBeNull();
     // …and `null` reached the client as a PRESENT null, not as an absent key.
     const withTask = received
-      .map((message) => (message as { result?: Record<string, unknown> }).result)
+      .map(
+        (message) => (message as { result?: Record<string, unknown> }).result
+      )
       .filter(
         (payload): payload is Record<string, unknown> =>
           // `taskId` narrows this to task payloads: `tools/list` also carries a

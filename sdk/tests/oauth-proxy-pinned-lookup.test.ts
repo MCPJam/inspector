@@ -32,7 +32,11 @@ async function capturePinningLookup(): Promise<
   (hostname: string, options: unknown, cb: (...args: unknown[]) => void) => void
 > {
   let captured:
-    | ((hostname: string, options: unknown, cb: (...args: unknown[]) => void) => void)
+    | ((
+        hostname: string,
+        options: unknown,
+        cb: (...args: unknown[]) => void
+      ) => void)
     | undefined;
   requestMock.mockImplementation(
     (_url: unknown, options: { lookup?: typeof captured }) => {
@@ -44,27 +48,33 @@ async function capturePinningLookup(): Promise<
           return req;
         },
         end() {
-          queueMicrotask(() => handlers.error?.(new Error("stop after capture")));
+          queueMicrotask(() =>
+            handlers.error?.(new Error("stop after capture"))
+          );
         },
         destroy() {},
       };
       return req;
-    },
+    }
   );
   await expect(
-    fetchPinnedPublicDocument("https://app.example.com/meta.json"),
+    fetchPinnedPublicDocument("https://app.example.com/meta.json")
   ).rejects.toThrow("stop after capture");
   expect(captured).toBeTypeOf("function");
   return captured!;
 }
 
 function invokeLookup(
-  lookup: (hostname: string, options: unknown, cb: (...args: unknown[]) => void) => void,
-  options: unknown,
+  lookup: (
+    hostname: string,
+    options: unknown,
+    cb: (...args: unknown[]) => void
+  ) => void,
+  options: unknown
 ): Promise<LookupCallbackResult> {
   return new Promise((resolve) => {
     lookup("app.example.com", options, (err, addresses, family) =>
-      resolve({ err, addresses, family }),
+      resolve({ err, addresses, family })
     );
   });
 }
@@ -76,7 +86,7 @@ describe("fetchPinnedPublicDocument pinning lookup", () => {
   it("answers with the address ARRAY when the socket passes all: true (autoSelectFamily)", async () => {
     lookupMock.mockImplementation(
       (_hostname: string, _opts: unknown, cb: (...args: unknown[]) => void) =>
-        cb(null, [PUBLIC_V4, PUBLIC_V6]),
+        cb(null, [PUBLIC_V4, PUBLIC_V6])
     );
     const lookup = await capturePinningLookup();
 
@@ -88,7 +98,7 @@ describe("fetchPinnedPublicDocument pinning lookup", () => {
   it("answers with a single address + family when all is not set", async () => {
     lookupMock.mockImplementation(
       (_hostname: string, _opts: unknown, cb: (...args: unknown[]) => void) =>
-        cb(null, [PUBLIC_V4, PUBLIC_V6]),
+        cb(null, [PUBLIC_V4, PUBLIC_V6])
     );
     const lookup = await capturePinningLookup();
 
@@ -101,13 +111,15 @@ describe("fetchPinnedPublicDocument pinning lookup", () => {
   it("rejects when ANY resolved address is private/reserved, in both callback shapes", async () => {
     lookupMock.mockImplementation(
       (_hostname: string, _opts: unknown, cb: (...args: unknown[]) => void) =>
-        cb(null, [PUBLIC_V4, { address: "10.0.0.5", family: 4 }]),
+        cb(null, [PUBLIC_V4, { address: "10.0.0.5", family: 4 }])
     );
     const lookup = await capturePinningLookup();
 
     for (const options of [{ all: true }, { family: 0 }]) {
       const result = await invokeLookup(lookup, options);
-      expect(String(result.err)).toMatch(/private or reserved address \(10\.0\.0\.5\)/);
+      expect(String(result.err)).toMatch(
+        /private or reserved address \(10\.0\.0\.5\)/
+      );
     }
   });
 });

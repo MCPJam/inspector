@@ -363,16 +363,28 @@ async function executeSuiteFile(
     }
 
     const started = await startEvalRun({
-      surface: options.surface, clientVersion: options.clientVersion,
+      surface: options.surface,
+      clientVersion: options.clientVersion,
       mcpjamAuth: credentials.mcpjam,
-      mcpjam: credentials.mcpjam ? {
-        baseUrl: credentials.mcpjam.baseUrl, project: credentials.mcpjam.projectId,
-      } : undefined,
-      plannedIterations: plan.cases.reduce((total, entry) => total + entry.testCase.iterations, 0),
+      mcpjam: credentials.mcpjam
+        ? {
+            baseUrl: credentials.mcpjam.baseUrl,
+            project: credentials.mcpjam.projectId,
+          }
+        : undefined,
+      plannedIterations: plan.cases.reduce(
+        (total, entry) => total + entry.testCase.iterations,
+        0
+      ),
       providers: plan.cases.map((entry) => entry.model.provider),
-      usedClientProfile: Boolean(plan.host), signal: runController.signal,
+      usedClientProfile: Boolean(plan.host),
+      signal: runController.signal,
     });
-    progress({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
+    progress({
+      type: "identity",
+      organizationId: started.organizationId,
+      projectId: started.projectId,
+    });
 
     manager = runtime.createClientManager
       ? runtime.createClientManager()
@@ -654,10 +666,17 @@ async function executeSuiteFile(
   if (failure !== undefined) {
     if (failure instanceof EvalRunStartError) {
       throw new SuiteFileRunError({
-        code: failure.code === "CREDENTIALS_MISSING" ? "CREDENTIALS_MISSING"
-          : failure.code === "PLATFORM_UNAVAILABLE" ? "PLATFORM_UNAVAILABLE" : "CREDENTIALS_REJECTED",
-        phase: "setup", category: failure.code === "PLATFORM_UNAVAILABLE" ? "setup" : "credentials",
-        message: failure.message, cause: failure,
+        code:
+          failure.code === "CREDENTIALS_MISSING"
+            ? "CREDENTIALS_MISSING"
+            : failure.code === "PLATFORM_UNAVAILABLE"
+              ? "PLATFORM_UNAVAILABLE"
+              : "CREDENTIALS_REJECTED",
+        phase: "setup",
+        category:
+          failure.code === "PLATFORM_UNAVAILABLE" ? "setup" : "credentials",
+        message: failure.message,
+        cause: failure,
       });
     }
     if (failure instanceof SuiteFileRunError) {

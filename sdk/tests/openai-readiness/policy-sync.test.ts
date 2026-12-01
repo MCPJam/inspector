@@ -32,7 +32,7 @@ import { OPENAI_PLUGINS_POLICY_PAGES } from "../../src/openai-readiness/manifest
 const here = dirname(fileURLToPath(import.meta.url));
 const MANIFEST_SOURCE = readFileSync(
   join(here, "../../src/openai-readiness/manifest.ts"),
-  "utf8",
+  "utf8"
 );
 
 const BASE = "https://developers.openai.com/plugins";
@@ -42,7 +42,7 @@ const parse = (body: string, base = BASE): Set<string> =>
 
 const diff = (
   index: Set<string>,
-  pinned: readonly string[],
+  pinned: readonly string[]
 ): { drifted: boolean; message: string } =>
   diffIndexAgainstCorpus(index, pinned) as {
     drifted: boolean;
@@ -52,7 +52,7 @@ const diff = (
 describe("reading the manifest without importing it", () => {
   it("recovers the base URL and both page lists from the TS source", () => {
     const { baseUrl, plugins, external } = readManifestSource(
-      MANIFEST_SOURCE,
+      MANIFEST_SOURCE
     ) as {
       baseUrl: string;
       plugins: string[];
@@ -83,14 +83,14 @@ describe("parseLlmsIndex", () => {
           "# Plugins",
           "- [Quickstart](https://developers.openai.com/plugins/quickstart.md): start here",
           "- [Package your plugin](https://developers.openai.com/plugins/build/plugins.md)",
-        ].join("\n"),
-      ),
+        ].join("\n")
+      )
     ).toEqual(new Set(["quickstart", "build/plugins"]));
   });
 
   it("treats a root-relative path and an absolute URL as the same page", () => {
     expect(
-      parse("[a](/plugins/build/skills.md) [b](/plugins/build/skills)"),
+      parse("[a](/plugins/build/skills.md) [b](/plugins/build/skills)")
     ).toEqual(new Set(["build/skills"]));
   });
 
@@ -104,14 +104,14 @@ describe("parseLlmsIndex", () => {
           "[plugins](https://developers.openai.com/plugins/reference.md)",
           "[apps](https://developers.openai.com/apps-sdk/reference.md)",
           "[commerce](https://developers.openai.com/commerce/specs/checkout.md)",
-        ].join("\n"),
-      ),
+        ].join("\n")
+      )
     ).toEqual(new Set(["reference"]));
   });
 
   it("drops fragments and trailing slashes", () => {
     expect(
-      parse("[a](/plugins/app-guidelines/) [b](/plugins/reference#tools)"),
+      parse("[a](/plugins/app-guidelines/) [b](/plugins/reference#tools)")
     ).toEqual(new Set(["app-guidelines", "reference"]));
   });
 
@@ -126,8 +126,8 @@ describe("parseLlmsIndex", () => {
         [
           "[full](https://developers.openai.com/plugins/llms-full.txt)",
           "[page](https://developers.openai.com/plugins/reference.md)",
-        ].join("\n"),
-      ),
+        ].join("\n")
+      )
     ).toEqual(new Set(["reference"]));
   });
 
@@ -140,17 +140,17 @@ describe("parseLlmsIndex", () => {
         [
           "[legacy](https://developers.openai.com/plugins-legacy/reference.md)",
           "[real](https://developers.openai.com/plugins/reference.md)",
-        ].join("\n"),
-      ),
+        ].join("\n")
+      )
     ).toEqual(new Set(["reference"]));
   });
 
   it("reads a relative link as the same page as an absolute one", () => {
     // `./build/skills.md` and `/plugins/build/skills.md` are one page. Leaving
     // the `./` on makes them two, and the second is drift that never resolves.
-    expect(parse("[a](./build/skills.md) [b](/plugins/build/skills.md)")).toEqual(
-      new Set(["build/skills"]),
-    );
+    expect(
+      parse("[a](./build/skills.md) [b](/plugins/build/skills.md)")
+    ).toEqual(new Set(["build/skills"]));
   });
 
   it("does not mistake the index's own title for a page", () => {
@@ -164,13 +164,13 @@ describe("parseLlmsIndex", () => {
     // `build/skills.md` — a page the corpus does not pin and the diff duly
     // reports as newly added upstream.
     expect(parse("[a](/plugins/build/skills.md#importing-from-mcp)")).toEqual(
-      new Set(["build/skills"]),
+      new Set(["build/skills"])
     );
   });
 
   it("strips a query string the same way", () => {
     expect(parse("[a](/plugins/app-guidelines.md?v=2)")).toEqual(
-      new Set(["app-guidelines"]),
+      new Set(["app-guidelines"])
     );
   });
 
@@ -178,7 +178,7 @@ describe("parseLlmsIndex", () => {
     // An unanchored prefix strip turns `plugins-guide/x` into `-guide/x`,
     // which is not a page on either side of the comparison.
     expect(parse("[a](/plugins-guide/nope.md)")).toEqual(
-      new Set(["plugins-guide/nope"]),
+      new Set(["plugins-guide/nope"])
     );
   });
 });
@@ -190,13 +190,13 @@ describe("an empty extraction is a FAILED one", () => {
   // prevent, arrived at by a different door than the one already guarded.
   it("returns undefined for an array literal holding no strings", () => {
     expect(readConstArray("const PAGES = [] as const;", "PAGES")).toBe(
-      undefined,
+      undefined
     );
   });
 
   it("returns undefined for a page/url list holding no pairs", () => {
     expect(readPageUrlPairs("const EXTERNAL = [] as const;", "EXTERNAL")).toBe(
-      undefined,
+      undefined
     );
   });
 
@@ -207,8 +207,8 @@ describe("an empty extraction is a FAILED one", () => {
           'const OPENAI_PLUGINS_DOCS_BASE_URL = "https://x.example.com";',
           "const OPENAI_PLUGINS_POLICY_PAGES = [] as const;",
           "const OPENAI_EXTERNAL_POLICY_PAGES = [] as const;",
-        ].join("\n"),
-      ),
+        ].join("\n")
+      )
     ).toThrow(/Could not read/);
   });
 });
@@ -227,7 +227,7 @@ describe("diffIndexAgainstCorpus", () => {
     // and there is now a requirement page nobody cites.
     const result = diff(
       new Set([...pinned, "deploy/submission-errors"]),
-      pinned,
+      pinned
     );
     expect(result.drifted).toBe(true);
     expect(result.message).toContain("deploy/submission-errors");
@@ -240,7 +240,7 @@ describe("diffIndexAgainstCorpus", () => {
     // citing the removed page are now pointing at nothing.
     const result = diff(
       new Set(pinned.filter((slug) => slug !== "build/plugins")),
-      pinned,
+      pinned
     );
     expect(result.drifted).toBe(true);
     expect(result.message).toContain("build/plugins");

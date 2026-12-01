@@ -65,7 +65,10 @@ const DECISION_SUMMARY_FALLBACK_MAX_PAGES = 100;
  * there rather than silently rendering as a missing action. Re-exported under
  * their published names because both are part of `@mcpjam/sdk`'s surface.
  */
-export { DECISION_SUMMARY_FALLBACK_NEXT_ACTION, NEXT_ACTION_BY_FAILURE_CATEGORY };
+export {
+  DECISION_SUMMARY_FALLBACK_NEXT_ACTION,
+  NEXT_ACTION_BY_FAILURE_CATEGORY,
+};
 
 export type EvalDecisionVerdict = "passed" | "failed" | "incomplete";
 export type StageChainStatus = "verified" | "unverified" | "absent";
@@ -140,8 +143,12 @@ function toolName(value: unknown): string | undefined {
   );
 }
 
-function toolNames(calls: readonly unknown[] | undefined): string[] | undefined {
-  const names = (calls ?? []).map(toolName).filter((name): name is string => !!name);
+function toolNames(
+  calls: readonly unknown[] | undefined
+): string[] | undefined {
+  const names = (calls ?? [])
+    .map(toolName)
+    .filter((name): name is string => !!name);
   return names.length > 0 ? names : undefined;
 }
 
@@ -160,7 +167,9 @@ function verifiedDerivation(
   });
 }
 
-function collectEvidence(rows: StageResultRow[]): EvalDecisionSummaryCase["evidence"] {
+function collectEvidence(
+  rows: StageResultRow[]
+): EvalDecisionSummaryCase["evidence"] {
   const spanIds: string[] = [];
   const promptIndexes: number[] = [];
   const predicateReasons: string[] = [];
@@ -205,9 +214,7 @@ function summaryCase(row: NormalizedEvalDecisionCase): EvalDecisionSummaryCase {
     : row.stageResultsUnverified === true || row.stageResults !== undefined
       ? "unverified"
       : "absent";
-  const category = verified
-    ? derivation.data.failureCategory
-    : undefined;
+  const category = verified ? derivation.data.failureCategory : undefined;
   const reportedVersion =
     typeof row.stageAnalyzerVersion === "number" &&
     Number.isInteger(row.stageAnalyzerVersion) &&
@@ -228,7 +235,8 @@ function summaryCase(row: NormalizedEvalDecisionCase): EvalDecisionSummaryCase {
     ...(category ? { failureCategory: category } : {}),
     ...(verified ? { stageChain: derivation.data.stageResults } : {}),
     stageChainStatus,
-    ...(reportedVersion !== undefined && reportedVersion > STAGE_ANALYZER_VERSION
+    ...(reportedVersion !== undefined &&
+    reportedVersion > STAGE_ANALYZER_VERSION
       ? {
           stageAnalyzerVersionAhead: {
             reported: reportedVersion,
@@ -245,7 +253,9 @@ function summaryCase(row: NormalizedEvalDecisionCase): EvalDecisionSummaryCase {
           },
         }
       : {}),
-    ...(verified ? { evidence: collectEvidence(derivation.data.stageResults) } : {}),
+    ...(verified
+      ? { evidence: collectEvidence(derivation.data.stageResults) }
+      : {}),
     ...(typeof row.firstFailedTurnIndex === "number"
       ? { firstFailedTurnIndex: row.firstFailedTurnIndex }
       : {}),
@@ -308,7 +318,9 @@ export function buildEvalDecisionSummaryFromIterations(
   // A trial MCPJam's own infrastructure failed (`infraError`) is stored
   // `failed` but measured nothing: it is no case and no failure here.
   const measured = iterations.filter((iteration) => !iteration.infraError);
-  const failedRows = measured.filter((iteration) => iteration.result === "failed");
+  const failedRows = measured.filter(
+    (iteration) => iteration.result === "failed"
+  );
   const total = input.total ?? measured.length;
   const failed = input.failed ?? failedRows.length;
   const passed = input.passed ?? Math.max(total - failed, 0);
@@ -381,7 +393,9 @@ export function formatEvalDecisionSummary(
       }`
     );
     if (item.expected) {
-      lines.push(`    expected tool calls: ${formatValueList(item.expected.toolNames)}`);
+      lines.push(
+        `    expected tool calls: ${formatValueList(item.expected.toolNames)}`
+      );
     }
     if (item.observed) {
       if (item.observed.toolNames) {
@@ -852,7 +866,10 @@ function formatDecisionDiagnostic(
   item: EvalRunDecisionDiagnostic,
   options: FormatEvalRunDecisionSummaryOptions = {}
 ): string[] {
-  const identity = [item.caseId ?? item.testCaseId, `iteration ${item.iterationNumber}`]
+  const identity = [
+    item.caseId ?? item.testCaseId,
+    `iteration ${item.iterationNumber}`,
+  ]
     .filter((part): part is string => !!part)
     .join(", ");
   const lines = [
@@ -911,10 +928,14 @@ function formatDecisionDiagnostic(
     );
   }
   if (item.expected) {
-    lines.push(`    Expected tool calls: ${item.expected.toolNames.join(", ")}`);
+    lines.push(
+      `    Expected tool calls: ${item.expected.toolNames.join(", ")}`
+    );
   }
   if (item.observed?.toolNames) {
-    lines.push(`    Observed tool calls: ${item.observed.toolNames.join(", ")}`);
+    lines.push(
+      `    Observed tool calls: ${item.observed.toolNames.join(", ")}`
+    );
   }
   if (item.observed?.failure) {
     lines.push(`    Observed failure: ${item.observed.failure}`);
@@ -926,7 +947,9 @@ function formatDecisionDiagnostic(
     ...(item.evidence.promptIndexes
       ? [`prompt indexes ${item.evidence.promptIndexes.join(", ")}`]
       : []),
-    ...(item.evidence.reasons ? [`reasons ${item.evidence.reasons.join(", ")}`] : []),
+    ...(item.evidence.reasons
+      ? [`reasons ${item.evidence.reasons.join(", ")}`]
+      : []),
   ];
   if (evidence.length > 0) {
     // Named with the stage it was read from, because that is the only stage it

@@ -194,7 +194,9 @@ export function canonicalToPublic(c: CanonicalHostConfigV2): HostJson {
       : { systemPromptDefault: c.systemPromptDefault }),
     temperature: c.temperature,
     requireToolApproval: c.requireToolApproval,
-    ...(c.requireNativeToolDiscovery !== undefined ? { requireNativeToolDiscovery: c.requireNativeToolDiscovery } : {}),
+    ...(c.requireNativeToolDiscovery !== undefined
+      ? { requireNativeToolDiscovery: c.requireNativeToolDiscovery }
+      : {}),
     servers: c.serverIds,
     optionalServers: c.optionalServerIds,
     connectionDefaults: c.connectionDefaults,

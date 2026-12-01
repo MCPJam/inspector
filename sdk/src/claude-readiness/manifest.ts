@@ -140,7 +140,7 @@ export const CLAUDE_POLICY_MANIFEST: Readonly<
   Object.fromEntries(ENTRIES.map((entry) => [entry.page, entry])) as Record<
     ClaudePolicyPage,
     ClaudePolicySourceEntry
-  >,
+  >
 );
 
 /**
@@ -152,7 +152,7 @@ export const CLAUDE_POLICY_MANIFEST: Readonly<
  */
 export function claudePolicySource(
   page: ClaudePolicyPage,
-  section: string,
+  section: string
 ): ClaudePolicySourceRef {
   const entry = CLAUDE_POLICY_MANIFEST[page];
   return {

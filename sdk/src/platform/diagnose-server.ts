@@ -28,9 +28,7 @@ import type {
 
 /** Why hosted MCPJam will not connect to a saved server. */
 export type HostedReachRefusalReason =
-  | "hosted_requires_https"
-  | "hosted_stdio_unsupported"
-  | "hosted_no_url";
+  "hosted_requires_https" | "hosted_stdio_unsupported" | "hosted_no_url";
 
 export interface HostedReachRefusal {
   reason: HostedReachRefusalReason;
@@ -69,7 +67,10 @@ export function hostedReachRefusalFromError(
   if (!(error instanceof PlatformApiError)) return undefined;
   if (error.code !== "FEATURE_NOT_SUPPORTED") return undefined;
   const reason = error.details?.refusalReason;
-  if (reason === "hosted_requires_https" || reason === "hosted_stdio_unsupported") {
+  if (
+    reason === "hosted_requires_https" ||
+    reason === "hosted_stdio_unsupported"
+  ) {
     return { reason, platformMessage: error.message };
   }
   return undefined;
@@ -110,7 +111,10 @@ export function refusedDiagnosis(
       label: server.name,
       url: server.url ?? null,
     },
-    { probeDetail: "HTTP probe did not run: hosted MCPJam does not connect to this server." }
+    {
+      probeDetail:
+        "HTTP probe did not run: hosted MCPJam does not connect to this server.",
+    }
   );
   report.status = "error";
   report.connection = { status: "error", detail };

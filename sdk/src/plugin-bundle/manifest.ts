@@ -298,7 +298,10 @@ function applyMcpjamExtension(
     }
     const resolved = resolveContainedPath("", value);
     if (!resolved.ok) {
-      issues.warn(resolved.code, `"${MCPJAM_EXTENSION_NAMESPACE}.${key}": ${resolved.message}`);
+      issues.warn(
+        resolved.code,
+        `"${MCPJAM_EXTENSION_NAMESPACE}.${key}": ${resolved.message}`
+      );
       continue;
     }
     if (!filePaths.has(resolved.path)) {
@@ -587,7 +590,8 @@ export function normalizePluginManifest(
   const rawOpenAi = isPlainRecord(record.extensions)
     ? record.extensions[OPENAI_EXTENSION_NAMESPACE]
     : undefined;
-  const declaresOpenAi = record.interface !== undefined || rawOpenAi !== undefined;
+  const declaresOpenAi =
+    record.interface !== undefined || rawOpenAi !== undefined;
   applyOpenAiInterface(
     manifest,
     [
@@ -752,8 +756,8 @@ export function pluginDirectoryIconPath(
   theme: "light" | "dark"
 ): string | undefined {
   return theme === "dark"
-    ? manifest.logoDark ?? manifest.logo
-    : manifest.logo ?? manifest.logoDark;
+    ? (manifest.logoDark ?? manifest.logo)
+    : (manifest.logo ?? manifest.logoDark);
 }
 
 /**

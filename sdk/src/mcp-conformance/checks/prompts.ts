@@ -26,7 +26,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
             `Invalid prompt definitions at indexes: ${invalidPrompts.join(", ")}`,
             {
               promptCount: result.prompts?.length ?? 0,
-            },
+            }
           );
         }
 

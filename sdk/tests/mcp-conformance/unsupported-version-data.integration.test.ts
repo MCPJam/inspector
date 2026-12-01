@@ -39,7 +39,7 @@ async function serve(
     gatewayPage?: number;
     /** Answer the probe with HeaderMismatch instead of -32022. */
     headerMismatch?: boolean;
-  } = {},
+  } = {}
 ): Promise<Fixture> {
   const versions: Array<string | undefined> = [];
   const refusals: unknown[] = [];
@@ -61,7 +61,9 @@ async function serve(
       }
       const send = (status: number, payload: Record<string, unknown>) => {
         res.writeHead(status, { "content-type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, ...payload }));
+        res.end(
+          JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, ...payload })
+        );
       };
       if (version !== SUPPORTED_VERSION && options.gatewayPage) {
         res.writeHead(options.gatewayPage, {
@@ -73,7 +75,10 @@ async function serve(
       }
       if (version !== SUPPORTED_VERSION && options.headerMismatch) {
         send(400, {
-          error: { code: -32020, message: "Header mismatch: MCP-Protocol-Version" },
+          error: {
+            code: -32020,
+            message: "Header mismatch: MCP-Protocol-Version",
+          },
         });
         return;
       }
@@ -168,7 +173,7 @@ describe("2026-07-28: the answer to a version the server does not speak", () => 
     expect(fixture.refusals).toHaveLength(1);
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain(
-      "this error has the list under supportedVersions, which is not the name the schema gives it",
+      "this error has the list under supportedVersions, which is not the name the schema gives it"
     );
     // It is a scored check: the run fails with it.
     expect(result.passed).toBe(false);
@@ -180,7 +185,7 @@ describe("2026-07-28: the answer to a version the server does not speak", () => 
 
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain(
-      "error.data.requested must be the protocol version the client asked for, as a string",
+      "error.data.requested must be the protocol version the client asked for, as a string"
     );
     expect(check.error?.message).not.toContain("error.data.supported");
     expect(result.passed).toBe(false);
@@ -203,7 +208,7 @@ describe("2026-07-28: the answer to a version the server does not speak", () => 
 
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain(
-      'error.data.requested must be the version the client asked for ("1999-01-01"); this error has "2025-11-25"',
+      'error.data.requested must be the version the client asked for ("1999-01-01"); this error has "2025-11-25"'
     );
     expect(result.passed).toBe(false);
   });
@@ -216,18 +221,26 @@ describe("2026-07-28: answers check 31 cannot judge", () => {
       const fixture = await serve(() => undefined, { gatewayPage: status });
       const { result, check } = await run(fixture);
 
-      expect([check.status, check.skipReason]).toEqual(["skipped", "could-not-run"]);
-      expect(check.error?.message).toContain("no MCP-layer response was observed");
+      expect([check.status, check.skipReason]).toEqual([
+        "skipped",
+        "could-not-run",
+      ]);
+      expect(check.error?.message).toContain(
+        "no MCP-layer response was observed"
+      );
       // Yellow, not red: the run is incomplete, not failed.
       expect(result.outcome).toBe("incomplete");
-    },
+    }
   );
 
   it("could not run when the server answers HeaderMismatch to a probe whose versions agree", async () => {
     const fixture = await serve(() => undefined, { headerMismatch: true });
     const { check } = await run(fixture);
 
-    expect([check.status, check.skipReason]).toEqual(["skipped", "could-not-run"]);
+    expect([check.status, check.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
     expect(check.error?.message).toContain("HeaderMismatch (-32020)");
   });
 });

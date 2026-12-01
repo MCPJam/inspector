@@ -133,9 +133,7 @@ function invalidSessionIdCharacters(sessionId: string): string[] {
   for (const char of sessionId) {
     const code = char.codePointAt(0) ?? 0;
     if (code < 0x21 || code > 0x7e) {
-      invalid.add(
-        `U+${code.toString(16).toUpperCase().padStart(4, "0")}`,
-      );
+      invalid.add(`U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
     }
   }
   return [...invalid];
@@ -150,7 +148,7 @@ const SESSION_PROBE_CHECKS = [
 
 async function initializeSession(
   ctx: RawHttpCheckContext,
-  recordInitialized: boolean,
+  recordInitialized: boolean
 ): Promise<
   LegacyHandshake & {
     ok: boolean;
@@ -182,7 +180,7 @@ async function initializeSession(
 function contentTypeCheckResult(
   contentType: string,
   durationMs: number,
-  details: Record<string, unknown>,
+  details: Record<string, unknown>
 ): MCPCheckResult {
   const metadata = TRANSPORT_CHECK_METADATA["post-response-content-type"];
   return isAllowedPostResponseContentType(contentType)
@@ -191,7 +189,7 @@ function contentTypeCheckResult(
         metadata,
         durationMs,
         `Expected the response to a JSON-RPC request to carry Content-Type application/json or text/event-stream, got "${contentType || "(no content-type)"}"`,
-        { contentType, ...details },
+        { contentType, ...details }
       );
 }
 
@@ -202,7 +200,7 @@ function contentTypeCheckResult(
  * the response whose framing this check judges is ever produced.
  */
 async function modernPostResponseContentTypeCheck(
-  ctx: RawHttpCheckContext,
+  ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
   const metadata = TRANSPORT_CHECK_METADATA["post-response-content-type"];
   const startedAt = Date.now();
@@ -229,18 +227,18 @@ async function modernPostResponseContentTypeCheck(
       return couldNotRunResult(
         metadata,
         `tools/list returned HTTP ${result.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,
-        { status: result.status },
+        { status: result.status }
       );
     }
     return contentTypeCheckResult(
       result.headers["content-type"] ?? "",
       Date.now() - startedAt,
-      { method: "tools/list", status: result.status },
+      { method: "tools/list", status: result.status }
     );
   } catch (error) {
     return couldNotRunResult(
       metadata,
-      `tools/list request failed: ${errorMessage(error)}`,
+      `tools/list request failed: ${errorMessage(error)}`
     );
   }
 }
@@ -248,7 +246,7 @@ async function modernPostResponseContentTypeCheck(
 export async function terminateSession(
   ctx: RawHttpCheckContext,
   sessionId: string | undefined,
-  negotiatedVersion: string | undefined,
+  negotiatedVersion: string | undefined
 ): Promise<void> {
   if (!sessionId) {
     return;
@@ -272,7 +270,7 @@ export async function terminateSession(
 
 export async function runTransportChecks(
   ctx: RawHttpCheckContext,
-  selectedCheckIds: Set<MCPCheckId>,
+  selectedCheckIds: Set<MCPCheckId>
 ): Promise<MCPCheckResult[]> {
   ctx.config.signal?.throwIfAborted();
   const results: MCPCheckResult[] = [];
@@ -281,7 +279,7 @@ export async function runTransportChecks(
   // it, and that hazard has already bitten once.
   const requestedTransportChecks = [...selectedCheckIds].filter(
     (checkId): checkId is TransportCheckId =>
-      checkId in TRANSPORT_CHECK_METADATA,
+      checkId in TRANSPORT_CHECK_METADATA
   );
 
   if (requestedTransportChecks.length === 0) {
@@ -301,8 +299,8 @@ export async function runTransportChecks(
       results.push(
         notApplicableResult(
           TRANSPORT_CHECK_METADATA[id],
-          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
-        ),
+          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
+        )
       );
     }
   }
@@ -329,7 +327,7 @@ export async function runTransportChecks(
     try {
       session = await initializeSession(
         ctx,
-        selectedCheckIds.has("notification-post-accepted"),
+        selectedCheckIds.has("notification-post-accepted")
       );
     } catch (error) {
       ctx.config.signal?.throwIfAborted();
@@ -340,8 +338,8 @@ export async function runTransportChecks(
             Date.now() - initializationStartedAt,
             `Initialize request failed: ${errorMessage(error)}`,
             undefined,
-            error,
-          ),
+            error
+          )
         );
       }
 
@@ -358,12 +356,12 @@ export async function runTransportChecks(
               ? blockedResult(
                   TRANSPORT_CHECK_METADATA[id],
                   TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
-                  { reason: errorMessage(error) },
+                  { reason: errorMessage(error) }
                 )
               : couldNotRunResult(
                   TRANSPORT_CHECK_METADATA[id],
-                  `Skipping check because the Streamable HTTP session could not be initialized: ${errorMessage(error)}`,
-                ),
+                  `Skipping check because the Streamable HTTP session could not be initialized: ${errorMessage(error)}`
+                )
           );
         }
       }
@@ -389,35 +387,37 @@ export async function runTransportChecks(
           ? couldNotRunResult(
               TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
               refused.message,
-              refused.details,
+              refused.details
             )
           : !session.ok
-          ? failedResult(
-              TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
-              Date.now() - initializationStartedAt,
-              `Initialize request failed with HTTP ${session.status}`,
-              {
-                status: session.status,
-                body: session.body as Record<string, unknown> | string | undefined,
-              },
-            )
-          : hasStatefulSession
-          ? passedResult(
-              TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
-              Date.now() - initializationStartedAt,
-              {
-                sessionId,
-                status: session.status,
-              },
-            )
-          : notApplicableResult(
-              TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
-              "Server initialized successfully without an mcp-session-id header (stateless Streamable HTTP)",
-              {
-                status: session.status,
-                body: session.body as Record<string, unknown> | string | undefined,
-              },
-            ),
+            ? failedResult(
+                TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
+                Date.now() - initializationStartedAt,
+                `Initialize request failed with HTTP ${session.status}`,
+                {
+                  status: session.status,
+                  body: session.body as
+                    Record<string, unknown> | string | undefined,
+                }
+              )
+            : hasStatefulSession
+              ? passedResult(
+                  TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
+                  Date.now() - initializationStartedAt,
+                  {
+                    sessionId,
+                    status: session.status,
+                  }
+                )
+              : notApplicableResult(
+                  TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
+                  "Server initialized successfully without an mcp-session-id header (stateless Streamable HTTP)",
+                  {
+                    status: session.status,
+                    body: session.body as
+                      Record<string, unknown> | string | undefined,
+                  }
+                )
       );
     }
 
@@ -427,13 +427,13 @@ export async function runTransportChecks(
           ? contentTypeCheckResult(
               session.contentType,
               Date.now() - initializationStartedAt,
-              { method: "initialize", status: session.status },
+              { method: "initialize", status: session.status }
             )
           : couldNotRunResult(
               TRANSPORT_CHECK_METADATA["post-response-content-type"],
               `Initialize returned HTTP ${session.status} with no JSON-RPC error body, so no MCP-layer response was observed to judge`,
-              { status: session.status },
-            ),
+              { status: session.status }
+            )
       );
     }
 
@@ -443,16 +443,16 @@ export async function runTransportChecks(
           couldNotRunResult(
             TRANSPORT_CHECK_METADATA["session-id-visible-ascii"],
             refused.message,
-            refused.details,
-          ),
+            refused.details
+          )
         );
       } else if (!session.ok) {
         results.push(
           couldNotRunResult(
             TRANSPORT_CHECK_METADATA["session-id-visible-ascii"],
             `Initialize failed with HTTP ${session.status}, so no session id was observed`,
-            { status: session.status },
-          ),
+            { status: session.status }
+          )
         );
       } else if (!sessionId) {
         // Assigning a session id at all is MAY, so a stateless legacy server
@@ -460,8 +460,8 @@ export async function runTransportChecks(
         results.push(
           notApplicableResult(
             TRANSPORT_CHECK_METADATA["session-id-visible-ascii"],
-            "Server initialized without minting a session id (assigning one is MAY), so the charset requirement has no subject",
-          ),
+            "Server initialized without minting a session id (assigning one is MAY), so the charset requirement has no subject"
+          )
         );
       } else {
         const invalidCharacters = invalidSessionIdCharacters(sessionId);
@@ -470,14 +470,14 @@ export async function runTransportChecks(
             ? passedResult(
                 TRANSPORT_CHECK_METADATA["session-id-visible-ascii"],
                 Date.now() - initializationStartedAt,
-                { sessionIdLength: sessionId.length },
+                { sessionIdLength: sessionId.length }
               )
             : failedResult(
                 TRANSPORT_CHECK_METADATA["session-id-visible-ascii"],
                 Date.now() - initializationStartedAt,
                 `Session id contains characters outside visible ASCII (0x21–0x7E): ${invalidCharacters.join(", ")}`,
-                { invalidCharacters, sessionIdLength: sessionId.length },
-              ),
+                { invalidCharacters, sessionIdLength: sessionId.length }
+              )
         );
       }
     }
@@ -490,13 +490,13 @@ export async function runTransportChecks(
               ? blockedResult(
                   TRANSPORT_CHECK_METADATA[id],
                   TRANSPORT_CHECK_METADATA["server-sse-polling-session"],
-                  { status: session.status },
+                  { status: session.status }
                 )
               : couldNotRunResult(
                   TRANSPORT_CHECK_METADATA[id],
                   "Streamable HTTP session could not be initialized",
-                  { status: session.status },
-                ),
+                  { status: session.status }
+                )
           );
         }
       }
@@ -515,8 +515,8 @@ export async function runTransportChecks(
             couldNotRunResult(
               TRANSPORT_CHECK_METADATA[id],
               stop.message,
-              stop.details,
-            ),
+              stop.details
+            )
           );
         }
       }
@@ -557,31 +557,31 @@ export async function runTransportChecks(
                   sessionId: activeSessionId,
                   protocolVersion: streamVersion,
                   inspectAllMessages: true,
-                }),
-          ),
-        ),
+                })
+          )
+        )
       );
 
       const responses = settledResponses.map((result) =>
-        result.status === "fulfilled" ? result.value : undefined,
+        result.status === "fulfilled" ? result.value : undefined
       );
       // A broken response BODY is not a rejected request: the capture keeps the
       // status line, so acceptance and stream health stay separate facts (the
       // `server-sse-streams-functional` check owns `bodyError`).
       const requestErrors = settledResponses.map((result) =>
-        result.status === "rejected" ? errorMessage(result.reason) : undefined,
+        result.status === "rejected" ? errorMessage(result.reason) : undefined
       );
       const statuses = responses.map((response) => response?.status ?? null);
       const contentTypes = responses.map(
-        (response) => response?.headers["content-type"] ?? "",
+        (response) => response?.headers["content-type"] ?? ""
       );
       // What the server accepted. Refusals and request errors are reported in
       // the details, never graded: a server may turn a concurrent POST away.
       const answered = responses.filter(
-        (response) => response !== undefined && isOk(response),
+        (response) => response !== undefined && isOk(response)
       ).length;
       const anyRequestError = requestErrors.some(
-        (error) => error !== undefined,
+        (error) => error !== undefined
       );
       // Every verdict names the probe: it follows the declared capabilities,
       // so it can be any of the three listings or a ping.
@@ -594,19 +594,19 @@ export async function runTransportChecks(
         .map((response, index) => ({ response, index }))
         .filter(
           (
-            candidate,
+            candidate
           ): candidate is { response: RawHttpResult; index: number } =>
             candidate.response !== undefined &&
             isOk(candidate.response) &&
             (candidate.response.headers["content-type"] ?? "").includes(
-              "text/event-stream",
-            ),
+              "text/event-stream"
+            )
         );
 
       const inspection = inspectSseStreamMessages(
         sseResponses,
         streamVersion,
-        firstRequestId,
+        firstRequestId
       );
       const polling = pollingOutcome(sseResponses);
       if ("violation" in inspection) {
@@ -616,8 +616,8 @@ export async function runTransportChecks(
             TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
             Date.now() - multiStreamStartedAt,
             message,
-            { ...acceptance, ...evidence },
-          ),
+            { ...acceptance, ...evidence }
+          )
         );
       } else if (sseResponses.length === 0) {
         results.push(
@@ -628,32 +628,32 @@ export async function runTransportChecks(
               notApplicableResult(
                 TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
                 `The server turned down all three concurrent requests (HTTP ${statuses.join(", ")}), so there was no stream to check. A server does not have to accept concurrent requests.`,
-                { ...acceptance, contentTypes },
+                { ...acceptance, contentTypes }
               )
             : answered === 0
-            ? // A request that never got an HTTP answer might have streamed:
-              // unknown, so this was not tested rather than not applicable.
-              couldNotRunResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
-                { ...acceptance, contentTypes },
-              )
-            : probe.capability === undefined
-            ? notApplicableResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                PING_ANSWERED_AS_JSON,
-                { probeMethod: probe.method, contentTypes },
-              )
-            : passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  message:
-                    "Concurrent requests returned JSON responses instead of SSE streams",
-                  contentTypes,
-                  ...acceptance,
-                },
-              ),
+              ? // A request that never got an HTTP answer might have streamed:
+                // unknown, so this was not tested rather than not applicable.
+                couldNotRunResult(
+                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                  `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
+                  { ...acceptance, contentTypes }
+                )
+              : probe.capability === undefined
+                ? notApplicableResult(
+                    TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                    PING_ANSWERED_AS_JSON,
+                    { probeMethod: probe.method, contentTypes }
+                  )
+                : passedResult(
+                    TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                    Date.now() - multiStreamStartedAt,
+                    {
+                      message:
+                        "Concurrent requests returned JSON responses instead of SSE streams",
+                      contentTypes,
+                      ...acceptance,
+                    }
+                  )
         );
       } else if (polling.unreadMessage !== undefined) {
         // A polled stream that was never read cannot be judged readable.
@@ -664,8 +664,8 @@ export async function runTransportChecks(
             {
               probeMethod: probe.method,
               unreadStreams: polling.unreadStreams,
-            },
-          ),
+            }
+          )
         );
       } else {
         const { incompleteMessage, ...evidence } = inspection;
@@ -681,7 +681,7 @@ export async function runTransportChecks(
         results.push(
           incompleteMessage
             ? couldNotRunResult(check, incompleteMessage, details)
-            : passedResult(check, Date.now() - multiStreamStartedAt, details),
+            : passedResult(check, Date.now() - multiStreamStartedAt, details)
         );
       }
     }
@@ -694,16 +694,16 @@ export async function runTransportChecks(
           couldNotRunResult(
             check,
             `The notification POST got HTTP ${status}. The spec allows an HTTP error when the server cannot accept the notification, so this run could not verify the empty 202 response.`,
-            { status },
-          ),
+            { status }
+          )
         );
       } else if (bodyError !== undefined) {
         results.push(
           couldNotRunResult(
             check,
             `Response body could not be read to completion (${bodyError}), so "202 Accepted with no body" could not be confirmed`,
-            { status },
-          ),
+            { status }
+          )
         );
       } else if (status === 202 && bodyText === "") {
         results.push(passedResult(check, durationMs, { status }));
@@ -719,8 +719,8 @@ export async function runTransportChecks(
               status,
               contentType: response.headers["content-type"] ?? "",
               bodyPreview: bodyText.slice(0, 200),
-            },
-          ),
+            }
+          )
         );
       }
     }
@@ -750,22 +750,22 @@ export async function runTransportChecks(
             ? passedResult(
                 TRANSPORT_CHECK_METADATA["get-stream-or-405"],
                 Date.now() - startedAt,
-                { status: response.status, contentType },
+                { status: response.status, contentType }
               )
             : failedResult(
                 TRANSPORT_CHECK_METADATA["get-stream-or-405"],
                 Date.now() - startedAt,
                 `Expected the GET to open a text/event-stream response or return HTTP 405 Method Not Allowed, got HTTP ${response.status} with Content-Type "${contentType || "(no content-type)"}"`,
-                { status: response.status, contentType },
-              ),
+                { status: response.status, contentType }
+              )
         );
       } catch (error) {
         ctx.config.signal?.throwIfAborted();
         results.push(
           couldNotRunResult(
             TRANSPORT_CHECK_METADATA["get-stream-or-405"],
-            `GET request could not be delivered: ${errorMessage(error)}`,
-          ),
+            `GET request could not be delivered: ${errorMessage(error)}`
+          )
         );
       }
     }

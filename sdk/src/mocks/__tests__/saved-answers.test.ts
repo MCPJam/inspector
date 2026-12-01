@@ -101,7 +101,9 @@ describe.each<Era>(["legacy", "modern"])("saved answers (%s era)", (era) => {
     expect(Object.keys(result._meta ?? {})).not.toContainEqual(
       expect.stringMatching(/mock|answer/i)
     );
-    expect(events).toEqual([{ tool: "echo", source: "saved", caseIndex: 0, catchAll: false }]);
+    expect(events).toEqual([
+      { tool: "echo", source: "saved", caseIndex: 0, catchAll: false },
+    ]);
   });
 
   it("a call no case matches goes to the real tool once and is reported as forwarded", async () => {

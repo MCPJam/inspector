@@ -45,7 +45,8 @@ const IDENTIFIER = /[_.\d-]|[a-z][A-Z]/;
 // An unlisted name needs an explicit call boundary: a field such as order_id
 // in "use order_id first" supplies no evidence of another tool.
 const UNLISTED_NAME = /^[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)+$/i;
-const ORDERED_INVOCATION = /\b(?:before|after)\s+(?:calling|invoking)\s+[`'"]?$/i;
+const ORDERED_INVOCATION =
+  /\b(?:before|after)\s+(?:calling|invoking)\s+[`'"]?$/i;
 const SENTENCE_END = /[.!?]+(?=\s)|\n/g;
 /** Abbreviations that never end a sentence ("etc." often does). */
 const ABBREVIATION = /\b(?:e\.g|i\.e|vs|cf|incl)\.$/i;
