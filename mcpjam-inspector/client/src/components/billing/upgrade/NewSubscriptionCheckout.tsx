@@ -12,9 +12,11 @@ import {
 } from "./checkout-elements";
 import {
   clearCheckoutSession,
+  clearUpgradeReturnTicket,
   readCheckoutSession,
   saveCheckoutSession,
   saveUpgradeReturnTicket,
+  type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import { buildStripeAppearance } from "./stripe-appearance";
 import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
@@ -33,16 +35,29 @@ const createCheckout = makeFunctionReference<
   { clientSecret: string; publishableKey: string }
 >("billing:createOrganizationCheckoutSession");
 
-export type StripeTotals = { tax: string | null; total: string };
+export type StripeTotals = {
+  tax: string | null;
+  taxMinor: number | null;
+  total: string;
+};
+
+const REDIRECT_RETRY =
+  "Your payment didn't go through. Try again, or choose another payment method.";
 
 function totalsFrom(state: CheckoutSessionState): StripeTotals | null {
   const total = state.total?.total?.amount;
+  const tax = state.total?.taxExclusive;
   return total
-    ? { total, tax: state.total?.taxExclusive?.amount ?? null }
+    ? {
+        total,
+        tax: tax?.amount ?? null,
+        taxMinor: tax?.minorUnitsAmount ?? null,
+      }
     : null;
 }
 
 export function NewSubscriptionCheckout(props: {
+  userId: string;
   organizationId: string;
   tier: UpgradeTier;
   interval: BillingInterval;
@@ -53,7 +68,13 @@ export function NewSubscriptionCheckout(props: {
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
   /** Stripe took the payment without leaving the page. */
-  onPaid: () => void;
+  onPaid: (ticket: UpgradeReturnTicket) => void;
+  /**
+   * Set when Stripe redirected back after a bank payment. The open session
+   * says how it went: `complete` is still settling, `open` needs a retry.
+   */
+  resumed?: boolean;
+  onResumed?: (outcome: "complete" | "retry") => void;
   /** True while a payment is in flight, so the page can lock the interval. */
   onBusyChange: (busy: boolean) => void;
 }) {
@@ -93,6 +114,9 @@ export function NewSubscriptionCheckout(props: {
       // each interval switch remounts this component.
       const start = async (fresh: boolean) => {
         const reused = fresh ? null : readCheckoutSession(key);
+        // Without the stored session there's no way to tell how a redirected
+        // payment went, so keep waiting for the plan rather than charge again.
+        if (latest.current.resumed && !reused) return null;
         const session =
           reused ??
           (await create({
@@ -111,13 +135,29 @@ export function NewSubscriptionCheckout(props: {
         } catch (cause) {
           // A stored session may have expired or completed since.
           clearCheckoutSession(key);
+          if (reused && latest.current.resumed) return null;
           if (reused) return await start(true);
           throw cause;
         }
       };
       void (async () => {
         try {
-          const { checkout: elements, actions } = await start(false);
+          const started = await start(false);
+          if (!started) {
+            if (!cancelled) latest.current.onResumed?.("complete");
+            return;
+          }
+          const { checkout: elements, actions } = started;
+          if (latest.current.resumed && !cancelled) {
+            const resumedComplete =
+              actions.getSession().status?.type === "complete";
+            latest.current.onResumed?.(resumedComplete ? "complete" : "retry");
+            if (resumedComplete) return;
+            setError(REDIRECT_RETRY);
+            latest.current.track("upgrade_payment_failed", {
+              reason: "redirect_incomplete",
+            });
+          }
           if (
             cancelled ||
             !addressRef.current ||
@@ -154,16 +194,21 @@ export function NewSubscriptionCheckout(props: {
     setSubmitting(true);
     setError(null);
     track("upgrade_payment_submitted");
-    saveUpgradeReturnTicket({
+    const ticket: UpgradeReturnTicket = {
+      userId: props.userId,
       organizationId: props.organizationId,
       tier: props.tier,
       fromPlan: props.currentPlan,
       paid: totalsFrom(checkout.getSession()) ?? undefined,
-    });
+    };
+    // Only read back if Stripe redirects away; an in-place payment hands the
+    // ticket straight to the page.
+    saveUpgradeReturnTicket(ticket);
     try {
       await confirmCheckoutElements(checkout);
-      props.onPaid();
+      props.onPaid(ticket);
     } catch (cause) {
+      clearUpgradeReturnTicket(props.userId);
       track("upgrade_payment_failed", { reason: "confirm_error" });
       setError(
         cause instanceof Error

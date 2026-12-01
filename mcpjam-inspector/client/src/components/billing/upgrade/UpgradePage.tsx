@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { useAuth } from "@workos-inc/authkit-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -15,6 +16,7 @@ import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import {
   clearUpgradeReturnTicket,
   readUpgradeReturnTicket,
+  type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import {
   UpgradeChecklist,
@@ -72,19 +74,31 @@ export function UpgradePage() {
     !organizationId ||
     isLoadingOrganizations ||
     sortedOrganizations.some((org) => org._id === organizationId);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   // `done=1` only counts when this tab started the payment for this org/plan.
-  const [ticket, setTicket] = useState(() => {
-    const stored = returned ? readUpgradeReturnTicket() : null;
+  // Read once the signed-in user is known; undefined until this tab replaces it.
+  const [ticketOverride, setTicket] = useState<
+    UpgradeReturnTicket | null | undefined
+  >(undefined);
+  const storedTicket = useMemo(() => {
+    const stored =
+      returned && userId ? readUpgradeReturnTicket(userId) : null;
     return stored &&
       stored.organizationId === organizationId &&
       stored.tier === tier
       ? stored
       : null;
-  });
+  }, [organizationId, returned, tier, userId]);
+  const ticket = ticketOverride === undefined ? storedTicket : ticketOverride;
   const [totals, setTotals] = useState<StripeTotals | null>(null);
   const [paying, setPaying] = useState(false);
   // A card paid in place keeps its form up, busy, until the plan switches.
   const [paidHere, setPaidHere] = useState(false);
+  // After a redirect, the checkout reads Stripe's session before showing a form.
+  const [redirectOutcome, setRedirectOutcome] = useState<
+    "checking" | "complete" | "retry"
+  >("checking");
 
   const entry = planCatalog?.plans[tier];
   const available = (["annual", "monthly"] as const).filter((candidate) =>
@@ -226,7 +240,7 @@ export function UpgradePage() {
                 price: formatMinorAmount(price, currency),
                 paid: ticket.paid.total,
                 tax: ticket.paid.tax,
-                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${/[1-9]/.test(ticket.paid.tax ?? "") ? " plus tax" : ""}. Manage it anytime in Billing.`,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid.taxMinor ?? 0) > 0 ? " plus tax" : ""}. Manage it anytime in Billing.`,
               }
             : undefined
         }
@@ -235,13 +249,13 @@ export function UpgradePage() {
         <TrackImpression
           onShow={() => {
             completedRef.current = true;
-            clearUpgradeReturnTicket();
+            if (userId) clearUpgradeReturnTicket(userId);
             track("upgrade_completed");
           }}
         />
       </UpgradeSuccess>
     );
-  } else if (ticket && !paidHere) {
+  } else if (ticket && !paidHere && redirectOutcome === "complete") {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
@@ -283,22 +297,33 @@ export function UpgradePage() {
         action={backToApp}
       />
     );
+  } else if (!userId) {
+    payment = <LoadingColumn />;
   } else {
+    const resumed = ticket !== null && !paidHere;
     payment = (
       <NewSubscriptionCheckout
         key={`${tier}:${interval}`}
+        userId={userId}
         organizationId={organizationId}
         tier={tier}
         interval={interval}
         source={source}
         dueToday={dueToday}
+        resumed={resumed && redirectOutcome === "checking"}
+        onResumed={(outcome) => {
+          setRedirectOutcome(outcome);
+          if (outcome === "complete") return;
+          clearUpgradeReturnTicket(userId);
+          setTicket(null);
+        }}
         currentPlan={billingStatus.plan}
         track={track}
         onTotals={setTotals}
         onBusyChange={setPaying}
-        onPaid={() => {
+        onPaid={(paid) => {
           setPaidHere(true);
-          setTicket(readUpgradeReturnTicket());
+          setTicket(paid);
         }}
       />
     );

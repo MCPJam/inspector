@@ -21,7 +21,6 @@ const FEATURE_VALUE: Record<string, string> = {
 const SUPPORT_VALUE: Record<string, string> = {
   email: "Email the MCPJam team when you're stuck.",
   priority: "Your requests go to the front of the queue.",
-  dedicated: "A named contact for your organization.",
 };
 
 const number = (n: number) => n.toLocaleString("en-US");
@@ -87,7 +86,7 @@ export function buildUpgradeBenefits(
       items.push({
         key: "top_up",
         title: "Top up any time",
-        body: "Buy extra credits when you need more. They never expire.",
+        body: "Buy extra credits when you need more.",
       });
     } else if (topUp.centsPerCredit < baseRate) {
       const saving = Math.round((1 - topUp.centsPerCredit / baseRate) * 100);
