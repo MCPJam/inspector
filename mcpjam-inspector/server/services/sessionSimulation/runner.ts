@@ -2459,6 +2459,20 @@ export async function drainAssistantTurn(
       );
     }
 
+    if (result.turnResult?.state !== "finished") {
+      throw new RecordedAssistantTurnError(
+        `Shared turn ended in ${result.turnResult?.state ?? "missing result"} state`,
+        {
+          history,
+          turnTrace: result.turnTrace,
+          modelSource: rt.modelSource,
+          ...(result.harnessSessionCommit
+            ? { harnessSessionCommit: result.harnessSessionCommit }
+            : {}),
+        },
+      );
+    }
+
 
     return {
       history,
@@ -2580,10 +2594,13 @@ export async function drainAssistantTurn(
   // Share evals' failure policy: a hosted engine can return a trace after
   // a rejected request, or after a later model step failed. Neither is a
   // successful reply for the persona to react to.
+  const turnStateFailure = result.turnResult?.state === "finished"
+    ? undefined
+    : `Shared turn ended in ${result.turnResult?.state ?? "missing result"} state`;
   const turnFailure = getHostedTurnFailure({
     turnTrace: result.turnTrace,
     newMessageCount: result.newMessages.length,
-  });
+  }) ?? turnStateFailure;
   if (turnFailure && !args.abortSignal?.aborted) {
     const failed = (message: string) => {
       const error = new RecordedAssistantTurnError(message, {

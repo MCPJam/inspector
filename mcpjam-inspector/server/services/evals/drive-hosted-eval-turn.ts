@@ -1190,10 +1190,13 @@ export async function driveHostedEvalTurn(
     };
   };
 
+  const turnStateFailure = turnResult.turnResult?.state === "finished"
+    ? undefined
+    : `Shared turn ended in ${turnResult.turnResult?.state ?? "missing result"} state`;
   const turnFailure = getHostedTurnFailure({
     turnTrace: turnResult.turnTrace,
     newMessageCount: newMessages.length,
-  });
+  }) ?? turnStateFailure;
   if (turnFailure) {
     return failTurn(
       turnFailure,

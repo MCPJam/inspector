@@ -641,6 +641,26 @@ export async function driveLocalEvalTurn(
 
   addUsageTotals(acc.accumulatedUsage, turnUsage);
 
+  if (turn.turnResult?.state !== "finished") {
+    acc.iterationError = `Shared turn ended in ${turn.turnResult?.state ?? "missing result"} state`;
+    await settle("error", "turn_not_finished");
+    acc.capturedSpans.push(...acc.activeTraceCtx.recordedSpans);
+    acc.conversationMessages = [
+      ...acc.activePromptInputMessages,
+      ...promptResponseMessages,
+    ];
+    sinks?.onTurnFailure?.({
+      messages: acc.conversationMessages,
+      spans: acc.capturedSpans,
+      usage: acc.accumulatedUsage,
+      ...(acc.activeCompletedStepCount > 0
+        ? { stepIndex: acc.activeCompletedStepCount - 1 }
+        : {}),
+      iterationError: acc.iterationError,
+    });
+    return { kind: "failed", timeout: acc.timeout };
+  }
+
   if (promptResponseMessages.length === 0) {
     acc.iterationError =
       "Stream returned no content (local-BYOK driver failed)";

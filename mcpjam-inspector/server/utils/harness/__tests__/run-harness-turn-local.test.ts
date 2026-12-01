@@ -990,18 +990,49 @@ describe("runHarnessTurn local continuity", () => {
 
     it("parks the live runtime at an approval pause instead of tearing it down", async () => {
       harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
-      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+      const onStreamComplete = vi.fn();
+      const result = await runHarnessTurn(baseOptions({ harness: "codex", onStreamComplete }) as any, "ui");
+      await result.response!.text();
       expect(result.messageHistory).toContainEqual(expect.objectContaining({
         role: "assistant",
         content: expect.arrayContaining([{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }]),
       }));
       expect(commitHarnessSessionState).toHaveBeenCalledWith(expect.objectContaining({ awaitingApproval: true }));
       expect(harnessState.park).toHaveBeenCalledWith({ generation: "gen-1", pendingApprovalIds: ["approval-1"] });
+      expect(onStreamComplete).toHaveBeenCalledWith({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
       // The parked record owns cleanup now: no teardown, no discard, and the
       // process is not handed back to ordinary teardown either.
       expect(harnessState.teardown).not.toHaveBeenCalled();
       expect(harnessState.discardState).not.toHaveBeenCalled();
       expect(harnessState.unpark).not.toHaveBeenCalled();
+    });
+
+    it("returns the same approval pause from headless execution", async () => {
+      harnessState.streamParts = [{ type: "tool-approval-request", approvalId: "approval-1", toolCallId: "call-1" }];
+      harnessState.session.suspendTurn.mockImplementationOnce(async () => ({
+        type: "continue-turn",
+        data: { bridge: { port: 4100, token: "gen-1", lastSeenEventId: 7 } },
+        pendingToolApprovals: [{ approvalId: "approval-1", toolCallId: "call-1" }],
+      }));
+
+      const result = await runHarnessTurn(baseOptions({ harness: "codex" }) as any, "none");
+
+      expect(result.turnResult).toEqual({
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      });
     });
 
     it("ends the parked session when a Stop lands while the paused response is still open", async () => {

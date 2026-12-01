@@ -510,6 +510,7 @@ describe("runHarnessTurn background drain", () => {
     expect(result.aborted).toBe(false);
     expect(result.turnTrace).toBeDefined();
     expect(result.backgroundDrainEnded).toBe(true);
+    expect(result.turnResult).toMatchObject({ state: "finished" });
     expect(assistantTexts(result.messageHistory)).toEqual([
       "I started the plan.",
     ]);

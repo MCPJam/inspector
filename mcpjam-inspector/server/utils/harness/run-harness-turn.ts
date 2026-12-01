@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
+import { classifyHarnessTurnResult, type TurnResult } from "../turn-result";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
 import { retainedAppResourcesEligible } from "./forwarding/retained-app-eligibility";
@@ -113,6 +114,7 @@ import {
   createUIMessageStreamResponse,
   type FinishReason,
   type ToolSet,
+  type ToolModelMessage,
   type UIMessageChunk,
 } from "ai";
 import { HarnessAgent } from "@ai-sdk/harness/agent";
@@ -1105,6 +1107,7 @@ export async function runHarnessTurn(
   // `onSandboxSession` and `runtimeVersionCommand` in the registry.
   let installedRuntimeVersion: string | undefined;
   let capturedTurnTrace: PersistedTurnTrace | undefined;
+  let capturedTurnResult: TurnResult | undefined;
   // A Stop or the caller's deadline ended a Claude Code background drain: the
   // answer was delivered, so the turn is committed as finished (see
   // `backgroundDrainActive` below). Reported on the result for the `/v1` route.
@@ -5114,6 +5117,32 @@ export async function runHarnessTurn(
       reservationHeld = false;
       await releaseBoxReservation();
     }
+    const snapshotApprovals = suspendedState?.pendingToolApprovals ?? [];
+    const resultIds = new Set<string>();
+    for (const message of messageHistory) {
+      if (message?.role !== "tool") continue;
+      for (const part of (message as ToolModelMessage).content) {
+        if (part.type === "tool-result") resultIds.add(part.toolCallId);
+      }
+    }
+    capturedTurnResult = classifyHarnessTurnResult({
+      completed: runSucceeded,
+      failed: turnErrored,
+      cancelled: aborted,
+      backgroundDrainEnded: drainEndedByAbort,
+      pausedForScopeStepUp,
+      scopeStepUpResumable: pausedForScopeStepUp,
+      scopeStepUpDispatch: "not-started",
+      ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
+      pendingApprovals: snapshotApprovals,
+      pendingApprovalIds,
+      pendingToolResultCount: suspendedState?.pendingToolResults?.length ?? 0,
+      observedToolCallIds: observedHarnessToolCalls.map((call) => call.toolCallId),
+      completedToolCallIds: [...resultIds],
+      sdkHasUnfinishedTurn: session?.hasUnfinishedTurn() ?? false,
+      localStateCommitted,
+    });
+
     // A turn paused on approval is saved like a completed one (the emulated
     // engine does the same), but without a sidecar commit: its continuation
     // was committed through the standalone endpoint in the stream's finally.
@@ -5140,6 +5169,7 @@ export async function runHarnessTurn(
           presentNativeTranscript(messageHistory, nativePresentations),
           trace,
           runSucceeded ? capturedHarnessCommit : undefined,
+          capturedTurnResult,
         );
         if (chatSessionId) persistOutcome = await finishPendingPersist(persistOutcome, receiptWriter, { chatSessionId, turnId: trace.turnId }, abortSignal);
         completedRetry = persistOutcome;
@@ -5205,7 +5235,7 @@ export async function runHarnessTurn(
     // error must not reject stream finalization after an otherwise successful
     // turn (the trace + onConversationComplete already ran above).
     try {
-      await onStreamComplete?.();
+      await onStreamComplete?.(capturedTurnResult!);
     } catch (cleanupError) {
       logger.error(
         "[harness] error while running stream cleanup",
@@ -5271,6 +5301,7 @@ export async function runHarnessTurn(
   return {
     messageHistory,
     aborted,
+    ...(capturedTurnResult ? { turnResult: capturedTurnResult } : {}),
     ...(capturedTurnTrace ? { turnTrace: capturedTurnTrace } : {}),
     ...(capturedTurnTrace && drainEndedByAbort
       ? { backgroundDrainEnded: true }

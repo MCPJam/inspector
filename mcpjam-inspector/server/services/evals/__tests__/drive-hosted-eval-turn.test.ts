@@ -141,6 +141,44 @@ describe("driveHostedEvalTurn pre-turn failure mapping (CodeRabbit, PR 2610)", (
   });
 });
 
+it("preserves partial outputs before rejecting an unfinished hosted turn", async () => {
+  const partialMessage = { role: "assistant", content: "partial answer" };
+  const onTurnFailure = vi.fn();
+  const params = baseParams({
+    buildSinks: () => ({ onTurnFailure }),
+  });
+  runAssistantTurnMock.mockImplementationOnce(async () =>
+    ({
+      messages: [{ role: "user", content: "hello" }, partialMessage],
+      newMessages: [partialMessage],
+      usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8 },
+      turnTrace: { spans: [] },
+      turnResult: {
+        state: "awaiting",
+        reason: "approval",
+        resumable: true,
+        dispatch: "not-started",
+      },
+    }) as never,
+  );
+
+  const outcome = await driveHostedEvalTurn(params);
+
+  expect(outcome.kind).toBe("failed");
+  expect(params.acc.messageHistory).toContainEqual(partialMessage);
+  expect(params.acc.traceMessageHistory).toContainEqual(partialMessage);
+  expect(params.acc.accumulatedUsage).toMatchObject({
+    inputTokens: 5,
+    outputTokens: 3,
+    totalTokens: 8,
+  });
+  expect(onTurnFailure).toHaveBeenCalledWith(
+    expect.objectContaining({
+      iterationError: "Shared turn ended in awaiting state",
+    }),
+  );
+});
+
 // NOTE: widget `ui/message` follow-up driving moved OUT of driveHostedEvalTurn
 // (R3 deleted its internal recursion) into the step-executor's
 // `drainAndDriveFollowUps` — covered by `step-executor-followup.test.ts`.
