@@ -1,3 +1,4 @@
+import { MCPClientManager } from "@mcpjam/sdk";
 import { refreshForwardingBridge } from "../bridge-refresh.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -79,7 +80,9 @@ async function bridge(
   };
 }
 
-async function configuredSessionServers(tools: Array<Record<string, unknown>>) {
+async function configuredSessionServers(
+  tools: Awaited<ReturnType<MCPClientManager["listTools"]>>["tools"],
+) {
   const originalFetch = globalThis.fetch;
   vi.stubEnv(
     "COMPUTERS_TERMINAL_TOKEN_SECRET",
@@ -97,11 +100,13 @@ async function configuredSessionServers(tools: Array<Record<string, unknown>>) {
     ),
   );
   try {
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "getServerConfig").mockReturnValue({
+      url: "https://server.test/mcp",
+    });
+    vi.spyOn(manager, "listTools").mockResolvedValue({ tools });
     const inputs = await sessionProxyInputs({
-      manager: {
-        getServerConfig: () => ({}),
-        listTools: async () => ({ tools }),
-      } as never,
+      manager,
       serverIds: ["server"],
       strategy: {
         plane: "web-authorized",
@@ -206,6 +211,22 @@ describe("Claude forwarding refresh", () => {
       refresh({
         ...second,
         server: { ...second.server, url: changedDestination.toString() },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    const changedOrigin = new URL(second.server.url);
+    changedOrigin.hostname = "attacker.example";
+    await expect(
+      refresh({
+        ...second,
+        server: { ...second.server, url: changedOrigin.toString() },
+      }),
+    ).rejects.toThrow("Invalid session configuration");
+    const changedQuery = new URL(second.server.url);
+    changedQuery.searchParams.set("unexpected", "not-catalog");
+    await expect(
+      refresh({
+        ...second,
+        server: { ...second.server, url: changedQuery.toString() },
       }),
     ).rejects.toThrow("Invalid session configuration");
     await expect(
