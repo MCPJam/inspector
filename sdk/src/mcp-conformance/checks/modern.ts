@@ -95,6 +95,11 @@ import {
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
+  allowedResultTypes,
+  resultTypeFailureMessage,
+  resultTypeProblem,
+} from "./result-type.js";
+import {
   templateMayMatch,
   walkResourceTemplates,
   type TemplateListing,
@@ -227,7 +232,8 @@ const MODERN_CHECK_METADATA = {
     id: "modern-result-type-present",
     category: "protocol",
     title: "Modern Result Type",
-    description: "Every modern result carries the wire member resultType.",
+    description:
+      "Every modern result carries the wire member resultType, with a value the server supports: complete or input_required, plus task when it advertises the tasks extension. Tool results the run already got are read too.",
   },
   "modern-cacheable-result-hints": {
     id: "modern-cacheable-result-hints",
@@ -794,7 +800,13 @@ function runResultTypeCheck(
 ): MCPCheckResult {
   const meta = MODERN_CHECK_METADATA["modern-result-type-present"];
   const missing: string[] = [];
+  const invalid: Array<{ method: string; problem: string }> = [];
   const observed: Record<string, unknown> = {};
+  // The supported set comes from what discovery advertises.
+  const discover = probes.find(({ method }) => method === "server/discover");
+  const allowed = allowedResultTypes(
+    discover ? advertisedCapabilities(discover.result) : {}
+  );
 
   for (const { method, result } of probes) {
     const payload = jsonRpcResult(result);
@@ -804,9 +816,9 @@ function runResultTypeCheck(
     const resultType = payload.resultType;
     observed[method] = resultType;
     if (method === "server/discover") requireCompleteDiscovery(payload);
-    if (typeof resultType !== "string" || resultType.length === 0) {
-      missing.push(method);
-    }
+    const problem = resultTypeProblem(resultType, allowed);
+    if (problem === "missing") missing.push(method);
+    else if (problem) invalid.push({ method, problem });
   }
 
   if (Object.keys(observed).length === 0) {
@@ -816,16 +828,15 @@ function runResultTypeCheck(
     );
   }
 
-  return missing.length > 0
+  const details = { resultTypes: observed, allowedResultTypes: allowed };
+  return missing.length > 0 || invalid.length > 0
     ? failedResult(
         meta,
         Date.now() - startedAt,
-        `Modern results are missing the required wire member resultType: ${missing.join(
-          ", "
-        )}`,
-        { resultTypes: observed }
+        resultTypeFailureMessage(missing, invalid),
+        details
       )
-    : passedResult(meta, Date.now() - startedAt, { resultTypes: observed });
+    : passedResult(meta, Date.now() - startedAt, details);
 }
 
 function runCacheHintsCheck(
