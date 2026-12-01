@@ -1147,24 +1147,10 @@ export async function driveHostedEvalTurn(
   promptToolsCalled.length = promptToolsBaseline;
   promptToolsCalled.push(...canonicalPromptToolsCalled);
 
-  // Roll the engine's transcript forward as the next turn's starting point —
-  // and the TRACE transcript alongside it. The model history is replaced
-  // wholesale with the engine's full transcript; the trace history appends
-  // this turn's evidence-enriched slice (identical to `newMessages` plus any
-  // reconstructed wire-only tool results), so prior turns' enrichment is
-  // never lost to the wholesale roll.
-  acc.messageHistory.length = 0;
-  acc.messageHistory.push(...turnResult.messages);
+  // The input prompt is already in the accumulator; append only the new turn
+  // output so prior prompts and evidence remain available to step handlers.
+  acc.messageHistory.push(...newMessages);
   acc.traceMessageHistory.push(...(evidence.traceMessages ?? newMessages));
-
-  if (params.harness && params.evalIterationId) {
-    await commitEvalHarnessTurnCheckpoint(
-      turnResult.harnessSessionCommit,
-      params.evalAuthContext.kind === "user_bearer"
-        ? params.evalAuthContext.token
-        : undefined,
-    );
-  }
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:
@@ -1241,6 +1227,15 @@ export async function driveHostedEvalTurn(
       `[evals] runAssistantTurn${logSuffix} failed: ${turnFailure} (engineError=${
         lastEngineError ? lastEngineError.code ?? "uncoded" : "none"
       })`,
+    );
+  }
+
+  if (params.harness && params.evalIterationId) {
+    await commitEvalHarnessTurnCheckpoint(
+      turnResult.harnessSessionCommit,
+      params.evalAuthContext.kind === "user_bearer"
+        ? params.evalAuthContext.token
+        : undefined,
     );
   }
 

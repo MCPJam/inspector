@@ -15,6 +15,8 @@ const runAssistantTurnMock = vi.fn();
 const commitHarnessSessionMock = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => runAssistantTurnMock(...args),
+  runUnifiedAssistantTurn: (...args: unknown[]) =>
+    runAssistantTurnMock(...args),
 }));
 vi.mock(
   "../../../utils/harness/harness-session-state.js",
@@ -30,6 +32,8 @@ vi.mock(
 
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
+import { buildHostedStepHandlers } from "../step-handlers";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
 import type { BrowserSessionContext } from "../../browser-session-context.js";
 import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration.js";
@@ -411,10 +415,13 @@ describe("hosted eval turn engine options", () => {
       runtimeFingerprint: "fp",
     };
     runAssistantTurnMock.mockResolvedValueOnce({
-      messages: [{ role: "assistant", content: "ok" }],
+      messages: [
+        { role: "user", content: "hello" },
+        { role: "assistant", content: "ok" },
+      ],
       newMessages: [{ role: "assistant", content: "ok" }],
       usage: {},
-      turnTrace: { spans: [] },
+      turnTrace: { promptIndex: 0, spans: [] },
       harnessSessionCommit: checkpoint,
     });
     commitHarnessSessionMock.mockResolvedValueOnce(false);
@@ -437,7 +444,106 @@ describe("hosted eval turn engine options", () => {
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(1);
     expect(releaseHarnessSessionState).not.toHaveBeenCalled();
     expect(input.acc.messageHistory).toEqual([
+      { role: "user", content: "hello" },
       { role: "assistant", content: "ok" },
     ]);
+  });
+
+  it("preserves two prompt-step deltas and the complete Eval transcript", async () => {
+    const input = params({ harness: "claude-code" });
+    const firstMessages = [
+      { role: "user" as const, content: "first prompt" },
+      { role: "assistant" as const, content: "first evidence" },
+    ];
+    const secondMessages = [
+      { role: "user" as const, content: "second prompt" },
+      { role: "assistant" as const, content: "second evidence" },
+    ];
+    runAssistantTurnMock
+      .mockResolvedValueOnce({
+        messages: firstMessages,
+        newMessages: [firstMessages[1]!],
+        usage: {},
+        turnTrace: { promptIndex: 0, spans: [] },
+      })
+      .mockResolvedValueOnce({
+        messages: secondMessages,
+        newMessages: [secondMessages[1]!],
+        usage: {},
+        turnTrace: { promptIndex: 0, spans: [] },
+      });
+    const handlers = buildHostedStepHandlers({
+      ...input,
+      resolvePinnedServerKey: () => undefined,
+      pinnedToolErrors: [],
+    });
+
+    const first = await handlers.onPrompt({
+      step: { id: "first", kind: "prompt", prompt: "first prompt" },
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+    input.acc.messageHistory.push({ role: "tool", content: "pinned result" });
+    const second = await handlers.onPrompt({
+      step: { id: "second", kind: "prompt", prompt: "second prompt" },
+      stepIndex: 1,
+      turnOrdinal: 1,
+    });
+
+    expect(first.messages).toEqual(firstMessages);
+    expect(second.messages).toEqual(secondMessages);
+    expect(input.acc.messageHistory).toEqual([
+      ...firstMessages,
+      { role: "tool", content: "pinned result" },
+      ...secondMessages,
+    ]);
+    expect(
+      runAssistantTurnMock.mock.calls.map(([options]) => options.messages),
+    ).toEqual([
+      [{ role: "user", content: "first prompt" }],
+      [{ role: "user", content: "second prompt" }],
+    ]);
+  });
+
+  it("preserves setup 429 reason when no checkpoint was returned", async () => {
+    const input = params({
+      harness: "claude-code",
+      projectId: "project-1",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "suite-run-1",
+      evalHostConfigId: "host-config-1",
+    });
+    const setupFailure = {
+      message: "Provider rate limit",
+      rawText: "Provider rate limit details",
+      promptIndex: 0,
+      phase: "setup" as const,
+      httpStatus: 429,
+    } satisfies Parameters<
+      NonNullable<RunAssistantTurnOptions["onEngineError"]>
+    >[0];
+    runAssistantTurnMock.mockImplementationOnce(
+      async (options: RunAssistantTurnOptions) => {
+        options.onEngineError?.(setupFailure);
+        return {
+          messages: [],
+          newMessages: [],
+          usage: {},
+          turnTrace: undefined,
+        };
+      },
+    );
+
+    const outcome = await driveHostedEvalTurn(input);
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      iterationError: setupFailure.message,
+      iterationErrorDetails: setupFailure.rawText,
+      errorSource: "setup",
+      errorHttpStatus: 429,
+    });
+    expect(commitHarnessSessionMock).not.toHaveBeenCalled();
   });
 });
