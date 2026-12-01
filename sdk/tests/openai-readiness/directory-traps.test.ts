@@ -126,7 +126,7 @@ describe("the domain challenge before the portal has issued a token", () => {
   });
 });
 
-describe("UI checks exercised by the hosted reviewer emulator", () => {
+describe("the UI checks no run gathers evidence for", () => {
   // A served template with its domain and CSP declared: everything the dial
   // reads. Nothing renders it, so nothing observes what it loads or shows.
   const withTemplate = {
@@ -143,31 +143,47 @@ describe("UI checks exercised by the hosted reviewer emulator", () => {
     },
   };
 
-  it("names the rehearsal that can supply missing UI evidence", () => {
+  it("reports each not evaluated, saying no run gathers what it grades", () => {
     const result = run(withTemplate);
     for (const id of UNGATHERED) {
       const finding = byId(result, id);
       expect(finding.status, id).toBe("not-evaluated");
-      expect(finding.notEvaluatedReason, id).toMatch(/reviewer|hidden/);
-      expect(finding.details?.missingInput, id).toBe("reviewerWidgetRehearsal");
+      expect(finding.notEvaluatedReason, id).toMatch(
+        /^no run (renders|judges)/
+      );
+      expect(finding.details?.ungatheredEvidence, id).toBeTruthy();
     }
   });
 
-  it("keeps a hosted run incomplete until its widget tools are rehearsed", () => {
-    const findings = run(withTemplate).findings;
-    expect(directoryVerdict(findings, { path: "hosted" })).toMatchObject({
-      verdict: "incomplete", failing: [], undetermined: [...UNGATHERED].sort(), notCheckedOnPath: [...DECISIONS].sort(),
-    });
-    expect(directoryVerdict(findings, { path: "cli" })).toMatchObject({
-      verdict: "ready", undetermined: [], notCheckedOnPath: [...UNGATHERED, ...DECISIONS].sort(),
-    });
+  it("never blocks ready: the verdict lists them apart, with their reasons", () => {
+    const result = run(withTemplate);
+    for (const path of ["hosted", "cli"] as const) {
+      const verdict = directoryVerdict(result.findings, { path });
+      expect(verdict, path).toMatchObject({
+        verdict: "ready",
+        failing: [],
+        undetermined: [],
+      });
+      expect(verdict.notCheckedOnPath, path).toEqual(
+        [...UNGATHERED, ...DECISIONS].sort()
+      );
+      for (const id of UNGATHERED) {
+        expect(verdict.notCheckedReasons[id]).toBe(
+          byId(result, id).notEvaluatedReason
+        );
+      }
+    }
   });
 
-  it("can require an emulator check even on a CLI-only static run", () => {
+  it("gates one again when failOn names it", () => {
     const verdict = directoryVerdict(run(withTemplate).findings, {
-      path: "cli", checkGate: { failOn: ["openai.ui.csp-exact"] },
+      path: "hosted",
+      checkGate: { failOn: ["openai.ui.csp-exact"] },
     });
-    expect(verdict).toMatchObject({ verdict: "incomplete", undetermined: ["openai.ui.csp-exact"] });
+    expect(verdict).toMatchObject({
+      verdict: "incomplete",
+      undetermined: ["openai.ui.csp-exact"],
+    });
   });
 
   it("grades a template whose evidence a caller did supply", () => {
