@@ -81,6 +81,24 @@ beforeEach(() => {
 });
 
 describe("eval launch server preflight", () => {
+  it("rejects a project that conflicts with the saved suite before creating the run", async () => {
+    const createRunBearer = vi.fn();
+    const failure = await launch(
+      manager({ listTools: async () => ({ tools: [] }), status: "connected" }),
+      { projectId: "project-2", createRunBearer },
+    ).catch((error) => error);
+
+    expect(failure).toBeInstanceOf(WebRouteError);
+    expect(failure).toMatchObject({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "projectId does not match the saved suite.",
+    });
+    expect(createRunBearer).not.toHaveBeenCalled();
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.action).not.toHaveBeenCalled();
+  });
+
   it("refuses a disconnected server before the run is created", async () => {
     const failure = await launch(disconnected()).catch((error) => error);
 

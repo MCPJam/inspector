@@ -3484,6 +3484,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   options?: {
     /** See `createAuthorizedManager`; no MCP initialization before authorization. */
     lazyConnect?: boolean;
+    managerBearer?: RunBearer;
     timeoutMs?: number;
     /** False forbids personal plugin placement even when the host has a Computer. */
     pluginComputerRuntime?: boolean;
@@ -3578,7 +3579,9 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
   // their original bearer back unchanged. `authorizeBatch` is unaffected
   // either way — `buildConvexAuthHeaders` branches on `authMethod`, not on
   // this value.
-  const bearerToken = await getConvexBearerForRequest(c);
+  const bearerToken = options?.managerBearer
+    ? bearerNow(options.managerBearer)
+    : await getConvexBearerForRequest(c);
   const body = parseWithSchema(schema, rawBody);
   // Cast for internal plumbing — all web schemas include projectId + serverId(s).
   // The strongly-typed `body` is passed through to `fn` unchanged.
@@ -3701,7 +3704,7 @@ export async function createManualHostedConnection<S extends z.ZodTypeAny>(
     authorizedServerIdentities,
   } = await createAuthorizedManager(
     callerContextFromHono(c),
-    bearerToken,
+    options?.managerBearer ?? bearerToken,
     raw.projectId as string,
     serverIds,
     hostPins?.timeoutMs ?? timeoutMs,

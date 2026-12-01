@@ -28,9 +28,11 @@ const {
   managerConfigsMock,
   disconnectAllServersMock,
   delegatedBearer,
+  requestRunBearerMock,
 } = vi.hoisted(() => ({
   // Set by a test to stand in for the delegated JWT an `sk_` key exchanges to.
   delegatedBearer: { value: undefined as string | undefined },
+  requestRunBearerMock: vi.fn(),
   environmentQueryMock: vi.fn(),
   runEvalsWithManagerMock: vi.fn(),
   prepareEvalRunMock: vi.fn(),
@@ -69,6 +71,10 @@ vi.mock("../../../utils/v1-convex-token.js", async () => {
     ) => delegatedBearer.value ?? actual.getConvexBearerForRequest(...args),
   };
 });
+
+vi.mock("../../../services/evals/request-run-bearer.js", () => ({
+  prepareEvalRunBearer: (...args: unknown[]) => requestRunBearerMock(...args),
+}));
 
 vi.mock("../../../utils/oauth-proxy.js", () => ({
   OAuthProxyError: class OAuthProxyError extends Error {
@@ -355,6 +361,7 @@ describe("web routes — evals", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    requestRunBearerMock.mockImplementation(async (_context: unknown, _projectId: string, originalBearer: string) => originalBearer);
     testGuestKeyDir = mkdtempSync(path.join(os.tmpdir(), "evals-guest-test-"));
     process.env.GUEST_JWT_KEY_DIR = testGuestKeyDir;
     initGuestTokenSecret();
@@ -648,12 +655,22 @@ describe("web routes — evals", () => {
     const execution = deferred();
     const execute = vi.fn(() => execution.promise);
     const finalize = vi.fn().mockResolvedValue(undefined);
-    prepareEvalRunMock.mockResolvedValueOnce({
-      suiteId: "suite-1",
-      runId: "run-1",
-      caseUpsert: { committed: [], failed: [] },
-      recorder: { finalize },
-      execute,
+    const runBearer = {
+      current: () => "renewed-run-token",
+      last: () => "renewed-run-token",
+      onRenew: vi.fn(),
+      stop: vi.fn(),
+    };
+    requestRunBearerMock.mockResolvedValueOnce(runBearer);
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, request) => {
+      await request.createRunBearer("project-1");
+      return {
+        suiteId: "suite-1",
+        runId: "run-1",
+        caseUpsert: { committed: [], failed: [] },
+        recorder: { finalize },
+        execute,
+      };
     });
 
     const { app, token } = createEvalsTestApp();
@@ -701,9 +718,11 @@ describe("web routes — evals", () => {
       message: "Eval run started. Results will appear shortly.",
     });
     expect(prepareEvalRunMock).toHaveBeenCalledTimes(1);
+    expect(requestRunBearerMock).toHaveBeenCalledWith(expect.anything(), "project-1", expect.any(String));
     expect(prepareEvalRunMock.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         ...runSuiteBody,
+        createRunBearer: expect.any(Function),
         // The wire transform projects this legacy body (query/expectedToolCalls,
         // no `steps`) onto the steps-first contract before prepareEvalRun runs.
         tests: [
@@ -750,6 +769,7 @@ describe("web routes — evals", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(finalize).not.toHaveBeenCalled();
     expect(disconnectAllServersMock).toHaveBeenCalledTimes(1);
+    expect(runBearer.stop).toHaveBeenCalledOnce();
   });
 
   it("marks hosted suite runs failed when detached execution rejects", async () => {
@@ -783,7 +803,21 @@ describe("web routes — evals", () => {
   });
 
   it("disconnects immediately when hosted suite run setup fails before detaching", async () => {
-    prepareEvalRunMock.mockRejectedValueOnce(new Error("quota exceeded"));
+    const order: string[] = [];
+    disconnectAllServersMock.mockImplementationOnce(async () => {
+      order.push("cleanup");
+    });
+    const runBearer = {
+      current: () => "renewed-run-token",
+      last: () => "renewed-run-token",
+      onRenew: vi.fn(),
+      stop: vi.fn(() => order.push("stop")),
+    };
+    requestRunBearerMock.mockResolvedValueOnce(runBearer);
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, request) => {
+      await request.createRunBearer("project-1");
+      throw new Error("quota exceeded");
+    });
 
     const { app, token } = createEvalsTestApp();
     const response = await postJson(
@@ -800,6 +834,8 @@ describe("web routes — evals", () => {
     expect(status).toBe(500);
     expect(data.message).toContain("reference");
     expect(disconnectAllServersMock).toHaveBeenCalledTimes(1);
+    expect(runBearer.stop).toHaveBeenCalledOnce();
+    expect(order).toEqual(["cleanup", "stop"]);
   });
 
   it("passes hosted server names through to eval suite runs", async () => {

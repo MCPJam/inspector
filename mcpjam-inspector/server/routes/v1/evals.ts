@@ -43,6 +43,8 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { prepareEvalRunBearer } from "../../services/evals/request-run-bearer.js";
+import { createSwitchableRunBearer, stopRunBearer, type RunBearer } from "../../utils/run-bearer.js";
 import { z } from "zod";
 import {
   toRunScoreIntegrity,
@@ -4337,6 +4339,7 @@ interface LaunchedEvalRun {
  * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
+  requestContext: Context;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
@@ -4428,6 +4431,7 @@ async function launchEvalRun(params: {
     connectionId: accountId,
   }));
   const { convexClient } = createConvexClients(convexAuthToken);
+  const managerBearer = createSwitchableRunBearer(convexAuthToken);
   const accountCaseIds = params.accountSource?.caseIds ?? body.caseIds;
   const plan = body.suiteId
     ? await loadEvalRunAccountPlan(convexClient, {
@@ -4440,7 +4444,7 @@ async function launchEvalRun(params: {
     : null;
   const open = (connectionIdSets?: ConnectionIdSets) => createAuthorizedManager(
     params.callerContext,
-    convexAuthToken,
+    managerBearer,
     projectId,
     serverIds,
     hostPins?.timeoutMs ?? WEB_CALL_TIMEOUT_MS,
@@ -4478,6 +4482,7 @@ async function launchEvalRun(params: {
   const close = () => groups ? groups.close() : manager.disconnectAllServers();
 
   let prepared: PreparedEvalRun;
+  let runBearer: RunBearer = managerBearer;
   try {
     prepared = await prepareEvalRun(manager, {
       ...(body as any),
@@ -4515,6 +4520,16 @@ async function launchEvalRun(params: {
       } : {}),
       suiteRerun,
       convexAuthToken,
+      createRunBearer: async (resolvedProjectId) => {
+        const scopedBearer = await prepareEvalRunBearer(
+          params.requestContext,
+          resolvedProjectId,
+          convexAuthToken,
+          { includeNativeApiKey: true },
+        );
+        managerBearer.switchTo(scopedBearer);
+        return managerBearer;
+      },
       // STAMPED, and deliberately unchanged. Everything that reaches this
       // route is an API call, whatever it calls itself; `launchContext` below
       // carries the caller's own claim as a separate, clearly-labelled field.
@@ -4526,7 +4541,11 @@ async function launchEvalRun(params: {
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
     });
   } catch (error) {
-    await close();
+    try {
+      await close();
+    } finally {
+      stopRunBearer(runBearer);
+    }
     throw error;
   }
 
@@ -4535,7 +4554,7 @@ async function launchEvalRun(params: {
   // manager are settled either way.
   detachPreparedEvalRun({
     prepared,
-    convexAuthToken,
+    convexAuthToken: runBearer,
     logPrefix: "[v1 evals]",
     logContext: { projectId },
     cleanup: () => {
@@ -4750,8 +4769,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
   // letting the detached run die later with an opaque stream error.
   assertInlineTestModelsValid(body.tests, body.modelApiKeys);
 
-  // Resolved once, synchronously: the background task captures this token
-  // in its closure (its TTL covers a capped run; see v1-convex-token.ts).
+  // Resolved once, synchronously, for request-time launch and manager checks.
   // It is ALSO the bearer handed to the manager: the manager's
   // bearer-forwarding paths (hosted OAuth force-refresh, secret reveal)
   // hit Convex's JWT-only surfaces, where an `sk_` API key is useless —
@@ -4865,6 +4883,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
 
   try {
     const launched = await launchEvalRun({
+      requestContext: c,
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
@@ -5270,6 +5289,7 @@ evals.post("/projects/:projectId/eval-run-groups", async (c) => {
     };
     try {
       const launched = await launchEvalRun({
+        requestContext: c,
         callerContext,
         xaaIssuer,
         projectId,
@@ -6176,6 +6196,7 @@ evals.post("/projects/:projectId/eval-runs/:runId/rerun", async (c) => {
 
   try {
     const launched = await launchEvalRun({
+      requestContext: c,
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
@@ -8218,6 +8239,7 @@ evals.post(
     let original: LaunchedEvalRun | undefined;
     try {
       original = await launchEvalRun({
+        requestContext: c,
         callerContext,
         xaaIssuer,
         projectId,
@@ -8250,6 +8272,7 @@ evals.post(
     let rewrite: LaunchedEvalRun;
     try {
       rewrite = await launchEvalRun({
+        requestContext: c,
         callerContext,
         xaaIssuer,
         projectId,

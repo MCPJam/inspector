@@ -44,6 +44,73 @@ export function bearerForCleanup(bearer: RunBearer): string {
   return typeof bearer === "string" ? bearer : bearer.last();
 }
 
+export function stopRunBearer(bearer: RunBearer): void {
+  if (typeof bearer !== "string" && "stop" in bearer && typeof bearer.stop === "function") {
+    bearer.stop();
+  }
+}
+
+export interface SwitchableRunBearer extends RenewingBearer {
+  switchTo(bearer: RunBearer): void;
+  stop(): void;
+}
+
+export function createSwitchableRunBearer(initial: string): SwitchableRunBearer {
+  let active: RunBearer = initial;
+  let stopped = false;
+  const listeners = new Set<(token: string) => void>();
+
+  return {
+    current: () => bearerNow(active),
+    last: () => bearerForCleanup(active),
+    onRenew(listener) {
+      if (!stopped) listeners.add(listener);
+    },
+    switchTo(bearer) {
+      if (stopped) {
+        stopRunBearer(bearer);
+        return;
+      }
+      if (active === bearer) return;
+      active = bearer;
+      if (typeof bearer !== "string") {
+        bearer.onRenew((token) => {
+          if (stopped) return;
+          let firstError: unknown;
+          let failed = false;
+          for (const listener of listeners) {
+            try {
+              listener(token);
+            } catch (error) {
+              if (!failed) firstError = error;
+              failed = true;
+            }
+          }
+          if (failed) throw firstError;
+        });
+      }
+      const token = bearerNow(bearer);
+      let firstError: unknown;
+      let failed = false;
+      for (const listener of listeners) {
+        try {
+          listener(token);
+        } catch (error) {
+          if (!failed) firstError = error;
+          failed = true;
+        }
+      }
+      if (failed) throw firstError;
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      stopRunBearer(active);
+      listeners.clear();
+    },
+  };
+}
+
 /** An auth header, or a function that returns the current one. */
 export type AuthHeaderSource = string | (() => string);
 

@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BEARER_REFUSED_PREFIX, createSwitchableRunBearer } from "../../../utils/run-bearer.js";
+import { startRequestRunBearer } from "../request-run-bearer.js";
+
+function token(expiresAt: number): string {
+  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(expiresAt / 1_000) })).toString("base64url");
+  return `eyJhbGciOiJub25lIn0.${payload}.signature`;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("request-scoped eval run bearer", () => {
+  it("renews before expiry between turns and exposes only the raw token", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const initial = token(Date.now() + 6_000);
+    const renewed = token(Date.now() + 9_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockResolvedValueOnce(`Bearer ${renewed}`);
+    const bearer = await startRequestRunBearer(getAuthorization);
+    const onRenew = vi.fn();
+    bearer.onRenew(onRenew);
+
+    expect(bearer.current()).toBe(initial);
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    expect(bearer.current()).toBe(renewed);
+    expect(onRenew).toHaveBeenCalledOnce();
+    expect(onRenew).toHaveBeenCalledWith(renewed);
+
+    bearer.stop();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses further work after scope renewal is denied but retains the last token for finalization", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000_000);
+    const initial = token(Date.now() + 6_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockRejectedValueOnce({ status: 403 });
+    const bearer = await startRequestRunBearer(getAuthorization);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(() => bearer.current()).toThrow(`${BEARER_REFUSED_PREFIX}http_403`);
+    expect(bearer.last()).toBe(initial);
+    bearer.stop();
+  });
+
+  it.each([
+    { error: { code: "SESSION_REVOKED" }, reason: "code_SESSION_REVOKED" },
+    { error: { statusCode: 403 }, reason: "http_403" },
+    { error: { response: { status: 401 } }, reason: "http_401" },
+  ])("recognizes helper refusal shapes $reason", async ({ error, reason }) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(3_000_000);
+    const initial = token(Date.now() + 6_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockRejectedValueOnce(error);
+    const bearer = await startRequestRunBearer(getAuthorization);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(() => bearer.current()).toThrow(`${BEARER_REFUSED_PREFIX}${reason}`);
+    expect(bearer.last()).toBe(initial);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    bearer.stop();
+  });
+
+  it("does not publish a renewal that finishes after stop", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(4_000_000);
+    const initial = token(Date.now() + 6_000);
+    const renewed = token(Date.now() + 9_000);
+    let resolveRenewal!: (authorization: string) => void;
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRenewal = resolve; }));
+    const bearer = await startRequestRunBearer(getAuthorization);
+    const onRenew = vi.fn();
+
+    bearer.onRenew(onRenew);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    bearer.stop();
+    resolveRenewal(`Bearer ${renewed}`);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(bearer.current()).toBe(initial);
+    expect(bearer.last()).toBe(initial);
+    expect(onRenew).not.toHaveBeenCalled();
+  });
+
+  it("does not treat a failing renewal listener as a transient mint failure", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(5_000_000);
+    const initial = token(Date.now() + 6_000);
+    const renewed = token(Date.now() + 9_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockResolvedValueOnce(`Bearer ${renewed}`);
+    const bearer = await startRequestRunBearer(getAuthorization);
+    const listenerError = new Error("client auth update failed");
+    bearer.onRenew(() => { throw listenerError; });
+
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(() => bearer.current()).toThrow(`${BEARER_REFUSED_PREFIX}listener_failed`);
+    expect(bearer.last()).toBe(renewed);
+    expect((() => { try { bearer.current(); } catch (error) { return error; } })()).toMatchObject({ cause: listenerError });
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    bearer.stop();
+  });
+
+  it("caps transient retry delay and stops retrying before token expiry", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(6_000_000);
+    const initial = token(Date.now() + 120_000);
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockRejectedValueOnce({ status: 503 });
+    const bearer = await startRequestRunBearer(getAuthorization);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(getAuthorization).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getAuthorization).toHaveBeenCalledTimes(3);
+
+    bearer.stop();
+  });
+
+  it("switches manager consumers from launch auth to the scoped run bearer", () => {
+    const renewed = vi.fn();
+    const stop = vi.fn();
+    let publishRenewal: ((token: string) => void) | undefined;
+    const scoped = {
+      current: () => "run-token-1",
+      last: () => "run-token-1",
+      onRenew: (listener: (token: string) => void) => { publishRenewal = listener; },
+      stop,
+    };
+    const managerBearer = createSwitchableRunBearer("caller-token");
+    managerBearer.onRenew(renewed);
+
+    expect(managerBearer.current()).toBe("caller-token");
+    managerBearer.switchTo(scoped);
+    expect(managerBearer.current()).toBe("run-token-1");
+    expect(renewed).toHaveBeenCalledWith("run-token-1");
+    publishRenewal?.("run-token-2");
+    expect(renewed).toHaveBeenLastCalledWith("run-token-2");
+    managerBearer.stop();
+    expect(stop).toHaveBeenCalledOnce();
+    publishRenewal?.("late-token");
+    expect(renewed).not.toHaveBeenCalledWith("late-token");
+  });
+
+  it("requires header-form authorization from the revalidation boundary", async () => {
+    await expect(startRequestRunBearer(async () => "raw-token")).rejects.toThrow(
+      "Background run authorization did not return a bearer token.",
+    );
+  });
+});
