@@ -33,19 +33,6 @@ export async function commitSuspendedHarnessState(input: {
   });
 }
 
-export async function persistSuspendedHarnessTurn<TSnapshot>(input: {
-  suspend: () => Promise<TSnapshot>;
-  capture: (snapshot: TSnapshot) => void;
-  commit: (snapshot: TSnapshot) => Promise<boolean>;
-  destroy: () => Promise<void>;
-}): Promise<boolean> {
-  const snapshot = await input.suspend();
-  input.capture(snapshot);
-  const committed = await input.commit(snapshot);
-  await input.destroy();
-  return committed;
-}
-
 export function createHarnessTurnFinalizer(input: {
   evidence: HarnessTurnEvidenceCollector;
   captureContext: () => Parameters<HarnessTurnEvidenceCollector["capture"]>[1];

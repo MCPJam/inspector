@@ -306,7 +306,6 @@ import {
 } from "./harness-session-state.js";
 import {
   createHarnessTurnFinalizer,
-  persistSuspendedHarnessTurn,
 } from "./harness-turn-finalization.js";
 import { sessionSnapshotSaver } from "./session-snapshot/save-session-snapshot.js";
 import {
@@ -1164,8 +1163,9 @@ export async function runHarnessTurn(
     ...observedHarnessToolCalls.map((call) => call.toolCallId),
     ...resumedActions.callIds,
   ];
+  let failedSuspensionUncommitted = false;
   let managedHandoffUncommitted = false;
-  const mustRetainHarnessLease = () => managedHandoffUncommitted ||
+  const mustRetainHarnessLease = () => failedSuspensionUncommitted || managedHandoffUncommitted ||
     (!localStateCommitted && harnessTurnHasUncommittedAction(capturedHarnessFinalizationEvidence, observedActionIds()));
   // This turn's claim on the box, held across the preparation window (step 3a)
   // and given up the moment the lease is recorded — recording it consumes the
@@ -3527,6 +3527,9 @@ export async function runHarnessTurn(
       let session: Awaited<ReturnType<typeof agent.createSession>>;
       let suspendedState: HarnessSuspendedState | undefined;
       let suspensionStarted = false;
+      let abandonedBeforeDispatch = false;
+      let nativeStreamClosed = false;
+      let lastPartWasStop = false;
       const turnFinalizer = createHarnessTurnFinalizer({
         evidence: harnessTurnEvidence,
         captureContext: () => ({
@@ -3534,7 +3537,7 @@ export async function runHarnessTurn(
           unboundApprovedAction: resumedActions.unbound,
           ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
           pendingScopeChallenge: Boolean(pendingScopeChallenge),
-          sdkHasUnfinishedTurn: session.hasUnfinishedTurn?.() ?? false,
+          sdkHasUnfinishedTurn: !abandonedBeforeDispatch && (session.hasUnfinishedTurn?.() ?? false),
           localStateCommitted,
         }),
         onEvidence: (evidence) => { capturedHarnessFinalizationEvidence = evidence; },
@@ -3649,7 +3652,6 @@ export async function runHarnessTurn(
         if (resumeFromApproval && pausedCalls) await nativeForwarding?.approvals.record(pausedCalls);
         tDispatch = turnEvent.mark("dispatch");
         logger.info(`[harness][dispatch] setup=${tDispatch - tStart}ms session=${tDispatch - tConnect}ms`, { harnessId: harnessAdapter.id, turnId });
-        modelInvoked = true;
         const images = await promptImages;
         releaseHarnessAttachmentDecodes(promptAttachments.attachments);
         if (resumeFromApproval) {
@@ -3658,6 +3660,7 @@ export async function runHarnessTurn(
           effectiveAbortSignal.throwIfAborted();
           resumedActions = approvedContinuationCalls(resumable?.resumeState, approvalContinuations);
         }
+        modelInvoked = true;
         const res = resumeFromApproval
           ? await agent.continueStream({
               session,
@@ -3911,6 +3914,7 @@ export async function runHarnessTurn(
             if (pausedForScopeStepUp) break;
           }
           const type = part.type;
+          lastPartWasStop = type === "finish" && part.finishReason === "stop";
           if (typeof type === "string") seenHarnessPartTypes.add(type);
           if (
             type === "reasoning-start" ||
@@ -4606,6 +4610,7 @@ export async function runHarnessTurn(
             }
           }
         }
+        nativeStreamClosed = lastPartWasStop;
         // Close any open text block first so BOTH the cancelled and normal
         // paths leave a balanced UI stream.
         closeReasoning();
@@ -4969,12 +4974,25 @@ export async function runHarnessTurn(
             }
           } else if (!managedHandoffUncommitted && continuity && !aborted && !runSucceeded && session.hasUnfinishedTurn()) {
             suspensionStarted = true;
-            await persistSuspendedHarnessTurn({
-              suspend: () => session.suspendTurn(),
-              capture: (state) => { suspendedState = state; captureFinalizationEvidence(state); },
-              commit: (state) => commitSuspendedState(continuity, state, org.commitState(state), false),
-              destroy: async () => { await destroySuspension(); suspendedState = undefined; },
-            });
+            failedSuspensionUncommitted = true;
+            suspendedState = await session.suspendTurn();
+            captureFinalizationEvidence(suspendedState);
+            const evidence = capturedHarnessFinalizationEvidence;
+            // Losing a stream before its final frame cannot exclude an unseen call.
+            const beforeDispatch = (!modelInvoked || nativeStreamClosed) && !resumeFromApproval &&
+              evidence && !evidence.pendingApprovals.length && !evidence.pendingApprovalBindings.length &&
+              !evidence.suspendedScopeToolCallId && !harnessTurnHasUncommittedAction(evidence, observedActionIds());
+            if (!beforeDispatch) {
+              failedSuspensionUncommitted = !await commitSuspendedState(continuity, suspendedState, org.commitState(suspendedState), false);
+            }
+            await destroySuspension();
+            suspendedState = undefined;
+            if (beforeDispatch) {
+              abandonedBeforeDispatch = true;
+              failedSuspensionUncommitted = false;
+              captureFinalizationEvidence();
+              if (!localPrepared) await releaseHarnessLease?.();
+            }
           } else if (!managedHandoffUncommitted && runSucceeded && !aborted && continuity) {
             captureFinalizationEvidence();
             const resumeState = await session.detach();

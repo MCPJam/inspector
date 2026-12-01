@@ -19,6 +19,7 @@ const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
   afterPart: undefined as (() => void) | undefined,
   finalText: "",
+  finalError: undefined as Error | undefined,
   unfinished: false,
   claimedState: null as unknown,
   approvalContinuations: [] as unknown[],
@@ -26,6 +27,7 @@ const harnessState = vi.hoisted(() => ({
   createSession: vi.fn(async (_opts?: unknown) => ({
     sessionId: "harness-session-0",
     hasUnfinishedTurn: () => harnessState.unfinished,
+    suspendTurn: vi.fn(async () => ({ type: "continue-turn", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
     detach: vi.fn(async () => ({})),
@@ -58,7 +60,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
           harnessState.afterPart?.();
         }
       })(),
-      text: Promise.resolve(harnessState.finalText),
+      get text() { return harnessState.finalError ? Promise.reject(harnessState.finalError) : Promise.resolve(harnessState.finalText); },
     }));
     continueStream = this.stream;
   },
@@ -200,6 +202,7 @@ describe("runHarnessTurn hosted resume", () => {
     ];
     harnessState.afterPart = undefined;
     harnessState.finalText = "Hi.";
+    harnessState.finalError = undefined;
     harnessState.unfinished = false;
     vi.mocked(commitHarnessSessionState).mockClear();
     vi.mocked(releaseHarnessSessionState).mockClear();
@@ -490,6 +493,33 @@ describe("runHarnessTurn hosted resume", () => {
       "This turn is still running. Wait for it to finish before sending another message.",
     );
     expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "complete stream without an external action", parts: [{ type: "finish", finishReason: "stop" }], safe: true },
+    { label: "stream lost before its terminal frame", parts: [{ type: "start-step" }], safe: false },
+    { label: "error finish with unconfirmed dispatch", parts: [{ type: "finish", finishReason: "error" }], safe: false },
+    { label: "unsettled write", parts: [{ type: "tool-call", toolCallId: "write", toolName: "write", input: {} }, { type: "finish", finishReason: "stop" }], safe: false },
+  ])("recovers only a proven pre-dispatch failure: $label", async ({ parts, safe }) => {
+    harnessState.claimedState = null;
+    vi.mocked(commitHarnessSessionState).mockImplementationOnce(async (args) => {
+      harnessState.claimedState = { ...args };
+      return true;
+    });
+    harnessState.unfinished = true;
+    harnessState.streamParts = parts;
+    harnessState.finalError = new Error("Could not settle the native reply");
+    const turn = { ...options(), tools: {}, mcpClientManager: new MCPClientManager(), sourceType: "direct" as const, harness: "claude-code" as const };
+    const first = await runHarnessTurn(turn, "none");
+    expect(first.turnResult).toEqual({ state: "failed", dispatch: safe ? "not-started" : "unknown" });
+    expect(vi.mocked(commitHarnessSessionState).mock.calls.length).toBe(safe ? 0 : 1);
+    harnessState.finalError = undefined;
+    harnessState.unfinished = false;
+    harnessState.streamParts = [{ type: "finish", finishReason: "stop" }];
+    const next = await runHarnessTurn(turn, "ui");
+    await next.response!.text();
+    expect(harnessState.streamCalls).toHaveLength(safe ? 2 : 1);
+    vi.mocked(commitHarnessSessionState).mockReset().mockResolvedValue(true);
   });
 
   it("requires a new chat after an expired lease fences an unknown result", async () => {
