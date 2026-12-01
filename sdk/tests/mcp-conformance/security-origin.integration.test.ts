@@ -18,9 +18,10 @@ import { normalizeMCPConformanceConfig } from "../../src/mcp-conformance/validat
 async function serveStatus(
   status: number,
   denyAll = false,
-  bindHost = "127.0.0.1"
+  urlHost = "127.0.0.1"
 ) {
   const requests: { method?: string; host?: string; origin?: string }[] = [];
+  const closedSessions: (string | string[] | undefined)[] = [];
   const bodies: { rpcMethod?: string; mcpMethod?: string; version?: string }[] =
     [];
   const server = http.createServer(async (req, res) => {
@@ -34,8 +35,13 @@ async function serveStatus(
       mcpMethod: req.headers["mcp-method"] as string | undefined,
       version: req.headers["mcp-protocol-version"] as string | undefined,
     });
-    if (host !== `${bindHost}:${req.socket.localPort}`) {
+    if (host !== `${urlHost}:${req.socket.localPort}`) {
       res.writeHead(421).end();
+      return;
+    }
+    if (req.method === "DELETE") {
+      closedSessions.push(req.headers["mcp-session-id"]);
+      res.writeHead(405).end();
       return;
     }
     if (status !== 200 && (denyAll || origin === "http://evil.example.com")) {
@@ -59,15 +65,16 @@ async function serveStatus(
       })
     );
   });
-  await new Promise<void>((resolve) => server.listen(0, bindHost, resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") {
     throw new Error("Server did not bind to a port");
   }
   return {
     requests,
+    closedSessions,
     bodies,
-    url: `http://${bindHost}:${address.port}/mcp`,
+    url: `http://${urlHost}:${address.port}/mcp`,
     stop: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))
@@ -445,18 +452,12 @@ describe("Origin probe whose answer has headers but no end", () => {
  * any, so a remote server that serves the foreign Origin is a Warning
  * (could-not-run), not a Fail. A refusal is graded as on localhost.
  *
- * 127.0.0.2 stands in for a remote host: it is loopback on Linux and Windows
- * but not one of the names the check treats as localhost. macOS has no
- * 127.0.0.2 by default, so the block skips there.
+ * The IPv4-mapped loopback address reaches the local fixture while exercising
+ * the same hostname branch as a remote target.
  */
-const REMOTE_HOST = "127.0.0.2";
-const remoteReachable = await new Promise<boolean>((resolve) => {
-  const probe = http.createServer();
-  probe.once("error", () => resolve(false));
-  probe.listen(0, REMOTE_HOST, () => probe.close(() => resolve(true)));
-});
+const REMOTE_HOST = "[::ffff:7f00:1]";
 
-describe.skipIf(!remoteReachable)("Origin rejection on a remote server", () => {
+describe("Origin rejection on a remote server", () => {
   async function runRemote(
     status: number,
     protocolVersion: string,
@@ -520,8 +521,13 @@ describe.skipIf(!remoteReachable)("Origin rejection on a remote server", () => {
         details: { statusCode: 200 },
       });
       expect(result.error?.message).toMatch(/which origins it allows/);
-      // Nothing after the probe: there was no refusal to compare.
-      expect(server.requests).toHaveLength(1);
+      if (protocolVersion === "2025-11-25") {
+        expect(server.requests.map(({ method }) => method)).toEqual(["POST", "DELETE"]);
+        expect(server.closedSessions).toEqual(["origin-test-session"]);
+        expect(result.details?.handshake).toMatchObject({ sessionCloseStatus: 405 });
+      } else {
+        expect(server.requests).toHaveLength(1);
+      }
     }
   );
 

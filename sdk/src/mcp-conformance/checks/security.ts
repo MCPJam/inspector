@@ -63,7 +63,7 @@ export const SECURITY_CHECK_METADATA = {
     category: "security",
     title: "Reject Invalid Origin",
     description:
-      "Servers reject an untrusted Origin while accepting the same request without Origin. A remote server that serves it is a warning, since each server decides which origins it allows.",
+      "Checks whether the server rejects an untrusted Origin.",
   },
 } as const satisfies Record<
   "localhost-host-rebinding-rejected",
@@ -295,7 +295,7 @@ const NOT_SENT_REASON = {
     "The initialize answer carried no result, so initialization was not confirmed.",
 } as const;
 
-/** Finish the control handshake and release its session. */
+/** Finish a legacy handshake and release any session the server issued. */
 async function finishHandshake(
   ctx: RawHttpCheckContext,
   probeHeaders: Record<string, string>,
@@ -407,12 +407,10 @@ export async function runSecurityChecks(
     headers.forEach((value, name) => {
       controlHeaders[name] = value;
     });
+    const probeHeaders = { ...controlHeaders, Origin: "http://evil.example.com" };
     const response = await sendRequest(
       ctx.serverUrl,
-      {
-        ...controlHeaders,
-        Origin: "http://evil.example.com",
-      },
+      probeHeaders,
       ctx.config.checkTimeout,
       protocolVersion,
       // The foreign-Origin request is graded on its status line.
@@ -441,8 +439,13 @@ export async function runSecurityChecks(
     // decides which origins it allows, and a public one may allow any, so
     // serving it does not show the Origin was invalid there.
     if (!local && response.statusCode >= 200 && response.statusCode < 300) {
+      // The status-only initialize can still open a session in its headers.
+      const handshake = !modern && response.headers["mcp-session-id"]
+        ? await finishHandshake(ctx, probeHeaders, response, protocolVersion)
+        : undefined;
       return [
         couldNotRunResult(metadata, REMOTE_SERVED_MESSAGE, {
+          ...(handshake ? { handshake } : {}),
           statusCode: response.statusCode,
           serverUrl: ctx.serverUrl,
         }),
