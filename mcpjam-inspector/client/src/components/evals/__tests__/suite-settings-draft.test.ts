@@ -989,7 +989,7 @@ describe("code evaluators", () => {
     });
   });
 
-  test("a non-empty evaluator save carries the existing v2 policy pair", () => {
+  test("adding the first evaluator carries the existing v2 policy pair", () => {
     const defaults = { repetitions: 1, passThreshold: 1 };
     const draft = edit(
       draftOf({
@@ -1006,6 +1006,23 @@ describe("code evaluators", () => {
       codeEvaluators: [totals],
       verdictPolicyVersion: 2,
       verdictPolicyDefaults: defaults,
+    });
+  });
+
+  test("partially removing evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals, report],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
     });
   });
 
