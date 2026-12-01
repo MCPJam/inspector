@@ -1,5 +1,8 @@
 import { useUnlimitedCredits } from "@/hooks/useCreditBalance";
-import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
 import {
@@ -1996,17 +1999,22 @@ function OrganizationPage({
                                 type="button"
                                 size="sm"
                                 className="mt-1"
-                                onClick={() =>
+                                onClick={() => {
+                                  const tier = upgradeTierFor(
+                                    memberInviteGate.upgradePlan,
+                                  );
+                                  if (!tier)
+                                    return navigateToSection("billing");
                                   openUpgradePage(
                                     buildUpgradeHref({
-                                      tier: "team",
+                                      tier,
                                       interval: "annual",
                                       source: "member_invite",
                                       organizationId: organization._id,
                                       returnTo: window.location.pathname,
                                     }),
-                                  )
-                                }
+                                  );
+                                }}
                               >
                                 {memberUpsellCtaLabel}
                               </Button>

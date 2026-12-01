@@ -1,6 +1,10 @@
 import { SettingsPageDescription } from "@/components/settings/SettingsPageDescription";
-import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import {
+  buildUpgradeHref,
+  upgradeTierFor,
+} from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useAppNavigate } from "@/lib/app-navigation";
 import { useSettingsDraft } from "../settings/SettingsDraftProvider";
 import {
   MemberSearch,
@@ -172,6 +176,7 @@ export function ShareProjectDialog({
   availableProjects,
   activeProjectId,
 }: ShareProjectDialogProps) {
+  const appNavigate = useAppNavigate();
   const [memberSearch, setMemberSearch] = useState("");
   const [memberRoleFilter, setMemberRoleFilter] = useState("all");
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
@@ -686,18 +691,23 @@ export function ShareProjectDialog({
                     size="sm"
                     className="mt-1"
                     onClick={() => {
-                      if (selectedProject.organizationId) {
+                      const organizationId = selectedProject.organizationId;
+                      if (!organizationId) return;
+                      const tier = upgradeTierFor(memberInviteGate.upgradePlan);
+                      if (tier) {
                         openUpgradePage(
                           buildUpgradeHref({
-                            tier: "team",
+                            tier,
                             interval: "annual",
                             source: "member_invite",
-                            organizationId: selectedProject.organizationId,
+                            organizationId,
                             returnTo: window.location.pathname,
                           }),
                         );
-                        onClose();
+                      } else {
+                        appNavigate(`/organizations/${organizationId}/billing`);
                       }
+                      onClose();
                     }}
                   >
                     {memberUpsellCtaLabel}

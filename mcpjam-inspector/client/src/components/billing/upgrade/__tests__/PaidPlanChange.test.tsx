@@ -23,13 +23,17 @@ vi.mock("convex/react", () => ({
 const stripe = {
   authenticate: vi.fn(),
   createPaymentMethod: vi.fn(),
+  mount: vi.fn(),
 };
 vi.mock("../plan-change-stripe", () => ({
   authenticatePlanChange: (...args: unknown[]) => stripe.authenticate(...args),
-  mountPlanChangeCard: async () => ({
-    createPaymentMethod: () => stripe.createPaymentMethod(),
-    destroy: () => {},
-  }),
+  mountPlanChangeCard: async () => (
+    stripe.mount(),
+    {
+      createPaymentMethod: () => stripe.createPaymentMethod(),
+      destroy: () => {},
+    }
+  ),
 }));
 vi.mock("../stripe-appearance", () => ({ buildStripeAppearance: () => ({}) }));
 
@@ -115,6 +119,25 @@ describe("PaidPlanChange", () => {
     });
     expect(track).toHaveBeenCalledWith("upgrade_3ds_shown");
     expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  it("re-quotes after amount_changed without remounting the card form", async () => {
+    actions.preview
+      .mockResolvedValueOnce({ ...preview, card: null })
+      .mockResolvedValue({ ...preview, card: null, amountDueCents: 14_000 });
+    actions.confirm.mockResolvedValueOnce({ status: "amount_changed" });
+    stripe.createPaymentMethod.mockResolvedValue("pm_new");
+    renderChange();
+    expect(await screen.findByTestId("plan-change-card")).toBeInTheDocument();
+    await waitFor(() => expect(stripe.mount).toHaveBeenCalledTimes(1));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Confirm and pay/ }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Confirm and pay $140.00" }),
+    ).toBeInTheDocument();
+    expect(actions.preview).toHaveBeenCalledTimes(2);
+    expect(stripe.mount).toHaveBeenCalledTimes(1);
   });
 
   it("asks for a card when none is saved and sends the new card", async () => {

@@ -403,6 +403,30 @@ vi.mock("../organization/OrganizationMemberRow", () => ({
   OrganizationMemberRow: () => <div data-testid="organization-member-row" />,
 }));
 
+function memberLimitPremiumness(upgradePlan: string) {
+  return {
+    plan: "free",
+    enforcementState: "active",
+    effectivePlan: "free",
+    billingInterval: null,
+    source: "free",
+    decisionRequired: false,
+    gates: [
+      {
+        gateKey: "maxMembers",
+        kind: "limit",
+        scope: "organization",
+        canAccess: false,
+        shouldShowUpsell: true,
+        upgradePlan,
+        reason: "limit_reached",
+        currentValue: 1,
+        allowedValue: 1,
+      },
+    ],
+  };
+}
+
 describe("OrganizationsTab billing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -706,6 +730,44 @@ describe("OrganizationsTab billing", () => {
     },
   );
 
+  it("withdraws an open plan confirmation when a staff plan arrives", async () => {
+    // A per-seat org still confirms on Plans, so the dialog can be open.
+    const startPlanChange = vi.fn();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture(),
+        startPlanChange,
+      }),
+    );
+    const { rerender } = render(
+      <OrganizationsTab organizationId="org-1" section="plans" />,
+    );
+    fireEvent.click(
+      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+    );
+    await screen.findByRole("dialog", { name: "Confirm your plan" });
+
+    // A CSM sets Team from Backstage while the owner is still deciding.
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          effectivePlan: "team",
+          source: "subscription",
+          staffPlan: { expiresAt: null },
+        }),
+        startPlanChange,
+      }),
+    );
+    rerender(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Confirm your plan" }),
+      ).toBeNull(),
+    );
+    expect(startPlanChange).not.toHaveBeenCalled();
+  });
+
   it("still offers self-serve upgrades to a free org whose price model is free", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -860,26 +922,102 @@ describe("OrganizationsTab billing", () => {
     ).toBeDisabled();
   });
 
-  it("renders Pro from a v2 catalog and opens /upgrade on annual", async () => {
-    openUpgradePageMock.mockClear();
+  it("renders Pro only from a v2 catalog and opens /upgrade on annual", async () => {
+    const { openSpy } = mockReservedBillingTab();
+    const legacy = createPlanCatalog();
+    const pro = {
+      ...legacy.plans.team,
+      plan: "pro",
+      displayName: "Pro",
+      billingModel: "flat",
+      catalogPlanId: "pro",
+      prices: { monthly: 2900, annual: 28800 },
+      includedCredits: { model: "monthly_ledger", flat: 3000 },
+      checkout: { plan: "pro", supportedIntervals: ["monthly", "annual"] },
+    };
+    const startPlanChange = vi
+      .fn()
+      .mockResolvedValue({ kind: "updated", subscription: { plan: "pro" } });
+    const catalog = {
+      ...legacy,
+      plans: {
+        ...legacy.plans,
+        free: { ...legacy.plans.free, catalogPlanId: "free" },
+        pro,
+        team: {
+          ...legacy.plans.team,
+          catalogPlanId: "team",
+          billingModel: "flat",
+          prices: { monthly: 24900, annual: 238800 },
+        },
+      },
+    };
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
-        billingStatus: billingStatusFixture({
-          catalogPlanId: "free",
-          priceModel: "free" as const,
-        }),
-        planCatalog: createV2PlanCatalog(),
+        billingStatus: billingStatusFixture(),
+        planCatalog: catalog,
+        startPlanChange,
       }),
     );
     render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    fireEvent.click(
-      within(getPlanColumn("Pro")).getByRole("button", { name: "Upgrade" }),
+    const column = within(getPlanColumn("Pro"));
+    expect(screen.queryByText("-20%")).not.toBeInTheDocument();
+    expect(column.getByText("$24")).toBeInTheDocument();
+    expect(column.queryByText("/seat/mo")).not.toBeInTheDocument();
+    expect(
+      column.queryByText(
+        "For individual developers deploying MCP servers in production.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("CI/CD Integration")).not.toBeInTheDocument();
+    const disclosure = screen.getByRole("button", { name: "SSO / SAML" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.getByText(
+        "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
+      ),
+    ).not.toBeVisible();
+    const ssoRow = screen.getByRole("row", { name: /SSO \/ SAML/ });
+    expect(within(ssoRow).getAllByRole("cell")[3]).toHaveTextContent(
+      "Not included",
     );
-
+    // Section headers split their span so the Team column stays unbroken; a
+    // miscounted split shows up as a malformed row rather than a failure.
+    const usageHeaderCells = within(
+      screen.getByRole("row", { name: "Usage" }),
+    ).getAllByRole("cell") as HTMLTableCellElement[];
+    const plans = offeredPlans(catalog);
+    expect(usageHeaderCells).toHaveLength(3);
+    expect(usageHeaderCells[0].colSpan).toBe(plans.indexOf("team") + 1);
+    expect(usageHeaderCells[1]).not.toHaveAttribute("colspan");
+    expect(usageHeaderCells[2].colSpan).toBe(
+      plans.length - 1 - plans.indexOf("team"),
+    );
+    expect(
+      within(getPlanColumn("Team")).queryByText("Legacy"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Auth forensics, SIEM reports"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("3,000").closest("td")).toHaveTextContent(
+      "3,000/ mo",
+    );
+    openUpgradePageMock.mockClear();
+    fireEvent.click(column.getByRole("button", { name: "Upgrade" }));
+    expect(startPlanChange).not.toHaveBeenCalled();
     expect(openUpgradePageMock).toHaveBeenCalledWith(
       expect.stringContaining("/upgrade?plan=pro&interval=annual"),
     );
+    openSpy.mockRestore();
   });
 
   it("does not auto-checkout a Pro deep link for a legacy catalog", async () => {
@@ -2524,6 +2662,57 @@ describe("OrganizationsTab billing", () => {
       screen.getByRole("button", { name: "Upgrade to Team" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
+  });
+
+  it.each([
+    ["pro", "/upgrade?plan=pro"],
+    ["team", "/upgrade?plan=team"],
+  ])("sends the member-limit %s upsell to /upgrade", (plan, href) => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "free",
+          effectivePlan: "free",
+          canManageBilling: true,
+        }),
+        organizationPremiumness: memberLimitPremiumness(plan),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="members" />);
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "new-user@example.com" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("member-limit-upsell")).getByRole("button"),
+    );
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining(href),
+    );
+  });
+
+  it("sends an Enterprise member-limit upsell to Billing", () => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "team",
+          effectivePlan: "team",
+          canManageBilling: true,
+        }),
+        organizationPremiumness: memberLimitPremiumness("enterprise"),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="members" />);
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "new-user@example.com" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("member-limit-upsell")).getByRole("button", {
+        name: "Upgrade to Enterprise",
+      }),
+    );
+    expect(openUpgradePageMock).not.toHaveBeenCalled();
   });
 
   it("shows inline owner-directed copy when member invites are denied for non-owners", () => {

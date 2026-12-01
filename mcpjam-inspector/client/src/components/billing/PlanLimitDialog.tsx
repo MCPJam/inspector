@@ -502,7 +502,6 @@ function PlanLimitWall() {
       monthlySupported={upgrade.monthlySupported}
       priceUnit={upgrade.priceUnit}
       teamName={upgrade.teamName}
-      isStarting={false}
       isLoadingPrices={upgrade.isLoadingPrices}
       onUpgrade={() => void handleUpgrade()}
       onRequestEnterprise={handleRequestEnterprise}

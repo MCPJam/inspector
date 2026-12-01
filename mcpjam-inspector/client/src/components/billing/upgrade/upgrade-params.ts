@@ -37,6 +37,13 @@ export function buildUpgradeSearch(
   return `?${search.toString()}`;
 }
 
+/** The tier `/upgrade` sells for a plan, or null when Billing must handle it. */
+export function upgradeTierFor(
+  plan: string | null | undefined,
+): UpgradeTier | null {
+  return plan === "pro" || plan === "team" ? plan : null;
+}
+
 const TIER_RANK: Record<string, number> = { free: 0, pro: 1, team: 2 };
 
 /**
