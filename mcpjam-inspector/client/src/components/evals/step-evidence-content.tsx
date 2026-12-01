@@ -17,15 +17,7 @@ const asRecord = (value: unknown): RecordValue | undefined =>
 
 function evidenceText(value: unknown): string {
   if (value === undefined) return "Unavailable";
-  if (value === null || typeof value !== "object") return String(value);
-  if (Array.isArray(value)) return value.map(evidenceText).join(", ") || "[]";
-  const entries = Object.entries(value as RecordValue);
-  if (entries.length === 1) return evidenceText(entries[0]![1]);
-  return (
-    entries
-      .map(([key, entry]) => `${key}: ${evidenceText(entry)}`)
-      .join(", ") || "{}"
-  );
+  return JSON.stringify(value) ?? String(value);
 }
 
 function EvidenceLine({ label, value }: { label: string; value: unknown }) {
@@ -39,10 +31,9 @@ function EvidenceLine({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function StepToolEvidenceContent({ evidence }: { evidence?: StepRunEvidence }) {
+export function StepToolEvidence({ evidence }: { evidence?: StepRunEvidence }) {
   const messages = evidence?.toolMessages ?? [];
-  const requests = messages.filter((message) => message.label === "Tool request");
-  const calls = requests.length ? requests : evidence?.actualToolCalls ?? [];
+  const calls = evidence?.actualToolCalls ?? [];
   if (!calls.length && !messages.length) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -104,13 +95,9 @@ export function StepPromptEvidence({ evidence }: { evidence?: StepRunEvidence })
           </p>
         </section>
       ) : null}
-      <StepToolEvidenceContent evidence={evidence} />
+      <StepToolEvidence evidence={evidence} />
     </div>
   );
-}
-
-export function StepToolEvidence({ evidence }: { evidence?: StepRunEvidence }) {
-  return <StepToolEvidenceContent evidence={evidence} />;
 }
 
 function observedToolCallValue(
