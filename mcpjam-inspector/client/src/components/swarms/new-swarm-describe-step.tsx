@@ -60,15 +60,14 @@ export function NewSwarmDescribeStep({
           Create a swarm
         </h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          See how simulated users interact with your server.
+          See how simulated users complete tasks across clients.
         </p>
       </div>
 
       <div className="space-y-4">
-        {environment}
         <section
           aria-labelledby="new-swarm-users-heading"
-          className="min-w-0 space-y-2.5 border-t border-border pt-4"
+          className="min-w-0 space-y-2.5"
         >
           <h3
             id="new-swarm-users-heading"
@@ -243,6 +242,7 @@ export function NewSwarmDescribeStep({
             </ul>
           ) : null}
         </section>
+        <div className="border-t border-border pt-4">{environment}</div>
       </div>
       {children}
     </div>

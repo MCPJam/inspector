@@ -927,6 +927,7 @@ export function SwarmsTab({
           />
         </ErrorBoundary>
         <NewSwarmCreateFlow
+          key={projectId}
           organizationId={organizationId}
           projectId={projectId}
           environments={environments}

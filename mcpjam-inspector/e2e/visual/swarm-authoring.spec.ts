@@ -175,8 +175,8 @@ for (const theme of ["light", "dark"] as const) {
           "grid-template-columns",
           /^\S+ \S+ \S+ \S+$/,
         );
-        expect((await environment.boundingBox())!.y).toBeLessThan(
-          (await users.boundingBox())!.y,
+        expect((await users.boundingBox())!.y).toBeLessThan(
+          (await environment.boundingBox())!.y,
         );
 
         await page.setViewportSize({ width: 390, height: 844 });
@@ -192,8 +192,8 @@ for (const theme of ["light", "dark"] as const) {
             progress.evaluate((node) => node.scrollWidth <= node.clientWidth),
           )
           .toBe(true);
-        expect((await environment.boundingBox())!.y).toBeLessThan(
-          (await users.boundingBox())!.y,
+        expect((await users.boundingBox())!.y).toBeLessThan(
+          (await environment.boundingBox())!.y,
         );
         await page.screenshot({
           animations: "disabled",

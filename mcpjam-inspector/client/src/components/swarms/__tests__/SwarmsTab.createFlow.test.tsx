@@ -481,6 +481,7 @@ beforeEach(() => {
   // The flow now mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
   sessionStorage.clear();
+  localStorage.clear();
   hostsRef.current = [
     { hostId: "host-1", name: "Claude" },
     { hostId: "host-2", name: "Cursor" },
@@ -759,6 +760,56 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(
       screen.getByText(/grounded on 7 tools from prod-like/i),
     ).toBeVisible();
+  });
+
+  it("prefills the last Describe submission and resumes later edits from the draft", async () => {
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environmentsRef.current.reverse();
+    openDescribe();
+    fillDescribe("Shoppers checking their order status");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-confirm-step");
+
+    rendered.unmount();
+    sessionStorage.clear();
+    environmentsRef.current.reverse();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fillDescribe("");
+    const picker = screen.getByTestId("new-swarm-environments-picker");
+    fireEvent.click(picker);
+    fireEvent.click(picker);
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "",
+    );
+    expect(
+      screen.queryByTestId("new-swarm-attached-personas"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-environments-picker")).toHaveTextContent(
+      "pick env",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
   });
 
   // The two sources used to be labelled "Optional" each, so a user with an
@@ -1205,7 +1256,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
   });
 
-  it("puts the environment and its server picker before the user setup", () => {
+  it("puts the user setup before the environment and its server picker", () => {
     openDescribe();
     expect(
       screen.getByRole("heading", { name: /^environment/i }),
@@ -1217,7 +1268,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     const users = screen.getByRole("region", {
       name: /^how do you want to add users/i,
     });
-    expect(environment.compareDocumentPosition(users)).toBe(
+    expect(users.compareDocumentPosition(environment)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
   });
@@ -2646,7 +2697,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
   });
 
-  it("leaving the flow ends it — a later visit starts clean", async () => {
+  it("discards confirm details on cancel and remembers the submitted description", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -2663,7 +2714,9 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(
       screen.queryByTestId("new-swarm-proposed-personas"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+      "Support agents answering refunds",
+    );
   });
 
   it("says what stage it is in while generation runs", async () => {
@@ -2715,7 +2768,7 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "See how simulated users interact with your server.",
+        "See how simulated users complete tasks across clients.",
       ),
     ).toBeVisible();
 
