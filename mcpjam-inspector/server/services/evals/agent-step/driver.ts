@@ -6,6 +6,7 @@ import {
   type AgentStep,
 } from "@mcpjam/sdk/contract";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
+import { providerCallEvidenceOf, type InfraFailureEvidence } from "../../../utils/infra-failure-evidence";
 import type { WidgetToolCall } from "../../../utils/mcp-app-browser-harness";
 import type {
   BrowserSessionContext,
@@ -67,6 +68,8 @@ export interface AgentStepResult {
   failure?: string;
   /** The model call itself failed, so the step reached no answer. */
   modelError?: string;
+  /** That failure's typed evidence, for the runner's infra check. */
+  errorInfra?: InfraFailureEvidence;
   /** Cancelled, or stopped by a failed follow-up turn. */
   stopped?: true;
   /** Tool calls the app made while the agent acted. */
@@ -186,7 +189,8 @@ export async function runAgentStep(run: AgentStepRun): Promise<AgentStepResult> 
       } catch (error) {
         if (deadline.aborted) return outOfTime;
         if (run.isAborted?.()) return { stopped: true };
-        return { modelError: scrub(errorText(error)) };
+        const errorInfra = (error as { infra?: InfraFailureEvidence } | undefined)?.infra ?? providerCallEvidenceOf(error);
+        return { modelError: scrub(errorText(error)), ...(errorInfra && { errorInfra }) };
       }
       const action = parseAgentAction(reply.text);
       if (!action) {

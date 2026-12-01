@@ -963,7 +963,7 @@ async function runSteps(
       recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
       emitSkipped(stepIndex + 1);
       if (agent.modelError) {
-        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false };
+        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
       }
       // Fail closed: an instruction nobody carried out never reads as passed.
       state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });
