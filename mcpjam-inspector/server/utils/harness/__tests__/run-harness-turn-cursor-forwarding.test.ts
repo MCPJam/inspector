@@ -201,7 +201,7 @@ function turn(overrides: Record<string, unknown> = {}) {
 async function record(options: Record<string, unknown>) {
   const onConversationComplete = vi.fn(async () => ({ outcome: "saved" }));
   const onEngineError = vi.fn();
-  await runHarnessTurn(
+  const result = await runHarnessTurn(
     { ...options, onConversationComplete, onEngineError } as never,
     "none",
   );
@@ -209,7 +209,11 @@ async function record(options: Record<string, unknown>) {
   const done = onConversationComplete.mock.calls as unknown as Array<
     [ModelMessage[], { harnessMcpAtTurn?: Record<string, unknown> }]
   >;
-  return { messages: done[0]![0], receipt: done[0]![1].harnessMcpAtTurn };
+  return {
+    result,
+    messages: done[0]![0],
+    receipt: done[0]![1].harnessMcpAtTurn,
+  };
 }
 const configs = () =>
   harnessState.createHarness.mock.calls.map(
@@ -369,8 +373,17 @@ describe("the Cursor CLI on pass-through forwarding", () => {
     ["Quick", { ...evalIteration }],
     ["saved Suite", { ...evalIteration, evalRunId: "run-1" }],
   ])("keeps a hosted Cursor %s first prompt on main's per-turn proxy path", async (_surface, overrides) => {
-    await record(turn({ ...overrides, chatSessionId: undefined }));
+    const { result } = await record(
+      turn({ ...overrides, chatSessionId: undefined }),
+    );
 
+    expect(result.aborted).toBe(false);
+    expect(result.messageHistory.at(-1)).toMatchObject({
+      role: "assistant",
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "done" }),
+      ]),
+    });
     expect(configs()).toHaveLength(1);
     expect(configs()[0]!.mcpServers).toHaveProperty(KEY);
     expect(posted("/web/harness/session-state/bind-turn")).toHaveLength(0);
