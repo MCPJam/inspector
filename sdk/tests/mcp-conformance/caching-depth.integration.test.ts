@@ -30,6 +30,11 @@ interface CacheFixtureOptions {
   templatesCursorLoop?: boolean;
   /** Serve these `resources/templates/list` pages in request order. */
   templatePages?: Array<{ templates: string[]; nextCursor?: unknown }>;
+  /**
+   * Serve `resources/templates/list` pages by the cursor the request sends
+   * (`""` for none), so a page is only reached by following its cursor.
+   */
+  templatePagesByCursor?: Record<string, { templates: string[]; nextCursor?: string }>;
   /** Answer `resources/templates/list` with this JSON-RPC error code. */
   templatesErrorCode?: number;
   /** Answer a read of an unknown resource with one text content. */
@@ -168,6 +173,26 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
               jsonrpc: "2.0",
               id,
               error: { code: options.templatesErrorCode, message: "templates" },
+            });
+          }
+          if (options.templatePagesByCursor) {
+            const cursor = typeof params?.cursor === "string" ? params.cursor : "";
+            const page = options.templatePagesByCursor[cursor];
+            if (!page) {
+              return send({
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32602, message: `Unknown cursor: ${cursor}` },
+              });
+            }
+            return ok({
+              resourceTemplates: page.templates.map((uriTemplate) => ({
+                uriTemplate,
+                name: uriTemplate,
+              })),
+              ...(page.nextCursor !== undefined
+                ? { nextCursor: page.nextCursor }
+                : {}),
             });
           }
           if (options.templatePages) {
@@ -666,12 +691,12 @@ describe("a made-up resource URI a listed template can match", () => {
     // listing reads only the first page.
     const result = await run(
       {
-        templatePages: [
-          { templates: ["test://items/{id}"], nextCursor: "p2" },
-          { templates: ["{+uri}"] },
-          { templates: ["test://items/{id}"], nextCursor: "p2" },
-          { templates: ["{+uri}"] },
-        ],
+        // Page one answers every request without a cursor; the catch-all is
+        // only reached by sending the cursor page one hands out.
+        templatePagesByCursor: {
+          "": { templates: ["test://items/{id}"], nextCursor: "p2" },
+          p2: { templates: ["{+uri}"] },
+        },
         emptyContentsForMissing: true,
       },
       [...CHECKS, "tools-list"],
@@ -679,6 +704,13 @@ describe("a made-up resource URI a listed template can match", () => {
     expect(verdicts(result.checks)).toEqual(
       CHECKS.map((id) => [id, "skipped", "could-not-run"]),
     );
+    // Could not run because the catch-all on page two was found, not because
+    // the listing was left unread.
+    for (const id of CHECKS) {
+      expect(byId(result.checks, id).details).toMatchObject({
+        matchingTemplate: "{+uri}",
+      });
+    }
   });
 
   it("could not run when the first template page is an internal error", async () => {
