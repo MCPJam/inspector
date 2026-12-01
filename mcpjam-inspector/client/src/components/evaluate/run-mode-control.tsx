@@ -39,7 +39,7 @@ export function frozenAvailability(
   const refused = refusals.filter((refusal) => refusal !== null);
   if (cases.length > 0 && refused.length === cases.length) {
     const blocked = refused.every((refusal) => refusal === "agent")
-      ? "Frozen runs can't carry out agent steps."
+      ? "Agent steps need the model, so they can't be replayed."
       : refused.every((refusal) => refusal === "nothing")
         ? cases.length === 1
           ? "This case has no recorded tool calls to replay."
@@ -50,7 +50,7 @@ export function frozenAvailability(
   return {
     blocked: null,
     note: refused.length
-      ? `${refused.length} of ${cases.length} cases won't run frozen, because of an agent step or no recorded tool calls.`
+      ? `${refused.length} of ${cases.length} cases won't replay, because of an agent step or no recorded tool calls.`
       : null,
   };
 }

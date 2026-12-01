@@ -76,7 +76,7 @@ describe("frozen availability", () => {
 
   it("blocks Frozen when no case can run it, and notes the ones it skips", () => {
     expect(frozenAvailability([{ steps: withAgent }])).toEqual({
-      blocked: "Frozen runs can't carry out agent steps.",
+      blocked: "Agent steps need the model, so they can't be replayed.",
       note: null,
     });
     expect(frozenAvailability([{ steps: unrecorded }]).blocked).toBe(
@@ -89,7 +89,7 @@ describe("frozen availability", () => {
       frozenAvailability([{ steps: recorded }, { steps: withAgent }]),
     ).toEqual({
       blocked: null,
-      note: "1 of 2 cases won't run frozen, because of an agent step or no recorded tool calls.",
+      note: "1 of 2 cases won't replay, because of an agent step or no recorded tool calls.",
     });
   });
 });
@@ -130,7 +130,7 @@ describe("Run mode in Set up run", () => {
     renderSheet([caseOf("one", withAgent)], vi.fn(), "Pick");
     expect(screen.getByRole("radio", { name: /^Frozen/ })).toBeDisabled();
     expect(
-      screen.getByText("Frozen runs can't carry out agent steps."),
+      screen.getByText("Agent steps need the model, so they can't be replayed."),
     ).toBeTruthy();
   });
 
