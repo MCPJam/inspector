@@ -29,7 +29,7 @@ env:
   # launches Electron, so skip the (occasionally flaky) Electron binary download.
   ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-# The checks run as four jobs at once, and the `Build and Test` job at the end
+# The checks run as five jobs at once, and the `Build and Test` job at the end
 # reports them under the required check's name, so the ruleset, Release's gate
 # and Dependabot auto-merge still read one check. One job running every step in
 # turn took 4.5-5.9 min, the slowest required check on a PR.
@@ -196,14 +196,14 @@ jobs:
       - name: Typecheck releasable packages
         run: npm run typecheck
 
-  typecheck-inspector:
+  typecheck-client:
     needs: scope
     if: >-
       !cancelled() &&
       (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
-    name: Typecheck Inspector
+    name: Typecheck Inspector client
 
     steps:
       - *checkout
@@ -218,6 +218,23 @@ jobs:
 
       - name: Typecheck inspector client
         run: npm run typecheck:client -w @mcpjam/inspector
+
+  # Its own job: the server typecheck builds the whole SDK first (some server
+  # imports resolve through its declarations), which is most of its time.
+  typecheck-server:
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.build == 'true')
+    runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
+    timeout-minutes: 15
+    name: Typecheck Inspector server
+
+    steps:
+      - *checkout
+      - *setup-node
+      - *restore-node-modules
+      - *install
 
       # A ratchet, not a clean gate: server/tsc-baseline.json holds each
       # server file's current error count, and a file may only go down. This
@@ -272,7 +289,7 @@ jobs:
   # which means it must check each result itself: a failed need does not fail
   # it. Skipped jobs pass, which is what a docs-only PR should get.
   build-and-test:
-    needs: [checks, typecheck, typecheck-inspector, build]
+    needs: [checks, typecheck, typecheck-client, typecheck-server, build]
     if: ${{ !cancelled() }}
     runs-on: ${{ inputs.runner || vars.TEST_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 5
@@ -283,7 +300,8 @@ jobs:
         env:
           CHECKS: ${{ needs.checks.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
-          TYPECHECK_INSPECTOR: ${{ needs.typecheck-inspector.result }}
+          TYPECHECK_CLIENT: ${{ needs.typecheck-client.result }}
+          TYPECHECK_SERVER: ${{ needs.typecheck-server.result }}
           BUILD: ${{ needs.build.result }}
         shell: bash
         run: |
@@ -296,6 +314,7 @@ jobs:
           }
           check "Lint and repo checks" "$CHECKS"
           check "Typecheck packages" "$TYPECHECK"
-          check "Typecheck Inspector" "$TYPECHECK_INSPECTOR"
+          check "Typecheck Inspector client" "$TYPECHECK_CLIENT"
+          check "Typecheck Inspector server" "$TYPECHECK_SERVER"
           check "Build Inspector" "$BUILD"
           exit "$failed"
