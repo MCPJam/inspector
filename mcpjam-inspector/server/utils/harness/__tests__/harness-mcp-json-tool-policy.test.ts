@@ -105,7 +105,7 @@ describe("policied harness .mcp.json assembly", () => {
     expect(config).toMatchObject({
       mcpJson: { mcpServers: {} },
       keyToServerId: {},
-      boundedForwarding: { hostId: "host", serverId: "srv-a" },
+      boundedForwarding: { hostId: "host", serverId: "srv-a", handleInput: expect.any(Function) },
       verifyToolReceipts: expect.any(Function),
     });
     expect(JSON.stringify(config)).not.toContain("private-verifier");

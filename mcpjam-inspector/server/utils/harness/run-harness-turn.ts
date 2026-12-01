@@ -1,4 +1,4 @@
-import { boundedTurnVerification } from "../../services/evals/bounded-tool-dispatch.js";
+import { boundedNativeInput, boundedTurnVerification } from "../../services/evals/bounded-tool-dispatch.js";
 import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import { createHostToolCancellation } from "./host-tool-cancellation";
 import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
@@ -42,7 +42,7 @@ import {
 import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
 import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
-import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
+import { isNativeTurnFormProfile } from "./forwarding/native-elicitation-profile.js";
 import { hostedWarmAgentEligible, qualifiedForwardingRuntime } from "./forwarding/runtime-contract.js";
 import { warmApprovalBindings, isWarmChatManager } from "./warm-approval-binding.js";
 import { assertPendingPolicy, stampNativeForwardingPolicy, stampSessionEnvelopes, startedOnSessionEnvelopes, nativePolicyDigest,
@@ -474,7 +474,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       return {
         mcpJson: buildHarnessProxyMcpJson([]),
         keyToServerId: harnessServerKeyToName([]),
-        boundedForwarding: { serverId, hostId },
+        boundedForwarding: { serverId, hostId, handleInput: boundedNativeInput(token, serverId) },
         harnessEvidence: minted.harnessEvidence,
         verifyToolReceipts: boundedTurnVerification(token, serverId),
       };
@@ -1803,6 +1803,7 @@ export async function runHarnessTurn(
           ? await buildNativeProxyConfig()
           : undefined;
       const suiteForwarding = evalProxy?.boundedForwarding;
+      const handleElicitation = suiteForwarding?.handleInput ?? onHarnessElicitation;
       const mcpPlan = resolveHarnessMcpPlan({
         dispatch, forwardingRuntime, forwardingEnabled: nativeForwardingEnabled(),
         forwardingOrganization: hasForwardingOrganization(mcpClientManager), accountRouting: hasAccountRouting(accountGroups),
@@ -1810,7 +1811,8 @@ export async function runHarnessTurn(
         hostId: suiteForwarding?.hostId ?? hostId, boundedSuiteForwarding: !!suiteForwarding,
         scenarioId, evalIterationId, journeyRunId, localExecution: !!harnessExecutionTarget,
         admit: () => forwardingAdmission({ manager: mcpClientManager, hostCapabilities: options.harnessHostCapabilities, serverIds: selectedServers ?? [], respectToolVisibility, modelVisibleMcpToolResults, hasClientTools: options.harnessUnavailableAppTools || !!options.harnessAppTools?.length, hasTasks: tasks !== undefined,
-          elicitationRuntimeVersion: onHarnessElicitation ? harnessAdapter.pinnedRuntimeVersion : undefined,
+          elicitationRuntimeVersion: handleElicitation ? harnessAdapter.pinnedRuntimeVersion : undefined,
+          boundedSuiteInput: !!suiteForwarding,
           nativeClient: forwardingRuntime?.nativeClient,
           modernInputAvailable: options.harnessOwnedInput === true,
           ownedTasksAvailable: options.harnessOwnedTasks === true && tasks?.mode === "expose",
@@ -3062,11 +3064,12 @@ export async function runHarnessTurn(
       // cannot be silently dropped at construction" a compile-time fact instead
       // of a convention.
       const elicitationServerIds = new Set(
-        onHarnessElicitation && nativeForwarding
+        handleElicitation && nativeForwarding
           ? (selectedServers ?? []).filter((id) => {
               const info = mcpClientManager.getInitializationInfo(id);
               return info?.protocolVersion === "2025-11-25" &&
-                isNativeElicitationProfile(info.clientCapabilities, harnessAdapter.pinnedRuntimeVersion);
+                isNativeTurnFormProfile(info.clientCapabilities, harnessAdapter.pinnedRuntimeVersion,
+                  suiteForwarding?.serverId === id ? mcpClientManager.getServerConfig(id)?.clientCapabilities : undefined);
             })
           : [],
       );
@@ -3131,11 +3134,11 @@ export async function runHarnessTurn(
               { retainUntil: warmRetention.retainUntil, onAttach: turnEvent.warmAttach },
             )
         : buildRuntime();
-      if (elicitationServerIds.size > 0 && onHarnessElicitation) {
+      if (elicitationServerIds.size > 0 && handleElicitation) {
         harnessRuntime = withHarnessElicitation(harnessRuntime, {
           keyToServerId: harnessKeyToServerId,
           allowedServerIds: elicitationServerIds,
-          handle: onHarnessElicitation,
+          handle: handleElicitation,
           signal: effectiveAbortSignal,
         });
       }
