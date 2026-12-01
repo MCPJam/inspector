@@ -1,5 +1,5 @@
 /** The test case page's title row and its delete dialog. */
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ListChecks, Play, Save, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DisabledReasonTooltip } from "@mcpjam/design-system/tooltip";
@@ -20,6 +20,7 @@ export function NewCaseHeader({
   lockedReason,
   onTitleChange,
   onSave,
+  children,
 }: {
   title: string;
   saving: boolean;
@@ -27,6 +28,8 @@ export function NewCaseHeader({
   lockedReason: string | null;
   onTitleChange: (title: string) => void;
   onSave: () => void;
+  /** Shown beside Save case. */
+  children?: ReactNode;
 }) {
   return (
     <div className="border-b border-border px-4 py-2.5 sm:px-6">
@@ -40,6 +43,7 @@ export function NewCaseHeader({
           onChange={(event) => onTitleChange(event.target.value)}
           className="min-w-0 flex-1 basis-[min(100%,12rem)] bg-transparent px-0 py-0 text-base font-semibold tracking-tight placeholder:text-muted-foreground focus:outline-none"
         />
+        {children}
         <DisabledReasonTooltip reason={lockedReason} variant="muted">
           <Button
             type="button"

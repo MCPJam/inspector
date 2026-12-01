@@ -363,6 +363,31 @@ describe("step-executor", () => {
     expect(stepsVerdict(state).passed).toBe(true);
   });
 
+  it("traces an interact click the app made no tool call for, without failing the step", async () => {
+    const click = (id: string): TestStep => ({
+      id,
+      kind: "interact",
+      toolName: "view-cart",
+      action: { kind: "click", target: { role: { role: "button", name: "Checkout" } } },
+    });
+    const note = 'The click on "Checkout" made no app tool call within 2050 ms';
+    const browser = makeBrowser({
+      replayInteractStep: vi.fn()
+        .mockResolvedValueOnce({ ok: true, traceNote: note })
+        .mockResolvedValueOnce({ ok: true, widgetToolCalls: [{ name: "checkout", args: {}, ok: true, elapsedMs: 2 }] }),
+    });
+    const state = createStepExecutionState();
+    const onClientDecision = vi.fn();
+
+    await executeSteps({ steps: [click("quiet"), click("calls")], state, browser, handlers: makeHandlers(), onClientDecision });
+
+    expect(state.spans).toEqual([
+      expect.objectContaining({ name: note, category: "step", authoredStepId: "quiet", toolName: "view-cart", status: "ok" }),
+    ]);
+    expect(onClientDecision).toHaveBeenCalledExactlyOnceWith(state.spans[0]);
+    expect(stepsVerdict(state).passed).toBe(true);
+  });
+
   it("widgetRendered assert sees the browser session's live render observations", async () => {
     // Regression: the executor must bind state.widgetRenderObservations to the
     // browser's live array. Without it, snapshotTranscript() evaluates the

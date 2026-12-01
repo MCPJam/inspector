@@ -271,6 +271,34 @@ describe("GET /v1/chat-sessions/:id/trace", () => {
     expect(JSON.stringify(payload)).not.toContain("A widget message");
   });
 
+  it("returns a Playground chat's person steps with their app, locator and typing", async () => {
+    const step = {
+      toolCallId: "call-1", toolName: "book_flight", promptIndex: 1, ts: 100, actor: "person",
+      locator: { role: { role: "textbox", name: "Card" } },
+    };
+    queryMock.mockImplementation(async (name: string) => {
+      if (name === "chatSessions:getSession") return sessionRow({ origin: "playground" });
+      if (name === "chatSessions:getSessionTurnTraces") return [traceRow(0), traceRow(1)];
+      return {
+        widgetRenderObservations: [],
+        browserInteractionSteps: [
+          { ...step, stepIndex: 0, elapsedMs: 900, action: "left_click" },
+          { ...step, stepIndex: 1, elapsedMs: 300, action: "type", text: "{{secret:?}}" },
+        ],
+      };
+    });
+    const response = await call(
+      "GET",
+      `/api/v1/chat-sessions/${SESSION}/trace?includeSpans=false&includeAppRecording=true`,
+    );
+    const { appRecording } = await response.json();
+    expect(appRecording.actions).toEqual([
+      expect.objectContaining({ actor: "person", action: "left_click", toolName: "book_flight", locator: step.locator }),
+      expect.objectContaining({ actor: "person", action: "type", stepIndex: 1, locator: step.locator, text: "{{secret:?}}" }),
+    ]);
+    expect(appRecording.summary).toEqual({ attempted: 0, succeeded: 0, elapsedMs: 0 });
+  });
+
   it("returns the LATEST turn by default, not the whole session", async () => {
     queryMock.mockImplementation(async (name: string) =>
       name === "chatSessions:getSession"
