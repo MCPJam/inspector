@@ -1641,8 +1641,13 @@ export function useEvalHandlers({
                 const startedAt = iteration?.startedAt ?? iteration?.createdAt;
                 const completedAt =
                   iteration?.updatedAt ?? iteration?.createdAt;
+                const durationCoversFullBatch = executionSummary
+                  ? executionSummary.total === 1 &&
+                    executionSummary.iterations?.length === 1 &&
+                    executionSummary.iterations[0]?.iterationId === iteration?._id
+                  : Boolean(iteration?._id);
                 const durationMs =
-                  startedAt && completedAt
+                  durationCoversFullBatch && startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
                     : undefined;
                 const result = aggregate
@@ -1719,6 +1724,19 @@ export function useEvalHandlers({
             error: unknown;
           } => !result.ok,
         );
+        const requestFailureRuns = failedRuns.map(({ modelValue, error }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          message: getBillingErrorMessage(error, "Failed to run test case"),
+          executionSummary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [{ status: "failed" as const, result: "failed" }],
+          },
+        }));
         const totalModelsRequested = modelValuesToRun.length;
         const totalFailedRuns = [
           ...preparationFailures.map(({ modelValue, error }) => ({
@@ -1788,6 +1806,7 @@ export function useEvalHandlers({
             iteration: firstSuccessfulIteration,
             runs: [
               ...preparationFailureRuns,
+              ...requestFailureRuns,
               ...savedRuns.map((result) => ({
                 ...result.data,
                 modelValue: result.modelValue,

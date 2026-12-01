@@ -1,34 +1,48 @@
 import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
-import type { CompareRunRecord } from "./types";
+import type { EvalIteration } from "./types";
 
 export function reconcileQuickRunExecutionSummary(
   summary: QuickRunExecutionSummary,
-  iteration: NonNullable<CompareRunRecord["iteration"]>,
+  persistedIterations: readonly EvalIteration[],
 ): QuickRunExecutionSummary {
   const iterations = summary.iterations;
-  const index = iterations?.findIndex((entry) => entry.iterationId === iteration._id) ?? -1;
-  if (!iterations || index < 0 || iterations[index]?.status !== "in_progress") {
+  if (!iterations?.some((entry) => entry.status === "in_progress")) {
     return summary;
   }
 
-  const status = iteration.status === "pending" || iteration.status === "running"
-    ? "in_progress"
-    : iteration.status === "completed" ||
-        iteration.status === "failed" ||
-        iteration.status === "timed_out" ||
-        iteration.status === "setup_failed" ||
-        iteration.status === "left_recording" ||
-        iteration.status === "cancelled" ||
-        iteration.status === "skipped"
-      ? iteration.status
-      : null;
-  if (!status || status === "in_progress") return summary;
-
-  const nextIterations = iterations.map((entry, current) =>
-    current === index
-      ? { ...entry, status, ...(iteration.result ? { result: iteration.result } : {}) }
-      : entry,
+  const persistedById = new Map(
+    persistedIterations.map((iteration) => [iteration._id, iteration]),
   );
+  let changed = false;
+  const nextIterations = iterations.map((entry) => {
+    if (entry.status !== "in_progress" || !entry.iterationId) return entry;
+    const iteration = persistedById.get(entry.iterationId);
+    if (!iteration) return entry;
+
+    const status = iteration.status === "pending" || iteration.status === "running"
+      ? "in_progress"
+      : iteration.status === "completed" ||
+          iteration.status === "failed" ||
+          iteration.status === "timed_out" ||
+          iteration.status === "setup_failed" ||
+          iteration.status === "left_recording" ||
+          iteration.status === "cancelled" ||
+          iteration.status === "skipped"
+        ? iteration.status
+        : null;
+    if (!status || status === "in_progress") return entry;
+
+    changed = true;
+    return {
+      ...entry,
+      status,
+      ...(iteration.result !== undefined && iteration.result !== null
+        ? { result: iteration.result }
+        : {}),
+    };
+  });
+  if (!changed) return summary;
+
   const counterFor = (entry: NonNullable<QuickRunExecutionSummary["iterations"]>[number]) =>
     entry.status === "completed"
       ? "completed"

@@ -439,12 +439,64 @@ describe("TestTemplateEditor run view from route", () => {
       { provider: "google", model: "gemini-2.5-pro" },
     ],
   };
+  const compareAvailableModels = [
+    {
+      provider: "openai",
+      id: "gpt-4",
+      model: "gpt-4",
+      name: "GPT-4",
+      label: "GPT-4",
+    } as any,
+    {
+      provider: "anthropic",
+      id: "claude-4.5-sonnet",
+      model: "claude-4.5-sonnet",
+      name: "Claude 4.5 Sonnet",
+      label: "Claude 4.5 Sonnet",
+    } as any,
+    {
+      provider: "google",
+      id: "gemini-2.5-pro",
+      model: "gemini-2.5-pro",
+      name: "Gemini 2.5 Pro",
+      label: "Gemini 2.5 Pro",
+    } as any,
+  ];
 
   let activeCaseDoc = caseDoc;
 
   async function runCompareWithSummaries(
     summariesByModel: Record<string, QuickRunExecutionSummary>,
+    routeAnchor?: EvalIteration,
   ) {
+    if (routeAnchor) {
+      const originalQuery = useQueryMock.getMockImplementation();
+      useQueryMock.mockImplementation((name: string, args: unknown) => {
+        if (
+          name === "testSuites:getTestIteration" &&
+          typeof args === "object" &&
+          args !== null &&
+          (args as { iterationId?: string }).iterationId === routeAnchor._id
+        ) {
+          return routeAnchor;
+        }
+        return originalQuery?.(name, args);
+      });
+      window.history.replaceState(
+        {
+          quickRunIterationId: routeAnchor._id,
+          quickRunExecutionSummaries: [
+            {
+              iterationId: routeAnchor._id,
+              modelValue: "openai/gpt-4",
+              summary: summarizeIteration(routeAnchor),
+            },
+          ],
+        },
+        "",
+        `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${routeAnchor._id}`,
+      );
+    }
     const user = userEvent.setup();
     streamEvalTestCaseMock.mockImplementation(
       async (
@@ -482,36 +534,15 @@ describe("TestTemplateEditor run view from route", () => {
       },
     );
     activeCaseDoc = threeModelCompareCase;
-    renderWithProviders(
+    const view = renderWithProviders(
       <TestTemplateEditor
-        suiteIterations={[baseIteration]}
+        suiteIterations={[routeAnchor ?? baseIteration]}
         suiteId="suite-1"
         selectedTestCaseId="case-1"
         connectedServerNames={new Set(["srv"])}
         projectId={null}
-        availableModels={[
-          {
-            provider: "openai",
-            id: "gpt-4",
-            model: "gpt-4",
-            name: "GPT-4",
-            label: "GPT-4",
-          } as any,
-          {
-            provider: "anthropic",
-            id: "claude-4.5-sonnet",
-            model: "claude-4.5-sonnet",
-            name: "Claude 4.5 Sonnet",
-            label: "Claude 4.5 Sonnet",
-          } as any,
-          {
-            provider: "google",
-            id: "gemini-2.5-pro",
-            model: "gemini-2.5-pro",
-            name: "Gemini 2.5 Pro",
-            label: "Gemini 2.5 Pro",
-          } as any,
-        ]}
+        availableModels={compareAvailableModels}
+        openCompareIterationId={routeAnchor?._id}
       />,
     );
     await waitFor(() => {
@@ -523,6 +554,14 @@ describe("TestTemplateEditor run view from route", () => {
     await waitFor(() => {
       expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(3);
     });
+    await act(async () => {
+      await Promise.all(
+        streamEvalTestCaseMock.mock.results.map((result) =>
+          result.type === "return" ? result.value : undefined,
+        ),
+      );
+    });
+    return view;
   }
 
   function getLatestTraceViewerProps() {
@@ -4068,7 +4107,10 @@ describe("TestTemplateEditor run view from route", () => {
     );
   });
 
-  it("keeps a preparation failure off unrelated historical traces", async () => {
+  it.each([
+    { failure: "preparation failure", status: "setup_failed" },
+    { failure: "request failure", status: "failed" },
+  ] as const)("keeps a $failure off unrelated historical traces", async ({ status }) => {
     const historicalA = makeCompletedIteration({
       id: "iter-history-a",
       provider: "openai",
@@ -4115,7 +4157,7 @@ describe("TestTemplateEditor run view from route", () => {
               completed: 0,
               failed: 1,
               inProgress: 0,
-              iterations: [{ status: "setup_failed", result: "failed" }],
+              iterations: [{ status, result: "failed" }],
             },
           },
           {
@@ -4341,6 +4383,58 @@ describe("TestTemplateEditor run view from route", () => {
     expect(state.quickRunExecutionSummaries?.[0]?.summary?.iterations).toContainEqual(
       { iterationId: "iter-sibling", status: "completed", result: "passed" },
     );
+  });
+
+  it("retains the live Compare aggregate through history updates until siblings settle", async () => {
+    const routeAnchor = makeCompletedIteration({
+      id: "iter-quick-anchor",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 900,
+      tokensUsed: 90,
+      toolCallCount: 1,
+    });
+    const view = await runCompareWithSummaries({
+      "gpt-4": summarizeIterations([
+        { iterationId: "iter-gpt-4", status: "in_progress" },
+        { iterationId: "iter-gpt-4-sibling", status: "in_progress" },
+      ]),
+      "claude-4.5-sonnet": summarizeIterations([
+        { iterationId: "iter-claude-4.5-sonnet", status: "completed", result: "passed" },
+      ]),
+      "gemini-2.5-pro": summarizeIterations([
+        { iterationId: "iter-gemini-2.5-pro", status: "completed", result: "passed" },
+      ]),
+    }, routeAnchor);
+    const primary = {
+      ...makeCompletedIteration({ id: "iter-gpt-4", provider: "openai", model: "gpt-4", durationMs: 900, tokensUsed: 90, toolCallCount: 1, compareRunId: "history-refresh" }),
+      createdAt: 20_000,
+      startedAt: 20_000,
+    };
+    const sibling = {
+      ...makeCompletedIteration({ id: "iter-gpt-4-sibling", provider: "openai", model: "gpt-4", durationMs: 900, tokensUsed: 90, toolCallCount: 1, compareRunId: "history-refresh", status: "running", result: "pending" }),
+      createdAt: 21_000,
+      startedAt: 21_000,
+    };
+    const rerenderHistory = (suiteIterations: EvalIteration[]) =>
+      view.rerender(
+        <PreferencesStoreProvider themeMode="light" themePreset="default" hostStyle="claude">
+          <TestTemplateEditor suiteIterations={suiteIterations} suiteId="suite-1" selectedTestCaseId="case-1" connectedServerNames={new Set(["srv"])} projectId={null} availableModels={compareAvailableModels} openCompareIterationId={routeAnchor._id} />
+        </PreferencesStoreProvider>,
+      );
+    rerenderHistory([routeAnchor, primary, sibling]);
+    const modelCompletions = () => analyticsTrackMock.mock.calls.filter(
+      ([name, properties]) => name === "compare_model_completed" && properties.model === "openai/gpt-4",
+    );
+    await waitFor(() => expect(within(getCompareCard("GPT-4")).queryByLabelText("Passed")).not.toBeInTheDocument());
+    expect(modelCompletions()).toHaveLength(0);
+
+    rerenderHistory([routeAnchor, primary, { ...sibling, status: "failed", result: "failed" }]);
+    await waitFor(() => expect(modelCompletions()).toHaveLength(1));
+    await waitFor(() => expect(within(getCompareCard("GPT-4")).getByLabelText("Failed")).toBeInTheDocument());
+    expect(modelCompletions()).toHaveLength(1);
+    expect(modelCompletions()[0]?.[1]).toMatchObject({ result: "execution_failed" });
+    expect(modelCompletions()[0]?.[1]).not.toHaveProperty("duration_ms");
   });
 
   it("shows a natural setup-failure heading and the next step", async () => {

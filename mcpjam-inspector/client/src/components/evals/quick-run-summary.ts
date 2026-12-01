@@ -4,7 +4,7 @@ import {
   QUICK_RUN_INCOMPLETE_MESSAGE,
   type QuickRunExecutionSummary,
 } from "@/shared/eval-stream-events";
-import type { CompareRunRecord } from "./types";
+import type { CompareRunRecord, EvalIteration } from "./types";
 import { reconcileQuickRunExecutionSummary } from "./quick-run-summary-reconciliation";
 
 type QuickRunSummaryStatus = Exclude<CompareRunRecord["status"], "idle">;
@@ -336,8 +336,10 @@ export function applyQuickRunExecutionSummary(
   record: CompareRunRecord,
   summary: QuickRunExecutionSummary | undefined,
   message?: string,
+  persistedIterations?: readonly EvalIteration[],
 ): CompareRunRecord {
-  if (!summary) {
+  const summaryToApply = summary ?? record.quickRunExecutionSummary;
+  if (!summaryToApply) {
     return {
       ...record,
       status: "unavailable",
@@ -346,12 +348,14 @@ export function applyQuickRunExecutionSummary(
     };
   }
 
-  const reconciledSummary = record.iteration
-    ? reconcileQuickRunExecutionSummary(summary, record.iteration)
-    : summary;
+  const reconciledSummary = reconcileQuickRunExecutionSummary(
+    summaryToApply,
+    persistedIterations ?? (record.iteration ? [record.iteration] : []),
+  );
   const aggregate = summarizeQuickRunExecution(reconciledSummary);
   return {
     ...record,
+    quickRunExecutionSummary: reconciledSummary,
     status: aggregate.status,
     result: aggregate.result,
     error: aggregate.error

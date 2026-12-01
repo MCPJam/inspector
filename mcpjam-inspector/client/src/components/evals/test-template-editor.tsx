@@ -243,6 +243,7 @@ import {
 import {
   applyQuickRunExecutionSummary,
   readQuickRunCompareState,
+  summarizeQuickRunExecution,
 } from "./quick-run-summary";
 import { modelTarget } from "@/lib/model-target";
 import { modelTargetLabel } from "@/lib/environment-label";
@@ -1199,6 +1200,7 @@ export function TestTemplateEditor({
   const compareAbortControllersRef = useRef<Record<string, AbortController>>(
     {},
   );
+  const trackedCompareCompletionsRef = useRef(new Set<string>());
   /** True when the user clicked Stop for the current batch (suppresses failure toasts). */
   const compareRunUserStoppedRef = useRef(false);
   const initializedSelectionCaseRef = useRef<string | null>(null);
@@ -3177,11 +3179,46 @@ export function TestTemplateEditor({
       }
       return latestHistoricalCompareRunId;
     });
+
+    for (const record of Object.values(compareRunRecords)) {
+      const summary = record.quickRunExecutionSummary;
+      const compareRunId = record.quickRunCompareRunId;
+      if (!summary || !compareRunId) continue;
+
+      const aggregate = summarizeQuickRunExecution(summary);
+      if (!aggregate.settled) continue;
+
+      const completionKey = `${suiteId}:${currentTestCase._id}:${compareRunId}:${record.modelValue}`;
+      if (trackedCompareCompletionsRef.current.has(completionKey)) continue;
+      trackedCompareCompletionsRef.current.add(completionKey);
+
+      const singleIteration = summary.iterations?.length === 1
+        ? summary.iterations[0]
+        : undefined;
+      const durationMs = summary.total === 1 &&
+        singleIteration?.iterationId === record.iteration?._id
+        ? record.metrics.durationMs
+        : null;
+
+      track("compare_model_completed", {
+        location: "test_template_editor",
+        suite_id: suiteId,
+        test_case_id: currentTestCase._id,
+        compare_run_id: compareRunId,
+        model: record.modelValue,
+        result: aggregate.analyticsResult,
+        ...(typeof durationMs === "number" ? { duration_ms: durationMs } : {}),
+        tool_call_count: record.metrics.toolCallCount,
+        mismatch_count: record.metrics.mismatchCount,
+      });
+    }
   }, [
+    compareRunRecords,
     currentTestCase?._id,
     latestHistoricalCompareRunId,
     routeCompareAnchorIterationId,
     routeCompareAnchorRunId,
+    suiteId,
   ]);
 
   useEffect(() => {
@@ -3412,6 +3449,9 @@ export function TestTemplateEditor({
         : null;
     const compareRunId = reusableCompareRunId ?? createCompareSessionId();
     const startsNewCompareSession = reusableCompareRunId == null;
+    const compareAnchorIterationId = startsNewCompareSession
+      ? null
+      : routeCompareAnchorIterationId;
 
     if (startsNewCompareSession) {
       try {
@@ -3623,6 +3663,8 @@ export function TestTemplateEditor({
             startedAt,
           }),
           status: "running",
+          quickRunCompareRunId: compareRunId,
+          quickRunCompareAnchorIterationId: compareAnchorIterationId,
           isRetrying,
           startedAt,
           completedAt: null,
@@ -3634,14 +3676,18 @@ export function TestTemplateEditor({
         };
       }
       for (const { modelValue, modelLabel, error } of preparationFailures) {
-        next[modelValue] = buildCompareRunRecord({
-          modelValue,
-          modelLabel,
-          iteration: null,
-          error: getBillingErrorMessage(error, "Failed to prepare compare run"),
-          startedAt: null,
-          completedAt: Date.now(),
-        });
+        next[modelValue] = {
+          ...buildCompareRunRecord({
+            modelValue,
+            modelLabel,
+            iteration: null,
+            error: getBillingErrorMessage(error, "Failed to prepare compare run"),
+            startedAt: null,
+            completedAt: Date.now(),
+          }),
+          quickRunCompareRunId: compareRunId,
+          quickRunCompareAnchorIterationId: compareAnchorIterationId,
+        };
       }
       return next;
     });
@@ -3705,8 +3751,11 @@ export function TestTemplateEditor({
                   setCompareRunRecords((previous) => ({
                     ...previous,
                     [modelValue]: {
-                      ...completionRecord,
-                      streamingTrace: previous[modelValue]?.streamingTrace,
+                    ...completionRecord,
+                    quickRunCompareRunId: compareRunId,
+                    quickRunCompareAnchorIterationId:
+                      compareAnchorIterationId,
+                    streamingTrace: previous[modelValue]?.streamingTrace,
                       streamingDraftMessages:
                         previous[modelValue]?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -3722,22 +3771,6 @@ export function TestTemplateEditor({
                         previous[modelValue]?.streamingLiveBrowserFrameSequence,
                     },
                   }));
-
-                  if (completionRecord.status === "running" || !completionRecord.iteration) return;
-                  track("compare_model_completed", {
-                    location: "test_template_editor",
-                    suite_id: suiteId,
-                    test_case_id: currentTestCase._id,
-                    compare_run_id: compareRunId,
-                    model: modelValue,
-                    result:
-                      completionRecord.status === "failed"
-                        ? "execution_failed"
-                        : completionRecord.result ?? "unknown",
-                    duration_ms: completionRecord.metrics.durationMs ?? null,
-                    tool_call_count: completionRecord.metrics.toolCallCount,
-                    mismatch_count: completionRecord.metrics.mismatchCount,
-                  });
                   return;
                 }
 
@@ -3755,6 +3788,9 @@ export function TestTemplateEditor({
                       }),
                       status: "failed",
                       error: QUICK_RUN_INCOMPLETE_MESSAGE,
+                      quickRunCompareRunId: compareRunId,
+                      quickRunCompareAnchorIterationId:
+                        compareAnchorIterationId,
                       streamingTrace: existing?.streamingTrace,
                       streamingDraftMessages: existing?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -3878,6 +3914,9 @@ export function TestTemplateEditor({
                     0;
                   const cancelledRecord: CompareRunRecord = {
                     ...base,
+                    quickRunCompareRunId: compareRunId,
+                    quickRunCompareAnchorIterationId:
+                      compareAnchorIterationId,
                     streamingTrace: existing?.streamingTrace,
                     streamingDraftMessages: existing?.streamingDraftMessages,
                     streamingActualToolCalls:
@@ -3916,6 +3955,8 @@ export function TestTemplateEditor({
               }),
               status: "failed",
               error: message,
+              quickRunCompareRunId: compareRunId,
+              quickRunCompareAnchorIterationId: compareAnchorIterationId,
             };
 
             if (compareRequestGenByModelRef.current[modelValue] === myGen) {

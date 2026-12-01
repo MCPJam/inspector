@@ -15,6 +15,7 @@ import {
   resolveTraceModel,
 } from "../compare-playground-helpers";
 import {
+  applyQuickRunExecutionSummary,
   buildQuickRunNavigationState,
   readQuickRunCompareState,
   summarizeQuickRunExecution,
@@ -39,38 +40,71 @@ describe("compare-playground-helpers", () => {
     expect(summarizeQuickRunExecution(summary("skipped")).settled).toBe(true);
   });
 
-  it("reconciles only the persisted repetition and preserves its sibling summary", () => {
+  it("reconciles exact persisted siblings independently and preserves unknown rows", () => {
     const summary = {
-      total: 2,
-      completed: 1,
+      total: 3,
+      completed: 0,
       failed: 0,
-      inProgress: 1,
+      inProgress: 3,
       iterations: [
         { iterationId: "iter-replay", status: "in_progress" as const },
-        { iterationId: "iter-sibling", status: "completed" as const, result: "passed" as const },
+        { iterationId: "iter-sibling", status: "in_progress" as const },
+        { status: "in_progress" as const },
       ],
     };
 
-    const reconciled = reconcileQuickRunExecutionSummary(
+    const afterFirstSavedRow = reconcileQuickRunExecutionSummary(
       summary,
-      makeIteration({
-        id: "iter-replay",
-        modelValue: "openai/gpt-4",
-        createdAt: 100,
-        result: "passed",
-      }),
+      [
+        makeIteration({
+          id: "iter-replay",
+          modelValue: "openai/gpt-4",
+          createdAt: 100,
+          result: "passed",
+        }),
+      ],
     );
 
-    expect(reconciled).toEqual({
-      total: 2,
-      completed: 2,
+    expect(afterFirstSavedRow).toEqual({
+      total: 3,
+      completed: 1,
       failed: 0,
-      inProgress: 0,
+      inProgress: 2,
       skipped: 0,
       unavailable: 0,
       iterations: [
         { iterationId: "iter-replay", status: "completed", result: "passed" },
-        { iterationId: "iter-sibling", status: "completed", result: "passed" },
+        { iterationId: "iter-sibling", status: "in_progress" },
+        { status: "in_progress" },
+      ],
+    });
+
+    const afterSecondSavedRow = reconcileQuickRunExecutionSummary(
+      afterFirstSavedRow,
+      [
+        {
+          ...makeIteration({
+            id: "iter-sibling",
+            modelValue: "openai/gpt-4",
+            createdAt: 200,
+            result: "failed",
+          }),
+          status: "failed",
+        },
+      ],
+    );
+
+    expect(afterSecondSavedRow).toEqual({
+      total: 3,
+      completed: 1,
+      failed: 1,
+      inProgress: 1,
+      skipped: 0,
+      unavailable: 0,
+      iterations: [
+        { iterationId: "iter-replay", status: "completed", result: "passed" },
+        { iterationId: "iter-sibling", status: "failed", result: "failed" },
+        { status: "in_progress" },
       ],
     });
   });
@@ -134,6 +168,85 @@ describe("compare-playground-helpers", () => {
       },
     } as any;
   };
+
+  it("reconciles a live Compare summary against persisted siblings without the route snapshot replacing it", () => {
+    const routeAnchor = makeIteration({
+      id: "iter-route-anchor",
+      modelValue: "openai/gpt-4",
+      createdAt: 100,
+    });
+    const primary = makeIteration({
+      id: "iter-primary",
+      modelValue: "openai/gpt-4",
+      createdAt: 200,
+      compareRunId: "history-refresh",
+    });
+    const sibling = {
+      ...makeIteration({
+        id: "iter-sibling",
+        modelValue: "openai/gpt-4",
+        createdAt: 300,
+        compareRunId: "history-refresh",
+        result: "failed",
+      }),
+      status: "failed",
+    };
+    const liveSummary = {
+      total: 2,
+      completed: 0,
+      failed: 0,
+      inProgress: 2,
+      iterations: [
+        { iterationId: primary._id, status: "in_progress" as const },
+        { iterationId: sibling._id, status: "in_progress" as const },
+      ],
+    };
+    const liveRecord = {
+      ...applyQuickRunExecutionSummary(
+        buildCompareRunRecord({
+          modelValue: "openai/gpt-4",
+          modelLabel: "GPT-4",
+          iteration: primary,
+        }),
+        liveSummary,
+      ),
+      quickRunCompareRunId: "compare-live",
+      quickRunCompareAnchorIterationId: routeAnchor._id,
+    };
+
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/gpt-4"],
+      modelLabelByValue: { "openai/gpt-4": "GPT-4" },
+      iterations: [routeAnchor, primary, sibling],
+      existingRecords: { "openai/gpt-4": liveRecord },
+      preferredIteration: routeAnchor,
+      quickRunExecutionSummaries: [
+        {
+          iterationId: routeAnchor._id,
+          modelValue: "openai/gpt-4",
+          summary: {
+            total: 1,
+            completed: 1,
+            failed: 0,
+            inProgress: 0,
+            iterations: [
+              {
+                iterationId: routeAnchor._id,
+                status: "completed",
+                result: "passed",
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(records["openai/gpt-4"]?.status).toBe("failed");
+    expect(records["openai/gpt-4"]?.quickRunExecutionSummary?.iterations).toEqual([
+      { iterationId: "iter-primary", status: "completed", result: "passed" },
+      { iterationId: "iter-sibling", status: "failed", result: "failed" },
+    ]);
+  });
 
   it("prefers case models and dedupes the initial compare selection", () => {
     const selection = resolveInitialCompareModelValues({

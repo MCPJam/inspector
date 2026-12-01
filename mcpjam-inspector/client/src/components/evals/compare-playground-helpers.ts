@@ -306,6 +306,10 @@ function areCompareRunRecordsEquivalent(
       existing.model !== next.model ||
       existing.status !== next.status ||
       existing.error !== next.error ||
+      existing.quickRunExecutionSummary !== next.quickRunExecutionSummary ||
+      existing.quickRunCompareRunId !== next.quickRunCompareRunId ||
+      existing.quickRunCompareAnchorIterationId !==
+        next.quickRunCompareAnchorIterationId ||
       existing.startedAt !== next.startedAt ||
       existing.completedAt !== next.completedAt ||
       existing.result !== next.result ||
@@ -585,7 +589,11 @@ export function buildHistoricalCompareRunRecords(params: {
   const nextRecords: Record<string, CompareRunRecord> = {};
   for (const modelValue of selectedModelValues) {
     const existing = existingRecords[modelValue];
-    if (existing && (preserveCompletedIterations || !existing.iteration)) {
+    if (
+      existing &&
+      (preserveCompletedIterations || !existing.iteration ||
+        existing.quickRunExecutionSummary)
+    ) {
       nextRecords[modelValue] = existing;
     }
   }
@@ -596,6 +604,13 @@ export function buildHistoricalCompareRunRecords(params: {
 
   const latestIterationByModel = new Map<string, EvalIteration>();
   const sortedIterations = [...iterations].sort(compareIterationsByNewest);
+  const routeAnchorIterationId = preferredIteration?._id ?? null;
+  const belongsToCurrentLiveCompare = (record: CompareRunRecord | undefined) =>
+    record?.quickRunCompareRunId != null &&
+    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
+  const canRetainPreviousExecution = (record: CompareRunRecord | undefined) =>
+    record?.quickRunCompareRunId == null ||
+    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
   const quickRunIterations = sortedIterations.filter(isQuickRunIteration);
   const latestCompareRunId = resolveLatestCompareRunId(sortedIterations);
   const preferredCompareRunId = preferredIteration
@@ -661,6 +676,20 @@ export function buildHistoricalCompareRunRecords(params: {
   let changed = false;
 
   for (const modelValue of selectedModelValues) {
+    const existing = nextRecords[modelValue] ?? existingRecords[modelValue];
+    if (
+      existing?.quickRunExecutionSummary &&
+      canRetainPreviousExecution(existing)
+    ) {
+      nextRecords[modelValue] = applyQuickRunExecutionSummary(
+        existing,
+        undefined,
+        existing.error ?? undefined,
+        sourceIterations,
+      );
+      changed = true;
+    }
+
     if (preserveCompletedIterations && nextRecords[modelValue]?.iteration) {
       continue;
     }
@@ -679,11 +708,38 @@ export function buildHistoricalCompareRunRecords(params: {
       continue;
     }
 
-    nextRecords[modelValue] = buildCompareRunRecord({
+    const record = buildCompareRunRecord({
       modelValue,
       modelLabel: resolveModelOptionLabel(modelValue, modelLabelByValue),
       iteration,
     });
+    const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
+    const retainPreviousExecution = canRetainPreviousExecution(previous);
+    const recordWithExecution = {
+      ...record,
+      ...(retainPreviousExecution && previous?.quickRunExecutionSummary
+        ? { quickRunExecutionSummary: previous.quickRunExecutionSummary }
+        : {}),
+      ...(retainPreviousExecution && previous?.quickRunCompareRunId
+        ? { quickRunCompareRunId: previous.quickRunCompareRunId }
+        : {}),
+      ...(retainPreviousExecution &&
+      previous?.quickRunCompareAnchorIterationId !== undefined
+        ? {
+            quickRunCompareAnchorIterationId:
+              previous.quickRunCompareAnchorIterationId,
+          }
+        : {}),
+    };
+    nextRecords[modelValue] =
+      retainPreviousExecution && previous?.quickRunExecutionSummary
+      ? applyQuickRunExecutionSummary(
+          recordWithExecution,
+          previous.quickRunExecutionSummary,
+          previous.error ?? undefined,
+          sourceIterations,
+        )
+      : recordWithExecution;
     changed = true;
   }
 
@@ -699,13 +755,34 @@ export function buildHistoricalCompareRunRecords(params: {
     if (!modelValue || !selectedSet.has(modelValue)) continue;
 
     const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
+    const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
+    if (belongsToCurrentLiveCompare(previous)) continue;
+
     const record = iteration
       ? buildCompareRunRecord({ modelValue, modelLabel, iteration })
       : buildCompareRunRecord({ modelValue, modelLabel, iteration: null });
+    const retainPreviousExecution = canRetainPreviousExecution(previous);
+    const recordWithExecution = {
+      ...record,
+      ...(retainPreviousExecution && previous?.quickRunExecutionSummary
+        ? { quickRunExecutionSummary: previous.quickRunExecutionSummary }
+        : {}),
+      ...(retainPreviousExecution && previous?.quickRunCompareRunId
+        ? { quickRunCompareRunId: previous.quickRunCompareRunId }
+        : {}),
+      ...(retainPreviousExecution &&
+      previous?.quickRunCompareAnchorIterationId !== undefined
+        ? {
+            quickRunCompareAnchorIterationId:
+              previous.quickRunCompareAnchorIterationId,
+          }
+        : {}),
+    };
     nextRecords[modelValue] = applyQuickRunExecutionSummary(
-      record,
+      recordWithExecution,
       execution.summary,
-      execution.message ?? quickRunExecutionMessage,
+      execution.message ?? quickRunExecutionMessage ?? previous?.error ?? undefined,
+      sourceIterations,
     );
     changed = true;
   }

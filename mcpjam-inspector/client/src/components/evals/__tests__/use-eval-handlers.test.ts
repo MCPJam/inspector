@@ -2803,7 +2803,12 @@ describe("useEvalHandlers", () => {
     it("uses buffered iteration verdicts for settled completion analytics", async () => {
       const responseFor = (executionFailed: boolean) => ({
         success: !executionFailed,
-        iteration: { _id: "iter-first", result: "passed" },
+        iteration: {
+          _id: "iter-first",
+          result: "passed",
+          startedAt: 100,
+          updatedAt: 900,
+        },
         executionSummary: {
           total: 2,
           completed: executionFailed ? 1 : 2,
@@ -2831,11 +2836,16 @@ describe("useEvalHandlers", () => {
         }
       });
 
-      expect(
-        mockTrack.mock.calls
-          .filter(([eventName]) => eventName === "eval_test_case_run_completed")
-          .map(([, properties]) => properties.result),
-      ).toEqual(["failed", "execution_failed"]);
+      const completionEvents = mockTrack.mock.calls.filter(
+        ([eventName]) => eventName === "eval_test_case_run_completed",
+      );
+      expect(completionEvents.map(([, properties]) => properties.result)).toEqual([
+        "failed",
+        "execution_failed",
+      ]);
+      for (const [, properties] of completionEvents) {
+        expect(properties).not.toHaveProperty("duration_ms");
+      }
     });
 
     it("keeps a model rejected during preparation in the buffered Quick result", async () => {
@@ -2893,6 +2903,56 @@ describe("useEvalHandlers", () => {
           { modelValue: "google/gemini-2.5-pro", iteration: { _id: "iter-google" } },
         ],
       });
+    });
+
+    it("keeps a request failure beside saved models in the buffered Quick result", async () => {
+      const twoModelCase = {
+        ...quickRunCase,
+        models: quickRunCase.models.slice(0, 2),
+      };
+      mockAuthFetch
+        .mockRejectedValueOnce(new Error("HTTP 502"))
+        .mockResolvedValueOnce(createFetchResponse({
+          success: true,
+          iteration: { _id: "iter-anthropic", status: "completed", result: "passed" },
+          executionSummary: {
+            total: 1,
+            completed: 1,
+            failed: 0,
+            inProgress: 0,
+            iterations: [
+              { iterationId: "iter-anthropic", status: "completed", result: "passed" },
+            ],
+          },
+        }));
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      let runResponse: Awaited<ReturnType<typeof result.current.handleRunTestCase>> = null;
+      await act(async () => {
+        runResponse = await result.current.handleRunTestCase(
+          quickRunSuite,
+          twoModelCase,
+        );
+      });
+
+      expect(runResponse).toMatchObject({
+        iteration: { _id: "iter-anthropic" },
+        runs: [
+          {
+            modelValue: "openai/gpt-4o",
+            success: false,
+            iteration: null,
+            executionSummary: {
+              iterations: [{ status: "failed", result: "failed" }],
+            },
+          },
+          {
+            modelValue: "anthropic/claude-3-5-sonnet",
+            iteration: { _id: "iter-anthropic" },
+          },
+        ],
+      });
+      expect(mockAuthFetch).toHaveBeenCalledTimes(2);
     });
 
     it("reports buffered timeouts as execution failures", async () => {

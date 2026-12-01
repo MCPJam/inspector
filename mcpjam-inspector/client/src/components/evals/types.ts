@@ -15,7 +15,10 @@ import type {
   EvalTraceBlobV1,
   EvalTraceBrowserInteractionStepView,
 } from "@/shared/eval-trace";
-import type { EvalStreamToolCall } from "@/shared/eval-stream-events";
+import type {
+  EvalStreamToolCall,
+  QuickRunExecutionSummary,
+} from "@/shared/eval-stream-events";
 import type {
   EvalMatchOptions,
   Predicate,
@@ -782,6 +785,9 @@ export type CompareRunRecord = {
    */
   isRetrying?: boolean;
   iteration: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunCompareRunId?: string;
+  quickRunCompareAnchorIterationId?: string | null;
   error?: string | null;
   startedAt: number | null;
   completedAt: number | null;
