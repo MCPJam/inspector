@@ -9,6 +9,7 @@ import { WEBMCP_VIEW_POLYFILL_JS } from "./webmcp-view/webmcp-view-polyfill.js";
 import { randomUUID } from "node:crypto";
 import { WidgetNetworkObservation, rehearseVisibleResult } from "./browser-harness/reviewer-rehearsal.js";
 import type { EmulatorWidgetReceipt, MCPClientManager, MCPReadResourceResult } from "@mcpjam/sdk";
+import { isCallToolResultError } from "@mcpjam/sdk";
 import { MODEL_CONTEXT_POLICY_DEFAULTS } from "@mcpjam/sdk/host-config/internal";
 import {
   parsePluginModelContext,
@@ -166,15 +167,17 @@ export interface BrowserActionSpec {
 export interface WidgetToolCall {
   name: string;
   args: Record<string, unknown>;
+  /** False when the call threw (`error`) or its result has `isError: true`. */
   ok: boolean;
   error?: string;
   elapsedMs: number;
   /**
-   * Raw MCP `CallToolResult` the server returned (success path only). Carried so
-   * the eval trace can render the widget call's output and so a model-visible
-   * call can be normalized into the model's context. Sanitized at the trace
-   * boundary; never sent to the model without the `_meta`/`structuredContent`
-   * scrub (see `scrubMetaAndStructuredContentFromToolResult`).
+   * Raw MCP `CallToolResult` the server returned, one with `isError: true`
+   * included; absent when the call threw. Carried so the eval trace can render
+   * the widget call's output and so a model-visible call can be normalized into
+   * the model's context. Sanitized at the trace boundary; never sent to the
+   * model without the `_meta`/`structuredContent` scrub (see
+   * `scrubMetaAndStructuredContentFromToolResult`).
    */
   result?: unknown;
   /**
@@ -875,7 +878,9 @@ export class McpAppBrowserHarness {
             (ownedBuffer ?? this.toolCallBuffer).push({
               name: payload.name,
               args: payload.args,
-              ok: true,
+              // An `isError` result failed, but it returned: it keeps
+              // `result`, goes back to the App and reaches the model as before.
+              ok: !isCallToolResultError(result),
               elapsedMs: Date.now() - startedAt,
               result,
               ...(visibility ? { visibility } : {}),
@@ -1529,6 +1534,8 @@ export class McpAppBrowserHarness {
     toolCallId: string;
     step: ScriptedStep;
     priorWidgetToolCalls?: WidgetToolCall[];
+    /** How long the step's locator may wait; an Interact step's app wait sets it. */
+    timeoutMs?: number;
   }): Promise<ScriptedStepResult> {
     return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input), undefined,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
@@ -1590,7 +1597,7 @@ export class McpAppBrowserHarness {
 
     let ok = true;
     let reason: string | undefined;
-    const timeout = SCRIPTED_STEP_TIMEOUT_MS;
+    const timeout = input.timeoutMs ?? SCRIPTED_STEP_TIMEOUT_MS;
     try {
       switch (step.kind) {
         case "click": {

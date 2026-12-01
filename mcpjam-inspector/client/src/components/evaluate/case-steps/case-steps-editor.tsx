@@ -275,6 +275,8 @@ export function CaseStepsEditor({
                       edit((current) => updateStep(current, next))
                     }
                   />
+                ) : step.kind === "agent" ? (
+                  <p className="text-sm text-foreground">{step.instruction}</p>
                 ) : (
                   <ActionCard
                     step={step}

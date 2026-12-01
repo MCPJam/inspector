@@ -25,26 +25,12 @@ export const APPS_CHECK_METADATA: Record<
   MCPAppsCheckId,
   Pick<MCPAppsCheckResult, "id" | "category" | "title" | "description">
 > = {
-  "ui-tools-present": {
-    id: "ui-tools-present",
-    category: "tools",
-    title: "UI Tools Present",
-    description:
-      "At least one tool advertises MCP Apps UI metadata through _meta.ui.resourceUri or the deprecated ui/resourceUri field.",
-  },
   "ui-tool-metadata-valid": {
     id: "ui-tool-metadata-valid",
     category: "tools",
     title: "UI Tool Metadata Valid",
     description:
       "Tools with UI metadata use a ui:// resource URI and valid visibility values.",
-  },
-  "ui-tool-input-schema-valid": {
-    id: "ui-tool-input-schema-valid",
-    category: "tools",
-    title: "UI Tool Input Schema Valid",
-    description:
-      "UI tools provide a non-null JSON Schema object as their inputSchema.",
   },
   "ui-listed-resources-valid": {
     id: "ui-listed-resources-valid",

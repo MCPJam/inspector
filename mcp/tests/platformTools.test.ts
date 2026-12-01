@@ -709,6 +709,7 @@ describe("platform tool registration", () => {
     "test_export_destination",
       "compile_recorded_app_case",
       "summarize_recorded_app_actions",
+      "propose_eval_case",
       "get_capabilities",
       "list_personas",
       "get_persona",
