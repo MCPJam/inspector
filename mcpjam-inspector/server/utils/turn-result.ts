@@ -34,6 +34,23 @@ export type HarnessFinalizationEvidence = {
   localStateCommitted: boolean;
 };
 
+export function harnessTurnHasUncommittedAction(
+  evidence: HarnessFinalizationEvidence | undefined,
+  observedToolCallIds: readonly string[] = [],
+): boolean {
+  if (evidence?.pendingApprovals.length || evidence?.pendingToolResultCount) {
+    return true;
+  }
+  const notDispatched = new Set(evidence?.notDispatchedToolCallIds ?? []);
+  const actionIds = new Set([
+    ...observedToolCallIds,
+    ...(evidence?.observedToolCallIds ?? []),
+    ...(evidence?.settledToolCallIds ?? []),
+    ...(evidence?.completedToolCallIds ?? []),
+  ]);
+  return [...actionIds].some((toolCallId) => !notDispatched.has(toolCallId));
+}
+
 export class HarnessTurnEvidenceCollector {
   private pendingApprovalBindings: TurnApprovalBinding[] = [];
   private completedToolCallIds = new Set<string>();

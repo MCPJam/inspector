@@ -218,8 +218,12 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
       return "This approval has ended. Send a new message to request the action again.";
     case "harness_approval_pending":
       return "Answer the pending tool approval before sending another message, or start a new chat.";
+    case "harness_turn_in_progress":
+      return "Another turn is still running. Wait for it to finish before sending another message.";
+    case "harness_turn_result_unknown":
+      return "The previous turn's result is unavailable. Start a new chat to continue.";
     default:
-      return "Couldn't continue this chat. Another turn is running, or the previous turn's result is unavailable. Wait for it to finish or start a new chat.";
+      return "Couldn't continue this chat. Try again or start a new chat.";
   }
 }
 

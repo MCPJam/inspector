@@ -2,6 +2,7 @@ import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import {
   assertHarnessPromptAllowed,
   classifyFinalizedHarnessTurn,
+  harnessTurnHasUncommittedAction,
   type HarnessFinalizationEvidence,
   HarnessTurnEvidenceCollector,
   type TurnResult,
@@ -1326,6 +1327,12 @@ export async function runHarnessTurn(
     // chats; the registry's server fallback is used only when one live turn can
     // possibly receive a stale resumed-session event.
     const observedHarnessToolCalls: ObservedHarnessToolCall[] = [];
+    const mustRetainHarnessLease = () =>
+      !localStateCommitted &&
+      harnessTurnHasUncommittedAction(
+        capturedHarnessFinalizationEvidence,
+        observedHarnessToolCalls.map((call) => call.toolCallId),
+      );
     // HOST-EXECUTED delivery only: the RAW MCP result of a projected call,
     // captured at `execute()` time and keyed by the AI SDK `toolCallId`. The
     // relay carries the MODEL-FACING projection instead (see
@@ -3486,7 +3493,7 @@ export async function runHarnessTurn(
           observedToolCallIds: observedHarnessToolCalls.map((call) => call.toolCallId),
           ...(suspendedHarnessToolCallId ? { suspendedScopeToolCallId: suspendedHarnessToolCallId } : {}),
           pendingScopeChallenge: Boolean(pendingScopeChallenge),
-          sdkHasUnfinishedTurn: session.hasUnfinishedTurn(),
+          sdkHasUnfinishedTurn: session.hasUnfinishedTurn?.() ?? false,
           localStateCommitted,
         }),
         onEvidence: (evidence) => { capturedHarnessFinalizationEvidence = evidence; },
@@ -4839,7 +4846,7 @@ export async function runHarnessTurn(
           // get a warm resume payload, then BUILD the commit (don't send it
           // here). The commit rides /ingest-chat atomically with the transcript
           // in onFinishEngine so transcript + sidecar advance together. On
-          // abort/error: destroy + release the lease.
+          // abort/error: keep the lease when this turn may have dispatched a tool.
           if (pausedForApproval && continuity && !aborted) {
             // WS3: keep the runtime/sandbox alive (suspendTurn, NOT stop) and
             // standalone-commit the continuation with awaitingApproval. The
@@ -4903,6 +4910,7 @@ export async function runHarnessTurn(
               destroy: async () => { await destroySuspension(); suspendedState = undefined; },
             });
           } else if (runSucceeded && !aborted && continuity) {
+            captureFinalizationEvidence();
             const resumeState = await session.detach();
             capturedHarnessCommit = {
               ownerType: continuity.owner.ownerType as
@@ -4945,18 +4953,21 @@ export async function runHarnessTurn(
               getBearer: cleanupAuthorization,
             });
           } else {
+            captureFinalizationEvidence(suspendedState);
             if (localPrepared && retainLocalState) await session.stop();
             else await session.destroy();
-            if (continuity && !localPrepared) await releaseHarnessLease?.();
+            if (continuity && !localPrepared && !mustRetainHarnessLease()) {
+              await releaseHarnessLease?.();
+            }
           }
         } catch (finalizeErr) {
           if (effectiveAbortSignal.aborted && !drainEndedByAbort) aborted = true;
           logger.warn(
-            "[harness] session finalize failed; releasing lease, sidecar not committed",
+            "[harness] session finalize failed; sidecar not committed",
             { error: finalizeErr },
           );
           // stop()/destroy() threw → no resume payload to commit. Drop any
-          // half-built commit and free the lane so the next turn can claim.
+          // half-built commit and retain the lane if dispatch cannot be ruled out.
           capturedHarnessCommit = undefined;
           if (suspensionStarted && !localPrepared) {
             try {
@@ -4965,8 +4976,9 @@ export async function runHarnessTurn(
               logger.warn("[harness] suspended runtime cleanup failed", { error });
             }
           }
-          if (!localPrepared &&
-            !(capturedHarnessFinalizationEvidence?.sdkHasUnfinishedTurn && !localStateCommitted)) await releaseHarnessLease?.();
+          if (!localPrepared && !mustRetainHarnessLease()) {
+            await releaseHarnessLease?.();
+          }
         }
         if (credentialCleanupError) throw credentialCleanupError;
       }
@@ -5176,9 +5188,9 @@ export async function runHarnessTurn(
       };
       capturedTurnTrace = trace;
       // §3: hand the resume-state commit to onConversationComplete so it rides
-      // /ingest-chat atomically with the transcript. On success the backend
-      // commit releases the lease; if persistence is absent or fails, the
-      // sidecar did NOT advance — release the lane best-effort.
+      // /ingest-chat atomically with the transcript. Caller-mode persistence
+      // happens outside this handler; failed sidecar persistence keeps an
+      // ambiguous dispatch fenced.
       let persistOk = false;
       let completedRetry: Awaited<ReturnType<NonNullable<typeof onConversationComplete>>> | void = undefined;
       try {
@@ -5190,12 +5202,9 @@ export async function runHarnessTurn(
         );
         if (chatSessionId) persistOutcome = await finishPendingPersist(persistOutcome, receiptWriter, { chatSessionId, turnId: trace.turnId }, abortSignal);
         completedRetry = persistOutcome;
-        // The callback RESOLVING is not the same as the turn being saved. Now
-        // that it reports an outcome, a `failed`/`skipped`/`conflict` result
-        // resolves normally — treating that as success would leave the harness
-        // lease held against a sidecar commit that never landed. Only an actual
-        // commit (or a recognized duplicate of one) counts; everything else
-        // takes the same release path a thrown persist does.
+        // The callback RESOLVING is not the same as the turn being saved. Only
+        // an actual commit or recognized duplicate counts. Caller-mode owners
+        // persist the returned commit separately.
         persistOk =
           !onConversationComplete ||
           persistOutcome === undefined ||
@@ -5204,6 +5213,12 @@ export async function runHarnessTurn(
         if (capturedHarnessCommit && onConversationComplete && persistOk) {
           retainLocalState = true;
           localStateCommitted = true;
+          if (capturedHarnessFinalizationEvidence) {
+            capturedHarnessFinalizationEvidence = {
+              ...capturedHarnessFinalizationEvidence,
+              localStateCommitted: true,
+            };
+          }
           saveSnapshotAfterCommit?.();
         }
         if (persistOutcome && chatSessionId) {
@@ -5222,11 +5237,16 @@ export async function runHarnessTurn(
         runSucceeded &&
         capturedHarnessCommit &&
         !discardLocalState &&
-        (!onConversationComplete || !persistOk)
+        onConversationComplete &&
+        !persistOk &&
+        !mustRetainHarnessLease() &&
+        (!releaseHarnessLease || !deferCompletedTurnLeaseRelease(
+          completedRetry,
+          releaseHarnessLease,
+          (error) => logger.warn("[harness] completed save retry lease cleanup failed", { error }),
+        ))
       ) {
-        if (!releaseHarnessLease || !deferCompletedTurnLeaseRelease(completedRetry, releaseHarnessLease,
-          (error) => logger.warn("[harness] completed save retry lease cleanup failed", { error })))
-          await releaseHarnessLease?.();
+        await releaseHarnessLease?.();
       }
     }
     // A kept runtime whose turn did not commit is not the one the lane names.
@@ -5246,7 +5266,7 @@ export async function runHarnessTurn(
     // on BOTH stream paths (UI onFinish + inline finally). Idempotent, and a no-op
     // on non-continuity turns (releaseHarnessLease is undefined).
     if ((!sessionEstablished || (discardLocalState && !localStateCommitted)) &&
-      !(capturedHarnessFinalizationEvidence?.sdkHasUnfinishedTurn && !localStateCommitted)) {
+      !mustRetainHarnessLease()) {
       await releaseHarnessLease?.();
     }
     // Mirror the emulated engine (mcpjam-stream-handler.ts): a cleanup/teardown

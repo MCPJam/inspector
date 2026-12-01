@@ -16,6 +16,7 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const harnessState = vi.hoisted(() => ({
   streamParts: [] as Array<Record<string, unknown> & { type?: string }>,
+  afterPart: undefined as (() => void) | undefined,
   finalText: "",
   claimedState: null as unknown,
   approvalContinuations: [] as unknown[],
@@ -51,6 +52,7 @@ vi.mock("@ai-sdk/harness/agent", () => ({
       fullStream: (async function* () {
         for (const part of harnessState.streamParts) {
           yield part;
+          harnessState.afterPart?.();
         }
       })(),
       text: Promise.resolve(harnessState.finalText),
@@ -148,7 +150,10 @@ vi.mock("../mcp-config.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
-import { claimHarnessSessionState } from "../harness-session-state.js";
+import {
+  claimHarnessSessionState,
+  releaseHarnessSessionState,
+} from "../harness-session-state.js";
 
 const BRIDGE = {
   port: 39271,
@@ -188,7 +193,9 @@ describe("runHarnessTurn hosted resume", () => {
       { type: "text-delta", delta: "Hi." },
       { type: "finish", finishReason: "stop" },
     ];
+    harnessState.afterPart = undefined;
     harnessState.finalText = "Hi.";
+    vi.mocked(releaseHarnessSessionState).mockClear();
     harnessState.createSession.mockClear();
     snapshotSave.run.mockReset();
     snapshotSave.saver.mockReset().mockImplementation(() => snapshotSave.run);
@@ -205,6 +212,7 @@ describe("runHarnessTurn hosted resume", () => {
     vi.unstubAllEnvs();
     harnessState.claimedState = null;
     harnessState.approvalContinuations = [];
+    harnessState.afterPart = undefined;
   });
 
   it("resumes the session from disk instead of reattaching to the last bridge", async () => {
@@ -395,7 +403,7 @@ describe("runHarnessTurn hosted resume", () => {
     expect(harnessState.createSession).not.toHaveBeenCalled();
   });
 
-  it("does not recreate a session when an expired lease fences its old snapshot", async () => {
+  it("tells the user to wait while another turn owns the lease", async () => {
     vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
       ok: false,
       status: 409,
@@ -403,9 +411,50 @@ describe("runHarnessTurn hosted resume", () => {
     } as any);
 
     await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
-      "Couldn't continue this chat. Another turn is running, or the previous turn's result is unavailable. Wait for it to finish or start a new chat.",
+      "Another turn is still running. Wait for it to finish before sending another message.",
     );
     expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
+
+  it("requires a new chat after an expired lease fences an unknown result", async () => {
+    vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: "harness_turn_result_unknown",
+    } as any);
+
+    await expect(runHarnessTurn(options() as any, "ui")).rejects.toThrow(
+      "The previous turn's result is unavailable. Start a new chat to continue.",
+    );
+    expect(harnessState.createSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps an observed unsettled dispatch fenced after Stop", async () => {
+    const abort = new AbortController();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "write-call", toolName: "write", input: {} },
+    ];
+    harnessState.afterPart = () => abort.abort();
+    const result = await runHarnessTurn({
+      ...options(),
+      abortSignal: abort.signal,
+    } as any, "ui");
+    await result.response!.text();
+
+    expect(vi.mocked(releaseHarnessSessionState)).not.toHaveBeenCalled();
+  });
+
+  it("releases the lease when Stop is proven pre-dispatch", async () => {
+    const abort = new AbortController();
+    harnessState.streamParts = [{ type: "start-step" }];
+    harnessState.afterPart = () => abort.abort();
+    const result = await runHarnessTurn({
+      ...options(),
+      abortSignal: abort.signal,
+    } as any, "ui");
+    await result.response!.text();
+
+    expect(vi.mocked(releaseHarnessSessionState)).toHaveBeenCalled();
   });
 
   it("settles a handled server error and permits a follow-up turn", async () => {
