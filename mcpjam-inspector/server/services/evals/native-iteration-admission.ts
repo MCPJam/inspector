@@ -27,7 +27,7 @@ export async function admitNativeEvalIteration(args: {
   iterationId?: string;
   executionAttemptId?: string;
   hostConfigId?: string;
-  localTarget?: LocalHarnessExecutionTarget;
+  localTarget?: Pick<LocalHarnessExecutionTarget, "machineId" | "runtimeId" | "workspaceGrantId">;
 }): Promise<string> {
   const { iterationId, executionAttemptId, localTarget } = args;
   if (!iterationId || !executionAttemptId) {
