@@ -1084,6 +1084,15 @@ describe("ChromiumDriver — act verbs (W3)", () => {
         "fill:#email:a@b.c",
       ],
       [{ kind: "act", verb: "press", value: "Enter" }, "press:Enter"],
+      [
+        {
+          kind: "act",
+          verb: "press",
+          target: { selector: "#menu" },
+          value: "ArrowRight",
+        },
+        "press:#menu:ArrowRight",
+      ],
       [{ kind: "act", verb: "scroll" }, "scroll:0,600"],
       [{ kind: "act", verb: "scroll", value: "up" }, "scroll:0,-600"],
       [{ kind: "act", verb: "scroll", value: "250" }, "scroll:0,250"],

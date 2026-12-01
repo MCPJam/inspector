@@ -98,6 +98,12 @@ export interface DriverPage {
   fillSelector(selector: string, text: string): Promise<void>;
   /** Press one key or chord ("Enter", "Control+A"). */
   press(key: string): Promise<void>;
+  /**
+   * Focus the element a selector names, then press a key on it, the way
+   * Playwright's `locator.press` does. Optional: an engine without it refuses
+   * a selector-targeted press rather than sending the key wherever focus is.
+   */
+  pressSelector?(selector: string, key: string): Promise<void>;
   scrollBy(delta: { dx: number; dy: number }): Promise<void>;
   /**
    * Scroll at a point, so the scroll container under it moves instead of the

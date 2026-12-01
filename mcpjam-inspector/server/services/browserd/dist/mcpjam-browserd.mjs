@@ -8936,6 +8936,15 @@ var ChromiumDriver = class {
           stillOurs();
           await focusBackendNodeId(cdp, refNode.backendNodeId);
           stillOurs();
+        } else if (selector) {
+          if (!page.pressSelector) {
+            throw new ActError2(
+              "unsupported_target",
+              "this browser presses a key on a ref or where focus is, not on a selector"
+            );
+          }
+          stillOurs();
+          return page.pressSelector(selector, action.value);
         }
         return page.press(action.value);
       case "scroll": {
@@ -11397,6 +11406,7 @@ function wrapPage(page, localSecurity = false, localBudget) {
     typeText: (text) => page.keyboard.type(text),
     fillSelector: (selector, text) => page.fill(selector, text, { timeout: ACT_TIMEOUT_MS }),
     press: (key) => page.keyboard.press(key),
+    pressSelector: (selector, key) => page.press(selector, key, { timeout: ACT_TIMEOUT_MS }),
     scrollBy: ({ dx, dy }) => page.mouse.wheel(dx, dy),
     // Move first: `mouse.wheel` delivers at the pointer's current position,
     // not at the element the caller named.

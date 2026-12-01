@@ -56,8 +56,8 @@ export interface PageDriver {
    */
   readonly playwrightSelectors: boolean;
   /**
-   * False where `press` refuses a key meant for one element, as the hosted
-   * browser does: it presses only where focus is. Absent means it can.
+   * False where `press` refuses a key meant for one element because the
+   * browser presses only where focus is. Absent means it can.
    */
   readonly pressesOnElement?: boolean;
   navigate(url: string): Promise<void>;
