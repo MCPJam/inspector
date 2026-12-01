@@ -5,7 +5,7 @@ import { useHarnessApprovalStop, useStoppedTurnSendBlock } from "./use-harness-a
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { isHarness } from "@mcpjam/sdk/host-config/internal";
 import { createTurnAuthorizationRenewal } from "@/lib/turn-authorization-renewal";
-import { createStoppedTurnRecovery } from "@/lib/stopped-turn-persistence";
+import { createStoppedTurnRecovery, type StopScope } from "@/lib/stopped-turn-persistence";
 import { createPersistReceiptRecovery } from "@/lib/persist-receipt-recovery";
 import { appToolInvocationEvent, appToolInvocations } from "@/shared/app-tool-rendezvous";
 import { fulfillHarnessAppTool } from "@/components/playground/fulfill-harness-app-tool";
@@ -2400,9 +2400,19 @@ export function useChatSession(
    * noise.
    */
   const persistReceiptRef = useRef<PersistReceiptData | null>(null);
+  const stoppedTurnScopeRef = useRef<StopScope | null>(null);
   const [recoverStoppedTurn] = useState(() => createStoppedTurnRecovery(authFetch, {
     open: () => window.sessionStorage,
     failed: (error) => reportCaught(error, { source: "interrupted_chat_save_marker" }),
+  }, (scope, receipt) => {
+    const current = stoppedTurnScopeRef.current;
+    if (current?.subject !== scope.subject || current.projectId !== scope.projectId ||
+        current.chatSessionId !== scope.chatSessionId) return;
+    if (receipt.outcome === "failed" || receipt.outcome === "conflict") {
+      toast.error("Couldn't confirm the stopped reply was saved. Check your chat history.", {
+        id: `stopped-save-${receipt.chatSessionId}-${receipt.turnId}`,
+      });
+    }
   }));
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
@@ -2410,10 +2420,15 @@ export function useChatSession(
   useEffect(() => {
     persistReceiptGenerationRef.current++;
     if (!HOSTED_MODE && workOsUserId && hostedProjectId) {
-      void recoverStoppedTurn({ subject: workOsUserId, projectId: hostedProjectId, chatSessionId })
+      const scope = { subject: workOsUserId, projectId: hostedProjectId, chatSessionId };
+      stoppedTurnScopeRef.current = scope;
+      void recoverStoppedTurn(scope)
         .catch((error: unknown) => reportCaught(error, { source: "interrupted_chat_persistence" }));
     }
-    return () => { persistReceiptGenerationRef.current++; };
+    return () => {
+      stoppedTurnScopeRef.current = null;
+      persistReceiptGenerationRef.current++;
+    };
   }, [recoverStoppedTurn, workOsUserId, hostedProjectId, chatSessionId]);
   /** Session + turn the in-flight turn belongs to; set at `turn_start`. */
   const receiptTurnIdentityRef = useRef<{

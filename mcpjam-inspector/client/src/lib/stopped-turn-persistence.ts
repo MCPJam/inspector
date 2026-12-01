@@ -3,7 +3,7 @@ import type { PersistReceiptData } from "@/shared/persist-receipt";
 import { z } from "zod";
 import { delay } from "@ai-sdk/provider-utils";
 
-type StopScope = { subject: string; projectId: string; chatSessionId: string };
+export type StopScope = { subject: string; projectId: string; chatSessionId: string };
 const savedRequests = z.array(z.object({ turnId: z.string().min(1), expiresAt: z.number() }));
 const recoveryWindowMs = 60_000;
 
@@ -34,7 +34,11 @@ function writeRequests(storage: StorageSource, key: string, pending: z.infer<typ
 }
 
 /** The browser can retry a stopped save using IDs it had before cancelling generation. */
-export function createStoppedTurnRecovery(fetcher: typeof fetch, storage: StorageSource) {
+export function createStoppedTurnRecovery(
+  fetcher: typeof fetch,
+  storage: StorageSource,
+  onReceipt?: (scope: StopScope, receipt: PersistReceiptData) => void,
+) {
   const active = new Map<string, Promise<PersistReceiptData | undefined>>();
 
   async function poll(scope: StopScope, turnId: string, expiresAt: number) {
@@ -75,6 +79,7 @@ export function createStoppedTurnRecovery(fetcher: typeof fetch, storage: Storag
       const work = poll(scope, turnId, expiresAt).then((receipt) => {
         const remaining = readRequests(storage, key).filter((entry) => entry.turnId !== turnId);
         writeRequests(storage, key, remaining);
+        if (receipt) onReceipt?.(scope, receipt);
         return receipt;
       }).finally(() => active.delete(id));
       active.set(id, work);
