@@ -166,6 +166,7 @@ describe("gradeMCPApps", () => {
     { visibility: ["model"], status: "passed" },
     { visibility: [], status: "passed" },
     { visibility: ["unknown"], status: "failed" },
+    { visibility: [{ toString: 0 }], status: "failed" },
     { visibility: "model", status: "failed" },
   ])("grades visibility-only metadata as $status for $visibility", ({ visibility, status }) => {
     const result = gradeMCPApps({

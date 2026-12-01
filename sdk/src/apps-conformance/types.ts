@@ -25,7 +25,10 @@ export const MCP_APPS_CHECK_IDS = [
 ] as const;
 
 /** Saved selections can still name the retired presence check. */
-export const MCP_APPS_SELECTABLE_CHECK_IDS = [...MCP_APPS_CHECK_IDS, "ui-tools-present"] as const;
+export const MCP_APPS_SELECTABLE_CHECK_IDS = [
+  ...MCP_APPS_CHECK_IDS,
+  "ui-tools-present",
+] as const;
 
 export type MCPAppsCheckId = (typeof MCP_APPS_CHECK_IDS)[number];
 

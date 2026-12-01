@@ -243,8 +243,11 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
               (value) => value !== "model" && value !== "app",
             );
             if (invalidValues.length > 0) {
+              const labels = invalidValues.map((value) =>
+                typeof value === "string" ? value : JSON.stringify(value),
+              );
               violations.push(
-                `Tool ${tool.name} uses unsupported visibility values: ${invalidValues.join(", ")}`,
+                `Tool ${tool.name} uses unsupported visibility values: ${labels.join(", ")}`,
               );
             }
           }
