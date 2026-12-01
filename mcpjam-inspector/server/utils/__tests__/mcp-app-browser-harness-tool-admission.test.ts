@@ -4,8 +4,10 @@ import {
   DEFAULT_HARNESS_BUDGETS,
   McpAppBrowserHarness,
   type McpAppBrowserHarnessOptions,
+  type WidgetToolCall,
 } from "../mcp-app-browser-harness";
 import { VIEW_ACTION_TIMEOUT_MS } from "../webmcp-view/action-queue";
+import type { AppCallCollector } from "../browser-harness/app-call-collector";
 
 const harnesses: McpAppBrowserHarness[] = [];
 afterEach(async () => {
@@ -70,6 +72,12 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
       widgetId: "view", name, args: { value: 1 },
     }),
   };
+}
+
+/** The app calls a harness recorded, as the next action would collect them. */
+function recordedCalls(calls: AppCallCollector<WidgetToolCall>) {
+  calls.begin("view");
+  return calls.collect().records;
 }
 
 describe("headless App server-tool admission", () => {
@@ -190,16 +198,17 @@ describe("headless App server-tool admission", () => {
     const f = await fixture({ callTool: vi.fn(async () => result) });
 
     expect(await f.invoke()).toEqual({ result });
-    expect(f.harness["toolCallBuffer"]).toEqual([
+    const recorded = recordedCalls(f.harness["appCalls"]);
+    expect(recorded).toEqual([
       expect.objectContaining({ name: "refresh", ok: false, result }),
     ]);
-    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("error");
+    expect(recorded[0]).not.toHaveProperty("error");
   });
 
   it("records a normal result as ok", async () => {
     const f = await fixture();
     await f.invoke();
-    expect(f.harness["toolCallBuffer"]).toEqual([
+    expect(recordedCalls(f.harness["appCalls"])).toEqual([
       expect.objectContaining({ ok: true, result: { content: [] } }),
     ]);
   });
@@ -211,10 +220,11 @@ describe("headless App server-tool admission", () => {
     const f = await fixture({ callTool });
 
     expect(await f.invoke()).toEqual({ error: "connection closed" });
-    expect(f.harness["toolCallBuffer"]).toEqual([
+    const recorded = recordedCalls(f.harness["appCalls"]);
+    expect(recorded).toEqual([
       expect.objectContaining({ ok: false, error: "connection closed" }),
     ]);
-    expect(f.harness["toolCallBuffer"][0]).not.toHaveProperty("result");
+    expect(recorded[0]).not.toHaveProperty("result");
   });
 
   it.each(["frame", "page"] as const)("refuses calls from a different %s", async (field) => {
