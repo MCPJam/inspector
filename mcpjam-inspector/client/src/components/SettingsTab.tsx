@@ -107,7 +107,7 @@ export function SettingsTab({
 
       {!about && (
         <>
-          <div className="w-full space-y-8 text-accent-foreground">
+          <div className="w-full space-y-8 text-foreground">
             <header className="space-y-1">
               <h1 className="text-2xl font-semibold">Appearance</h1>
               <SettingsPageDescription>
