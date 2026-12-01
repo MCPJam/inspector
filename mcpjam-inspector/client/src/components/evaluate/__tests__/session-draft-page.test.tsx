@@ -19,7 +19,7 @@ import {
 
 const storedDraft = () => renderHook(() => useSessionCaseDraft()).result.current;
 
-const state = vi.hoisted(() => ({ create: vi.fn() }));
+const state = vi.hoisted(() => ({ create: vi.fn(), chatFails: false }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
@@ -43,9 +43,10 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => false }));
 vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
-  ShareUsageThreadDetail: ({ threadId }: { threadId: string }) => (
-    <div data-testid="recorded-session">{threadId}</div>
-  ),
+  ShareUsageThreadDetail: ({ threadId }: { threadId: string }) => {
+    if (state.chatFails) throw new Error("the chat could not render");
+    return <div data-testid="recorded-session">{threadId}</div>;
+  },
 }));
 // Radix Select needs a pointer dance jsdom can't do; items become buttons.
 vi.mock("@mcpjam/design-system/select", async () => {
@@ -141,6 +142,7 @@ function renderDraft() {
 }
 
 beforeEach(() => {
+  state.chatFails = false;
   state.create = vi.fn().mockResolvedValue("case-new");
   act(() => setSessionCaseDraft(session));
 });
@@ -212,6 +214,20 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     renderDraft();
     expect(await screen.findByText(/^Built from a saved chat\./)).toBeInTheDocument();
     expect(screen.getByText("From a saved chat")).toBeInTheDocument();
+  });
+
+  it("tells the author they can still edit and save when the chat fails to show", async () => {
+    state.chatFails = true;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderDraft();
+      expect(
+        await screen.findByText("Couldn't show the chat. You can still edit and save the draft."),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save case" })).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("says when the draft is gone", async () => {
