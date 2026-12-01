@@ -565,7 +565,9 @@ export class TaskGroupRunner extends TaskOperations {
                   manager,
                   serverId,
                   probeTool.name,
-                  needsTask ? createdTaskId !== undefined : undefined
+                  createdTaskId !== undefined,
+                  sent,
+                  received
                 ))
               ) {
                 // A plain answer only shows the server kept a task back if the

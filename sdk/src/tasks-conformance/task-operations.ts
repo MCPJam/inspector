@@ -50,30 +50,41 @@ export class TaskOperations {
 
   /**
    * Whether the probe tool makes a task when the tasks extension IS declared.
-   * `known` is what the run's own declared creation call already showed;
-   * without it, one declared call is sent. A call that fails makes no task.
+   * `knownTask` is set when the run's own declared creation call already got
+   * one; otherwise one declared call is sent and its answer is read on the
+   * wire, so a task the client cannot decode (a bad status or TTL) still
+   * counts as a task.
    */
   async toolMakesTaskWhenDeclared(
     manager: MCPClientManager,
     serverId: string,
     toolName: string,
-    known: boolean | undefined
+    knownTask: boolean,
+    sent: unknown[],
+    received: unknown[]
   ): Promise<boolean> {
-    if (known !== undefined) return known;
+    if (knownTask) return true;
     this.config.signal?.throwIfAborted();
+    const sentBefore = sent.length;
+    const receivedBefore = received.length;
+    let decoded: unknown;
     try {
-      const result = await manager.executeTool(
+      decoded = await manager.executeTool(
         serverId,
         toolName,
         this.config.toolArguments ?? {},
         { allowTaskResult: true }
       );
-      return this.extractTaskId("extension", result) !== undefined;
     } catch {
-      // A cancelled run stops here; any other failure made no task.
+      // Decoding may refuse a malformed task; the wire below still shows it.
       this.config.signal?.throwIfAborted();
-      return false;
     }
+    if (this.extractTaskId("extension", decoded) !== undefined) return true;
+    const raw = findToolCallResult(
+      sent.slice(sentBefore),
+      received.slice(receivedBefore)
+    );
+    return raw?.resultType === "task" || readRawTaskResponse(raw) !== undefined;
   }
 
   /**
