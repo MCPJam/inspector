@@ -518,6 +518,8 @@ type HarnessRuntimeAdapterBase = {
  *  are delivered outside the VM, see `buildBrokerDummyAuth`; an
  *  external-account harness gets its customer credential in `auth` instead.) */
 export type HarnessCreateArgs = {
+  /** Required Eval follow-up pinned to OpenCode's native session, before prompting. */
+  requiredOpenCodeSessionId?: string;
   /** HOME returned by the current successful warm sandbox probe. */
   sandboxHomeDir?: string;
   startupTimeoutMs?: number;
@@ -1382,8 +1384,9 @@ const opencodeAdapter: HarnessRuntimeAdapter = {
   parseToolName: parseHarnessToolName,
   runtimeVersionCommand: () =>
     '"$HOME/.ai-sdk-harness/.harness-bootstrap/opencode/node_modules/.bin/opencode" --version',
-  createHarness({ modelId, auth, upstream, startupTimeoutMs }) {
+  createHarness({ modelId, auth, upstream, startupTimeoutMs, requiredOpenCodeSessionId }) {
     return createOpenCodeHarness({
+      requiredOpenCodeSessionId,
       modelId,
       auth,
       upstream,

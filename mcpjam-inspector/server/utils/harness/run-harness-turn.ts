@@ -61,6 +61,7 @@ import {
   assertEvalHarnessClaimIdentity,
   assertEvalNativeResumeFailure,
   assertEvalResumeCheckpoint,
+  requiredEvalNativeSessionId,
   evalHarnessCommitOwner,
   evalHarnessOwnerForTurn,
 } from "./eval-harness-continuity.js";
@@ -3016,6 +3017,11 @@ export async function runHarnessTurn(
       );
       // Hosted boxes start the CLI without its non-essential traffic; a local
       // run keeps the person's own CLI settings.
+      const nativeResumeId = requiredEvalNativeSessionId(
+        sourceType === "eval" && options.evalRequireResume === true,
+        harnessAdapter.id,
+        continuity?.state,
+      );
       const quietStartup = localPrepared === null;
       const buildRuntime = (startupTimeoutMs?: number, sandboxHomeDir?: string) =>
         harnessAdapter.mcpDelivery === "harness" &&
@@ -3038,6 +3044,8 @@ export async function runHarnessTurn(
               ...org.runtimeField(),
             })
           : harnessAdapter.createHarness({
+              ...(harnessAdapter.id === "opencode" && nativeResumeId
+                ? { requiredOpenCodeSessionId: nativeResumeId } : {}),
               startupTimeoutMs,
               sandboxHomeDir,
               warmAgent: warmAgentPilot,

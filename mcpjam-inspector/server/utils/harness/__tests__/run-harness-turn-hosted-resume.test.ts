@@ -281,7 +281,7 @@ function nativeSandboxProvider() {
 }
 
 function nativeHarnessAdapter() {
-  const lifecycleStateSchema = z.object({ opaqueToolResult: z.string() });
+  const lifecycleStateSchema = z.object({ claudeSessionId: z.string(), opaqueToolResult: z.string() });
   return {
     specificationVersion: "harness-v1",
     harnessId: "claude-code",
@@ -328,13 +328,13 @@ function nativeHarnessAdapter() {
             type: "resume-session",
             harnessId: "claude-code",
             specificationVersion: "harness-v1",
-            data: { opaqueToolResult: "prior tool receipt" },
+            data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
           }),
           doStop: async () => ({
             type: "resume-session",
             harnessId: "claude-code",
             specificationVersion: "harness-v1",
-            data: { opaqueToolResult: "prior tool receipt" },
+            data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
           }),
           doDestroy: async () => {},
         };
@@ -482,7 +482,7 @@ describe("runHarnessTurn hosted resume", () => {
     }
     expect(checkpoint.resumeState).toMatchObject({
       type: "resume-session",
-      data: { opaqueToolResult: "prior tool receipt" },
+      data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
     });
     expect(releaseHarnessSessionState).not.toHaveBeenCalled();
 
@@ -505,7 +505,7 @@ describe("runHarnessTurn hosted resume", () => {
       checkpoint.harnessSessionId,
     );
     expect(harnessState.nativeStarts[1]?.resumeFrom).toMatchObject({
-      data: { opaqueToolResult: "prior tool receipt" },
+      data: { claudeSessionId: "claude-1", opaqueToolResult: "prior tool receipt" },
     });
     expect(JSON.stringify(harnessState.nativePrompts[1])).toContain(
       "second prompt",
@@ -526,7 +526,7 @@ describe("runHarnessTurn hosted resume", () => {
         type: "resume-session",
         harnessId: "claude-code",
         specificationVersion: "harness-v1",
-        data: { opaqueToolResult: 42 },
+        data: { claudeSessionId: "claude-1", opaqueToolResult: 42 },
       },
     };
     const invalidResumeError = vi.fn();
