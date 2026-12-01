@@ -86,7 +86,7 @@ export const PROTOCOL_CHECK_CATALOG = {
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
-      "Local servers reject an untrusted Origin while accepting the same request without Origin.",
+      "Servers reject an untrusted Origin while accepting the same request without Origin. A remote server that serves it is a warning, since each server decides which origins it allows.",
   },
   "server-sse-polling-session": {
     title: "SSE Polling Session",

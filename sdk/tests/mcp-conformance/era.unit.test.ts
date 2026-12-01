@@ -445,21 +445,17 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
   });
 
   it("the Origin check is not era-skipped on a modern run", async () => {
-    // A remote target, so the check stops at its localhost gate before any
-    // socket is opened. What matters is the reason: not the era.
-    const serverUrl = "https://mcp.example.com/mcp";
-    const config = normalize({ protocolVersion: "2026-07-28", serverUrl });
+    // SERVER_URL is a closed local port, so the probe is refused at once.
+    // What matters is that the check ran instead of skipping on the era; its
+    // verdicts against a live server are in security-origin.integration.
+    const config = normalize({ protocolVersion: "2026-07-28" });
     const results = await runSecurityChecks(
-      { config, serverUrl, fetchFn: config.fetchFn },
+      { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
       new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
     expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({
-      status: "skipped",
-      skipReason: "not-applicable",
-    });
-    expect(results[0].error?.message).toMatch(/only apply to localhost/);
-    expect(results[0].error?.message).not.toMatch(/era/);
+    expect(results[0].skipReason).not.toBe("not-applicable");
+    expect(results[0].error?.message ?? "").not.toMatch(/Not applicable/);
   });
 });
