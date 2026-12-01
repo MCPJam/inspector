@@ -417,9 +417,10 @@ export interface BrowserSessionContext {
    * An agent step's secret values. From now on they are scrubbed from
    * everything this session records or returns, since an app can show or pass
    * on a typed value; once one is typed, it keeps no more screenshots and no
-   * video (`browser-session-secrets.ts`).
+   * video (`browser-session-secrets.ts`). With `sent`, a value goes out
+   * unseen, in a saved reply, so it keeps none from now on.
    */
-  protectSecrets(secrets: readonly SecretRegistryEntry[]): void;
+  protectSecrets(secrets: readonly SecretRegistryEntry[], sent?: boolean): void;
   /** `text` with every protected value so far in `{{secret:NAME}}` form, as the records keep it. */
   scrubSecrets(text: string): string;
   /** Runs the app's tool calls inside an agent step's async context, or as they come with `null`. */
@@ -1334,8 +1335,9 @@ export async function createBrowserSessionContext(
       const step: ScriptedStep = { kind: "type", target: { role: { role, name, exact: true } }, text };
       return replayWidgetScriptedStep(toolCallId, step, { role, name }, shownText, undefined, signal);
     },
-    protectSecrets(values) {
+    protectSecrets(values, sent) {
       secrets.protect(values);
+      if (sent) secrets.noteTyped();
     },
     scrubSecrets: (text) => secrets.scrub(text),
     runAppToolCallsIn(context) {

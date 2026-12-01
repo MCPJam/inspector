@@ -1152,6 +1152,23 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
     expect(harness.collectVideo).toHaveBeenCalledOnce();
   });
 
+  it("keeps no screenshot or video once a saved reply can send a protected value", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]! as (typeof harnessInstances)[number] & { collectVideo?: unknown };
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.collectVideo = vi.fn().mockResolvedValue(Buffer.from("webm"));
+    ctx.protectSecrets([{ name: "PIN", value: "pin-7d2f9c41" }], true);
+
+    runScriptedStepImpl.mockResolvedValueOnce({ ok: true, widgetToolCalls: [], followUps: [], elapsedMs: 1, screenshotBase64: "shows-the-pin" });
+    await ctx.clickPersonaAppControl({ toolCallId: "tc-1", role: "button", name: "Sign in" });
+
+    expect(ctx.browserInteractionSteps.at(-1)?.screenshotBase64).toBeUndefined();
+    expect(await ctx.collectVideo()).toBeNull();
+  });
+
   it("publishes no live frame captured while an agent step types a secret", async () => {
     rendered();
     const frames: LiveBrowserFrame[] = [];

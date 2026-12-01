@@ -157,6 +157,15 @@ describe("a local run's project secrets and agent step errors", () => {
     expect(finalized()?.error).toBeUndefined();
   });
 
+  it("reads an agent step's provider outage as infrastructure, as it reads a prompt turn's", async () => {
+    const { APICallError } = await vi.importActual<typeof import("ai")>("ai");
+    generateTextMock.mockRejectedValue(new APICallError({
+      message: "Service Unavailable", url: "https://api.openai.com/v1/responses", requestBodyValues: {}, statusCode: 503,
+    }));
+    await run([{ id: "g1", kind: "agent", instruction: "Pick the cheapest flight" }]);
+    expect(finalized()).toMatchObject({ status: "failed", infraError: expect.objectContaining({ httpStatus: 503 }) });
+  });
+
   it("keeps an agent step's failed model call as the iteration's error", async () => {
     generateTextMock.mockRejectedValue(new Error("The provider is down."));
     await run([{ id: "g1", kind: "agent", instruction: "Pick the cheapest flight" }]);

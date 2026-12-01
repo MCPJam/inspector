@@ -5961,6 +5961,7 @@ const runLocalIteration = async ({
       acc.iterationError = stepOutcome.iterationError;
       if (stepOutcome.iterationErrorDetails) acc.iterationErrorDetails = stepOutcome.iterationErrorDetails;
       if (stepOutcome.errorSource === "model") acc.stepErrorSource = "model";
+      if (stepOutcome.errorInfra) acc.stepErrorEvidence = stepOutcome.errorInfra;
       if (stepOutcome.setupFailure) acc.pinnedSetupFailure = true;
     }
     if (stepOutcome.cancelled || localIsAborted()) {

@@ -659,7 +659,8 @@ describe("a reply that names a project secret", () => {
       expect(result.iterationError).toBeUndefined();
       expect(pinnedTurns[0]).toMatchObject({ toolResult: { content: [{ text: "signed in: accept" }] } });
       expect(sent.some((body) => body.includes(PIN))).toBe(true);
-      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }]);
+      // A reply can send it at any point, so the session keeps no image from the start.
+      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }], true);
       // The dialog shown, the decision and the exchange all keep the placeholder.
       expect(presented).toHaveBeenCalledOnce();
       expect(decisions.decisions).toHaveLength(1);
@@ -677,7 +678,8 @@ describe("a reply that names a project secret", () => {
     }
   });
 
-  it("keeps a value a reply sent out of the pinned call's shown result, and grades the result as returned", async () => {
+  /** A server that asks for the PIN, then echoes the reply it got in its result. */
+  async function echoingPinServer() {
     const echoing = resolvedMock({
       baseServerId: undefined,
       definition: {
@@ -716,6 +718,11 @@ describe("a reply that names a project secret", () => {
       baseFetch: async (input: RequestInfo | URL, init?: RequestInit) =>
         serveMock(new Request(input, init), "mock1", door, { resolve: vi.fn(async () => echoing) }),
     } as never);
+    return { resolver, manager };
+  }
+
+  it("keeps a value a reply sent out of the pinned call's shown result, and grades the result as returned", async () => {
+    const { resolver, manager } = await echoingPinServer();
     try {
       const turn = await withReplySecrets(new Map([["PIN", PIN]]), () =>
         withInputAnswerResolverScope(resolver, () => runPinnedTurn({
@@ -731,6 +738,21 @@ describe("a reply that names a project secret", () => {
       // Grading alone reads the result as the server returned it.
       const evidence = buildPinnedTurnAccounting({ serverName: "files", toolName: "sign_in", arguments: {} }, turn).evidence;
       expect(evidence.result).toMatchObject({ content: [{ text: `signed in with ${PIN}` }] });
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("keeps a value a reply sent out of a prompt turn's tool result, which the model and the trace read", async () => {
+    const { resolver, manager } = await echoingPinServer();
+    try {
+      // How both engines' tool wrappers run a model's call to a server.
+      const result = await withReplySecrets(new Map([["PIN", PIN]]), () =>
+        withInputAnswerResolverScope(resolver, () =>
+          withToolCallScope({ tool: "sign_in", serverId: "mock" }, () => manager.executeTool("mock", "sign_in", {}))),
+      );
+      expect(result).toMatchObject({ content: [{ text: "signed in with {{secret:PIN}}" }] });
+      expect(JSON.stringify(result)).not.toContain(PIN);
     } finally {
       await manager.disconnectAllServers();
     }
@@ -756,6 +778,22 @@ describe("a reply that names a project secret", () => {
       requestedSchema: { type: "object", properties: { pin: { type: "string", default: "{{secret:PIN}}" } } },
     }), expect.anything());
     expect(JSON.stringify({ exchanges: asking.exchanges, decisions: decisions.decisions, presented: presented.mock.calls })).not.toContain(PIN);
+  });
+
+  it("scrubs a legacy question no one call can be tied to, outside any call's async chain", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    // Two calls on the same server, so the question can't be attributed to either.
+    const calls = withReplySecrets(new Map([["PIN", PIN]]), () =>
+      withInputAnswerResolverScope(resolver, () => Promise.all(["a", "b"].map((tool) =>
+        withToolCallScope({ tool, serverId: "srv1" }, () => running)))),
+    );
+    await resolver.elicitationCallback({ requestId: "r1", message: `Confirm ${PIN}?`, schema: {}, serverId: "srv1" });
+    finish();
+    await calls;
+    expect(resolver.exchanges[0]).toMatchObject({ message: "Confirm {{secret:PIN}}?" });
+    expect(JSON.stringify(resolver.exchanges)).not.toContain(PIN);
   });
 
   it.each([
