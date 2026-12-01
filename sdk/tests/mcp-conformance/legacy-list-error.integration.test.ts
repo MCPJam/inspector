@@ -20,7 +20,7 @@ afterEach(async () => {
 
 type Answer =
   | { error: { code: number; message: string } }
-  | { httpStatus: number };
+  | { httpStatus: number; body?: string };
 
 async function serve(answers: Record<string, Answer>): Promise<string> {
   const server = http.createServer((req, res) => {
@@ -40,7 +40,7 @@ async function serve(answers: Record<string, Answer>): Promise<string> {
       const answer = answers[method];
       if (answer && "httpStatus" in answer) {
         res.writeHead(answer.httpStatus, { "content-type": "text/plain" });
-        res.end("upstream unavailable");
+        res.end(answer.body ?? "upstream unavailable");
         return;
       }
       const result: Record<string, unknown> | undefined =
@@ -128,6 +128,22 @@ describe("2025 list checks through the real client manager", () => {
       "could-not-run",
     ]);
   });
+
+  it.each([
+    ["tools-list", "tools/list"],
+    ["prompts-list", "prompts/list"],
+    ["resources-list", "resources/list"],
+  ] as const)(
+    "%s still fails a declared list answered HTTP 501 Not implemented",
+    async (id, method) => {
+      // The manager reads "Not implemented" as an absent method and returns
+      // an empty list. For a declared list that HTTP refusal is still graded.
+      const url = await serve({
+        [method]: { httpStatus: 501, body: "Not implemented" },
+      });
+      expect((await run(url, id)).status).toBe("failed");
+    }
+  );
 
   it("still fails a list refused at the HTTP layer", async () => {
     const url = await serve({ "tools/list": { httpStatus: 502 } });

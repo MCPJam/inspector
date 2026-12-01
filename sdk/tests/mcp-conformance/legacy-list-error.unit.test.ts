@@ -142,6 +142,18 @@ describe("a JSON-RPC error to a declared list call", () => {
     expect((await run("2026-07-28", "tools-list")).status).toBe("passed");
   });
 
+  it("still fails an HTTP refusal the manager hid as an empty list", async () => {
+    // A 501 "Not implemented" reaches onMethodUnavailable like a -32601 does.
+    serve("2025-11-25", {
+      method: "listTools",
+      error: Object.assign(new Error("Error POSTing to endpoint (HTTP 501): Not implemented"), {
+        code: 501,
+      }),
+      asUnavailable: true,
+    });
+    expect((await run("2025-11-25", "tools-list")).status).toBe("failed");
+  });
+
   it("still fails a 2025 list refused at the HTTP layer", async () => {
     // A transport error carries the HTTP status as a numeric code; it is not
     // a JSON-RPC answer from the server.

@@ -180,21 +180,24 @@ export function listErrorResult(
 }
 
 /**
- * The list managers turn a "method not found" answer into an empty list. For
- * a capability the server declared, that answer is a refusal of the list
- * call, so it is kept and thrown back for {@link listErrorResult} to grade.
+ * The list managers turn a "method not found" answer into an empty list,
+ * whether it came as a JSON-RPC error or as an HTTP refusal such as a 501
+ * "Not implemented". For a capability the server declared, either one is a
+ * refusal of the list call, so it is kept and thrown back for
+ * {@link listErrorResult} to grade: a JSON-RPC answer by the era's rule, an
+ * HTTP refusal as a failure.
  */
 export function declaredListRefusal(declared: boolean): {
   onMethodUnavailable: (error: unknown) => void;
   rethrow: () => void;
 } {
-  let refusal: ProtocolError | undefined;
+  let refusal: { error: unknown } | undefined;
   return {
     onMethodUnavailable: (error) => {
-      if (declared && error instanceof ProtocolError) refusal = error;
+      if (declared) refusal = { error };
     },
     rethrow: () => {
-      if (refusal !== undefined) throw refusal;
+      if (refusal !== undefined) throw refusal.error;
     },
   };
 }
