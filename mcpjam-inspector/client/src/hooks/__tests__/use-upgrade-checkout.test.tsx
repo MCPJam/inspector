@@ -284,6 +284,34 @@ describe("useUpgradeCheckout", () => {
     ).not.toBeNull();
   });
 
+  it("stashes no return token in the desktop app, which pays in the system browser", async () => {
+    billingState.planCatalog = planCatalog(["annual"]);
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "credits",
+        limitKind: "credits",
+      }),
+    );
+
+    window.isElectron = true;
+    let outcome: Awaited<ReturnType<typeof result.current.start>>;
+    await act(async () => {
+      outcome = await result.current.start();
+    });
+
+    expect(outcome!).toEqual({ redirected: true });
+    expect(openUpgradePage).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^\/upgrade\?plan=team&interval=annual&source=credits/,
+      ),
+    );
+    expect(
+      window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
+    ).toBeNull();
+    window.isElectron = undefined;
+  });
+
   // A plan change lifts a wall the same way a credit purchase does, so a swarm
   // wave that ran out before it and runs out again after it is news, not a
   // repeat: a create-flow Retry reuses its wave. Only the organization that is

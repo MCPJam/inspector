@@ -373,8 +373,10 @@ export function useUpgradeCheckout({
     // and runs out again after it is news, not a repeat (a create-flow Retry
     // reuses its wave). It is this organization's waves only.
     useMCPJamLimitDialogStore.getState().forgetNotifiedWaves(organizationId);
-    // The token is what makes the way back from /upgrade trustworthy.
-    if (userId)
+    // The token is what makes the way back from /upgrade trustworthy. The
+    // desktop app pays in the system browser, whose /upgrade shows the
+    // receipt, so a token in Electron's storage would never be read.
+    if (userId && !window.isElectron)
       stashUpgradeReturnToken(organizationId, origin, userId, currentPlan);
     openUpgradePage(
       buildUpgradeHref({
