@@ -48,14 +48,39 @@ describe("ServerToolsTableInspectorContent", () => {
 
     expect(screen.getByText("Path to inspect.")).toBeInTheDocument();
     expect(screen.getByText("integer | null")).toBeInTheDocument();
-    expect(screen.getByText("Required")).toBeInTheDocument();
-    expect(screen.getByText("Optional")).toBeInTheDocument();
+    expect(screen.getByText("Yes")).toBeInTheDocument();
+    expect(screen.getByText("No")).toBeInTheDocument();
 
     await user.click(screen.getByText("Raw input schema"));
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent(
       '"additionalProperties": false',
     );
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
+  });
+
+  it("labels only root-level required fields in composed schemas", async () => {
+    const user = userEvent.setup();
+    render(
+      <SchemaSummary
+        schema={{
+          type: "object",
+          properties: { token: { type: "string" } },
+          allOf: [{ required: ["token"] }],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Top-level required" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No")).toBeInTheDocument();
+    expect(screen.queryByText("Optional")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/root schema's required list.*raw schema/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByText("Raw input schema"));
+    expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"allOf"');
   });
 
   it("renders the original description as safe text with whitespace intact", async () => {

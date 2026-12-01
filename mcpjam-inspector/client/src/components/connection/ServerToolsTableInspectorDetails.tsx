@@ -88,7 +88,7 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
                 Type
               </TableHead>
               <TableHead className="w-[30%] px-2 py-1.5 text-xs whitespace-normal">
-                Requirement
+                Top-level required
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -116,7 +116,7 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
                     {schemaType(property)}
                   </TableCell>
                   <TableCell className="px-2 py-2 whitespace-normal align-top">
-                    {required.has(name) ? "Required" : "Optional"}
+                    {required.has(name) ? "Yes" : "No"}
                   </TableCell>
                 </TableRow>
               );
@@ -125,9 +125,14 @@ export function SchemaSummary({ schema }: { schema: unknown }) {
         </Table>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No top-level properties or required parameters are declared.
+          No top-level properties are declared.
         </p>
       )}
+
+      <p className="text-xs text-muted-foreground">
+        Top-level required status uses the root schema&apos;s required list. See
+        the raw schema for composed or conditional rules.
+      </p>
 
       <details className="border-t border-border/60 pt-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
