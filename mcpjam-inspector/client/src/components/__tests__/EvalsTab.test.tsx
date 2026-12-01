@@ -336,7 +336,7 @@ describe("EvalsTab", () => {
     });
   });
 
-  it.each(["root-summary-id", "run-summary-id", "later-model"] as const)(
+  it.each(["root-summary-id", "run-summary-id", "later-model", "multi-model-saved-siblings", "environment-key"] as const)(
     "opens Quick Compare from a %s saved row",
     async (scenario) => {
       const fixture = makeQuickRunNavigationFixture(scenario);

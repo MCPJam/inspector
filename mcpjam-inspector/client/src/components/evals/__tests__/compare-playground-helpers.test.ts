@@ -17,10 +17,88 @@ import {
 import {
   buildQuickRunNavigationState,
   readQuickRunCompareState,
+  summarizeQuickRunExecution,
 } from "../quick-run-summary";
+import { reconcileQuickRunExecutionSummary } from "../quick-run-summary-reconciliation";
 import type { CompareRunRecord } from "../types";
 
 describe("compare-playground-helpers", () => {
+  it("does not settle unavailable replay outcomes but keeps cancellation and skips terminal", () => {
+    const summary = (status: "unavailable" | "cancelled" | "skipped") => ({
+      total: 1,
+      completed: 0,
+      failed: 0,
+      inProgress: 0,
+      skipped: status === "skipped" ? 1 : 0,
+      unavailable: status === "unavailable" || status === "cancelled" ? 1 : 0,
+      iterations: [{ status, result: status === "unavailable" ? "unavailable" : "failed" }],
+    });
+
+    expect(summarizeQuickRunExecution(summary("unavailable")).settled).toBe(false);
+    expect(summarizeQuickRunExecution(summary("cancelled")).settled).toBe(true);
+    expect(summarizeQuickRunExecution(summary("skipped")).settled).toBe(true);
+  });
+
+  it("reconciles only the persisted repetition and preserves its sibling summary", () => {
+    const summary = {
+      total: 2,
+      completed: 1,
+      failed: 0,
+      inProgress: 1,
+      iterations: [
+        { iterationId: "iter-replay", status: "in_progress" as const },
+        { iterationId: "iter-sibling", status: "completed" as const, result: "passed" as const },
+      ],
+    };
+
+    const reconciled = reconcileQuickRunExecutionSummary(
+      summary,
+      makeIteration({
+        id: "iter-replay",
+        modelValue: "openai/gpt-4",
+        createdAt: 100,
+        result: "passed",
+      }),
+    );
+
+    expect(reconciled).toEqual({
+      total: 2,
+      completed: 2,
+      failed: 0,
+      inProgress: 0,
+      skipped: 0,
+      unavailable: 0,
+      iterations: [
+        { iterationId: "iter-replay", status: "completed", result: "passed" },
+        { iterationId: "iter-sibling", status: "completed", result: "passed" },
+      ],
+    });
+  });
+
+  it("rejects malformed iteration entries in Quick navigation state", () => {
+    const routeState = readQuickRunCompareState(
+      {
+        quickRunIterationId: "iter-primary",
+        quickRunExecutionSummaries: [
+          {
+            iterationId: "iter-primary",
+            summary: {
+              total: 1,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              iterations: [null],
+            },
+          },
+        ],
+      },
+      "iter-primary",
+    );
+
+    expect(routeState?.executions[0]?.summary).toBeUndefined();
+    expect(routeState?.executions[0]?.message).toBeTruthy();
+  });
+
   const makeIteration = (params: {
     id: string;
     modelValue: string;
@@ -970,6 +1048,141 @@ describe("compare-playground-helpers", () => {
       status: "skipped",
       result: "skipped",
     });
+  });
+
+  it("applies environment replay outcomes by saved row identity while retaining request keys", () => {
+    const anchorRow = makeIteration({
+      id: "iter-environment-primary",
+      modelValue: "anthropic/claude",
+      createdAt: 200,
+      compareRunId: "quick-environment",
+    });
+    const savedRow = makeIteration({
+      id: "iter-environment-second",
+      modelValue: "openai/openai/gpt-5",
+      createdAt: 300,
+      compareRunId: "quick-environment",
+      result: "passed",
+    });
+    const firstEnvironmentSummary = {
+      total: 1,
+      completed: 1,
+      failed: 0,
+      inProgress: 0,
+      iterations: [
+        {
+          iterationId: anchorRow._id,
+          status: "completed" as const,
+          result: "passed" as const,
+        },
+      ],
+    };
+    const secondEnvironmentSummary = {
+      total: 1,
+      completed: 0,
+      failed: 1,
+      inProgress: 0,
+      iterations: [
+        { iterationId: savedRow._id, status: "failed" as const, result: "failed" },
+      ],
+    };
+    const navigationState = buildQuickRunNavigationState(
+      {
+        iteration: null,
+        runs: [
+          {
+            modelValue: "anthropic/claude",
+            iteration: anchorRow,
+            executionSummary: firstEnvironmentSummary,
+          },
+          {
+            modelValue: "openai/gpt-5 (2)",
+            iteration: null,
+            executionSummary: secondEnvironmentSummary,
+          },
+        ],
+      },
+      anchorRow._id,
+    );
+    const routeState = readQuickRunCompareState(
+      navigationState,
+      anchorRow._id,
+    );
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: ["openai/openai/gpt-5"],
+      modelLabelByValue: { "openai/openai/gpt-5": "GPT-5" },
+      iterations: [anchorRow, savedRow],
+      preferredIteration: anchorRow,
+      testCase: {
+        models: [{ provider: "openai", model: "openai/gpt-5" }],
+      },
+      quickRunExecutionSummaries: routeState?.executions,
+    });
+
+    expect(navigationState.quickRunExecutionSummaries).toMatchObject([
+      { iterationId: anchorRow._id, modelValue: "anthropic/claude" },
+      { iterationId: savedRow._id, modelValue: "openai/gpt-5 (2)" },
+    ]);
+    expect(records["openai/openai/gpt-5"]).toMatchObject({
+      iteration: { _id: savedRow._id },
+      status: "failed",
+      result: "failed",
+    });
+  });
+
+  it("uses a legacy row's explicit Quick model before the case default", () => {
+    const legacyRow = {
+      ...makeIteration({
+        id: "legacy-b-row",
+        modelValue: "openai/gpt-5-nano",
+        createdAt: 300,
+        compareRunId: "quick-legacy",
+      }),
+      testCaseSnapshot: {
+        title: "Flowchart",
+        query: "Draw a flowchart",
+        expectedToolCalls: [],
+      },
+    };
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: [
+        "openai/gpt-5-nano",
+        "anthropic/anthropic/claude-haiku-4.5",
+      ],
+      modelLabelByValue: {
+        "openai/gpt-5-nano": "GPT-5 Nano",
+        "anthropic/anthropic/claude-haiku-4.5": "Claude Haiku 4.5",
+      },
+      iterations: [legacyRow],
+      preferredIteration: legacyRow,
+      testCase: {
+        models: [
+          { provider: "openai", model: "gpt-5-nano" },
+          { provider: "anthropic", model: "anthropic/claude-haiku-4.5" },
+        ],
+      },
+      quickRunExecutionSummaries: [
+        {
+          iterationId: legacyRow._id,
+          modelValue: "anthropic/anthropic/claude-haiku-4.5",
+          summary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [
+              { iterationId: legacyRow._id, status: "failed", result: "failed" },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(records["anthropic/anthropic/claude-haiku-4.5"]).toMatchObject({
+      iteration: { _id: "legacy-b-row" },
+      status: "failed",
+    });
+    expect(records["openai/gpt-5-nano"]).toBeUndefined();
   });
 
   it("carries each buffered model summary to its matching Compare row", () => {

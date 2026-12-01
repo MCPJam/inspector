@@ -27,6 +27,7 @@ import type { TraceEnvelope } from "./trace-viewer-adapter";
 import { modelTarget, modelTargetKey } from "@/lib/model-target";
 import {
   applyQuickRunExecutionSummary,
+  resolveQuickRunIterationModelValue,
   type QuickRunExecutionSummaryEntry,
 } from "./quick-run-summary";
 
@@ -633,11 +634,23 @@ export function buildHistoricalCompareRunRecords(params: {
         ? quickRunIterations
         : sortedIterations;
 
+  const executionSummaries = quickRunExecutionSummaries ??
+    (preferredIteration && quickRunExecutionSummary
+      ? [
+          {
+            iterationId: preferredIteration._id,
+            summary: quickRunExecutionSummary,
+            message: quickRunExecutionMessage,
+          },
+        ]
+      : []);
+
   for (const iteration of sourceIterations) {
-    const modelValue = resolveIterationModelValue(
-      iteration,
-      testCase,
-      entryValue,
+    const modelValue = resolveQuickRunIterationModelValue(
+      resolveIterationModelValue(iteration, null, entryValue),
+      executionSummaries.find((execution) => execution.iterationId === iteration._id)
+        ?.modelValue,
+      resolveIterationModelValue(iteration, testCase, entryValue),
     );
     if (!modelValue || latestIterationByModel.has(modelValue)) {
       continue;
@@ -674,31 +687,20 @@ export function buildHistoricalCompareRunRecords(params: {
     changed = true;
   }
 
-  const executionSummaries = quickRunExecutionSummaries ??
-    (preferredIteration && quickRunExecutionSummary
-      ? [
-          {
-            iterationId: preferredIteration._id,
-            summary: quickRunExecutionSummary,
-            message: quickRunExecutionMessage,
-          },
-        ]
-      : []);
   for (const execution of executionSummaries) {
     const iteration = sourceIterations.find(
       (candidate) => candidate._id === execution.iterationId,
     );
-    const iterationModelValue =
-      iteration && resolveIterationModelValue(iteration, testCase, entryValue);
-    const modelValue = iterationModelValue ?? execution.modelValue;
+    const modelValue = resolveQuickRunIterationModelValue(
+      iteration ? resolveIterationModelValue(iteration, null, entryValue) : undefined,
+      execution.modelValue,
+      iteration ? resolveIterationModelValue(iteration, testCase, entryValue) : undefined,
+    );
     if (!modelValue || !selectedSet.has(modelValue)) continue;
 
     const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
-    const existing = nextRecords[modelValue];
     const record = iteration
-      ? existing?.iteration?._id === iteration._id
-        ? existing
-        : buildCompareRunRecord({ modelValue, modelLabel, iteration })
+      ? buildCompareRunRecord({ modelValue, modelLabel, iteration })
       : buildCompareRunRecord({ modelValue, modelLabel, iteration: null });
     nextRecords[modelValue] = applyQuickRunExecutionSummary(
       record,

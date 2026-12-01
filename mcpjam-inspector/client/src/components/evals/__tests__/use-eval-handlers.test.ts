@@ -94,12 +94,22 @@ vi.mock("convex/react", () => ({
 // Mock useAiProviderKeys (mutable for replay-without-keys coverage)
 const mockProviderGetToken = vi.fn().mockReturnValue("mock-api-key");
 const mockProviderHasToken = vi.fn().mockReturnValue(true);
+const prepareSingleTestCaseRunMock = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-ai-provider-keys", () => ({
   useAiProviderKeys: () => ({
     getToken: mockProviderGetToken,
     hasToken: mockProviderHasToken,
   }),
 }));
+
+vi.mock("../single-test-case-runner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../single-test-case-runner")>();
+  prepareSingleTestCaseRunMock.mockImplementation(actual.prepareSingleTestCaseRun);
+  return {
+    ...actual,
+    prepareSingleTestCaseRun: prepareSingleTestCaseRunMock,
+  };
+});
 
 // Mock the typed analytics wrapper
 const mockTrack = vi.hoisted(() => vi.fn());
@@ -2404,6 +2414,45 @@ describe("useEvalHandlers", () => {
         expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
       });
 
+      it("does not complete unavailable replays or invent duration for an ID-less skip", async () => {
+        mockEnvironmentBackend();
+        mockAuthFetch
+          .mockResolvedValueOnce(createFetchResponse({
+            success: true,
+            iteration: null,
+            executionSummary: {
+              total: 1,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              unavailable: 1,
+              iterations: [{ status: "unavailable", result: "unavailable" }],
+            },
+          }))
+          .mockResolvedValueOnce(createFetchResponse({
+            success: false,
+            iteration: null,
+            executionSummary: {
+              total: 1,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              skipped: 1,
+              iterations: [{ status: "skipped", result: "failed" }],
+            },
+          }));
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        await act(async () => {
+          await result.current.handleRunTestCase(envSuite, envCase);
+        });
+
+        const completionEvents = mockTrack.mock.calls.filter(
+          ([eventName]) => eventName === "eval_test_case_run_completed",
+        );
+        expect(completionEvents).toHaveLength(1);
+        expect(completionEvents[0]?.[1]).not.toHaveProperty("duration_ms");
+      });
+
       it("keeps replayed pending and running rows out of the completed count", async () => {
         mockEnvironmentBackend();
         for (const status of ["pending", "running"]) {
@@ -2787,6 +2836,63 @@ describe("useEvalHandlers", () => {
           .filter(([eventName]) => eventName === "eval_test_case_run_completed")
           .map(([, properties]) => properties.result),
       ).toEqual(["failed", "execution_failed"]);
+    });
+
+    it("keeps a model rejected during preparation in the buffered Quick result", async () => {
+      prepareSingleTestCaseRunMock.mockRejectedValueOnce(
+        new Error("Model preparation failed"),
+      );
+      mockAuthFetch
+        .mockResolvedValueOnce(createFetchResponse({
+          success: true,
+          iteration: { _id: "iter-anthropic", status: "completed", result: "passed" },
+          executionSummary: {
+            total: 1,
+            completed: 1,
+            failed: 0,
+            inProgress: 0,
+            iterations: [
+              { iterationId: "iter-anthropic", status: "completed", result: "passed" },
+            ],
+          },
+        }))
+        .mockResolvedValueOnce(createFetchResponse({
+          success: true,
+          iteration: { _id: "iter-google", status: "completed", result: "passed" },
+          executionSummary: {
+            total: 1,
+            completed: 1,
+            failed: 0,
+            inProgress: 0,
+            iterations: [
+              { iterationId: "iter-google", status: "completed", result: "passed" },
+            ],
+          },
+        }));
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      let runResponse: Awaited<ReturnType<typeof result.current.handleRunTestCase>> = null;
+      await act(async () => {
+        runResponse = await result.current.handleRunTestCase(
+          quickRunSuite,
+          quickRunCase,
+        );
+      });
+
+      expect(runResponse).toMatchObject({
+        iteration: { _id: "iter-anthropic" },
+        runs: [
+          {
+            modelValue: "openai/gpt-4o",
+            success: false,
+            iteration: null,
+            executionSummary: {
+              iterations: [{ status: "setup_failed", result: "failed" }],
+            },
+          },
+          { modelValue: "anthropic/claude-3-5-sonnet", iteration: { _id: "iter-anthropic" } },
+          { modelValue: "google/gemini-2.5-pro", iteration: { _id: "iter-google" } },
+        ],
+      });
     });
 
     it("reports buffered timeouts as execution failures", async () => {

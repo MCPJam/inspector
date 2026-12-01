@@ -1579,6 +1579,18 @@ export function useEvalHandlers({
               ]
             : [],
         );
+        const preparationFailureRuns = preparationFailures.map(({ modelValue }) => ({
+          modelValue,
+          success: false,
+          iteration: null,
+          executionSummary: {
+            total: 1,
+            completed: 0,
+            failed: 1,
+            inProgress: 0,
+            iterations: [{ status: "setup_failed" as const, result: "failed" }],
+          },
+        }));
 
         for (const failure of preparationFailures) {
           console.error(
@@ -1594,7 +1606,9 @@ export function useEvalHandlers({
               "Failed to run test case",
             ),
           );
-          return null;
+          return isMultiModelRun
+            ? { iteration: null, runs: preparationFailureRuns }
+            : preparationFailureRuns[0] ?? null;
         }
 
         const afterTour = isAwaitingFirstRunAfterTour(suite._id);
@@ -1630,7 +1644,7 @@ export function useEvalHandlers({
                 const durationMs =
                   startedAt && completedAt
                     ? Math.max(completedAt - startedAt, 0)
-                    : 0;
+                    : undefined;
                 const result = aggregate
                   ? aggregate.analyticsResult
                   : data?.success === false
@@ -1643,7 +1657,7 @@ export function useEvalHandlers({
                   test_case_id: testCase._id,
                   model: preparedRun.modelValue,
                   result,
-                  duration_ms: durationMs,
+                  ...(durationMs !== undefined ? { duration_ms: durationMs } : {}),
                 });
               }
 
@@ -1772,10 +1786,13 @@ export function useEvalHandlers({
             null;
           return {
             iteration: firstSuccessfulIteration,
-            runs: savedRuns.map((result) => ({
-              ...result.data,
-              modelValue: result.modelValue,
-            })),
+            runs: [
+              ...preparationFailureRuns,
+              ...savedRuns.map((result) => ({
+                ...result.data,
+                modelValue: result.modelValue,
+              })),
+            ],
           };
         }
 

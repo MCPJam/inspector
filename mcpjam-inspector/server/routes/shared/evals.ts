@@ -4515,21 +4515,23 @@ export async function streamEvalTestCaseWithManager(
     // An earlier request with this idempotency key owns these iterations.
     // Report where they stand; never execute them a second time.
     const replay = await replayedQuickRunIteration(prepared);
+    const replayIterationId =
+      replay.iteration &&
+      typeof replay.iteration === "object" &&
+      "_id" in replay.iteration &&
+      typeof replay.iteration._id === "string"
+        ? replay.iteration._id
+        : undefined;
     return new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(
           sseEncode(
-            replay.iteration
-              ? {
+            {
               type: "complete",
-              iterationId: replay.iterationId,
-              iteration: replay.iteration,
+              ...(replayIterationId ? { iterationId: replayIterationId } : {}),
+              iteration: replay.iteration ?? null,
               executionSummary: summarizeQuickRunIterations(replay.repetitions),
-                }
-              : {
-                  type: "error",
-                  message: quickRunResponse(null).message,
-                },
+            },
           ),
         );
         controller.close();

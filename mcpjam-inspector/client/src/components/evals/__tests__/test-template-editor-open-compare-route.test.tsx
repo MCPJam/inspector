@@ -3982,6 +3982,367 @@ describe("TestTemplateEditor run view from route", () => {
     expect(state.quickRunExecutionSummaries).toContainEqual(expect.objectContaining({ modelValue: "openai/gpt-5" }));
   });
 
+  it("keeps both models' later saved repetitions selectable from Quick Compare", async () => {
+    const iterationA = makeCompletedIteration({
+      id: "iter-a-later",
+      provider: "openai",
+      model: "gpt-5",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+      compareRunId: "quick-ab",
+    });
+    const iterationB = makeCompletedIteration({
+      id: "iter-b-later",
+      provider: "anthropic",
+      model: "claude",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+      compareRunId: "quick-ab",
+      result: "failed",
+    });
+    activeCaseDoc = {
+      ...caseDoc,
+      lastMessageRun: iterationA._id,
+      models: [
+        { provider: "openai", model: "gpt-5" },
+        { provider: "anthropic", model: "claude" },
+      ],
+    };
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestIteration") {
+        const iterationId = (args as { iterationId?: string }).iterationId;
+        if (iterationId === iterationA._id) return iterationA;
+        if (iterationId === iterationB._id) return iterationB;
+      }
+      return originalQuery?.(name, args);
+    });
+    const summaryA: QuickRunExecutionSummary = {
+      total: 2, completed: 1, failed: 0, inProgress: 0, unavailable: 1,
+      iterations: [
+        { status: "unavailable", result: "unavailable" },
+        { iterationId: iterationA._id, status: "completed", result: "passed" },
+      ],
+    };
+    const summaryB: QuickRunExecutionSummary = {
+      total: 2, completed: 0, failed: 1, inProgress: 0, unavailable: 1,
+      iterations: [
+        { status: "unavailable", result: "unavailable" },
+        { iterationId: iterationB._id, status: "failed", result: "failed" },
+      ],
+    };
+    const state = buildQuickRunNavigationState({
+      iteration: null,
+      runs: [
+        { modelValue: "openai/gpt-5", iteration: null, executionSummary: summaryA },
+        { modelValue: "anthropic/claude", iteration: null, executionSummary: summaryB },
+      ],
+    }, iterationA._id);
+    window.history.replaceState(state, "", `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${iterationA._id}`);
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[iterationA, iterationB]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[
+          { id: "openai/gpt-5", name: "GPT-5", provider: "openai" },
+          { id: "anthropic/claude", name: "Claude", provider: "anthropic" },
+        ]}
+        openCompareFromRoute
+        openCompareIterationId={iterationA._id}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(within(getCompareCard("GPT-5")).getByTestId("compare-run-chat-surface"))
+        .toHaveAttribute("data-iteration", iterationA._id);
+      expect(within(getCompareCard("Claude")).getByTestId("compare-run-chat-surface"))
+        .toHaveAttribute("data-iteration", iterationB._id);
+    });
+    expect(state.quickRunExecutionSummaries).toContainEqual(
+      expect.objectContaining({ iterationId: iterationB._id, modelValue: "anthropic/claude" }),
+    );
+  });
+
+  it("keeps a preparation failure off unrelated historical traces", async () => {
+    const historicalA = makeCompletedIteration({
+      id: "iter-history-a",
+      provider: "openai",
+      model: "gpt-5",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+    });
+    const savedB = makeCompletedIteration({
+      id: "iter-saved-b",
+      provider: "anthropic",
+      model: "claude",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+    });
+    activeCaseDoc = {
+      ...caseDoc,
+      lastMessageRun: savedB._id,
+      models: [
+        { provider: "openai", model: "gpt-5" },
+        { provider: "anthropic", model: "claude" },
+      ],
+    };
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestIteration") {
+        const iterationId = (args as { iterationId?: string }).iterationId;
+        if (iterationId === historicalA._id) return historicalA;
+        if (iterationId === savedB._id) return savedB;
+      }
+      return originalQuery?.(name, args);
+    });
+    const state = buildQuickRunNavigationState(
+      {
+        iteration: savedB,
+        runs: [
+          {
+            modelValue: "openai/gpt-5",
+            success: false,
+            iteration: null,
+            executionSummary: {
+              total: 1,
+              completed: 0,
+              failed: 1,
+              inProgress: 0,
+              iterations: [{ status: "setup_failed", result: "failed" }],
+            },
+          },
+          {
+            modelValue: "anthropic/claude",
+            success: true,
+            iteration: savedB,
+            executionSummary: summarizeIteration(savedB),
+          },
+        ],
+      },
+      savedB._id,
+    );
+    window.history.replaceState(
+      state,
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${savedB._id}`,
+    );
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[historicalA, savedB]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[
+          { id: "openai/gpt-5", name: "GPT-5", provider: "openai" },
+          { id: "anthropic/claude", name: "Claude", provider: "anthropic" },
+        ]}
+        openCompareFromRoute
+        openCompareIterationId={savedB._id}
+      />,
+    );
+
+    const failedCard = getCompareCard("GPT-5");
+    const savedCard = getCompareCard("Claude");
+    await waitFor(() => {
+      expect(within(failedCard).getByRole("alert")).toHaveTextContent(
+        "Couldn't complete 1 iteration. Check the case history.",
+      );
+      expect(within(savedCard).getByTestId("compare-run-chat-surface"))
+        .toHaveAttribute("data-iteration", savedB._id);
+    });
+    expect(within(failedCard).queryByTestId("compare-run-chat-surface"))
+      .not.toBeInTheDocument();
+  });
+
+  it("applies an environment failure to the saved Compare key, not its target key", async () => {
+    const anchorRow = makeCompletedIteration({
+      id: "iter-environment-primary",
+      provider: "anthropic",
+      model: "claude",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+      compareRunId: "quick-environment",
+    });
+    const savedRow = makeCompletedIteration({
+      id: "iter-environment-failure",
+      provider: "openai",
+      model: "openai/gpt-5",
+      durationMs: 100,
+      tokensUsed: 10,
+      toolCallCount: 0,
+      compareRunId: "quick-environment",
+    });
+    activeCaseDoc = {
+      ...caseDoc,
+      lastMessageRun: anchorRow._id,
+      models: [{ provider: "openai", model: "openai/gpt-5" }],
+    };
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      const iterationId = (args as { iterationId?: string }).iterationId;
+      if (name === "testSuites:getTestIteration") {
+        if (iterationId === anchorRow._id) return anchorRow;
+        if (iterationId === savedRow._id) return savedRow;
+      }
+      return originalQuery?.(name, args);
+    });
+    const state = buildQuickRunNavigationState(
+      {
+        iteration: null,
+        runs: [
+          {
+            modelValue: "anthropic/claude",
+            iteration: anchorRow,
+            executionSummary: summarizeIteration(anchorRow),
+          },
+          {
+            modelValue: "openai/gpt-5 (2)",
+            iteration: null,
+            executionSummary: {
+              total: 1,
+              completed: 0,
+              failed: 1,
+              inProgress: 0,
+              iterations: [
+                { iterationId: savedRow._id, status: "failed", result: "failed" },
+              ],
+            },
+          },
+        ],
+      },
+      anchorRow._id,
+    );
+    window.history.replaceState(
+      state,
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${anchorRow._id}`,
+    );
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[anchorRow, savedRow]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[
+          { id: "openai/gpt-5", name: "GPT-5", provider: "openai" },
+        ]}
+        openCompareFromRoute
+        openCompareIterationId={anchorRow._id}
+      />,
+    );
+
+    const card = getCompareCard("GPT-5");
+    await waitFor(() => {
+      expect(within(card).getByRole("alert")).toHaveTextContent(
+        "Couldn't complete 1 iteration. Check the case history.",
+      );
+      expect(within(card).getByTestId("compare-run-chat-surface"))
+        .toHaveAttribute("data-iteration", savedRow._id);
+    });
+    expect(state.quickRunExecutionSummaries?.[0]?.modelValue)
+      .toBe("anthropic/claude");
+    expect(state.quickRunExecutionSummaries?.[1]).toMatchObject({
+      iterationId: savedRow._id,
+      modelValue: "openai/gpt-5 (2)",
+    });
+  });
+
+  it("reconciles the same saved repetition when it completes after replay", async () => {
+    const runningIteration: EvalIteration = {
+      ...baseIteration,
+      _id: "iter-replayed-running",
+      status: "running",
+      result: "pending",
+      testCaseSnapshot: { ...baseIteration.testCaseSnapshot!, provider: "openai", model: "gpt-4" },
+    };
+    const completedIteration: EvalIteration = {
+      ...runningIteration,
+      status: "completed",
+      result: "passed",
+    };
+    const summary: QuickRunExecutionSummary = {
+      total: 2,
+      completed: 1,
+      failed: 0,
+      inProgress: 1,
+      iterations: [
+        { iterationId: runningIteration._id, status: "in_progress" },
+        { iterationId: "iter-sibling", status: "completed", result: "passed" },
+      ],
+    };
+    activeCaseDoc = { ...caseDoc, lastMessageRun: runningIteration._id };
+    let persisted = runningIteration;
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) =>
+      name === "testSuites:getTestIteration" &&
+      (args as { iterationId?: string }).iterationId === runningIteration._id
+        ? persisted
+        : originalQuery?.(name, args),
+    );
+    const state = buildQuickRunNavigationState(
+      { iteration: runningIteration, executionSummary: summary },
+      runningIteration._id,
+    );
+    window.history.replaceState(state, "", `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${runningIteration._id}`);
+    const view = renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[runningIteration]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={[{ id: "gpt-4", name: "GPT-4", provider: "openai" }]}
+        openCompareFromRoute
+        openCompareIterationId={runningIteration._id}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId("compare-run-chat-surface"),
+      ).toHaveAttribute("data-is-loading", "true"),
+    );
+    expect(
+      within(getCompareCard("GPT-4")).getByTestId("compare-run-chat-surface"),
+    ).toHaveAttribute("data-iteration", runningIteration._id);
+
+    persisted = completedIteration;
+    view.rerender(
+      <PreferencesStoreProvider themeMode="light" themePreset="default" hostStyle="claude">
+        <TestTemplateEditor
+          suiteIterations={[completedIteration]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={[{ id: "gpt-4", name: "GPT-4", provider: "openai" }]}
+          openCompareFromRoute
+          openCompareIterationId={runningIteration._id}
+        />
+      </PreferencesStoreProvider>,
+    );
+    await waitFor(() => {
+      const card = within(getCompareCard("GPT-4"));
+      expect(card.getByLabelText("Passed")).toBeInTheDocument();
+      expect(card.getByTestId("compare-run-chat-surface")).toHaveAttribute(
+        "data-is-loading",
+        "false",
+      );
+    });
+    expect(state.quickRunExecutionSummaries?.[0]?.summary?.iterations).toContainEqual(
+      { iterationId: "iter-sibling", status: "completed", result: "passed" },
+    );
+  });
+
   it("shows a natural setup-failure heading and the next step", async () => {
     const caseWithSetupTarget = { ...caseDoc, models: [...caseDoc.models, { provider: "anthropic", model: "claude" }] };
     activeCaseDoc = caseWithSetupTarget;

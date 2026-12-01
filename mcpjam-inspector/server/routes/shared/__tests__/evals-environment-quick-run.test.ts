@@ -637,6 +637,34 @@ describe("environment quick runs", () => {
       expect(text).toContain('"iterationId":"iter-1"');
     });
 
+    it("streams the aggregate replay when the primary row is missing", async () => {
+      const fallback = queryMock.getMockImplementation()!;
+      queryMock.mockImplementation(async (name: string, args: any) => {
+        if (name === "testSuites:getTestIteration") {
+          return args.iterationId === "iter-1"
+            ? null
+            : { _id: "iter-2", status: "completed", result: "failed" };
+        }
+        if (name === "testSuites:findQuickRunByIdempotencyKey") {
+          return { iterationIdGroups: [["iter-1", "iter-2"]] };
+        }
+        return fallback(name, args);
+      });
+      actionMock.mockImplementation(async (name: string) =>
+        name === "testSuites:startQuickRunIterations"
+          ? commitResponse({ replayed: true, iterationIds: ["iter-1", "iter-2"] })
+          : null,
+      );
+
+      const text = await drain(await fallingRequest());
+
+      expect(streamTestCaseMock).not.toHaveBeenCalled();
+      expect(text).toContain('"type":"complete"');
+      expect(text).toContain('"iteration":null');
+      expect(text).toContain('"iterationId":"iter-2"');
+      expect(text).not.toContain('"type":"error"');
+    });
+
     it("finalizes a fresh commit and keeps the refusal", async () => {
       // The lookup saw the key, but its request row expired before the
       // commit, so the commit reserved new attempts instead of replaying.

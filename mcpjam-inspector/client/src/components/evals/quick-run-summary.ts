@@ -5,6 +5,7 @@ import {
   type QuickRunExecutionSummary,
 } from "@/shared/eval-stream-events";
 import type { CompareRunRecord } from "./types";
+import { reconcileQuickRunExecutionSummary } from "./quick-run-summary-reconciliation";
 
 type QuickRunSummaryStatus = Exclude<CompareRunRecord["status"], "idle">;
 
@@ -14,6 +15,14 @@ export type QuickRunExecutionSummaryEntry = {
   summary?: QuickRunExecutionSummary;
   message?: string;
 };
+
+export function resolveQuickRunIterationModelValue(
+  savedModelValue: string | null | undefined,
+  executionModelValue: string | null | undefined,
+  fallbackModelValue: string | null | undefined,
+) {
+  return savedModelValue ?? executionModelValue ?? fallbackModelValue ?? undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,7 +79,7 @@ export function buildQuickRunNavigationState(
       (summaryIteration) => summaryIteration.iterationId === primaryIterationId,
     )
       ? primaryIterationId
-      : savedIterationId;
+      : savedIterationId ?? readSummaryIterationId(summary);
     if (!executionIterationId && !modelValue) return [];
 
     const message =
@@ -307,7 +316,11 @@ export function summarizeQuickRunExecution(summary: QuickRunExecutionSummary) {
     status,
     result,
     error,
-    settled: summary.total > 0 && inProgressCount === 0 && settledCount === summary.total,
+    settled:
+      summary.total > 0 &&
+      inProgressCount === 0 &&
+      unavailableOnlyCount === 0 &&
+      settledCount === summary.total,
     analyticsResult:
       failedCount > 0
         ? "execution_failed"
@@ -333,7 +346,10 @@ export function applyQuickRunExecutionSummary(
     };
   }
 
-  const aggregate = summarizeQuickRunExecution(summary);
+  const reconciledSummary = record.iteration
+    ? reconcileQuickRunExecutionSummary(summary, record.iteration)
+    : summary;
+  const aggregate = summarizeQuickRunExecution(reconciledSummary);
   return {
     ...record,
     status: aggregate.status,
