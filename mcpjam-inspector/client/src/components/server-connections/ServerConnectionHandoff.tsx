@@ -655,28 +655,35 @@ export function ServerConnectionHandoff() {
               Create a project to continue.
             </p>
           )}
-          <CreateProjectButton
-            type="button"
-            variant={state.projects.length ? "ghost" : "default"}
-            disabled={busy}
+          {/* Group text actions so label gaps match the space below the filled CTA. */}
+          <div
             className={
-              state.projects.length
-                ? "h-auto min-h-9 w-full whitespace-normal"
-                : undefined
+              state.projects.length ? "flex flex-col" : "flex flex-col gap-3"
             }
-            onClick={() => {
-              continuation.current = {
-                requestId: state.requestId,
-                phase: "discovering",
-              };
-              void act(() => call("/create-project", {}));
-            }}
           >
-            {state.projects.length
-              ? "Create a personal project and continue instead"
-              : "Create a personal project and continue"}
-          </CreateProjectButton>
-          {cancelButton}
+            <CreateProjectButton
+              type="button"
+              variant={state.projects.length ? "ghost" : "default"}
+              disabled={busy}
+              className={
+                state.projects.length
+                  ? "h-auto min-h-11 w-full whitespace-normal"
+                  : undefined
+              }
+              onClick={() => {
+                continuation.current = {
+                  requestId: state.requestId,
+                  phase: "discovering",
+                };
+                void act(() => call("/create-project", {}));
+              }}
+            >
+              {state.projects.length
+                ? "Create a personal project and continue instead"
+                : "Create a personal project and continue"}
+            </CreateProjectButton>
+            {cancelButton}
+          </div>
         </div>
       )}
 
