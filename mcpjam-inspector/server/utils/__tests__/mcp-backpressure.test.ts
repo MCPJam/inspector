@@ -197,7 +197,7 @@ describe("MCP request admission", () => {
       key: "queued-legacy-cancel",
       fetch: upstream,
       coordinator: c,
-      abortQueuedOnNotification: true,
+      swarm: {},
       jitter: () => 0,
     });
     const request = {
@@ -226,8 +226,57 @@ describe("MCP request admission", () => {
       reason: "ready",
     });
     await fetch(url, request);
+    vi.mocked(c.admit).mockResolvedValue({
+      allowed: false,
+      retryAfterMs: 25_000,
+      reason: "cooldown",
+    });
+    const reply = {
+      method: "POST",
+      body: JSON.stringify({ id: 7, result: {} }),
+    };
+    const replyStatus = fetch(url, reply).then((result) => result.status);
+    const replyReceived = expect(replyStatus).resolves.toBe(202);
+    await vi.advanceTimersByTimeAsync(0);
     await fetch(url, cancel);
     expect(upstream.mock.calls).toEqual([[url, request], [url, cancel]]);
+    vi.mocked(c.admit).mockResolvedValue({
+      allowed: true,
+      retryAfterMs: 0,
+      reason: "ready",
+    });
+    await vi.advanceTimersByTimeAsync(25_000);
+    await replyReceived;
+    expect(upstream).toHaveBeenLastCalledWith(url, reply);
+  });
+
+  it("paces the handshake acknowledgement outside the RPC timeout", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit).mockResolvedValueOnce({
+      allowed: false,
+      retryAfterMs: 25_000,
+      reason: "pacing",
+    });
+    const upstream = vi.fn(async () => new Response(null, { status: 202 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "legacy-handshake",
+      fetch: upstream,
+      coordinator: c,
+      swarm: { requestTimeoutMs: 10_000 },
+      jitter: () => 0,
+    });
+    const acknowledgement = {
+      method: "POST",
+      body: JSON.stringify({ method: "notifications/initialized" }),
+    };
+    const received = expect(fetch(url, acknowledgement)).resolves.toMatchObject({
+      status: 202,
+    });
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(upstream).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await received;
+    expect(upstream).toHaveBeenCalledExactlyOnceWith(url, acknowledgement);
   });
 
   it("never shortens a cooldown to fit the wait budget", async () => {

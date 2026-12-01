@@ -172,7 +172,7 @@ describe("/api/web/harness-mcp", () => {
         coordinator,
         jitter: () => 0,
         onWait: waited,
-        abortQueuedOnNotification: true,
+        swarm: {},
       });
       const direct = wrap();
       expect((await direct(`${origin}/direct`, { method: "POST" })).status).toBe(429);

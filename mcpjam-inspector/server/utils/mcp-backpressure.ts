@@ -84,17 +84,20 @@ export function createMcpBackpressureFetch(options: {
   jitter?: () => number;
   maxPending?: number;
   enabled?: () => boolean;
-  waitBudgetMs?: number;
-  abortQueuedOnNotification?: boolean;
-  observePaymentRequired?: boolean;
+  swarm?: { requestTimeoutMs?: number };
   onWait?: (info: { reason: string; delayMs: number }) => void;
   onAdmitted?: (waitedMs: number) => void;
   onPressure?: (info: { status: number; retryAfterMs?: number }) => void;
 }): typeof fetch {
   const enabled = options.enabled ?? (() => true);
-  const queuedByRequestId = options.abortQueuedOnNotification
+  const queuedByRequestId = options.swarm
     ? new Map<string | number, AbortController>()
     : undefined;
+  const waitBudgetMs = options.swarm ? 65_000 : 60_000;
+  const requestWaitBudgetMs = Math.min(
+    waitBudgetMs,
+    options.swarm?.requestTimeoutMs ?? Infinity,
+  );
   let feedbackFailed = false;
   return (async (input, init) => {
     const method =
@@ -123,7 +126,9 @@ export function createMcpBackpressureFetch(options: {
       throw new McpAdmissionError("mcp_admission_queue_full");
     pendingByKey.set(options.key, pending + 1);
     let queued: AbortController | undefined;
-    const id = requestId(message?.id);
+    // A reply may reuse a client request's ID in the opposite direction.
+    const id =
+      typeof message?.method === "string" ? requestId(message.id) : undefined;
     if (queuedByRequestId && id !== undefined) {
       queued = new AbortController();
       queuedByRequestId.set(id, queued);
@@ -133,7 +138,8 @@ export function createMcpBackpressureFetch(options: {
         ? AbortSignal.any([queued.signal, originalSignal])
         : queued?.signal ?? originalSignal;
     const startedAt = Date.now();
-    const budgetMs = options.waitBudgetMs ?? 60_000;
+    // A notification such as notifications/initialized has no RPC timer.
+    const budgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
     const deadline = withDeadline(signal ?? undefined, budgetMs, "toolCall");
     try {
       while (enabled()) {
@@ -189,7 +195,7 @@ export function createMcpBackpressureFetch(options: {
     const retryAfterMs = response.status === 402 ? undefined : retryAfterMsOf({ response });
     if (
       enabled() &&
-      ((response.status === 402 && options.observePaymentRequired) ||
+      ((response.status === 402 && options.swarm) ||
         response.status === 429 ||
         (response.status === 503 && retryAfterMs !== undefined))
     ) {
@@ -287,11 +293,7 @@ export function hostedMcpBackpressureFetch(options: {
     fetch: options.fetch,
     enabled,
     ...(options.swarmRunId
-      ? {
-          waitBudgetMs: Math.min(65_000, options.requestTimeoutMs ?? Infinity),
-          abortQueuedOnNotification: true,
-          observePaymentRequired: true,
-        }
+      ? { swarm: { requestTimeoutMs: options.requestTimeoutMs } }
       : {}),
     coordinator: {
       admit: async (signal) =>
