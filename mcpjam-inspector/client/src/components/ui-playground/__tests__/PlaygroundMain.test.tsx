@@ -2805,11 +2805,7 @@ describe("PlaygroundMain", () => {
       mockUseChatSession.messages = [];
       render(<PlaygroundMain {...defaultProps} />);
       await act(async () => {
-        (
-          composerProps() as unknown as {
-            onChangeFileAttachments: (files: unknown[]) => void;
-          }
-        ).onChangeFileAttachments([
+        composerProps().onChangeFileAttachments([
           {
             id: "f1",
             file: new File(["x"], "note.txt", { type: "text/plain" }),
