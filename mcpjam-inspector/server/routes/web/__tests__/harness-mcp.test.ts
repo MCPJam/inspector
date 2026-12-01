@@ -22,6 +22,8 @@ const { mockManager } = vi.hoisted(() => ({
       clientCapabilities: {},
     }),
     disconnectAllServers: vi.fn(),
+    executeTool: vi.fn(),
+    hasServer: (id: string) => id === "srv-a",
   },
 }));
 
@@ -215,6 +217,82 @@ describe("/api/web/harness-mcp", () => {
     });
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
   });
+  it("installs only the operation-bound collector for a bounded grant, even with an ordinary matching case reply", async () => {
+    const grant = {
+      runId: "run",
+      iterationId: "it",
+      revisionId: "rule",
+      attemptId: "try",
+      sandboxRowId: "box",
+      sandboxId: "physical",
+      turnId: "turn",
+      leaseId: "lease",
+    };
+
+    const scoped = signTestProxyToken({
+      serverId: "srv-a",
+      evalToolGrant: grant,
+    });
+    await loadPinned.withImplementation(
+      async () => [
+        { tool: "echo", action: "accept", content: { seat: "window" } },
+      ],
+      async () => {
+        expect(
+          (await post("srv-a", { "X-MCPJam-Proxy-Token": scoped })).status,
+        ).toBe(200);
+      },
+    );
+    const options = vi.mocked(createAuthorizedManager).mock.lastCall?.[7];
+    expect(options).toHaveProperty("mrtrInputCollectorForServer");
+    expect(options).not.toHaveProperty("inputAnswers");
+    expect(options).not.toHaveProperty("elicitationCallback");
+    const stale = signTestProxyToken(
+      { serverId: "srv-a", evalToolGrant: grant },
+      { staleBounded: true },
+    );
+    expect(
+      (await post("srv-a", { "X-MCPJam-Proxy-Token": stale })).status,
+    ).toBe(401);
+  });
+
+  it.each([
+    { unavailable: false, expected: "arguments_too_large" },
+    { unavailable: true, expected: "rule_unavailable" },
+  ])("refuses bounded capture-off traffic before the wire ($expected)", async ({ unavailable, expected }) => {
+    const token = signTestProxyToken({
+      serverId: "srv-a", evalToolGrant: {
+        runId: "run-a", iterationId: "case-a", revisionId: "rule-a", attemptId: "attempt-a",
+        turnId: "turn-a", leaseId: "lease-a", sandboxRowId: "row-a", sandboxId: "box-a",
+      },
+    });
+    vi.stubEnv("CONVEX_HTTP_URL", "https://backend.invalid");
+    const control = vi.fn(async (_url: URL, init: RequestInit) => {
+      const operation = JSON.parse(String(init.body));
+      expect(operation).toMatchObject({ action: unavailable ? "claim" : "refuse", proxyToken: token });
+      if (unavailable) throw new Error("connection lost");
+      expect(operation.reason).toBe("arguments_too_large");
+      return Response.json({ allowed: false });
+    });
+    vi.stubGlobal("fetch", control);
+    try {
+      const response = await app.request("/api/web/harness-mcp/srv-a", {
+        method: "POST", headers: { "content-type": "application/json", "X-MCPJam-Proxy-Token": token },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/call", params: {
+          name: "echo", arguments: { text: "a".repeat(unavailable ? 20 : 20_000) },
+          _meta: { "claudecode/toolUseId": "vendor-call-a" },
+        } }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ id: 10, error: { data: { code: "eval_tool_policy_refused", reason: expected } } });
+      expect(mockManager.executeTool).not.toHaveBeenCalled();
+      expect(control).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("401s without a token (token IS the auth here)", async () => {
     expect((await post("srv-a")).status).toBe(401);
   });

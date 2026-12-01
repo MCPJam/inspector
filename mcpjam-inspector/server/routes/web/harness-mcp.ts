@@ -19,6 +19,13 @@
  * client probes then closes; no `Mcp-Session-Id` (stateless).
  */
 import {
+  refuseBoundedForm,
+  boundedToolControl,
+  boundedToolDispatch,
+  boundedToolError,
+  boundedToolLeg,
+} from "../../services/evals/bounded-tool-dispatch.js";
+import {
   createInputAnswerResolver,
   loadPinnedInputAnswers,
   inputAnswerResolverOf,
@@ -271,7 +278,7 @@ async function handle(c: any) {
   if (session instanceof Response) return session;
   const claims =
     session?.claims ??
-    verifyHarnessProxyToken(sealed?.token ?? presentedToken, serverId);
+    verifyHarnessProxyToken(sealed?.token ?? presentedToken, serverId, { configuredEval: true });
   if (!claims || !claims.externalId || !claims.orgId) {
     return c.json({ error: "Unauthorized" }, 401);
   }
@@ -399,7 +406,7 @@ async function handle(c: any) {
     // An eval's iteration may have replies for a server that asks; they are
     // read here, before the connection that declares the capability.
     const pinnedReplies =
-      claims.runId && claims.iterationId
+      !claims.boundedEvalTools && claims.runId && claims.iterationId
         ? await loadPinnedInputAnswers({
             runId: claims.runId,
             iterationId: claims.iterationId,
@@ -422,6 +429,14 @@ async function handle(c: any) {
         {
           ...(sealed?.profile ? { initializePins: sealed.profile } : {}),
           ...(inputAnswers ? { inputAnswers } : {}),
+          ...(claims.boundedEvalTools
+            ? {
+                mrtrInputCollectorForServer: () => refuseBoundedForm,
+                mrtrInputOptionsForServer: () => ({
+                  aroundLeg: boundedToolLeg,
+                }),
+              }
+            : {}),
           // Per-server XAA works on the harness proxy (configured servers
           // mint instead of 500ing). KNOWN LIMITATION: the host's
           // enterprise-managed POLICY is NOT enforced here — the harness
@@ -509,7 +524,7 @@ async function handle(c: any) {
             JSON.stringify(sealed?.profile ?? null),
           ].join("|")
         : undefined;
-    if (body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
+    if (!claims.boundedEvalTools && body.method === LISTEN_METHOD && isJsonRpcId(body.id)) {
       // A manager of the stream's own, for as long as the stream lasts.
       const created = await createAuthorized();
       const manager = "manager" in created ? created.manager : created;
@@ -626,6 +641,9 @@ async function handle(c: any) {
                 await flushHarnessRpcLogs();
               }
             }
+            if (claims.boundedEvalTools) {
+              await boundedToolControl(sealed?.token ?? presentedToken!, serverId)({ action: "refuse", reason: "host_policy_denied" });
+            }
             return block.response;
           }
         }
@@ -695,11 +713,14 @@ async function handle(c: any) {
         const tool = body.method === "tools/call" && typeof params?.name === "string"
           ? params.name
           : undefined;
-        const reply = resolver && tool
-          ? await withInputAnswerResolverScope(resolver, () =>
+        const run = () => resolver && tool
+          ? withInputAnswerResolverScope(resolver, () =>
               withToolCallScope({ tool, serverId }, dispatch),
             )
-          : await dispatch();
+          : dispatch();
+        const reply = claims.boundedEvalTools
+          ? await boundedToolDispatch({ token: sealed?.token ?? presentedToken!, serverId, manager, call: body, send: run })
+          : await run();
         // A failed request may have lost the upstream session; the next one
         // builds the turn's connection again.
         if (connection && reply && "error" in reply) connection.discard();
@@ -714,6 +735,8 @@ async function handle(c: any) {
     if (!response) return c.body("Accepted", 202);
     return c.json(response);
   } catch (e: any) {
+    const refusal = boundedToolError(e, body?.id);
+    if (refusal) return c.json(refusal);
     // Report the real cause server-side (classified — the old bare
     // logger.error paged Sentry unconditionally), but NEVER leak internal
     // exception text to the sandbox — return a generic JSON-RPC error so the
