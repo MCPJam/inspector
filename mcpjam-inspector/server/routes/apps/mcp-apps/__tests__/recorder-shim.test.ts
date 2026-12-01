@@ -2,8 +2,10 @@
 /// <reference lib="dom" />
 import { describe, expect, it, vi } from "vitest";
 import { SECRET_SHAPE_RULES } from "@/shared/log-scrubber";
+import { MAX_SCRIPTED_STEP_TEXT_CHARS } from "@/shared/scripted-steps";
 import {
   RECORDER_SHIM_JS,
+  clickedText,
   eventToStep,
   generateLocator,
   resolveLocator,
@@ -336,6 +338,48 @@ describe("eventToStep", () => {
   });
 });
 
+describe("clickedText", () => {
+  it("reads the element's text with whitespace collapsed", () => {
+    mount(`<div id="fare">\n  <b>LA2045</b>\n  ·  <span>$412</span>\n</div>`);
+    expect(clickedText(document.getElementById("fare")!, 100)).toBe(
+      "LA2045 · $412"
+    );
+  });
+
+  it("caps long text and is empty for an element with none", () => {
+    mount(`<p>${"word ".repeat(10)}</p><input />`);
+    expect(clickedText(document.querySelector("p")!, 9)).toBe("word word");
+    expect(clickedText(document.querySelector("input")!, 100)).toBe("");
+  });
+
+  it("keeps the text of a field named as a secret in the app, clicked or inside what was clicked", () => {
+    mount(
+      `<textarea id="key" name="api_key">abcd</textarea>` +
+        `<div id="form"><label>Access token <textarea>wxyz</textarea></label></div>` +
+        `<textarea id="notes" name="notes">Window seat</textarea>`
+    );
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES);
+    expect(text("key")).toBe("");
+    expect(text("form")).toBe("");
+    expect(text("notes")).toBe("Window seat");
+  });
+
+  it("keeps out a value kept back as a secret, whatever its spacing", () => {
+    mount(
+      `<div id="card">Card <b>4111  1111</b>\n 1111</div>` +
+        `<div id="pin">Confirm 739</div>` +
+        `<div id="seats">7 seats</div>`
+    );
+    const keptBack = ["4111 1111\n1111", "739"];
+    const text = (id: string) =>
+      clickedText(document.getElementById(id)!, 100, SECRET_SHAPE_RULES, keptBack);
+    expect(text("card")).toBe("");
+    expect(text("pin")).toBe("");
+    expect(text("seats")).toBe("7 seats");
+  });
+});
+
 describe("resolveLocator (inverse of generateLocator)", () => {
   // The strongest guarantee: a locator recorded from an element resolves back to
   // that exact element. Covers every priority tier + nth.
@@ -547,6 +591,98 @@ describe("RECORDER_SHIM_JS", () => {
         step: { kind: "type", target: { testId: "pw" }, text: "{{secret:?}}" },
       });
       expect(JSON.stringify(posted)).not.toContain("hunter2");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts a clicked element's text beside the click step, capped at the check's limit", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(
+        `<div data-testid="fare"><b>LA2045</b> · <span>$412</span></div>` +
+          `<p data-testid="long">${"a".repeat(MAX_SCRIPTED_STEP_TEXT_CHARS + 10)}</p>` +
+          `<button data-testid="icon"></button>`
+      );
+      new Function(RECORDER_SHIM_JS)();
+      const click = (testId: string) =>
+        document
+          .querySelector(`[data-testid="${testId}"]`)!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      click("fare");
+      click("long");
+      click("icon");
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "fare" } },
+        elementText: "LA2045 · $412",
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "long" } },
+        elementText: "a".repeat(MAX_SCRIPTED_STEP_TEXT_CHARS),
+      });
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "icon" } },
+      });
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a clicked element's text in the app when it is shaped like a secret", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<p data-testid="key">Your key: sk-live-4eC39HqLyjWDarjtT1zdp7dc</p>`);
+      new Function(RECORDER_SHIM_JS)();
+      document
+        .querySelector("p")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "key" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+    } finally {
+      postSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("posts no text for a click on a field named as a secret, only its locator", () => {
+    const posted: unknown[] = [];
+    const postSpy = vi
+      .spyOn(window.parent, "postMessage")
+      .mockImplementation((data) => {
+        posted.push(data);
+      });
+    vi.useFakeTimers();
+    try {
+      mount(`<textarea name="api_key" data-testid="key">abcd</textarea>`);
+      new Function(RECORDER_SHIM_JS)();
+      document
+        .querySelector("textarea")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(posted).toContainEqual({
+        type: "recorder:step",
+        step: { kind: "click", target: { testId: "key" } },
+      });
+      expect(JSON.stringify(posted)).not.toContain("abcd");
     } finally {
       postSpy.mockRestore();
       vi.useRealTimers();
