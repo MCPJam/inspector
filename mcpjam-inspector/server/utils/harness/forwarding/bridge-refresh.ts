@@ -10,15 +10,13 @@ const response = z.object({
   type: z.literal("mcpjam-mcp-refreshed"),
   id: z.string(),
   ok: z.boolean(),
-  reason: z
-    .enum([
-      "none",
-      "refresh-unavailable",
-      "configuration-rejected",
-      "refresh-failed",
-    ])
-    .optional(),
 });
+const diagnosticReason = z.enum([
+  "none",
+  "refresh-unavailable",
+  "configuration-rejected",
+  "refresh-failed",
+]);
 
 /** A side socket never sends start/resume and therefore never owns the stream. */
 export async function refreshForwardingBridge(args: {
@@ -143,11 +141,16 @@ export async function refreshForwardingBridge(args: {
       if (!sent) return;
       const ack = response.safeParse(value);
       if (!ack.success || ack.data.id !== id) return;
+      const reason =
+        value && typeof value === "object" && "reason" in value
+          ? diagnosticReason.safeParse(value.reason)
+          : undefined;
+      const runtimeReason = reason?.success ? reason.data : undefined;
       finish(
         ack.data.ok
           ? undefined
           : new Error("The runtime refused the forwarding refresh."),
-        ack.data.ok || ack.data.reason === "none" ? undefined : ack.data.reason,
+        ack.data.ok || runtimeReason === "none" ? undefined : runtimeReason,
       );
     });
   });

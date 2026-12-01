@@ -32,6 +32,7 @@ afterEach(async () => {
 async function bridge(
   reply: "ok" | "refuse" | "wrong-id" | "close" | "silent",
   helloDelay = 0,
+  reason: unknown = reply === "refuse" ? "configuration-rejected" : "none",
 ) {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   sockets.add(server);
@@ -65,7 +66,7 @@ async function bridge(
           type: "mcpjam-mcp-refreshed",
           id: reply === "wrong-id" ? "other" : message.id,
           ok: reply !== "refuse",
-          reason: reply === "refuse" ? "configuration-rejected" : "none",
+          reason,
         }),
       );
     });
@@ -100,6 +101,64 @@ describe("Claude forwarding refresh", () => {
     );
     event.mockRestore();
   });
+  it.each([
+    {
+      reply: "ok" as const,
+      reason: "unsupported-runtime-reason",
+      outcome: "acknowledged",
+      denialReason: "none",
+      rawMarker: "unsupported-runtime-reason",
+    },
+    {
+      reply: "ok" as const,
+      reason: 42,
+      outcome: "acknowledged",
+      denialReason: "none",
+      rawMarker: "42",
+    },
+    {
+      reply: "refuse" as const,
+      reason: "unsupported-runtime-reason",
+      outcome: "refused",
+      denialReason: "refresh-refused",
+      rawMarker: "unsupported-runtime-reason",
+    },
+    {
+      reply: "refuse" as const,
+      reason: { privateReason: "untrusted-runtime-reason" },
+      outcome: "refused",
+      denialReason: "refresh-refused",
+      rawMarker: "untrusted-runtime-reason",
+    },
+  ])(
+    "preserves $reply acknowledgement behavior with an unrecognized reason",
+    async ({ reply, reason, outcome, denialReason, rawMarker }) => {
+      const event = vi.spyOn(logger, "systemEvent");
+      const target = await bridge(reply, 0, reason);
+      if (reply === "ok") await refreshForwardingBridge(target);
+      else
+        await expect(refreshForwardingBridge(target)).rejects.toThrow(
+          "refused",
+        );
+      expect(event).toHaveBeenCalledWith(
+        "harness.auth.diagnostic",
+        expect.any(Object),
+        expect.objectContaining({
+          diagnosticEvent: "refresh",
+          denialReason,
+          refreshOutcome: outcome,
+        }),
+        undefined,
+      );
+      const emittedPayloads = event.mock.calls
+        .filter(([eventName]) => eventName === "harness.auth.diagnostic")
+        .map(([, , payload]) => JSON.stringify(payload));
+      expect(emittedPayloads).toHaveLength(1);
+      expect(emittedPayloads[0]).not.toContain(rawMarker);
+      expect(emittedPayloads[0]).not.toContain('"reason"');
+      event.mockRestore();
+    },
+  );
   it.each(["refuse", "close", "wrong-id", "silent"] as const)(
     "refuses continuation on %s",
     async (reply) => {
