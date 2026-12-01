@@ -37,7 +37,7 @@ const sortedOrganizationsState: Array<{
 const upgradeState = {
   currentPlan: "free" as string,
   effectivePlan: "free" as string,
-  canManageBilling: true,
+  canUpgradePlan: true,
   isLoadingBilling: false,
   start: vi.fn(),
 };
@@ -66,7 +66,7 @@ vi.mock("@/hooks/use-upgrade-checkout", () => ({
       currentPlan: upgradeState.currentPlan,
       effectivePlan: upgradeState.effectivePlan,
       organizationName: "Acme Robotics",
-      canManageBilling: upgradeState.canManageBilling,
+      canUpgradePlan: upgradeState.canUpgradePlan,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isStarting: false,
       start: upgradeState.start,
@@ -139,7 +139,7 @@ beforeEach(() => {
   upgradeState.start.mockReset();
   upgradeState.currentPlan = "free";
   upgradeState.effectivePlan = "free";
-  upgradeState.canManageBilling = true;
+  upgradeState.canUpgradePlan = true;
   upgradeState.isLoadingBilling = false;
   recipientsState.recipients = [{ email: "dana@acme.test", name: "Dana Ruiz" }];
   recipientsState.isLoading = false;
@@ -685,7 +685,7 @@ describe("MCPJamLimitDialog", () => {
     // record a recipient count of 0 for a button that then renders.
     authState.user = { id: "user-1" };
     sortedOrganizationsState.push({ _id: "org-1", myRole: "admin" });
-    upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.recipients = [];
     recipientsState.isLoading = true;
     useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "topup" });
@@ -1149,7 +1149,7 @@ describe.each(["swarm", "credits"] as const)(
     it("gives Free admins an owner request and working BYOK navigation without purchase actions", async () => {
       openCreditWall();
       sortedOrganizationsState[0].myRole = "admin";
-      upgradeState.canManageBilling = false;
+      upgradeState.canUpgradePlan = false;
       render(<MCPJamLimitDialog />);
       const href = decodeURIComponent(
         screen.getByTestId("request-upgrade-mail").getAttribute("href") ?? "",
@@ -1176,7 +1176,7 @@ describe.each(["swarm", "credits"] as const)(
     it("keeps paid-admin credit purchases available", () => {
       openCreditWall();
       sortedOrganizationsState[0].myRole = "admin";
-      upgradeState.canManageBilling = false;
+      upgradeState.canUpgradePlan = false;
       upgradeState.effectivePlan = "team";
       render(<MCPJamLimitDialog />);
       expect(

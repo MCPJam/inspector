@@ -29,7 +29,7 @@ const {
     isLoadingBilling: false,
     currentPlan: "free" as string,
     effectivePlan: "free" as string,
-    canManageBilling: true,
+    canUpgradePlan: true,
     isLoadingPrices: false,
   },
   recipientsState: {
@@ -74,7 +74,7 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       currentPlan: upgradeState.currentPlan,
       effectivePlan: upgradeState.effectivePlan,
       organizationName: "Acme Robotics",
-      canManageBilling: upgradeState.canManageBilling,
+      canUpgradePlan: upgradeState.canUpgradePlan,
       pricingVersion: upgradeState.pricingVersion,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isLoadingPrices: upgradeState.isLoadingPrices,
@@ -119,7 +119,7 @@ beforeEach(() => {
   upgradeState.isLoadingBilling = false;
   upgradeState.currentPlan = "free";
   upgradeState.effectivePlan = "free";
-  upgradeState.canManageBilling = true;
+  upgradeState.canUpgradePlan = true;
   upgradeState.isLoadingPrices = false;
   recipientsState.current = { recipients: [], isLoading: false };
   billingState.plan = "free";
@@ -236,7 +236,7 @@ describe("PlanLimitDialog", () => {
   });
 
   it("waits for owner recipients before reporting a request impression", () => {
-    upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.current = { recipients: [], isLoading: true };
     openEvalLimit();
     const view = render(<PlanLimitDialog />);
@@ -329,7 +329,7 @@ describe("PlanLimitDialog", () => {
   });
 
   it("offers an owner email instead of a CTA the server would reject", () => {
-    upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.current = {
       recipients: [{ email: "dana@acme.test", name: "Dana Ruiz" }],
       isLoading: false,
@@ -358,7 +358,7 @@ describe("PlanLimitDialog", () => {
 
   it("groups owner upgrade requests under the limited organization", async () => {
     const user = userEvent.setup();
-    upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.current = {
       recipients: [{ email: "dana@acme.test", name: "Dana Ruiz" }],
       isLoading: false,
@@ -375,7 +375,7 @@ describe("PlanLimitDialog", () => {
   });
 
   it("hides the owner email when there is no address to write to", () => {
-    upgradeState.canManageBilling = false;
+    upgradeState.canUpgradePlan = false;
     recipientsState.current = { recipients: [], isLoading: false };
     openEvalLimit();
     render(<PlanLimitDialog />);

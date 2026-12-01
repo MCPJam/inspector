@@ -74,8 +74,8 @@ function NativeHarnessUpgradeDialog({
   // does, or it would open with no request to make.
   const isReady =
     !upgrade.isLoadingBilling &&
-    (upgrade.canManageBilling || !isLoadingRecipients);
-  const audience = upgrade.canManageBilling ? "billing_manager" : "member";
+    (upgrade.canUpgradePlan || !isLoadingRecipients);
+  const audience = upgrade.canUpgradePlan ? "billing_manager" : "member";
 
   const shownRef = useRef(false);
   useEffect(() => {
@@ -85,7 +85,7 @@ function NativeHarnessUpgradeDialog({
       ...WALL,
       organization_id: organizationId,
       audience,
-      primary_action: upgrade.canManageBilling
+      primary_action: upgrade.canUpgradePlan
         ? "upgrade"
         : recipients.length > 0
           ? "request_owner"
@@ -98,7 +98,7 @@ function NativeHarnessUpgradeDialog({
     isReady,
     organizationId,
     recipients.length,
-    upgrade.canManageBilling,
+    upgrade.canUpgradePlan,
     upgrade.effectivePlan,
   ]);
 
@@ -138,7 +138,7 @@ function NativeHarnessUpgradeDialog({
   return (
     <NativeHarnessLimitDialogView
       granted={notice.granted ?? trial?.granted ?? NATIVE_HARNESS_TRIAL_TURNS}
-      canUpgrade={upgrade.canManageBilling}
+      canUpgrade={upgrade.canUpgradePlan}
       requestRecipients={recipients}
       organizationId={organizationId}
       organizationName={upgrade.organizationName}

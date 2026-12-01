@@ -298,12 +298,12 @@ export function useUpgradeCheckout({
 
   const currentPlan = billingStatus?.plan ?? "free";
   const effectivePlan = billingStatus?.effectivePlan ?? currentPlan;
+  const canManageBilling = billingStatus?.canManageBilling ?? false;
   // Every action here is an upgrade checkout, which admins may start too, so
-  // this reads the upgrade permission rather than owner-only billing control.
-  const canManageBilling = canUpgradeOrganizationPlan(billingStatus);
-  // Events report the backend's owner-only flag as `can_manage_billing`, as
+  // callers gate on this rather than on owner-only `canManageBilling`. Events
+  // still report the owner-only flag as `can_manage_billing`, as
   // `billing_plans_viewed` does, and the upgrade permission on its own key.
-  const ownerCanManageBilling = billingStatus?.canManageBilling ?? false;
+  const canUpgradePlan = canUpgradeOrganizationPlan(billingStatus);
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
@@ -318,8 +318,8 @@ export function useUpgradeCheckout({
         billing_interval: nextInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
-        can_manage_billing: ownerCanManageBilling,
-        can_upgrade_plan: canManageBilling,
+        can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -327,13 +327,13 @@ export function useUpgradeCheckout({
     [
       annualSupported,
       canManageBilling,
+      canUpgradePlan,
       currentPlan,
       effectivePlan,
       limitKind,
       monthlySupported,
       organizationId,
       origin,
-      ownerCanManageBilling,
       teamEntry?.prices,
     ],
   );
@@ -361,8 +361,8 @@ export function useUpgradeCheckout({
         error_kind: "no_supported_interval",
         current_plan: currentPlan,
         effective_plan: effectivePlan,
-        can_manage_billing: ownerCanManageBilling,
-        can_upgrade_plan: canManageBilling,
+        can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -393,8 +393,8 @@ export function useUpgradeCheckout({
         billing_interval: checkoutInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
-        can_manage_billing: ownerCanManageBilling,
-        can_upgrade_plan: canManageBilling,
+        can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -465,14 +465,15 @@ export function useUpgradeCheckout({
         billing_interval: checkoutInterval,
         current_plan: currentPlan,
         effective_plan: effectivePlan,
-        can_manage_billing: ownerCanManageBilling,
-        can_upgrade_plan: canManageBilling,
+        can_manage_billing: canManageBilling,
+        can_upgrade_plan: canUpgradePlan,
       });
       return { redirected: false, shouldDismiss: false };
     }
   }, [
     annualSupported,
     canManageBilling,
+    canUpgradePlan,
     currentPlan,
     effectivePlan,
     interval,
@@ -481,7 +482,6 @@ export function useUpgradeCheckout({
     monthlySupported,
     organizationId,
     origin,
-    ownerCanManageBilling,
     startPlanChange,
     teamEntry,
     targetPlan,
@@ -520,7 +520,7 @@ export function useUpgradeCheckout({
     // Keep the persisted plan separate for real billing/checkout decisions.
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
-    canManageBilling,
+    canUpgradePlan,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */

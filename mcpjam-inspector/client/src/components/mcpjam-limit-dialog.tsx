@@ -308,7 +308,7 @@ export function MCPJamLimitDialog() {
   const showCreditsUpgradeRequest =
     !isKnownNonManager &&
     isFreeEffectivePlan &&
-    !creditsUpgrade.canManageBilling;
+    !creditsUpgrade.canUpgradePlan;
   const creditsRequestAction =
     isKnownNonManager && !isFreeEffectivePlan ? "buyCredits" : "upgrade";
   // Names owners only, because the one action this wall offers is an email to
@@ -351,7 +351,7 @@ export function MCPJamLimitDialog() {
   );
   // Audience follows the billing permission, the same rule the eval wall uses.
   // `can_buy_credits` is what separates an admin from a plain member.
-  const creditsAudience = creditsUpgrade.canManageBilling
+  const creditsAudience = creditsUpgrade.canUpgradePlan
     ? "billing_manager"
     : "member";
 
@@ -396,7 +396,7 @@ export function MCPJamLimitDialog() {
           : "buy_credits",
       current_plan: creditsUpgrade.currentPlan,
       effective_plan: creditsUpgrade.effectivePlan,
-      can_manage_billing: creditsUpgrade.canManageBilling,
+      can_manage_billing: creditsUpgrade.canUpgradePlan,
       can_buy_credits: !isKnownNonManager && !isFreeEffectivePlan,
       request_action: creditsRequestAction,
       request_recipient_count: requestRecipients.length,
@@ -409,7 +409,7 @@ export function MCPJamLimitDialog() {
     creditsAudience,
     creditsRequestAction,
     creditsUpgrade.annualSupported,
-    creditsUpgrade.canManageBilling,
+    creditsUpgrade.canUpgradePlan,
     creditsUpgrade.currentPlan,
     creditsUpgrade.effectivePlan,
     creditsUpgrade.interval,
