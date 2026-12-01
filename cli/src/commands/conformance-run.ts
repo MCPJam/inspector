@@ -6,7 +6,7 @@ import {
 import {
   isConformanceReportingConfigured,
   isKnownProtocolVersion,
-  MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_CHECK_IDS,
   MCP_OAUTH_READINESS_IDS,
   MCP_PROTOCOL_VERSIONS,
@@ -20,7 +20,7 @@ import {
   runConformance,
   runOAuthLogin,
   type ConformanceSuiteKind,
-  type MCPAppsCheckId,
+  type MCPAppsConformanceConfig,
   type MCPOAuthReadinessId,
   type MCPServerConfig,
   type RunConformanceConfig,
@@ -110,7 +110,7 @@ const CHECK_ID_SUITES: ReadonlyArray<
       ...Object.keys(REMOVED_MCP_CHECK_IDS),
     ],
   ],
-  ["apps", MCP_APPS_CHECK_IDS],
+  ["apps", MCP_APPS_SELECTABLE_CHECK_IDS],
   [
     "tasks",
     [
@@ -401,7 +401,7 @@ export function buildConformanceRunInput(
         }
       : {}),
     ...(checkIds.apps
-      ? { apps: { checkIds: checkIds.apps as MCPAppsCheckId[] } }
+      ? { apps: { checkIds: checkIds.apps as MCPAppsConformanceConfig["checkIds"] } }
       : {}),
     ...(suites.includes("tasks")
       ? {

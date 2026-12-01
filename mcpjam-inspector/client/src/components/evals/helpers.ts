@@ -537,13 +537,17 @@ export function computeIterationSummary(items: EvalIteration[]) {
   let durationCount = 0;
 
   items.forEach((iteration) => {
-    if (iteration.result === "passed") summary.passed += 1;
-    else if (iteration.result === "failed") summary.failed += 1;
-    else if (iteration.result === "cancelled") summary.cancelled += 1;
+    // Failed after leaving its recording: its stored `failed` is not a
+    // verdict on the server, so it is in no bucket, as the backend folds it.
+    const leftRecording = iteration.status === "left_recording";
+    const result = leftRecording ? undefined : iteration.result;
+    if (result === "passed") summary.passed += 1;
+    else if (result === "failed") summary.failed += 1;
+    else if (result === "cancelled") summary.cancelled += 1;
     // A timed-out iteration is terminal; without an explicit verdict it counts
     // as failed, not pending.
     else if (iteration.status === "timed_out") summary.failed += 1;
-    else summary.pending += 1;
+    else if (!leftRecording) summary.pending += 1;
 
     summary.tokens += iteration.tokensUsed || 0;
 

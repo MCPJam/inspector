@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Bot,
   ChevronDown,
   CheckCircle2,
   CircleDashed,
@@ -47,9 +48,13 @@ import {
   StepAssertionEvidence,
   StepToolEvidence,
 } from "./step-evidence-content";
+import { inlineStepTitle } from "./inline-step-title";
 
 /** Settled (or in-flight) iteration verdict shown atop the step list. */
 export type StepVerdict = "passed" | "failed" | "pending" | "cancelled";
+
+/** How this mount names its assertions. See `describeAssert`. */
+export type StepPresentation = "legacy" | "scorecard";
 
 /**
  * Step-aligned replay: ONE row per authored `TestStep`, in order, mirroring the
@@ -85,6 +90,11 @@ const KIND_META: Record<
     label: "Interact",
     Icon: MousePointerClick,
     tint: "text-warning",
+  },
+  agent: {
+    label: "Agent",
+    Icon: Bot,
+    tint: "text-primary",
   },
   assert: {
     label: "Assertion",
@@ -130,9 +140,6 @@ const STATUS_META: Record<
 function statusTone(status: EvalStepStatus | undefined): StatusTone {
   return status ?? "unknown";
 }
-
-/** How this mount names its assertions. See `describeAssert`. */
-export type StepPresentation = "legacy" | "scorecard";
 
 /**
  * An assertion whose miss the runner records but does not act on.
@@ -218,22 +225,6 @@ function describeAssert(
   // Transcript predicate — `type` plus its most identifying field.
   const p = a as { type: string; toolName?: string };
   return p.toolName ? `${p.type}: ${p.toolName}` : p.type;
-}
-
-function inlineStepTitle(step: TestStep, presentation: StepPresentation, inlineInspector: boolean): string {
-  if (isPromptStep(step)) return "Prompt";
-  if (isToolCallStep(step)) return step.toolName;
-  if (
-    isAssertStep(step) &&
-    !isWidgetAssertion(step.assertion) &&
-    step.assertion.type === "toolCalledWith"
-  ) {
-    return "Exact argument match";
-  }
-  if (inlineInspector && isAssertStep(step) && step.assertion.type === "responseContains") {
-    return "Response contains expected text";
-  }
-  return stepSummary(step, presentation);
 }
 
 export function StepReplayView({
@@ -431,7 +422,13 @@ export function StepReplayView({
                 <span className="flex min-w-0 flex-1 items-center gap-1.5">
                   <span className="min-w-[11px] shrink-0 text-[10px] tabular-nums text-muted-foreground">{i + 1}</span>
                   <meta.Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 text-xs font-medium leading-[1.25] text-foreground [overflow-wrap:anywhere]">{inlineStepTitle(step, presentation, inlineInspector)}</span>
+                  <span className="min-w-0 flex-1 text-xs font-medium leading-[1.25] text-foreground [overflow-wrap:anywhere]">
+                    {inlineStepTitle(
+                      step,
+                      inlineInspector,
+                      stepSummary(step, presentation),
+                    )}
+                  </span>
                 </span>
                 <span
                   className={cn(
