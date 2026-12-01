@@ -1,6 +1,6 @@
 import {
   MCP_APPS_CHECK_CATEGORIES,
-  MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   isKnownProtocolVersion,
   type MCPAppsCheckCategory,
   type MCPAppsCheckId,
@@ -14,11 +14,7 @@ const APPS_CHECK_IDS_BY_CATEGORY: Record<
   MCPAppsCheckCategory,
   readonly MCPAppsCheckId[]
 > = {
-  tools: [
-    "ui-tools-present",
-    "ui-tool-metadata-valid",
-    "ui-tool-input-schema-valid",
-  ],
+  tools: ["ui-tool-metadata-valid"],
   resources: [
     "ui-listed-resources-valid",
     "ui-resources-readable",
@@ -59,7 +55,7 @@ export function buildAppsConformanceConfig(
   }
 
   const checkIds = options.checkId?.filter(Boolean);
-  const invalidCheckIds = collectInvalidEntries(checkIds, MCP_APPS_CHECK_IDS);
+  const invalidCheckIds = collectInvalidEntries(checkIds, MCP_APPS_SELECTABLE_CHECK_IDS);
   if (invalidCheckIds.length > 0) {
     throw usageError(
       `Unknown check id${

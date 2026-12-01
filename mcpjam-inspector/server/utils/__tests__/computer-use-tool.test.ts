@@ -238,6 +238,28 @@ describe("toComputerModelOutput", () => {
     ).toBe(true);
   });
 
+  it("gives the model the same output for an isError result recorded as failed", () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Seat 12 is taken" }],
+    };
+    const call = { name: "reserve", args: { seat: 12 }, elapsedMs: 3, result };
+    const failed = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: false }],
+    });
+    // How the harness recorded the same call before it read `isError`.
+    const before = toComputerModelOutput({
+      ...base,
+      widgetToolCalls: [{ ...call, ok: true }],
+    });
+    expect(failed).toEqual(before);
+    expect(failed.value).toContainEqual({
+      type: "text",
+      text: "During this action the widget invoked: reserve(seat=12) → OK",
+    });
+  });
+
   it("budget-exceeded note surfaces to the model", () => {
     const out = toComputerModelOutput({ ...base, note: "budget_exceeded" });
     expect(

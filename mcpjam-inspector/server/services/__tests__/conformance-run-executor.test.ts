@@ -151,8 +151,8 @@ describe("executePersistedConformanceRun replay", () => {
           durationMs: 5,
           cases: [
             {
-              id: "ui-tools-present",
-              title: "UI Tools Present",
+              id: "ui-tool-metadata-valid",
+              title: "UI Tool Metadata Valid",
               status: "failed",
               durationMs: 5,
               category: "tools",

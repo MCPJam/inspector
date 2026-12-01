@@ -117,8 +117,11 @@ const swarmSessionMetrics = (sessionCount: number) => ({
 // Capture every paginated-query dispatch so we can assert the session query's
 // arg NAME is `journeyRunId`.
 const paginatedCalls: Array<{ name: string; args: unknown }> = [];
-let projectSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
-  "Exhausted";
+let projectSessionsStatus:
+  | "LoadingFirstPage"
+  | "CanLoadMore"
+  | "LoadingMore"
+  | "Exhausted" = "Exhausted";
 const projectSessionsLoadMore = vi.fn();
 let personaSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
   "Exhausted";
@@ -189,16 +192,19 @@ vi.mock("convex/react", () => ({
     }
     if (name === "journeyRuns:listSessionsByProject") {
       return {
-        results: [
-          session,
-          {
-            ...session,
-            id: "thread-h2",
-            hostId: "host-2",
-            chatSessionId: "synth_run-1_host-2_0",
-            firstMessagePreview: "hola",
-          },
-        ],
+        results:
+          projectSessionsStatus === "LoadingFirstPage"
+            ? []
+            : [
+                session,
+                {
+                  ...session,
+                  id: "thread-h2",
+                  hostId: "host-2",
+                  chatSessionId: "synth_run-1_host-2_0",
+                  firstMessagePreview: "hola",
+                },
+              ],
         status: projectSessionsStatus,
         loadMore: projectSessionsLoadMore,
         isLoading: false,
@@ -402,6 +408,44 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     ).toBeInTheDocument();
     expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
+  });
+
+  it("shows the loading state until the run's sessions arrive or all pages are exhausted", () => {
+    projectSessionsStatus = "LoadingFirstPage";
+    const panel = (runId: string) => (
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        onPersonaRefIdChange={() => {}}
+        journeyRunIds={[runId]}
+      />
+    );
+    const { rerender } = render(panel("run-1"));
+
+    expect(screen.getByText("Loading sessions…")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.queryByText("No sessions for this swarm run yet")).toBeNull();
+
+    projectSessionsStatus = "CanLoadMore";
+    projectSessionsLoadMore.mockImplementationOnce(() => {
+      projectSessionsStatus = "LoadingMore";
+    });
+    rerender(panel("later-run"));
+    expect(projectSessionsLoadMore).toHaveBeenCalled();
+    expect(screen.getByText("Loading sessions…")).toBeInTheDocument();
+    expect(screen.queryByText("No sessions for this swarm run yet")).toBeNull();
+
+    projectSessionsStatus = "Exhausted";
+    rerender(panel("later-run"));
+    expect(screen.getByText("No sessions for this swarm run yet")).toBeInTheDocument();
+    expect(screen.queryByText("Loading sessions…")).toBeNull();
+
+    rerender(panel("run-1"));
+    expect(screen.getByText("Select a conversation to view")).toBeInTheDocument();
+    expect(screen.getByText("hello")).toBeInTheDocument();
   });
 
   it("keeps project-wide session metrics on the top-level Sessions tab", () => {

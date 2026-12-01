@@ -30,6 +30,10 @@ import {
   SwarmSessionsGroupCount,
 } from "@/components/swarms/SwarmSessionsGroupedList";
 import { SwarmSessionsMetricStrip } from "@/components/swarms/swarm-sessions-metric-strip";
+import {
+  SwarmSessionListSkeleton,
+  SwarmSessionDetailSkeleton,
+} from "@/components/swarms/swarm-sessions-skeleton";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import {
   DEFAULT_PAGE_SIZE,
@@ -237,6 +241,10 @@ export function SwarmsSessionsPanel({
   const canLoadMore =
     status === "CanLoadMore" || status === "LoadingMore";
   const isGrouped = groupBy === "run" || groupBy === "goal";
+  const isLoadingSessions =
+    status === "LoadingFirstPage" ||
+    (rows.length === 0 &&
+      (status === "LoadingMore" || (canLoadMore && autoPagingAllowed)));
 
   const selectedRow = useMemo(
     () => rows.find((r) => r.id === selectedThreadId) ?? null,
@@ -267,12 +275,8 @@ export function SwarmsSessionsPanel({
     : "No swarm sessions yet";
 
   const listCountLabel =
-    status === "LoadingFirstPage"
-      ? groupBy === "run"
-        ? "Loading runs…"
-        : groupBy === "goal"
-          ? "Loading goals…"
-          : "Loading sessions…"
+    isLoadingSessions
+      ? <span role="status">Loading sessions…</span>
       : groupBy === "run" || groupBy === "goal"
         ? null
         : sessionCountLabel(threads.length, { canLoadMore });
@@ -403,7 +407,9 @@ export function SwarmsSessionsPanel({
                 ) : null}
               </SessionListChrome>
               <div className="min-h-0 flex-1 overflow-hidden">
-                {isGrouped ? (
+                {isLoadingSessions ? (
+                  <SwarmSessionListSkeleton grouped={isGrouped} />
+                ) : isGrouped ? (
                   <SwarmSessionsGroupedList
                     groups={groupBy === "goal" ? goalGroups : runGroups}
                     threadsById={threadsById}
@@ -425,7 +431,9 @@ export function SwarmsSessionsPanel({
           <ResizableHandle withHandle />
           <ResizablePanel defaultSize={68} minSize={40}>
             <div className="h-full overflow-hidden">
-              {selectedThreadId ? (
+              {isLoadingSessions ? (
+                <SwarmSessionDetailSkeleton />
+              ) : selectedThreadId ? (
                 <ShareUsageThreadDetail
                   threadId={selectedThreadId}
                   sessionLink={sessionLink}

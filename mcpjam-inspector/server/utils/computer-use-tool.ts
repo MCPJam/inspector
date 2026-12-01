@@ -215,7 +215,10 @@ export function summarizeWidgetToolCalls(
     const argStr = Object.entries(c.args ?? {})
       .map(([k, v]) => `${k}=${formatArg(v)}`)
       .join(", ");
-    const status = c.ok ? "OK" : `ERROR(${c.error ?? "unknown"})`;
+    // "OK" says the call returned. A result with `isError: true` is recorded
+    // as failed but still returned, so the model reads it as before.
+    const status =
+      c.ok || c.result !== undefined ? "OK" : `ERROR(${c.error ?? "unknown"})`;
     return `${c.name}(${argStr}) → ${status}`;
   });
   return `During this action the widget invoked: ${parts.join("; ")}`;
