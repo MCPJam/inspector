@@ -352,6 +352,13 @@ export interface JourneySessionRow {
   personaLabel?: string;
   visitorDisplayName?: string;
   synthetic?: boolean;
+  conversation?: {
+    goal: string;
+    clientName?: string;
+    hostStyle?: string;
+    modelId?: string;
+    serverNames?: string[];
+  };
   /** Server-denormalized readiness subset (see `session-readiness.tsx`). */
   readiness?: {
     status?: string;

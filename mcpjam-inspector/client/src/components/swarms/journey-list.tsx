@@ -626,7 +626,7 @@ function JourneyBlock({
  * This surface owns both fields, so it always sends explicit values —
  * `null` to clear, never `[]` (which would persist "graded against nothing").
  */
-function JourneyGradingEditor({
+export function JourneyGradingEditor({
   journey,
   projectId,
 }: {
@@ -764,7 +764,7 @@ function JourneyGradingEditor({
  * `journeys:updateJourney` call, so the legacy rollback data can never go
  * stale. Clearing is blocked when no valid compat host resolves.
  */
-function JourneyEnvironmentsEditor({
+export function JourneyEnvironmentsEditor({
   projectId,
   journey,
   environments,
