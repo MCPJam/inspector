@@ -1516,6 +1516,8 @@ export class McpAppBrowserHarness {
     toolCallId: string;
     step: ScriptedStep;
     priorWidgetToolCalls?: WidgetToolCall[];
+    /** How long the step's locator may wait; an Interact step's app wait sets it. */
+    timeoutMs?: number;
   }): Promise<ScriptedStepResult> {
     return this.viewTools.runAction(input.toolCallId, () => this.runScriptedStepSerial(input), undefined,
       this.retainsWidgets && this.mounted.has(input.toolCallId) ? () => this.selectMountedWidget(input.toolCallId) : undefined)
@@ -1577,7 +1579,7 @@ export class McpAppBrowserHarness {
 
     let ok = true;
     let reason: string | undefined;
-    const timeout = SCRIPTED_STEP_TIMEOUT_MS;
+    const timeout = input.timeoutMs ?? SCRIPTED_STEP_TIMEOUT_MS;
     try {
       switch (step.kind) {
         case "click": {
