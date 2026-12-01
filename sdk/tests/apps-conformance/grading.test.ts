@@ -103,6 +103,31 @@ describe("gradeMCPApps", () => {
     expect(grading.passedAdvice).toEqual([]);
   });
 
+  it.each([
+    { permissions: { camera: {}, usb: {} }, status: "passed" },
+    { permissions: { usb: { devices: ["keyboard"] } }, status: "passed" },
+    { permissions: { usb: {}, camera: true }, status: "failed" },
+    { permissions: ["camera"], status: "failed" },
+  ])("grades permissions $permissions as $status", ({ permissions, status }) => {
+    const uri = "ui://chart";
+    const { checks } = gradeMCPApps({
+      tools,
+      resources,
+      checkIds: ["ui-resource-meta-valid"],
+      readOutcomes: [
+        {
+          uri,
+          listed: true,
+          referencedByTools: ["show_chart"],
+          result: {
+            contents: [{ uri, text: "", _meta: { ui: { permissions } } }],
+          },
+        },
+      ],
+    });
+    expect(checks[0]?.status).toBe(status);
+  });
+
   it("lists the deprecated-field advice as met when every UI tool uses _meta.ui", () => {
     const modernTools = tools.filter((tool) => tool.name !== "old_widget");
     const grading = gradeMCPApps({
