@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
 import { buildCaseSavePayload } from "@/components/evals/case-save-payload";
 import type { EvalCase } from "@/components/evals/types";
 import type { Predicate } from "@/shared/eval-matching";
@@ -30,6 +31,9 @@ const steps: TestStep[] = [
   },
 ];
 
+const REPLIES: InputAnswer[] = [{ action: "accept", content: { passenger: "Ana" } }];
+const RULES: ToolApproval[] = [{ tool: "book_flight", action: "approve" }];
+
 function makeCase(overrides: Partial<EvalCase> = {}): EvalCase {
   return {
     _id: "case-1",
@@ -59,6 +63,13 @@ describe("seedCaseStepsDraft", () => {
       toolsChoice: "tools",
       stashedTools: [],
     });
+  });
+
+  it("keeps the case's replies and approval rules", () => {
+    const draft = seedCaseStepsDraft(
+      makeCase({ inputAnswers: REPLIES, toolApprovals: RULES }),
+    );
+    expect(draft).toMatchObject({ inputAnswers: REPLIES, toolApprovals: RULES });
   });
 
   it("answers No tools for a stored negative case without tool asserts", () => {
@@ -93,6 +104,13 @@ describe("isCaseStepsDirty", () => {
     const testCase = makeCase();
     const draft = { ...seedCaseStepsDraft(testCase), ...edit };
     expect(isCaseStepsDirty(draft, testCase)).toBe(true);
+  });
+
+  it("is clean after seeding a case with replies and approval rules, and dirty once one is removed", () => {
+    const testCase = makeCase({ inputAnswers: REPLIES, toolApprovals: RULES });
+    const seeded = seedCaseStepsDraft(testCase);
+    expect(isCaseStepsDirty(seeded, testCase)).toBe(false);
+    expect(isCaseStepsDirty({ ...seeded, toolApprovals: [] }, testCase)).toBe(true);
   });
 
   it("is clean for a case with no stored trials", () => {
@@ -209,6 +227,8 @@ describe("isCaseStepsDirty against the save", () => {
       { judgeConfigOverride: { goalCompletion: { enabled: false } } },
     ],
     ["toolsChoice", { toolsChoice: "noTool" }],
+    ["inputAnswers", { inputAnswers: REPLIES }],
+    ["toolApprovals", { toolApprovals: RULES }],
   ])("is dirty exactly when the save changes: %s", (_name, edit) => {
     const seeded = seedCaseStepsDraft(stored);
     const next = { ...seeded, ...edit };

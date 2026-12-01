@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics";
 
 export type TraceViewMode = "timeline" | "chat" | "raw" | "tools";
+export type TraceViewModeTabsAppearance = "default" | "segment" | "result";
 
 /**
  * Mode switcher for {@link TraceViewer} — shared with compare playground so Runs / CI / compare
@@ -65,15 +66,22 @@ export function TraceViewModeTabs({
   onSelectBrowser?: () => void;
   /** `fullWidth`: equal-width segments across the container (e.g. chat trace header). */
   layout?: "default" | "fullWidth";
-  /** `segment`: softer raised-pill active state for dense preview headers. */
-  appearance?: "default" | "segment";
+  /** `segment`: dense preview header; `result`: full iteration report tabs. */
+  appearance?: TraceViewModeTabsAppearance;
   className?: string;
 }) {
   const fullWidth = layout === "fullWidth";
   const segment = appearance === "segment";
+  const resultTabs = appearance === "result";
+  const iconClassName = cn(
+    "shrink-0",
+    resultTabs ? "h-5 w-5" : "h-3 w-3",
+  );
   // When the App or Steps tab is active no standard tab is highlighted.
   const standardActive = (m: TraceViewMode) =>
     !browserActive && !stepsActive && !scorecardActive && mode === m;
+  const selectedProps = (active: boolean) =>
+    resultTabs ? { "aria-pressed": active } : {};
 
   const handleModeChange = (nextMode: TraceViewMode) => {
     track("trace_view_mode_changed", {
@@ -86,8 +94,16 @@ export function TraceViewModeTabs({
   const tabClass = (active: boolean) =>
     cn(
       "inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors",
+      resultTabs && "min-h-12 gap-3 rounded-lg px-4 py-2 text-base",
+      resultTabs &&
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
       fullWidth && "min-h-8 flex-1 basis-0 justify-center",
-      segment
+      resultTabs && "shrink-0",
+      resultTabs
+        ? active
+          ? "border border-border bg-muted/50 font-medium text-foreground"
+          : "border border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+        : segment
         ? active
           ? "bg-background font-medium text-foreground ring-1 ring-inset ring-border/60"
           : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
@@ -100,6 +116,7 @@ export function TraceViewModeTabs({
     <button
       key="steps"
       type="button"
+      {...selectedProps(stepsActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -111,7 +128,7 @@ export function TraceViewModeTabs({
       title="Step-by-step replay (mirrors the authored steps)"
       data-testid="trace-viewer-steps-tab"
     >
-      <ListChecks className="h-3 w-3 shrink-0" />
+      <ListChecks className={iconClassName} />
       <span className="truncate">Steps</span>
     </button>
   ) : null;
@@ -119,6 +136,7 @@ export function TraceViewModeTabs({
     <button
       key="scorecard"
       type="button"
+      {...selectedProps(scorecardActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -130,7 +148,7 @@ export function TraceViewModeTabs({
       title="Every evaluator this case carries, and what happened to it"
       data-testid="trace-viewer-scorecard-tab"
     >
-      <ClipboardCheck className="h-3 w-3 shrink-0" />
+      <ClipboardCheck className={iconClassName} />
       <span className="truncate">Scorecard</span>
     </button>
   ) : null;
@@ -138,11 +156,12 @@ export function TraceViewModeTabs({
     <button
       key="chat"
       type="button"
+      {...selectedProps(standardActive("chat"))}
       onClick={() => handleModeChange("chat")}
       className={tabClass(standardActive("chat"))}
       title="Chat view"
     >
-      <MessageSquare className="h-3 w-3 shrink-0" />
+      <MessageSquare className={iconClassName} />
       <span className="truncate">Chat</span>
     </button>
   );
@@ -150,12 +169,13 @@ export function TraceViewModeTabs({
     <button
       key="tools"
       type="button"
+      {...selectedProps(standardActive("tools"))}
       onClick={() => handleModeChange("tools")}
       className={tabClass(standardActive("tools"))}
       title="Expected vs actual tool calls"
       data-testid="trace-viewer-tools-tab"
     >
-      <Hammer className="h-3 w-3 shrink-0" />
+      <Hammer className={iconClassName} />
       <span className="truncate">Tool Calls</span>
     </button>
   ) : null;
@@ -163,11 +183,12 @@ export function TraceViewModeTabs({
     <button
       key="timeline"
       type="button"
+      {...selectedProps(standardActive("timeline"))}
       onClick={() => handleModeChange("timeline")}
       className={tabClass(standardActive("timeline"))}
       title="Trace"
     >
-      <AlignLeft className="h-3 w-3 shrink-0" />
+      <AlignLeft className={iconClassName} />
       <span className="truncate">Trace</span>
     </button>
   );
@@ -175,6 +196,7 @@ export function TraceViewModeTabs({
     <button
       key="browser"
       type="button"
+      {...selectedProps(browserActive)}
       onClick={() => {
         track("trace_view_mode_changed", {
           location: "trace_view_mode_tabs",
@@ -186,7 +208,7 @@ export function TraceViewModeTabs({
       title="Replay the recorded app interactions — video, filmstrip & render checks"
       data-testid="trace-viewer-browser-tab"
     >
-      <Monitor className="h-3 w-3 shrink-0" />
+      <Monitor className={iconClassName} />
       <span className="truncate">Replay</span>
     </button>
   ) : null;
@@ -194,11 +216,12 @@ export function TraceViewModeTabs({
     <button
       key="raw"
       type="button"
+      {...selectedProps(standardActive("raw"))}
       onClick={() => handleModeChange("raw")}
       className={tabClass(standardActive("raw"))}
       title="Raw JSON"
     >
-      <Code2 className="h-3 w-3 shrink-0" />
+      <Code2 className={iconClassName} />
       <span className="truncate">Raw</span>
     </button>
   );
@@ -229,12 +252,20 @@ export function TraceViewModeTabs({
 
   return (
     <div
+      role={resultTabs ? "group" : undefined}
+      aria-label={resultTabs ? "Iteration result views" : undefined}
       className={cn(
-        "flex items-center p-0.5",
-        segment
-          ? "rounded-lg border border-border/50 bg-muted/30"
-          : "rounded-md border border-border/40 bg-background",
-        fullWidth ? "w-full min-w-0 gap-0.5" : "shrink-0 gap-0.5",
+        "flex items-center",
+        resultTabs ? "gap-2 overflow-x-auto shrink-0" : "p-0.5",
+        !resultTabs &&
+          (segment
+            ? "rounded-lg border border-border/50 bg-muted/30"
+            : "rounded-md border border-border/40 bg-background"),
+        fullWidth
+          ? "w-full min-w-0 gap-0.5"
+          : resultTabs
+            ? "w-full min-w-0"
+            : "shrink-0 gap-0.5",
         className
       )}
     >

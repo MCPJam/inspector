@@ -30,6 +30,12 @@ export function patchAgent(source) {
       "const pauseForHostInput = async (finishStep) => {",
       "const pauseForHostInput = async (finishStep, checkpoint = finishStep) => {\n\t\t\tpinSandboxChannelEventCheckpoint(checkpoint);",
     ],
+    // Codex waits for our decision before emitting finish-step. Checkpoint
+    // the approval event after earlier tool results have reached the host.
+    [
+      "if (deferredPauseFinishStep != null && hostToolCallIdsAwaitingEcho.size === 0) {",
+      'const codexWaitingForApproval = input.harness.harnessId === "codex" && hostInputPauseRequested && pendingApprovalsByApprovalId.size > 0;\n\t\t\t\tif ((deferredPauseFinishStep != null || codexWaitingForApproval) && hostToolCallIdsAwaitingEcho.size === 0) {',
+    ],
     [
       "await pauseForHostInput(deferredPauseFinishStep);\n\t\t\t\t\treturn;",
       "await pauseForHostInput(deferredPauseFinishStep, lastConsumedEvent);\n\t\t\t\t\treturn;",
