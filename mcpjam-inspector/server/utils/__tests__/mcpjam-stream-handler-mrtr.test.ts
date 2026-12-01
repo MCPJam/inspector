@@ -4,7 +4,8 @@ import {
   hasUnresolvedToolCalls,
 } from "@/shared/http-tool-calls";
 import { SCOPE_STEP_UP_SUSPEND_CODE } from "@/shared/scope-step-up";
-import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
+import { ScopeStepUpSuspendSignal } from "../scope-step-up-continuation.js";
+import { handleMCPJamFreeChatModel, runChatEngineLoop } from "../mcpjam-stream-handler";
 import type { MrtrEngineResume } from "../mrtr-hosted-chat.js";
 
 let lastExecution: Promise<void> | null = null;
@@ -131,6 +132,47 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
           m.content.some((p: any) => p.type === "tool-call"),
       ) && !history.some((m) => m?.role === "tool");
     expect(hasUnresolved).toBe(true);
+  });
+
+  it.each(["saved", "expired", "wrong-call", "unverified"] as const)(
+    "reports the initial OAuth pause from its %s continuation", async (kind) => {
+      global.fetch = vi.fn().mockResolvedValue(createSseResponse(toolCallStep));
+      const event = new ScopeStepUpSuspendSignal({
+        version: 1, kind: "scope_step_up_required", serverId: "srv",
+        continuationId: "operation-1", toolCallId: kind === "wrong-call" ? "another-call" : "call-1",
+        expiresAt: Date.now() + (kind === "expired" ? -1000 : 60000),
+        operation: { method: "tools/call", operation: "do_thing" },
+      });
+      vi.mocked(executeToolCallsFromMessages).mockRejectedValue(
+        kind === "unverified" ? { code: event.code, event: event.event } : event,
+      );
+      const onStreamComplete = vi.fn();
+      const onConversationComplete = vi.fn();
+      const { turnResult } = await runChatEngineLoop({
+        messages: [{ role: "user", content: "do it" }], modelId: "openai/gpt-5-mini",
+        systemPrompt: "sys", tools: { do_thing: { description: "Do the thing", execute: vi.fn() } },
+        mcpClientManager: managerStub(), onConversationComplete, onStreamComplete,
+      }, "none");
+      expect(turnResult).toEqual({
+        state: "awaiting", reason: "scope-step-up", resumable: kind === "saved",
+        dispatch: kind === "saved" ? "not-started" : "unknown",
+      });
+      expect(onStreamComplete).toHaveBeenCalledWith(turnResult);
+      expect(onConversationComplete.mock.calls[0]?.[3]).toEqual(turnResult);
+    },
+  );
+
+  it("reports a handled backend error to the headless caller and completion callbacks", async () => {
+    global.fetch = vi.fn().mockResolvedValue(new Response("Unavailable", { status: 503 }));
+    const onConversationComplete = vi.fn();
+    const onStreamComplete = vi.fn();
+    const { turnResult } = await runChatEngineLoop({
+      messages: [{ role: "user", content: "hello" }], modelId: "openai/gpt-5-mini",
+      systemPrompt: "sys", tools: {}, mcpClientManager: managerStub(), onConversationComplete, onStreamComplete,
+    }, "none");
+    expect(turnResult).toEqual({ state: "failed", dispatch: "not-started" });
+    expect(onStreamComplete).toHaveBeenCalledWith(turnResult);
+    expect(onConversationComplete.mock.calls[0]?.[3]).toEqual(turnResult);
   });
 
   it("keeps the finished provider call's llm span and cost when a tool suspends", async () => {

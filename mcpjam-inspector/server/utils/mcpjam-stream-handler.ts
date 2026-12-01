@@ -106,7 +106,7 @@ import {
   executeToolCallsFromMessages,
 } from "@/shared/http-tool-calls";
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
-import { isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
+import { AuthChallengeSuspendSignal, ScopeStepUpSuspendSignal, isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -3916,6 +3916,8 @@ async function settleUnapprovedHistoryToolCalls(args: {
 async function processOneStep(ctx: StepContext): Promise<{
   shouldContinue: boolean;
   didEmitFinish: boolean;
+  failed?: true;
+  scopePause?: { toolCallId?: string };
   approvalToolCallIds?: string[];
   /** The model's own finish reason, on a step that ended the turn with a reply. */
   modelFinishReason?: string;
@@ -4421,7 +4423,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // no flag needed to know it.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   // Process the stream
@@ -4925,7 +4927,17 @@ async function processOneStep(ctx: StepContext): Promise<{
         if (finishChunk) {
           writer.write(createClientFinishChunk(finishChunk, traceTurn, "stop"));
         }
-        return { shouldContinue: false, didEmitFinish: !!finishChunk };
+        const scopePause = isScopeStepUpSuspendSignal(error);
+        const refusal = error instanceof ScopeStepUpSuspendSignal ||
+          (error instanceof AuthChallengeSuspendSignal && error.event.source === "http_401")
+          ? error.event : undefined;
+        const savedCallId = refusal?.continuationId && refusal.expiresAt > Date.now() &&
+          hasUnresolvedToolCall(messageHistory, refusal.toolCallId) ? refusal.toolCallId : undefined;
+        return {
+          shouldContinue: false,
+          didEmitFinish: !!finishChunk,
+          ...(scopePause ? { scopePause: { toolCallId: savedCallId } } : {}),
+        };
       }
       const failAbs = Date.now();
       // A failure after this step's spans were recorded replaces them, so the
@@ -5037,7 +5049,7 @@ async function processOneStep(ctx: StepContext): Promise<{
         // land here.
         phase: "stream",
       });
-      return { shouldContinue: false, didEmitFinish: false };
+      return { shouldContinue: false, didEmitFinish: false, failed: true };
     }
 
     return { shouldContinue: true, didEmitFinish: false };
@@ -5241,7 +5253,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       // `setup` — the model leg unambiguously ran.
       phase: "stream",
     });
-    return { shouldContinue: false, didEmitFinish: false };
+    return { shouldContinue: false, didEmitFinish: false, failed: true };
   }
 
   pushBackendStepSuccessSpans(
@@ -5489,6 +5501,8 @@ export async function runChatEngineLoop(
   let steps = 0;
   let runSucceeded = false;
   let aborted = false;
+  let stepFailed = false;
+  let initialScopeToolCallId: string | undefined;
   let approvalToolCallIds: string[] = [];
   let awaitingScopeStepUp = false;
   let scopeStepUpResumable = false;
@@ -5923,6 +5937,13 @@ export async function runChatEngineLoop(
             remainingTurnMs: options.remainingTurnMs,
           });
         approvalToolCallIds = stepResult.approvalToolCallIds ?? [];
+        stepFailed = stepResult.failed === true;
+        if (stepResult.scopePause) {
+          awaitingScopeStepUp = true;
+          initialScopeToolCallId = stepResult.scopePause.toolCallId;
+          scopeStepUpResumable = !!initialScopeToolCallId;
+          scopeStepUpDispatch = initialScopeToolCallId ? "not-started" : "unknown";
+        }
         const { shouldContinue, didEmitFinish, modelFinishReason } = stepResult;
 
         steps++;
@@ -5950,7 +5971,7 @@ export async function runChatEngineLoop(
         driver.usage = traceTurn.turnUsage;
         driver.fireStepFinish(
           effectiveSteps() - 1,
-          !didEmitFinish && !shouldContinue,
+          stepFailed,
         );
 
         if (!shouldContinue) {
@@ -6167,10 +6188,12 @@ export async function runChatEngineLoop(
     write: (chunk: UIMessageChunk) => void;
   }) => {
     try {
+      const scopeToolCallId = initialScopeToolCallId ?? operationResume?.toolCallId;
       const unresolvedToolCalls = hasUnresolvedToolCalls(messageHistory,
-        new Set([...approvalToolCallIds, ...(scopeStepUpResumable && operationResume ? [operationResume.toolCallId] : [])]));
+        new Set([...approvalToolCallIds, ...(scopeStepUpResumable && scopeToolCallId ? [scopeToolCallId] : [])]));
       capturedTurnResult = classifyStreamTurnResult({
-        completed: runSucceeded,
+        completed: runSucceeded && !stepFailed,
+        failed: stepFailed,
         cancelled: aborted,
         awaitingApproval: approvalToolCallIds.length > 0,
         awaitingScopeStepUp,
