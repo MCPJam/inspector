@@ -1664,6 +1664,7 @@ function RunSessionsView({
                 hostId: detailSession.hostId,
                 threadId: detailSession.id,
               })}`}
+              hideInternalScreenshotCalls
               promote={
                 detailSession.projectId
                   ? {
