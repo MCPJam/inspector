@@ -1,7 +1,7 @@
 import { expect, test } from "@chromatic-com/playwright";
 import { FIXED_TIME, PROJECT_ID } from "./app-data";
 import { prepareApp } from "./app-network";
-import { server } from "./product-data";
+import { server, WORKOS_USER_ID } from "./product-data";
 import { swarmFixture } from "./swarm-data";
 import { captureStableApp as captureApp } from "./stable-snapshot";
 
@@ -73,50 +73,32 @@ for (const theme of ["light", "dark"] as const) {
       page.on("pageerror", (error) => failures.push(error.message));
       await page.clock.setFixedTime(FIXED_TIME);
       if (creating) {
-        // Restore a populated draft to capture the same state as the design.
+        // Restore the previous Describe submission in a new flow.
         await page.addInitScript(
-          ({ projectId, savedAt, attachmentId, hostIds }) => {
-            sessionStorage.setItem(
-              "mcp-new-swarm-flow-draft",
+          ({ projectId, userId, attachmentId, hostIds }) => {
+            const key =
+              "mcp-swarm-last-describe:" + JSON.stringify([userId, projectId]);
+            localStorage.setItem(
+              key,
               JSON.stringify({
-                version: 1,
-                projectId,
-                savedAt,
-                draft: {
-                  step: "describe",
-                  description:
-                    "Simulate shoppers tracking a delayed order, returning an item, or comparing delivery options before checkout.",
-                  targetState: {
-                    environmentIds: [],
-                    customized: true,
-                    stack: {
-                      hostIds,
-                      serverAttachmentId: attachmentId,
-                      skillSelection: null,
-                      computerEnvironmentId: null,
-                      modelSelection: {
-                        includeClientDefaults: false,
-                        explicitTargets: [
-                          { modelId: "openai/gpt-4o-mini" },
-                          { modelId: "anthropic/claude-sonnet-4.5" },
-                        ],
-                      },
+                description:
+                  "Simulate shoppers tracking a delayed order, returning an item, or comparing delivery options before checkout.",
+                reusedIds: [],
+                targetState: {
+                  environmentIds: [],
+                  customized: true,
+                  stack: {
+                    hostIds,
+                    serverAttachmentId: attachmentId,
+                    skillSelection: null,
+                    computerEnvironmentId: null,
+                    modelSelection: {
+                      includeClientDefaults: false,
+                      explicitTargets: [
+                        { modelId: "openai/gpt-4o-mini" },
+                        { modelId: "anthropic/claude-sonnet-4.5" },
+                      ],
                     },
-                  },
-                  resolvedEnvironmentIds: null,
-                  resolvedEnvironments: null,
-                  createdEnvOverlay: [],
-                  pushIntensity: "standard",
-                  reusedIds: [],
-                  proposed: [],
-                  launchedRuns: [],
-                  runLabels: [],
-                  generatingSince: null,
-                  launch: {
-                    flowId: null,
-                    swarmId: null,
-                    environmentKey: null,
-                    targets: null,
                   },
                 },
               }),
@@ -124,7 +106,7 @@ for (const theme of ["light", "dark"] as const) {
           },
           {
             projectId: PROJECT_ID,
-            savedAt: FIXED_TIME,
+            userId: WORKOS_USER_ID,
             attachmentId,
             hostIds: clients.map(({ hostId }) => hostId),
           },
