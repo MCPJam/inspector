@@ -1041,6 +1041,27 @@ describe("runEvalSuiteOperation", () => {
     expect(callsTo(fetchMock, "/servers")).toHaveLength(0);
   });
 
+  it("forwards a run mode, and refuses one that isn't live or frozen", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalSuiteOperation.execute(
+      { suite: "Smoke", mode: "frozen" },
+      { client }
+    );
+
+    const createCall = fetchMock.mock.calls.find(([target]) =>
+      String(target).endsWith("/eval-runs")
+    );
+    expect(JSON.parse(String((createCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      mode: "frozen",
+    });
+    expect(
+      runEvalSuiteOperation.inputSchema.safeParse({ suite: "Smoke", mode: "replay" })
+        .success
+    ).toBe(false);
+  });
+
   it("resolves explicit server selectors by name or id and deduplicates", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
 
@@ -1244,6 +1265,26 @@ describe("runEvalCaseOperation", () => {
     const body = JSON.parse(String((runCall?.[1] as RequestInit).body));
     expect(body.serverIds).toEqual(["server-http"]);
     expect(body.serverNames).toEqual(["Echo"]);
+  });
+
+  it("forwards a frozen run's mode", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+
+    await runEvalCaseOperation.execute(
+      { suite: "Smoke", case: "echo works", mode: "frozen" },
+      { client }
+    );
+
+    const runCall = fetchMock.mock.calls.find(
+      (call) =>
+        String(call[0]).endsWith("/eval-runs") &&
+        (call[1] as RequestInit | undefined)?.method === "POST"
+    );
+    expect(JSON.parse(String((runCall?.[1] as RequestInit).body))).toEqual({
+      suiteId: "suite-1",
+      caseIds: ["case-1"],
+      mode: "frozen",
+    });
   });
 
   it("requires a suite and a case", () => {
@@ -2818,14 +2859,6 @@ describe("operation catalog consistency", () => {
     },
     delete_export_destination: { organization: "o", destination: "d" },
     test_export_destination: { organization: "o", destination: "d" },
-    compile_recorded_app_case: {
-      sessionId: "cs_1",
-      toolCallId: "call_1",
-      caseId: "case-1",
-      title: "Replay a recorded form",
-      serverName: "server",
-      assertions: [{ kind: "textVisible", toolName: "open_form", text: "Saved" }],
-    },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     propose_eval_case: { session: "cs_1" },
     render_server_widget: { server: "srv", toolName: "show_map" },

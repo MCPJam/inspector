@@ -321,7 +321,6 @@ const PLAIN_TOOLS = [
   // Session exports: status, counts and download links, as JSON.
   "request_session_export",
   "get_session_export",
-  "compile_recorded_app_case",
   "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
@@ -690,7 +689,6 @@ describe("platform tool registration", () => {
     "get_export_destination",
     "delete_export_destination",
     "test_export_destination",
-      "compile_recorded_app_case",
       "summarize_recorded_app_actions",
       "propose_eval_case",
       "get_capabilities",
@@ -1833,6 +1831,17 @@ describe("swarm run launch tools", () => {
         (operation) => operation.name === "launch_swarm_run"
       )?.inputSchema.safeParse(request).success
     ).toBe(true);
+  });
+
+  it("takes a run mode on the eval run tools, from their operations' own input", () => {
+    for (const [name, request] of [
+      ["run_eval_suite", { suite: "s1" }],
+      ["run_eval_case", { suite: "s1", case: "c1" }],
+    ] as const) {
+      const input = registered(name).config.inputSchema as Schema;
+      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(true);
+      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(false);
+    }
   });
 
   it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
