@@ -53,6 +53,8 @@ describe("decision receipt outbox", () => {
       "Invalid client action sequence", "the turn was not saved",
     ]);
     expect(outbox.pending("chat")).toBe(0);
+    expect(outbox.lost("chat")).toBe(2);
+    expect(outbox.lost("other-chat")).toBe(0);
   });
 
   it("splits a turn's items across writes at the per-write cap", async () => {

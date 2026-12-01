@@ -361,3 +361,18 @@ describe("prepareSuiteReplayFromRun — the source run's skills", () => {
     expect(runEvalSuiteWithAiSdkMock).not.toHaveBeenCalled();
   });
 });
+
+it("runs a replay in the mode the backend recorded for it", async () => {
+  // The replay names no mode, so the backend keeps the source run's. The
+  // runner must follow the row, or a frozen run's replay runs live.
+  const original = startSuiteRunWithRecorderMock.getMockImplementation()!;
+  startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({ ...await original(), mode: "frozen" }));
+  const frozen = await prepareSuiteReplayFromRun({ convexClient: convexClient(), convexAuthToken: "token", sourceRunId: "source-run-1" });
+  await frozen.execute();
+  expect(runEvalSuiteWithAiSdkMock).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "frozen" }));
+
+  startSuiteRunWithRecorderMock.mockImplementationOnce(async () => ({ ...await original(), mode: "live" }));
+  const live = await prepareSuiteReplayFromRun({ convexClient: convexClient(), convexAuthToken: "token", sourceRunId: "source-run-1" });
+  await live.execute();
+  expect(runEvalSuiteWithAiSdkMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("mode");
+});
