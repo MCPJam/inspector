@@ -264,6 +264,7 @@ export async function launchSwarmRun(
           request.expectedSponsored,
         ).map(swarmItemOf),
         ...(plan.swarmId ? { swarmId: plan.swarmId } : {}),
+        ...(plan.mcpTraffic ? { mcpTraffic: plan.mcpTraffic } : {}),
         ...(plan.sourceSwarmRunId
           ? { sourceRunGroupId: plan.sourceSwarmRunId }
           : {}),

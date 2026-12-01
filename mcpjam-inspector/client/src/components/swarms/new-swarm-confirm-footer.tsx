@@ -5,6 +5,7 @@
  * Continue's tooltip, so it disables Continue here too.
  */
 import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { DisabledReasonTooltip } from "@mcpjam/design-system/tooltip";
 import { SwarmFundingSummary } from "@/components/swarms/swarm-funding-summary";
@@ -15,6 +16,7 @@ export function NewSwarmConfirmFooter({
   environmentCount,
   reusedCount,
   conversationCount,
+  requestLimits,
   fundingState,
   requestedRuns,
   pendingGoals,
@@ -31,6 +33,7 @@ export function NewSwarmConfirmFooter({
   environmentCount: number;
   reusedCount: number;
   conversationCount: number;
+  requestLimits?: ReactNode;
   fundingState: SwarmFundingPreviewState;
   requestedRuns: number;
   pendingGoals: number;
@@ -83,6 +86,8 @@ export function NewSwarmConfirmFooter({
           </span>
         </p>
       </div>
+
+      {requestLimits}
 
       <SwarmFundingSummary
         state={fundingState}

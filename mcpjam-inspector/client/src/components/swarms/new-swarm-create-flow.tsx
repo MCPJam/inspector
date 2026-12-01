@@ -53,6 +53,7 @@ import {
   type ProposedPersona,
   type ReusedPersona,
 } from "@/components/swarms/new-swarm-confirm-step";
+import type { SwarmMcpTrafficDraft } from "./swarm-mcp-traffic-settings";
 import {
   NewSwarmRunningStep,
   type SwarmLaunchedRun,
@@ -540,6 +541,9 @@ export function NewSwarmCreateFlow({
   const [iterationsByPersona, setIterationsByPersona] = useState<
     Record<string, number>
   >(restoredDraft?.iterationsByPersona ?? {});
+  const [mcpTraffic, setMcpTraffic] = useState<SwarmMcpTrafficDraft | null>(
+    restoredDraft?.mcpTraffic ?? null,
+  );
   // The judge picked on Confirm. Not part of the resumable draft: a reload
   // falls back to the managed default, which is what an untouched row means.
   const [judgeConfig, setJudgeConfig] = useState<GoalJudgeConfig | undefined>(
@@ -1693,6 +1697,12 @@ export function NewSwarmCreateFlow({
             targets,
             environmentIds: envPayload?.environmentIds ?? null,
             shownSponsored: payload.funding.shownSponsored,
+            ...(mcpTraffic ? {
+              mcpTraffic: {
+                ...(mcpTraffic.rate ? { requestsPerMinute: Number(mcpTraffic.rate) } : {}),
+                backoff: mcpTraffic.backoff,
+              },
+            } : {}),
           });
           try {
             reply = await launchSwarmRun({
@@ -1792,6 +1802,7 @@ export function NewSwarmCreateFlow({
       onCreatePersona,
       onUpdateJourney,
       iterationsByPersona,
+      mcpTraffic,
       personaList.length,
       preset,
       projectId,
@@ -1863,6 +1874,7 @@ export function NewSwarmCreateFlow({
       createdEnvOverlay,
       pushIntensity,
       iterationsByPersona,
+      ...(mcpTraffic ? { mcpTraffic } : {}),
       reusedIds,
       proposed,
       launchedRuns,
@@ -1888,6 +1900,7 @@ export function NewSwarmCreateFlow({
     generatingSince,
     hasResumableWork,
     iterationsByPersona,
+    mcpTraffic,
     nameEdited,
     launchedRuns,
     launching,
@@ -2144,6 +2157,7 @@ export function NewSwarmCreateFlow({
             onOpenSession={openRunningSession}
             onRunsComplete={() => setRunsComplete(true)}
             swarmRunId={serverLaunch?.swarmRunId ?? null}
+            mcpTrafficServers={launchRecord?.mcpTrafficServers}
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep
@@ -2154,6 +2168,8 @@ export function NewSwarmCreateFlow({
               setReusedIds((ids) => ids.filter((id) => id !== personaId))
             }
             iterationsByPersona={iterationsByPersona}
+            mcpTraffic={mcpTraffic}
+            onMcpTrafficChange={setMcpTraffic}
             onIterationsChange={handleIterationsChange}
             environmentCount={environmentIds.length}
             environmentIds={environmentIds}

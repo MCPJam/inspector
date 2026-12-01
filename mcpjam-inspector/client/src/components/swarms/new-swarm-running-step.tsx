@@ -61,6 +61,8 @@ import {
 } from "@/shared/swarm-attempt-error";
 import { isSponsoredStopCode } from "@/shared/swarm-sponsorship";
 import { providerLabelForModelId } from "./session-rate-limit";
+import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
+import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
 import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
@@ -736,12 +738,14 @@ export function NewSwarmRunningStep({
   onOpenSession,
   onRunsComplete,
   swarmRunId,
+  mcpTrafficServers,
 }: {
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
   /** The swarm run whose server launch a stop also stops, once the reply names it. */
   swarmRunId?: string | null;
+  mcpTrafficServers?: SwarmMcpTrafficServer[];
   /** The launch request is waiting for its answer: nothing can be left yet. */
   launching?: boolean;
   /**
@@ -1444,6 +1448,7 @@ export function NewSwarmRunningStep({
                   </Button>
                 </div>
               ) : null}
+              <SwarmMcpTrafficNotice servers={mcpTrafficServers} active={!allTerminal} />
               {missingPlannedClients.length > 0 ? (
                 <p
                   className="text-sm text-amber-700 dark:text-amber-300"

@@ -31,6 +31,7 @@ import {
 import type { HarnessProxyServerInput } from "./mcp-config.js";
 import { toolCatalogFingerprint } from "./codex-appserver/shared/turn-fingerprint.js";
 import { logger } from "../logger.js";
+import { swarmMcpTrafficByManager, type SwarmMcpTrafficScope } from "../mcp-backpressure.js";
 
 import { HARNESS_TOOL_CATALOG_QUERY } from "./harness-proxy-limits.js";
 export { HARNESS_TOOL_CATALOG_QUERY };
@@ -83,13 +84,14 @@ export function sessionPolicyDigest(
   serverId: string,
   policy: ToolPolicySnapshot,
   profile?: HarnessConnectionProfile,
+  swarmMcpTraffic?: SwarmMcpTrafficScope,
 ): string {
   // Over the profile as every instance reads it from an envelope: the
   // negotiation rides outside it, where instances that predate it never look.
   const { versionNegotiation: _outside, ...shared } = profile ?? {};
   return nativePolicyDigest(
     { [serverId]: policy },
-    { profile: profile && shared },
+    { profile: profile && shared, ...(swarmMcpTraffic ? { swarmMcpTraffic } : {}) },
   );
 }
 
@@ -130,11 +132,13 @@ export async function sessionProxyInputs(args: {
   const servers = args.serverIds.map((serverId) => {
     const policy = forwardingToolPolicy(args.toolPolicy?.[serverId]);
     const profile = harnessConnectionProfile(args.manager, serverId);
+    const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
     return {
       serverId,
       policy,
       profile,
-      policyDigest: sessionPolicyDigest(serverId, policy, profile),
+      swarmMcpTraffic,
+      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic),
     };
   });
   const handles = await bindSessionTurnHandles(
@@ -143,7 +147,7 @@ export async function sessionProxyInputs(args: {
     args.authHeader,
   );
   return Promise.all(
-    servers.map(async ({ serverId, policy, profile }) => {
+    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
         serverId,
@@ -154,6 +158,7 @@ export async function sessionProxyInputs(args: {
         serverId,
         policy,
         profile,
+        swarmMcpTraffic,
       });
       if (args.fingerprinted)
         return { name: serverId, proxyUrl, sealedProxyToken };

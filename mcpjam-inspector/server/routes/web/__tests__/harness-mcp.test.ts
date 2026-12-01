@@ -7,7 +7,12 @@
  * scope) and that a valid web token forwards through the bridge.
  */
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { createServer } from "node:http";
 import { Hono } from "hono";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { createMcpBackpressureFetch } from "../../../utils/mcp-backpressure.js";
 
 // vi.hoisted so the mock manager exists when the hoisted vi.mock factory runs.
 const { mockManager } = vi.hoisted(() => ({
@@ -118,6 +123,82 @@ describe("/api/web/harness-mcp", () => {
       serverId: "srv-a",
     });
     expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toHaveProperty("inputAnswers");
+  });
+  it("rebuilds the paced connection with the swarm run and account from the sealed token", async () => {
+    const token = sealHarnessProxyToken({
+      token: webToken("srv-a"),
+      serverId: "srv-a",
+      expiresAtMs: Date.now() + 60_000,
+      policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+      swarmMcpTraffic: { swarmRunId: "sr_fixture", connectionId: "account-a" },
+    });
+    expect((await post("srv-a", { "X-MCPJam-Proxy-Token": token })).status).toBe(200);
+    expect(vi.mocked(createAuthorizedManager).mock.lastCall?.[7]).toMatchObject({
+      mcpTrafficSwarmRunId: "sr_fixture",
+      connectionIds: { "srv-a": "account-a" },
+    });
+  });
+  it("holds the harness connection after a direct request is throttled", async () => {
+    const handleMcp = toNodeHandler(createMcpHandler(() => {
+      const mcp = new McpServer({ name: "pacing-fixture", version: "1" });
+      mcp.registerTool("echo", {}, () => ({ content: [{ type: "text", text: "hello" }] }));
+      return mcp;
+    }));
+    const incoming = vi.fn();
+    const server = createServer((req, res) => {
+      incoming(req.url);
+      if (req.url === "/direct") {
+        res.writeHead(429, { "Retry-After": "1" }).end("Slow down");
+        return;
+      }
+      void handleMcp(req, res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const manager = new MCPClientManager();
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Missing fixture port");
+      const origin = `http://127.0.0.1:${address.port}`;
+      let blocked = false;
+      const report = vi.fn(async () => { blocked = true; });
+      const waited = vi.fn();
+      const coordinator = {
+        admit: async () => ({ allowed: !blocked, retryAfterMs: 25, reason: "cooldown" }),
+        report,
+      };
+      const wrap = () => createMcpBackpressureFetch({
+        key: "sr_fixture:srv-a",
+        fetch: globalThis.fetch,
+        coordinator,
+        jitter: () => 0,
+        onWait: waited,
+      });
+      const direct = wrap();
+      expect((await direct(`${origin}/direct`, { method: "POST" })).status).toBe(429);
+      expect(report).toHaveBeenCalledExactlyOnceWith({ status: 429, retryAfterMs: 1000 });
+      vi.mocked(createAuthorizedManager).mockImplementationOnce(async () => {
+        await manager.connectToServer("srv-a", { url: `${origin}/mcp`, timeout: 5_000, baseFetch: wrap() });
+        return { manager, oauthServerUrls: {} };
+      });
+      const token = sealHarnessProxyToken({
+        token: webToken("srv-a"),
+        serverId: "srv-a",
+        expiresAtMs: Date.now() + 60_000,
+        policy: { mode: "default", denied: {}, known: [], unknownTool: "allow" },
+        swarmMcpTraffic: { swarmRunId: "sr_fixture" },
+      });
+      const reply = post("srv-a", { "X-MCPJam-Proxy-Token": token });
+      await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+      expect(incoming.mock.calls).toEqual([["/direct"]]);
+      blocked = false;
+      const result = await (await reply).json();
+      expect(result.result.tools).toEqual([expect.objectContaining({ name: "echo" })]);
+      expect(incoming.mock.calls.filter(([path]) => path === "/direct")).toHaveLength(1);
+    } finally {
+      await manager.disconnectAllServers();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
   it("401s without a token (token IS the auth here)", async () => {
     expect((await post("srv-a")).status).toBe(401);

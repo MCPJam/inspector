@@ -72,6 +72,32 @@ describe("hosted MCP admission adapter", () => {
       }),
     ).toBe(upstream);
   });
+  it("sends launch scope for an unenrolled server and reports a 402 without a cooldown hint", async () => {
+    vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "");
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.convex.site");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const control = vi.fn()
+      .mockResolvedValueOnce(Response.json({ allowed: true, retryAfterMs: 0, reason: "ready" }))
+      .mockResolvedValueOnce(Response.json({ recorded: true }));
+    vi.stubGlobal("fetch", control);
+    const upstream = vi.fn(async () => new Response("quota", {
+      status: 402, headers: { "Retry-After": "60" },
+    }));
+    const wrapped = hostedMcpBackpressureFetch({
+      fetch: upstream, projectId: "p", serverId: "s", userId: "u",
+      swarmRunId: "sr_fixture", connectionId: "account",
+    });
+    const response = await wrapped("https://upstream.example/mcp", { method: "POST" });
+    expect(response.status).toBe(402);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const scope = {
+      projectId: "p", serverId: "s", userId: "u",
+      swarmRunId: "sr_fixture", connectionId: "account", includePilot: false,
+    };
+    expect(control.mock.calls.map(([, request]) => JSON.parse(request.body))).toEqual([
+      scope, { ...scope, status: 402 },
+    ]);
+  });
   it("fails closed when enrolled identity is absent", () => {
     vi.stubEnv("MCPJAM_MCP_BACKPRESSURE_SERVER_IDS", "s");
     expect(() =>

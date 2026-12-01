@@ -141,6 +141,7 @@ export interface LaunchJourneyRunInput {
   launchKey: string;
   /** Opaque id linking the sibling runs of one co-launched batch. */
   waveId?: string;
+  enforceMcpTraffic?: boolean;
   /** Per-run environment fan-out; the backend does the real validation. */
   environmentIds?: string[];
   /** Iterations for THIS run; leaves the journey's own config untouched. */
@@ -690,6 +691,7 @@ async function createAndStartJourneyRun(
           host.clientCapabilities,
           {
             accessScope: "project_member",
+            ...(input.enforceMcpTraffic ? { mcpTrafficSwarmRunId: input.waveId } : {}),
             ...(hooks?.clientDriver
               ? {
                   elicitationCallback: hooks.clientDriver.elicitationCallback,

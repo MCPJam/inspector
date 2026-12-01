@@ -26,13 +26,24 @@ export class McpAdmissionError extends Error {
   ) {
     // Do not inherit a transport error's retryable wording. These failures
     // occurred before dispatch (or while recording pressure), not at the MCP.
-    super(`MCP request admission stopped (${code})`);
+    super(
+      code === "mcp_admission_wait_exhausted"
+        ? "The request was not sent because the MCP server wait exceeded the request budget."
+        : `MCP request admission stopped (${code})`,
+    );
   }
 }
 
 // Bound waiting work across managers in this worker. Shared pacing/cooldowns
 // live in Convex; this map is only the local memory-pressure guard.
 const pendingByKey = new Map<string, number>();
+
+export type SwarmMcpTrafficScope = { swarmRunId: string; connectionId?: string };
+
+export const swarmMcpTrafficByManager = new WeakMap<
+  object,
+  ReadonlyMap<string, SwarmMcpTrafficScope>
+>();
 
 async function requiresAdmission(
   input: RequestInfo | URL,
@@ -67,6 +78,8 @@ export function createMcpBackpressureFetch(options: {
   jitter?: () => number;
   maxPending?: number;
   enabled?: () => boolean;
+  waitBudgetMs?: number;
+  observePaymentRequired?: boolean;
   onWait?: (info: { reason: string; delayMs: number }) => void;
   onAdmitted?: (waitedMs: number) => void;
   onPressure?: (info: { status: number; retryAfterMs?: number }) => void;
@@ -86,7 +99,7 @@ export function createMcpBackpressureFetch(options: {
       throw new McpAdmissionError("mcp_admission_queue_full");
     pendingByKey.set(options.key, pending + 1);
     const startedAt = Date.now();
-    const budgetMs = 60_000;
+    const budgetMs = options.waitBudgetMs ?? 60_000;
     const deadline = withDeadline(signal ?? undefined, budgetMs, "toolCall");
     try {
       while (enabled()) {
@@ -132,10 +145,11 @@ export function createMcpBackpressureFetch(options: {
     options.onAdmitted?.(Date.now() - startedAt);
     // Exactly one upstream dispatch. Admission retries never replay this call.
     const response = await options.fetch(input, init);
-    const retryAfterMs = retryAfterMsOf({ response });
+    const retryAfterMs = response.status === 402 ? undefined : retryAfterMsOf({ response });
     if (
       enabled() &&
-      (response.status === 429 ||
+      ((response.status === 402 && options.observePaymentRequired) ||
+        response.status === 429 ||
         (response.status === 503 && retryAfterMs !== undefined))
     ) {
       const pressure = {
@@ -146,6 +160,10 @@ export function createMcpBackpressureFetch(options: {
       try {
         await options.coordinator.report(pressure);
       } catch {
+        if (response.status === 402) {
+          logger.warn("[mcp.backpressure] could not record upstream payment refusal");
+          return response;
+        }
         feedbackFailed = true;
         void response.body?.cancel().catch(() => undefined);
         throw new McpAdmissionError("mcp_admission_unavailable");
@@ -167,13 +185,15 @@ export function hostedMcpBackpressureFetch(options: {
   serverId: string;
   userId?: string | null;
   connectionId?: string;
+  swarmRunId?: string;
 }): typeof fetch {
-  const enabled = () =>
+  const pilotEnabled = () =>
     HOSTED_MODE &&
     (process.env.MCPJAM_MCP_BACKPRESSURE_SERVER_IDS ?? "")
       .split(",")
       .map((id) => id.trim())
       .includes(options.serverId);
+  const enabled = () => Boolean(options.swarmRunId) || pilotEnabled();
   if (!enabled()) return options.fetch;
   const endpoint = process.env.CONVEX_HTTP_URL;
   const serviceToken = getServiceCredential();
@@ -184,6 +204,7 @@ export function hostedMcpBackpressureFetch(options: {
     serverId: options.serverId,
     userId: options.userId,
     ...(options.connectionId ? { connectionId: options.connectionId } : {}),
+    ...(options.swarmRunId ? { swarmRunId: options.swarmRunId } : {}),
   };
   const request = async (
     action: "admit" | "report",
@@ -200,7 +221,11 @@ export function hostedMcpBackpressureFetch(options: {
             "Content-Type": "application/json",
             [INSPECTOR_SERVICE_TOKEN_HEADER]: serviceToken,
           },
-          body: JSON.stringify({ ...scope, ...extra }),
+          body: JSON.stringify({
+            ...scope,
+            ...(options.swarmRunId ? { includePilot: pilotEnabled() } : {}),
+            ...extra,
+          }),
           signal: deadline.signal,
         },
       );
@@ -214,9 +239,12 @@ export function hostedMcpBackpressureFetch(options: {
     }
   };
   return createMcpBackpressureFetch({
-    key: options.serverId,
+    key: options.swarmRunId
+      ? JSON.stringify([options.swarmRunId, options.serverId, options.connectionId])
+      : options.serverId,
     fetch: options.fetch,
     enabled,
+    ...(options.swarmRunId ? { waitBudgetMs: 65_000, observePaymentRequired: true } : {}),
     coordinator: {
       admit: async (signal) =>
         decisionSchema.parse(await request("admit", {}, signal)),
@@ -229,6 +257,7 @@ export function hostedMcpBackpressureFetch(options: {
     onWait: (info) =>
       logger.info("[mcp.backpressure] waiting", {
         serverId: options.serverId,
+        swarmRunId: options.swarmRunId,
         ...info,
       }),
     onAdmitted: (waitedMs) =>
@@ -239,6 +268,7 @@ export function hostedMcpBackpressureFetch(options: {
     onPressure: (info) =>
       logger.info("[mcp.backpressure] upstream pressure", {
         serverId: options.serverId,
+        swarmRunId: options.swarmRunId,
         ...info,
       }),
   });

@@ -67,6 +67,7 @@ import {
 } from "@/components/swarms/swarm-run-detail-model";
 import { describeSwarmIdentity, SwarmRunMetadata } from "./swarm-run-header";
 import { SwarmLaunchNotice } from "./swarm-launch-notice";
+import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
 import { useResumeSwarmLaunch } from "./use-resume-swarm-launch";
 import { SwarmRunWindowNotice } from "./swarm-run-window-notice";
 import { useSwarmRunDetail } from "./use-swarm-run-detail";
@@ -468,12 +469,13 @@ export function SwarmRunDetail({
                 </span>
               )}
             </div>
-            {(title || targets.length > 0) && (
+            {(title || targets.length > 0 || view.launch?.mcpTraffic) && (
               <SwarmRunMetadata
                 name={title}
                 targets={targets}
                 environments={showEnvironment ? waveEnvironmentNames(targets) : []}
                 hostStyleByName={hostStyleByName}
+                mcpTraffic={view.launch?.mcpTraffic}
               />
             )}
           </div>
@@ -591,6 +593,14 @@ export function SwarmRunDetail({
         resumeError={resume.error}
         className="mx-3 mt-4 sm:mx-8"
       />
+      {view.launch?.mcpTrafficServers?.length ? (
+        <div className="mx-3 mt-4 empty:hidden sm:mx-8">
+          <SwarmMcpTrafficNotice
+            servers={view.launch.mcpTrafficServers}
+            active={view.state === "launching" || view.state === "running"}
+          />
+        </div>
+      ) : null}
 
       {/* What the viewer followed in on. Without this, clicking a finding
           handed over a transcript with the claim removed — the evidence, minus

@@ -242,6 +242,7 @@ export class LaunchSession<P> {
           bearer,
           phase: this.afterReply ? "background" : "request",
           runGroupId: this.record.runGroupId,
+          ...(this.record.mcpTraffic ? { mcpTraffic: this.record.mcpTraffic } : {}),
         });
         await this.recordItem(item.itemKey, {
           status: "started",
