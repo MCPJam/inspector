@@ -98,6 +98,7 @@ import {
 import {
   DEFAULT_PAGE_TEXT_MAX_BYTES,
   PAGE_TEXT_RETRIEVAL_HINT,
+  pageTextBudget,
 } from "./page-text";
 import {
   readAxForest,
@@ -2391,7 +2392,7 @@ export class ChromiumDriver implements BrowserDriver {
       case "screenshot":
         return this.observeScreenshot(tabId, entry, permit);
       case "text": {
-        return this.observeText(tabId, entry, permit, action.rootSelector);
+        return this.observeText(tabId, entry, permit, action.rootSelector, action.textBytes);
       }
       case "a11y": {
         const rendered = await this.renderA11y(tabId, entry, action);
@@ -2556,6 +2557,8 @@ export class ChromiumDriver implements BrowserDriver {
     permit: () => boolean,
     /** Read this one element's text instead of the page's. */
     rootSelector?: string,
+    /** A larger budget the caller asked for (`pageTextBudget` bounds it). */
+    textBytes?: number,
   ): Promise<BrowserCommandResult> {
     const read = async (): Promise<string | BrowserCommandResult> => {
       const text =
@@ -2576,7 +2579,7 @@ export class ChromiumDriver implements BrowserDriver {
       const text = await read();
       if (typeof text !== "string") return text;
       const after = await this.snapshot(entry.page);
-      const output = this.cappedText(text);
+      const output = this.cappedText(text, textBytes);
       // Both must hold: a same-skeleton client-side route change moves the URL
       // while `domSignal` does not, and would bind a new-route token to
       // old-route prose (P1).
@@ -2596,7 +2599,7 @@ export class ChromiumDriver implements BrowserDriver {
     if (typeof text !== "string") return text;
     const after = await this.snapshot(entry.page);
     return {
-      ...this.observation(tabId, entry, this.cappedText(text), after, permit),
+      ...this.observation(tabId, entry, this.cappedText(text, textBytes), after, permit),
       settled: false,
     };
   }
@@ -2634,10 +2637,10 @@ export class ChromiumDriver implements BrowserDriver {
   }
 
   /** The text observation's payload, cut to budget with the counted marker. */
-  private cappedText(text: string): Record<string, unknown> {
+  private cappedText(text: string, textBytes?: number): Record<string, unknown> {
     const capped = capText(
       text,
-      this.pageTextMaxBytes,
+      pageTextBudget(this.pageTextMaxBytes, textBytes),
       PAGE_TEXT_RETRIEVAL_HINT,
     );
     return { text: capped, ...(capped !== text ? { truncated: true } : {}) };

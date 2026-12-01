@@ -55,6 +55,20 @@ describe("the session transport", () => {
     );
   });
 
+  it("reads page text with the largest budget, since a page module parses it", async () => {
+    const sendCommand = vi.fn(async () => okResponse);
+    const send = sessionBrowserTransport({
+      handle: { client: { sendCommand, status: statusWith([]) }, bootId: "boot-1" },
+      sessionId: "s",
+      policy,
+    });
+    await send({ op: "observe", mode: "text" });
+    await send({ op: "observe", mode: "url" });
+    const actions = sendCommand.mock.calls.map((call) => (call as unknown as [{ action: object }])[0].action);
+    expect(actions[0]).toMatchObject({ kind: "observe", mode: "text", textBytes: 400_000 });
+    expect(actions[1]).not.toHaveProperty("textBytes");
+  });
+
   it("keeps coordinate actions on a fixed viewport", async () => {
     const sendCommand = vi.fn(async () => okResponse);
     const send = sessionBrowserTransport({
@@ -114,7 +128,7 @@ describe("the session transport", () => {
     expect(await upToDate(read)).toMatchObject({ status: "executed", ok: true });
     expect(sendCommand).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        action: { kind: "observe", mode: "text", rootSelector: "role=dialog" },
+        action: { kind: "observe", mode: "text", rootSelector: "role=dialog", textBytes: 400_000 },
       }),
       "boot-1",
     );
