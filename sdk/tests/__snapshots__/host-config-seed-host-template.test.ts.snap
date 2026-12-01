@@ -4542,6 +4542,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
+        "refetches": false,
       },
     },
     "modelId": "openai/gpt-6-luna",
@@ -4621,6 +4622,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
+        "refetches": false,
       },
     },
     "modelId": "openai/gpt-6-luna",

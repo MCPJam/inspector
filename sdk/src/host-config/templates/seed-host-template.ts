@@ -2874,10 +2874,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       base.mcpProfile = {
         profileVersion: 1,
         // It followed `nextCursor` to page two of tools/list, and opened the
-        // standalone GET SSE stream. `refetches` stays absent:
-        // probe-list-changed was not run.
+        // standalone GET SSE stream. On 0.172.0 list_changed arrived on the
+        // tools/call response stream and no tools/list followed.
         paginationTraversal: "full",
-        toolListChanged: { listens: true },
+        toolListChanged: { listens: true, refetches: false },
         // Pinned to the one revision it connected on. It sent `initialize`
         // and never tried `server/discover`, which Auto would probe first.
         mcpProtocolVersion: "2025-06-18",
