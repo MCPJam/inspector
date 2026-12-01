@@ -161,17 +161,19 @@ const WORKAROUND_OR_COMPROMISE = new RegExp(
  * docs page names no bug, and our own issues are ours to fix.
  */
 const UPSTREAM_ISSUE =
-  /https?:\/\/(?!(?:www\.)?github\.com\/mcpjam\/)[^\s"'`)>\]]*?(?:\/(?:issues|pull|bugs?)\/\d+|[?&]id=\d+|crbug\.com\/\d+)/i;
+  /https?:\/\/(?!(?:www\.)?github\.com\/mcpjam\/)[^\s"'`)>\]]*?(?:\/(?:issues|pull|bugs?)\/\d+|\/show_bug\.cgi\?(?:[^\s"'`)>\]#]*&)?id=\d+|crbug\.com\/\d+)/i;
 
 const INDENT = /[ \t]*/y;
 
 /**
  * Lines whose first character sits in a real comment, read from the syntax
- * tree so a `//` inside a string, a template or JSX text is not one. The
- * scan runs before and after every node and inside every bracket, which
- * also reaches a comment before a closing brace, where no node starts.
+ * tree so a `//` inside a string, a template or JSX text is not one, mapped
+ * to the comment text on that line so code after a block comment closes is
+ * never matched. The scan runs before and after every node and inside every
+ * bracket, which also reaches a comment before a closing brace, where no
+ * node starts.
  */
-function commentLineNumbers(path, text) {
+function commentLines(path, text) {
   const ts = typescript();
   const tree = parse(path, text);
   const ranges = new Map();
@@ -192,18 +194,25 @@ function commentLineNumbers(path, text) {
     if (!ts.isToken(node) && "{([".includes(text[start])) scan(start + 1);
   });
   const lineStarts = tree.getLineStarts();
-  const lines = new Set();
-  for (const { pos, end } of ranges.values()) {
+  const starts = new Set();
+  const content = new Map();
+  const sorted = [...ranges.values()].sort((a, b) => a.pos - b.pos);
+  for (const { pos, end } of sorted) {
     if (jsxText.some((node) => pos >= node.pos && pos < node.end)) continue;
     const first = tree.getLineAndCharacterOfPosition(pos).line;
     const last = tree.getLineAndCharacterOfPosition(end).line;
     for (let line = first; line <= last; line += 1) {
       INDENT.lastIndex = lineStarts[line];
       const at = lineStarts[line] + INDENT.exec(text)[0].length;
-      if (at >= pos && at < end) lines.add(line);
+      if (at >= pos && at < end) starts.add(line);
+      const piece = text.slice(
+        Math.max(pos, lineStarts[line]),
+        Math.min(end, lineStarts[line + 1] ?? text.length),
+      );
+      content.set(line, `${content.get(line) ?? ""} ${piece}`);
     }
   }
-  return lines;
+  return new Map([...starts].map((line) => [line, content.get(line)]));
 }
 
 /**
@@ -212,12 +221,13 @@ function commentLineNumbers(path, text) {
  * lines ("Defensive check" / "This cannot happen") does not count.
  */
 function countUnexemptCommentLines(path, text, regex, exempt) {
-  const comments = commentLineNumbers(path, text);
+  const comments = commentLines(path, text);
   let count = 0;
   let block = 0;
   let exempted = false;
-  for (const [index, line] of text.split("\n").entries()) {
-    if (!comments.has(index)) {
+  for (const index of text.split("\n").keys()) {
+    const line = comments.get(index);
+    if (line === undefined) {
       if (!exempted) count += block;
       block = 0;
       exempted = false;

@@ -401,6 +401,17 @@ describe("rules", () => {
       const exempt = `// Hack around the vendor bug: ${link}\n`;
       assert.equal(count(exempt)["workaround-comment"], 0, link);
     }
+    const queryId =
+      "// Hack around the vendor bug: https://bugs.vendor.example/docs?id=4521\n";
+    assert.equal(count(queryId)["workaround-comment"], 1);
+  });
+
+  it("matches only the comment text, not code after it on the line", () => {
+    const string = '/* Note. */ const label = "hack";\n';
+    assert.equal(count(string)["workaround-comment"], 0);
+    const link =
+      '/* Hack around the parser. */ const u = "https://github.com/a/b/issues/1";\n';
+    assert.equal(count(link)["workaround-comment"], 1);
   });
 
   it("matches each line alone, so a claim split over two lines does not count", () => {
