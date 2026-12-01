@@ -166,6 +166,8 @@ export function relayListenStream(args: {
   params: unknown;
   serverId: string;
   manager: MCPClientManager;
+  /** A shared manager also receives frames for other upstream listeners. */
+  managerScope?: "shared" | "dedicated";
   /** Who holds the listen (one token, on one server), for the cap. */
   caller: string;
   /** Where a `notifications/cancelled` for `id` finds this listen. */
@@ -262,7 +264,9 @@ export function relayListenStream(args: {
   const forward: NotificationHandler = notification => {
     const params = notification.params ?? {};
     const meta = (params._meta ?? {}) as Record<string, unknown>;
-    if (upstreamId === undefined || meta[SUBSCRIPTION_ID] !== upstreamId) return;
+    const observed = meta[SUBSCRIPTION_ID];
+    if (!isJsonRpcId(observed) || (upstreamId !== undefined && observed !== upstreamId)) return;
+    if (upstreamId === undefined && args.managerScope === "shared") return;
     if (!honored) {
       // The SDK may deliver an acknowledged stream's first change before the
       // promise continuation writes the downstream acknowledgment.
@@ -326,7 +330,9 @@ export function relayListenStream(args: {
             .catch((error: unknown) => upstreamCloseFailed(error));
           return;
         }
-        if (upstreamId === undefined) throw new Error("Missing upstream listen id");
+        if (upstreamId === undefined && args.managerScope === "shared") {
+          throw new Error("Missing upstream listen id on shared connection");
+        }
         const acknowledged = relayableFilter({ notifications: handle.honoredFilter });
         accepted = intersectFilters(filter, acknowledged);
         void handle.closed.then((cause) => {

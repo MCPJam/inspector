@@ -35,7 +35,7 @@ export function createLocalSubscriptionBinding() {
     }
     const reader = relayListenStream({
       id: body.id, params: body.params, serverId, manager, caller,
-      cancelKey: key(body.id), maxMs: 10 * 60_000,
+      managerScope: "shared", cancelKey: key(body.id), maxMs: 10 * 60_000,
     }).getReader();
     const cancel = () => { void reader.cancel(); };
     response.once("close", cancel);
