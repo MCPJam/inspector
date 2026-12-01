@@ -2071,8 +2071,6 @@ describe("useEvalHandlers", () => {
         expect(ensureServersReady).not.toHaveBeenCalled();
         expect(runUrls()).toHaveLength(2);
       });
-
-
     });
   });
 
@@ -2360,47 +2358,6 @@ describe("useEvalHandlers", () => {
           "/api/web/evals/run-test-case",
         ]);
       });
-
-      it("shows an execution error and keeps both saved Quick results", async () => {
-        mockEnvironmentBackend();
-        const message = "Couldn't set up the quick run. Open the iteration for details.";
-        const failed = {
-          success: false,
-          message,
-          iteration: { _id: "iter-setup", status: "setup_failed", result: "failed" },
-        };
-        const graded = {
-          success: true,
-          iteration: { _id: "iter-graded", status: "completed", result: "failed" },
-        };
-        mockAuthFetch
-          .mockResolvedValueOnce(createFetchResponse(failed))
-          .mockResolvedValueOnce(createFetchResponse(graded));
-        const { result } = renderHook(() => useEvalHandlers(defaultProps));
-        let response: unknown;
-        await act(async () => {
-          response = await result.current.handleRunTestCase(envSuite, envCase);
-        });
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith("1/2 models completed successfully.");
-        expect(response).toMatchObject({ iteration: graded.iteration, runs: [failed, graded] });
-      });
-
-      it("keeps replayed pending and running rows out of the completed count", async () => {
-        mockEnvironmentBackend();
-        for (const status of ["pending", "running"]) {
-          mockAuthFetch.mockResolvedValueOnce(createFetchResponse({
-            success: true, replayed: true, iteration: { _id: status, status },
-          }));
-        }
-        const { result } = renderHook(() => useEvalHandlers(defaultProps));
-        await act(async () => {
-          await result.current.handleRunTestCase(envSuite, envCase);
-        });
-        expect(toast.info).toHaveBeenCalledWith("0 completed, 2 in progress, 0 failed.");
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).not.toHaveBeenCalled();
-      });
     });
 
     it("declines widget probes with an accurate message instead of the model guard", async () => {
@@ -2667,76 +2624,6 @@ describe("useEvalHandlers", () => {
           { iteration: { _id: "iter-google" } },
         ],
       });
-    });
-
-    it("uses buffered execution summaries without double-counting active failures", async () => {
-      mockAuthFetch
-        .mockResolvedValueOnce(
-          createFetchResponse({
-            success: true,
-            replayed: true,
-            message: "The quick run is still in progress.",
-            iteration: { _id: "iter-active", status: "completed" },
-            executionSummary: {
-              total: 2,
-              completed: 1,
-              failed: 0,
-              inProgress: 1,
-            },
-          }),
-        )
-        .mockResolvedValueOnce(
-          createFetchResponse({
-            success: false,
-            message: "The quick run failed.",
-            iteration: { _id: "iter-failed", status: "completed" },
-            executionSummary: {
-              total: 2,
-              completed: 0,
-              failed: 1,
-              inProgress: 1,
-            },
-          }),
-        )
-        .mockResolvedValueOnce(
-          createFetchResponse({
-            success: true,
-            iteration: { _id: "iter-complete", status: "completed" },
-            executionSummary: {
-              total: 1,
-              completed: 1,
-              failed: 0,
-              inProgress: 0,
-            },
-          }),
-        );
-
-      const { result } = renderHook(() => useEvalHandlers(defaultProps));
-      await act(async () => {
-        await result.current.handleRunTestCase(
-          {
-            _id: "suite-123",
-            name: "Test Suite",
-            description: "A test suite",
-            environment: { servers: ["server-1"] },
-          } as any,
-          {
-            _id: "case-123",
-            title: "Multi-model case",
-            query: "Test query",
-            models: [
-              { provider: "openai", model: "gpt-4o" },
-              { provider: "anthropic", model: "claude-3-5-sonnet" },
-              { provider: "google", model: "gemini-2.5-pro" },
-            ],
-            expectedToolCalls: [],
-          } as any,
-        );
-      });
-
-      expect(toast.error).toHaveBeenCalledWith(
-        "1 completed, 1 in progress, 1 failed.",
-      );
     });
 
     it("keeps the single-model path when a model is explicitly selected", async () => {

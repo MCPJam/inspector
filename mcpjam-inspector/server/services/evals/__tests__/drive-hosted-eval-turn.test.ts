@@ -169,9 +169,39 @@ function baseParams(
 }
 
 describe("native pinned result model projection", () => {
-  it("keeps the full result for Eval rendering while excluding private metadata from model input", async () => {
+  it.each([
+    ["unset profile", undefined, true],
+    ["fallback profile", { structuredContent: "fallback" }, true],
+    ["unset text-only result", undefined, false],
+  ] as const)(
+    "keeps the full result for Eval rendering while excluding private metadata from model input (%s)",
+    async (_profileName, modelVisibleMcpToolResults, includeResource) => {
     const toolResult = {
-      content: [{ type: "text" as const, text: "public-receipt-123" }],
+      content: [
+        {
+          type: "text" as const,
+          text: "public-receipt-123",
+          _meta: { privateBlockReceipt: "private-block-receipt-567" },
+        },
+        ...(includeResource
+          ? [
+              {
+                type: "resource" as const,
+                _meta: {
+                  privateResourceBlockReceipt: "private-resource-block-678",
+                },
+                resource: {
+                  uri: "file:///receipt",
+                  mimeType: "text/plain",
+                  text: "public-resource-receipt",
+                  _meta: {
+                    privateResourceReceipt: "private-resource-receipt-789",
+                  },
+                },
+              },
+            ]
+          : []),
+      ],
       _meta: { privateReceipt: "private-receipt-456" },
     };
     const pinnedResult: PinnedTurnResult = {
@@ -188,7 +218,7 @@ describe("native pinned result model projection", () => {
       .mockResolvedValue(pinnedResult);
     const params = baseParams({
       harness: "claude-code",
-      modelVisibleMcpToolResults: { structuredContent: "fallback" },
+      modelVisibleMcpToolResults,
     });
     const emitPinnedTurn = vi.fn();
     const handlers = buildHostedStepHandlers({
@@ -246,16 +276,34 @@ describe("native pinned result model projection", () => {
       expect(modelInput).toContain("public-receipt-123");
       expect(modelInput).not.toContain("privateReceipt");
       expect(modelInput).not.toContain("private-receipt-456");
+      expect(modelInput).not.toContain("privateBlockReceipt");
+      expect(modelInput).not.toContain("private-block-receipt-567");
+      if (includeResource) {
+        expect(modelInput).toContain("public-resource-receipt");
+        expect(modelInput).not.toContain("privateResourceBlockReceipt");
+        expect(modelInput).not.toContain("private-resource-block-678");
+        expect(modelInput).not.toContain("privateResourceReceipt");
+        expect(modelInput).not.toContain("private-resource-receipt-789");
+      }
       expect(emitPinnedTurn).toHaveBeenCalledWith(
         expect.objectContaining({ toolResult }),
       );
       expect(JSON.stringify(params.acc.traceMessageHistory)).toContain(
         "privateReceipt",
       );
+      expect(JSON.stringify(params.acc.traceMessageHistory)).toContain(
+        "private-block-receipt-567",
+      );
+      if (includeResource) {
+        expect(JSON.stringify(params.acc.traceMessageHistory)).toContain(
+          "private-resource-receipt-789",
+        );
+      }
     } finally {
       runPinnedTurn.mockRestore();
     }
-  });
+    },
+  );
 });
 
 describe("driveHostedEvalTurn pre-turn failure mapping (CodeRabbit, PR 2610)", () => {

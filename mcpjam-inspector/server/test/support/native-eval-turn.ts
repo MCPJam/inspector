@@ -37,7 +37,9 @@ export function mockEvalCheckpoints() {
     const owner = createEvalHarnessOwnerRef({
       ...options,
       harnessId: options.harness,
-      modelId: String(options.modelDefinition.id),
+      modelId:
+        options.modelSelection?.modelId ??
+        String(options.modelDefinition.id),
     });
     const scope = evalHarnessCommitOwner(owner);
     const version = versions.get(scope.evalIterationId) ?? 0;
