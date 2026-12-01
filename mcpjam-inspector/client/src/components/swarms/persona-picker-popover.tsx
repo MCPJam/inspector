@@ -94,8 +94,8 @@ export function PersonaPickerPopover({
             (showTriggerIcon ? <Plus className="mr-1.5 size-4" /> : null)}
           {triggerDescription ? (
             <span className="grid gap-0.5">
-              <span className="font-semibold">{triggerLabel}</span>
-              <span className="text-xs font-normal text-muted-foreground">
+              <span className="font-medium">{triggerLabel}</span>
+              <span className="text-sm font-normal text-muted-foreground">
                 {triggerDescription}
               </span>
             </span>

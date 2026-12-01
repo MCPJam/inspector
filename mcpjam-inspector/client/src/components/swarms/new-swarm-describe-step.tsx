@@ -56,22 +56,22 @@ export function NewSwarmDescribeStep({
     >
       {header}
       <div className="space-y-1.5">
-        <h2 className="text-3xl font-semibold tracking-tight text-card-foreground sm:text-4xl">
+        <h2 className="text-2xl font-medium tracking-[-0.02em] text-foreground">
           Create a swarm
         </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="text-sm leading-relaxed text-foreground">
           See how simulated users complete tasks across clients.
         </p>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         <section
           aria-labelledby="new-swarm-users-heading"
           className="min-w-0 space-y-2.5"
         >
           <h3
             id="new-swarm-users-heading"
-            className="text-lg font-semibold leading-tight text-card-foreground"
+            className="text-base font-medium leading-tight text-card-foreground"
           >
             How do you want to add users?
             <RequiredMark />
@@ -89,8 +89,8 @@ export function NewSwarmDescribeStep({
             >
               <SquarePen aria-hidden className="text-primary" />
               <span className="grid gap-0.5">
-                <span className="font-semibold">Write a description</span>
-                <span className="text-xs font-normal text-muted-foreground">
+                <span className="font-medium">Write a description</span>
+                <span className="text-sm font-normal text-muted-foreground">
                   Generate personas and goals
                 </span>
               </span>
@@ -242,7 +242,7 @@ export function NewSwarmDescribeStep({
             </ul>
           ) : null}
         </section>
-        <div className="border-t border-border pt-4">{environment}</div>
+        {environment}
       </div>
       {children}
     </div>

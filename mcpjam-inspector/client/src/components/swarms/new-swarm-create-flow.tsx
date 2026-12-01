@@ -977,7 +977,7 @@ export function NewSwarmCreateFlow({
       ? canGenerate
       : reusedPersonas.length > 0;
 
-  /** Why the primary button is disabled, or a short summary when it isn't. */
+  /** Why Continue is disabled, or the count when using only saved personas. */
   const continueHint = (() => {
     if (generating || materializing) return null;
     if (!canContinue) {
@@ -1008,16 +1008,8 @@ export function NewSwarmCreateFlow({
       }
       return "Describe your users to continue.";
     }
+    if (wantsGenerate) return null;
     const reused = reusedPersonas.length;
-    const fresh = preset.personaCount;
-    if (wantsGenerate && reused > 0) {
-      return `${reused} existing · ${fresh} new on next step`;
-    }
-    if (wantsGenerate) {
-      return `${fresh} new ${
-        fresh === 1 ? "persona" : "personas"
-      } on next step`;
-    }
     return `${reused} ${reused === 1 ? "persona" : "personas"} selected`;
   })();
 
@@ -2298,7 +2290,7 @@ export function NewSwarmCreateFlow({
               </Button>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {generating || materializing ? (
                 <p
                   id="new-swarm-generate-progress"

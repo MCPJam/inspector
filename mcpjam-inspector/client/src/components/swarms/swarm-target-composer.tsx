@@ -115,7 +115,7 @@ export function SwarmTargetComposer({
       <div className="flex flex-wrap items-center gap-2">
         <h3
           id="new-swarm-environment-heading"
-          className="text-lg font-semibold leading-tight text-card-foreground"
+          className="text-base font-medium leading-tight text-card-foreground"
         >
           Environment
           {required ? <RequiredMark /> : null}

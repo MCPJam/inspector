@@ -646,7 +646,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     });
     expect(submit).not.toBeDisabled();
     expect(submit).toHaveTextContent("Continue");
-    expect(screen.getByText(/3 new personas on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
   it("counts the description against its cap and blocks Continue past it", () => {
@@ -1246,7 +1248,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(updateJourneyMock).not.toHaveBeenCalled();
   });
 
-  it("summarizes the combined result when both doors are used", () => {
+  it("can continue without a count when using both sources", () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1257,7 +1259,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-continue")).toHaveTextContent(
       "Continue",
     );
-    expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
   it("puts the user setup before the environment and its server picker", () => {
