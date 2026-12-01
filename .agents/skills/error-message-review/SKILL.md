@@ -39,6 +39,11 @@ to see the component patterns. For a changed error path, check that a test sends
 a representative failure through the affected screen and verifies the message,
 recovery, and collapsed placement of any raw diagnostics.
 
+When suggesting a different surface, name where it belongs and the behavior
+that makes it fit. For example, "Show this message beside the JSON file picker
+so the reader can correct the input." If the trigger or screen is unclear,
+link the guide and say what context would settle the choice.
+
 ## Order of decision
 
 Apply every check in order to in-scope messages and report all established
