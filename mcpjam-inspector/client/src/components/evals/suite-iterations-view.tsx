@@ -133,7 +133,8 @@ import { EvalExportModal } from "./eval-export-modal";
 import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
-import { buildEvalSharePath } from "@/lib/app-navigation";
+import { buildEvalSharePath, buildEvaluatePath } from "@/lib/app-navigation";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
   useSuiteData,
   useSuiteDataFromMetrics,
@@ -1967,6 +1968,25 @@ export function SuiteIterationsView({
       onCancelRun={foldRunDetail ? onCancelRun : undefined}
       cancellingRunId={cancellingRunId}
       onExportTraces={projectId ? () => setTracesExportOpen(true) : undefined}
+      projectShare={
+        !showEvaluateRunPage && (
+          <ProjectLinkShareButton
+            target={{
+              projectId: selectedRunDetails.projectId ?? projectId,
+              resourceName: `${suite.name} · Run #${selectedRunDetails.runNumber}`,
+              path: buildEvaluatePath({
+                type: "run-detail",
+                suiteId: suite._id,
+                runId: selectedRunDetails._id,
+                testCaseId: selectedRunTestCaseId ?? undefined,
+                iteration: selectedRunTestCaseId
+                  ? (selectedIterationId ?? undefined)
+                  : undefined,
+              }),
+            }}
+          />
+        )
+      }
       onShare={
         unifiedShareEvals &&
         selectedRunDetails &&
@@ -2153,6 +2173,18 @@ export function SuiteIterationsView({
               </div>
             }
             suite={suite}
+            suiteShare={
+              <ProjectLinkShareButton
+                target={{
+                  projectId,
+                  resourceName: suite.name,
+                  path: buildEvaluatePath({
+                    type: "suite-overview",
+                    suiteId: suite._id,
+                  }),
+                }}
+              />
+            }
             viewMode={headerViewMode}
             selectedRunDetails={selectedRunDetails}
             isEditMode={isEditMode}

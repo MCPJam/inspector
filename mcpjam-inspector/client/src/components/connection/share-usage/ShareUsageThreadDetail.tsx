@@ -207,7 +207,13 @@ export function SwarmJudgeSection({
   );
 }
 
+import {
+  ProjectLinkShareButton,
+  type ProjectLinkTarget,
+} from "@/components/sharing/project-link-share";
+
 interface ShareUsageThreadDetailProps {
+  shareTarget?: ProjectLinkTarget | null;
   threadId: string;
   /**
    * Full URL that deep-links back to this session. When provided the copy
@@ -287,6 +293,7 @@ function warnMissingRunAttemptStatusOnce(): void {
 export function ShareUsageThreadDetail({
   threadId,
   sessionLink,
+  shareTarget,
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
@@ -810,28 +817,15 @@ export function ShareUsageThreadDetail({
               >
                 Save as test case
               </Button>
-            )
-          ) : null}
-          <SessionAnalyzeNowButton thread={thread} />
-          {/* Labeled, never icon-only: readers who wanted to send a session to
-              a teammate did not recognize the copy icon as the way to do it.
-              Same label on Swarm and User Testing. */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 rounded-lg px-2.5 text-xs"
-            data-testid="share-usage-share-session"
-            title={
-              sessionLink
-                ? "Copy a link to this session"
-                : "Copy this session's reference"
-            }
-            onClick={() => void handleCopySessionRef()}
-          >
-            <Share2 className="mr-1.5 size-3.5" />
-            Share this session
-          </Button>
+            ) : (
+              shareTarget && (
+                <ProjectLinkShareButton
+                  target={shareTarget}
+                  testId="share-usage-share-session"
+                />
+              )
+            )}
+          </div>
         </div>
       </div>
       )}

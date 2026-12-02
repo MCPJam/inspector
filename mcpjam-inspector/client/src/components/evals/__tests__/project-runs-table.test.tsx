@@ -219,7 +219,10 @@ describe("ProjectRunsTable", () => {
         evaluateLayout
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Delete run #5" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #5/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     expect(await screen.findByText(/all 2 runs in this launch/)).toBeVisible();
     expect(onDeleteRun).not.toHaveBeenCalled();
     expect(mocks.query).toHaveBeenCalledWith(
@@ -267,9 +270,13 @@ describe("ProjectRunsTable", () => {
           evaluateLayout
         />,
       );
-      const deleteButton = screen.getByRole("button", {
-        name: "Delete run #1",
-      });
+      fireEvent.keyDown(
+        screen.getByRole("button", {
+          name: /Actions for .*Run #1/,
+        }),
+        { key: "Enter" },
+      );
+      const deleteButton = screen.getByRole("menuitem", { name: "Delete run" });
       act(() => {
         fireEvent.click(deleteButton);
         fireEvent.click(deleteButton);
@@ -310,7 +317,10 @@ describe("ProjectRunsTable", () => {
         evaluateLayout
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Delete run #1" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     await waitFor(() => expect(mocks.query).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onDeleteRun).not.toHaveBeenCalled();
@@ -343,7 +353,10 @@ describe("ProjectRunsTable", () => {
         evaluateLayout
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Delete run #1" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     await waitFor(() => expect(mocks.query).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onDeleteRun).not.toHaveBeenCalled();

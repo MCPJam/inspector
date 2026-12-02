@@ -39,6 +39,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -260,6 +262,24 @@ export function EvaluateRunPage({
                 <TrendingUp className="size-3.5" aria-hidden />
                 Compare runs
               </Button>
+              <ProjectLinkShareButton
+                target={{
+                  projectId: run.projectId ?? launchReview?.projectId,
+                  resourceName: [
+                    suiteName,
+                    run.runNumber
+                      ? `Run #${run.runNumber}`
+                      : `Run ${formatRunId(run._id)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  path: buildEvaluatePath({
+                    type: "run-detail",
+                    suiteId: run.suiteId,
+                    runId: run._id,
+                  }),
+                }}
+              />
               {canCancel ? (
                 // The primary slot, not a button beside it: while the run is
                 // going, stopping it is the only action of that weight — and

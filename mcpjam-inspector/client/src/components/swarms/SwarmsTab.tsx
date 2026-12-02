@@ -86,13 +86,11 @@ import { RunScorecardSection } from "@/components/swarms/run-scorecard";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import {
   buildSwarmPath,
-  buildSwarmSessionPath,
   parseSwarmSessionParams,
   routePaths,
   swarmsCreatePath,
   useAppNavigate,
 } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
@@ -1336,12 +1334,14 @@ function RunSessionsView({
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <ShareUsageThreadDetail
               threadId={detailSession.id}
-              sessionLink={`${getShareableAppOrigin()}${buildSwarmSessionPath({
-                personaRefId,
-                runId,
-                hostId: detailSession.hostId,
-                threadId: detailSession.id,
-              })}`}
+              shareTarget={{
+                projectId: detailSession.projectId,
+                resourceName: `${detailSession.visitorDisplayName ?? detailSession.personaLabel ?? "Swarm"} session`,
+                path: buildSwarmPath(runId, {
+                  tab: "sessions",
+                  session: detailSession.id,
+                }),
+              }}
               hideInternalScreenshotCalls
               promote={
                 detailSession.projectId

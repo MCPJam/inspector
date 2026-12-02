@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 interface ShareUsageThreadListProps {
+  renderActions?: (threadId: string) => ReactNode;
   /** Optional: when `threads` is provided (scenario Usage panel) these are unused. */
   sourceType?: "scenario";
   sourceId?: string;
@@ -50,6 +51,7 @@ export function ShareUsageThreadList({
   usageFilter = "all",
   threads: providedThreads,
   filterState,
+  renderActions,
 }: ShareUsageThreadListProps) {
   const legacyThreads = useSharedChatThreadList(
     providedThreads === undefined && sourceType && sourceId
@@ -124,6 +126,7 @@ export function ShareUsageThreadList({
             thread={thread}
             isSelected={thread._id === selectedThreadId}
             onSelect={() => onSelectThread(thread._id)}
+            actions={renderActions?.(thread._id)}
           />
         ))}
       </div>
@@ -159,7 +162,9 @@ export function ThreadCard({
   thread,
   isSelected,
   onSelect,
+  actions,
 }: {
+  actions?: ReactNode;
   thread: SharedChatThread;
   isSelected: boolean;
   onSelect: () => void;
@@ -177,13 +182,13 @@ export function ThreadCard({
   const title = thread.visitorDisplayName ?? "Anonymous";
   const showStatusDots = thread.sourceType !== "swarm";
 
-  return (
+  const button = (
     <button
       type="button"
       onClick={onSelect}
       data-selected={isSelected ? "true" : "false"}
       className={cn(
-        "flex min-h-14 w-full items-center gap-2 self-stretch border-l-2 px-3 text-left transition-colors",
+        "flex min-h-14 w-full min-w-0 items-center gap-2 self-stretch border-l-2 px-3 text-left transition-colors",
         isSelected
           ? "border-l-primary bg-muted"
           : "border-l-transparent hover:bg-muted/50",
@@ -229,5 +234,14 @@ export function ThreadCard({
         {formatCompactRelativeTime(thread.lastActivityAt)}
       </span>
     </button>
+  );
+
+  return actions ? (
+    <div className={cn("flex items-center pr-1", isSelected && "bg-muted")}>
+      {button}
+      {actions}
+    </div>
+  ) : (
+    button
   );
 }

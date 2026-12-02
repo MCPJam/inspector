@@ -99,6 +99,8 @@ import type { ProjectRunHistoryDetail } from "../evals/use-project-run-history";
 import { SuiteRunHistorySnapshot } from "./suite-run-history-snapshot";
 import { SUITE_COLUMN_HINTS } from "./nav-suite/suite-page-hints";
 import { SuitePageHeader } from "./nav-suite/suite-page-header";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import { SuiteNoRunsEmpty } from "./nav-suite/suite-runs-health";
 import { SuitePageTabs, type SuitePageTab } from "./nav-suite/suite-page-tabs";
 import { useSuitePageViewed } from "./nav-suite/use-suite-page-viewed";
@@ -304,6 +306,16 @@ export function SuiteDetailOverview({
   const [modelFilter, setModelFilter] = useState(ALL_EVAL_FILTER_VALUES);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const showDeleteColumn = onDeleteRun != null;
+  const showActions = showDeleteColumn || Boolean(projectId);
+  const share = (
+    <ProjectLinkShareButton
+      target={{
+        projectId,
+        resourceName: suite.name,
+        path: buildEvaluatePath({ type: "suite-overview", suiteId: suite._id }),
+      }}
+    />
+  );
   const deleteLaunch = useDeleteRunLaunch(
     onDeleteRun
       ? async (id) => {
@@ -818,6 +830,7 @@ export function SuiteDetailOverview({
           ciLocked={configLocked}
           onDuplicate={onDuplicateSuite}
           cancel={cancelButton}
+          share={share}
           runBlockedReason={runBlockedReason}
           runBusy={isRerunning}
           onRun={() => setReviewRun(true)}
@@ -891,6 +904,7 @@ export function SuiteDetailOverview({
               </Button>
             ) : null}
             {cancelButton}
+            {share}
             {runDisabled && runBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -966,7 +980,7 @@ export function SuiteDetailOverview({
             <div className="@container/run-history overflow-x-auto bg-card">
               <RunHistoryTable aria-label="Suite run history">
                 <EvaluateHistoryHeader
-                  showActions={showDeleteColumn}
+                  showActions={showActions}
                   showAccounts={showAccounts}
                   hints={runsHealth && SUITE_COLUMN_HINTS}
                 />
@@ -979,12 +993,13 @@ export function SuiteDetailOverview({
                     return (
                       <EvaluateHistoryRow
                         key={launch.key}
+                        projectId={projectId}
                         testId={`suite-run-row-${representative._id}`}
                         rows={launch.runs}
                         details={details}
                         historyRows={rowMap}
                         hostNamesById={hostNamesById}
-                        showActions={showDeleteColumn}
+                        showActions={showActions}
                         showAccounts={showAccounts}
                         onDelete={
                           showDeleteColumn &&

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import {
   Collapsible,
@@ -19,6 +19,7 @@ interface SwarmSessionsGroupedListProps {
   threadsById: Map<string, SharedChatThread>;
   selectedThreadId: string | null;
   onSelectThread: (threadId: string) => void;
+  renderActions?: (threadId: string) => ReactNode;
   /**
    * Human labels for group keys this session knows — create-flow / detail
    * supply them. Fresh page loads fall back to a short id suffix.
@@ -57,6 +58,7 @@ function SwarmSessionGroupSection({
   threadsById,
   selectedThreadId,
   onSelectThread,
+  renderActions,
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
@@ -65,6 +67,7 @@ function SwarmSessionGroupSection({
   threadsById: Map<string, SharedChatThread>;
   selectedThreadId: string | null;
   onSelectThread: (threadId: string) => void;
+  renderActions?: (threadId: string) => ReactNode;
 }) {
   const sessionLabel = `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
@@ -129,6 +132,7 @@ function SwarmSessionGroupSection({
                 thread={thread}
                 isSelected={row.id === selectedThreadId}
                 onSelect={() => onSelectThread(row.id)}
+                actions={renderActions?.(row.id)}
               />
             );
           })}
@@ -143,6 +147,7 @@ export function SwarmSessionsGroupedList({
   threadsById,
   selectedThreadId,
   onSelectThread,
+  renderActions,
   runLabels,
   groupUnit = "run",
 }: SwarmSessionsGroupedListProps) {
@@ -162,6 +167,7 @@ export function SwarmSessionsGroupedList({
             threadsById={threadsById}
             selectedThreadId={selectedThreadId}
             onSelectThread={onSelectThread}
+            renderActions={renderActions}
           />
         ))}
       </div>
