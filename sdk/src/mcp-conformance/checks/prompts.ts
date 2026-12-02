@@ -4,23 +4,17 @@ import {
   failedResult,
   listErrorResult,
   passedResult,
-  undeclaredCapabilityResult,
 } from "./helpers.js";
 
 export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "prompts-list",
     category: "prompts",
+    capability: "prompts",
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
     async run(ctx) {
       const startedAt = Date.now();
-      const undeclared = undeclaredCapabilityResult(
-        this,
-        ctx.initializationInfo?.serverCapabilities,
-        "prompts",
-      );
-      if (undeclared) return undeclared;
       try {
         const refusal = declaredListRefusal(
           ctx.initializationInfo?.serverCapabilities?.prompts !== undefined,

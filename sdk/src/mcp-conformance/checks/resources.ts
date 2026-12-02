@@ -4,23 +4,17 @@ import {
   failedResult,
   listErrorResult,
   passedResult,
-  undeclaredCapabilityResult,
 } from "./helpers.js";
 
 export const RESOURCE_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "resources-list",
     category: "resources",
+    capability: "resources",
     title: "Resources List",
     description: "Server lists resources with uri and name.",
     async run(ctx) {
       const startedAt = Date.now();
-      const undeclared = undeclaredCapabilityResult(
-        this,
-        ctx.initializationInfo?.serverCapabilities,
-        "resources",
-      );
-      if (undeclared) return undeclared;
       try {
         const refusal = declaredListRefusal(
           ctx.initializationInfo?.serverCapabilities?.resources !== undefined,

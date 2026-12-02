@@ -189,9 +189,15 @@ describe("protocol checks that run out of time", () => {
         true,
         false,
       ]);
-      expect(result.checks[3]?.error?.message).toBe(
-        'Skipped because the server stopped responding ("Logging Set Level" and "Prompts List" timed out).'
-      );
+      // Resources were never declared, so Resources List is not applicable,
+      // checked before the timeout streak: the server going quiet does not
+      // turn an undeclared capability into "could not run" (catalog 10.S1).
+      expect(result.checks[3]).toMatchObject({
+        id: "resources-list",
+        status: "skipped",
+        skipReason: "not-applicable",
+        error: { message: "Server does not advertise the resources capability" },
+      });
       expect(listPrompts).toHaveBeenCalledTimes(1);
     }
   );

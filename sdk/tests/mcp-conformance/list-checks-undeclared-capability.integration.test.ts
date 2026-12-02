@@ -139,9 +139,10 @@ describe("2025-11-25 list checks on an undeclared capability", () => {
 
 describe("2026-07-28 list checks on an undeclared capability", () => {
   it.each(CASES)(
-    "%s is not applicable when discovery does not advertise %s",
-    async (id, capability) => {
+    "%s is not applicable when discovery does not advertise %s, and sends no list",
+    async (id, capability, method) => {
       const handler = createFixtureHandler();
+      const methods: string[] = [];
       const result = await new MCPConformanceTest({
         serverUrl: "http://localhost/mcp",
         protocolVersion: "2026-07-28",
@@ -149,6 +150,7 @@ describe("2026-07-28 list checks on an undeclared capability", () => {
         readinessIds: [],
         fetchFn: async (input, init) => {
           const request = new Request(input, init);
+          methods.push(request.headers.get("Mcp-Method") ?? request.method);
           const response = await handler.fetch(request);
           if (request.headers.get("Mcp-Method") !== "server/discover") {
             return response;
@@ -162,6 +164,9 @@ describe("2026-07-28 list checks on an undeclared capability", () => {
         status: "skipped",
         skipReason: "not-applicable",
       });
+      // The run did reach the server (discovery), and never asked for the list.
+      expect(methods).toContain("server/discover");
+      expect(methods).not.toContain(method);
     }
   );
 });

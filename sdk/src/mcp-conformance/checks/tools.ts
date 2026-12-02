@@ -6,7 +6,6 @@ import {
   failedResult,
   passedResult,
   listErrorResult,
-  undeclaredCapabilityResult,
 } from "./helpers.js";
 import { checkToolInputSchema } from "./tool-input-schema.js";
 
@@ -14,16 +13,11 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "tools-list",
     category: "tools",
+    capability: "tools",
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
     async run(ctx) {
       const startedAt = Date.now();
-      const undeclared = undeclaredCapabilityResult(
-        this,
-        ctx.initializationInfo?.serverCapabilities,
-        "tools",
-      );
-      if (undeclared) return undeclared;
       try {
         const refusal = declaredListRefusal(
           ctx.initializationInfo?.serverCapabilities?.tools !== undefined,
@@ -66,17 +60,12 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "tools-input-schemas-valid",
     category: "tools",
+    capability: "tools",
     title: "Tool Input Schemas Valid",
     description:
       "Checks tool input schema shape and, from MCP 2025-11-25, validity in its JSON Schema dialect.",
     async run(ctx) {
       const startedAt = Date.now();
-      const undeclared = undeclaredCapabilityResult(
-        this,
-        ctx.initializationInfo?.serverCapabilities,
-        "tools",
-      );
-      if (undeclared) return undeclared;
       const { protocolVersion } = ctx.config;
       const checkDialect =
         protocolVersion !== undefined && protocolVersion >= "2025-11-25";
