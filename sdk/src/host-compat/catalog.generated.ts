@@ -3810,7 +3810,12 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           "--shadow-lg": "0 4px 6px -4px #00000019, 0 10px 15px -3px #00000019",
         },
       },
-      supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
+      supportedProtocolVersions: [
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+        "2026-07-28",
+      ],
       verifiedAt: 1796083200000,
       modelVisibleMcpToolResults: {
         directContent: {
