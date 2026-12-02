@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { evalMethods } from "./evals.js";
+import { gateMethods } from "./gates.js";
 import { functionMethods } from "./functions.js";
 import { reportingMethods } from "./reporting.js";
 import { suiteFileMethods } from "./suite-files.js";
@@ -43,6 +44,7 @@ export const protocolMethods = {
   ...mcpClientManagerMethods,
   ...hostRunnerMethods,
   ...evalMethods,
+  ...gateMethods,
   ...functionMethods,
   ...reportingMethods,
   ...suiteFileMethods,
