@@ -183,6 +183,23 @@ describe("IterationDetails — the scorecard layout", () => {
     expect(await screen.findByTestId("mock-scorecard")).toBeInTheDocument();
   });
 
+  it("scrolls the Scorecard inside the full layout's fixed height", async () => {
+    render(
+      <IterationDetails
+        iteration={iteration}
+        testCase={testCase}
+        layoutMode="full"
+        scorecard={scorecard}
+      />,
+    );
+    const scorecardBody = await screen.findByTestId("mock-scorecard");
+    expect(scorecardBody.parentElement).toHaveClass(
+      "min-h-0",
+      "flex-1",
+      "overflow-y-auto",
+    );
+  });
+
   it.each(["Tool Calls", "Trace", "Raw"] as const)(
     "keeps the selected %s tab when the running iteration completes",
     async (selectedTab) => {
