@@ -129,7 +129,7 @@ describe.each(LEGACY_VERSIONS)("the concurrent probes on %s", (version) => {
     expect(sent("prompts/list")).toBe(3);
     expect([byId(SSE).skipReason, byId(SSE).error?.message]).toEqual([
       "not-applicable",
-      "All three concurrent prompts/list requests were answered as JSON, which the spec allows, so no SSE stream was opened to check.",
+      "No concurrent prompts/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check.",
     ]);
     expect(byId(SSE).details).toMatchObject({ probeMethod: "prompts/list" });
   });
@@ -187,7 +187,7 @@ describe("Functional SSE Streams and the ping fallback", () => {
       "not-applicable",
     ]);
     expect(byId(SSE).error?.message).toBe(
-      "All three concurrent tools/list requests were answered as JSON, which the spec allows, so no SSE stream was opened to check."
+      "No concurrent tools/list request came back as an SSE stream: every answer was JSON, which the spec allows, so there was no stream to check."
     );
     expect(byId(SSE).details).toMatchObject({ probeMethod: "tools/list" });
   });
