@@ -346,6 +346,46 @@ describe("MCP request admission", () => {
     expect(upstream).toHaveBeenCalledExactlyOnceWith(url, request);
   });
 
+  it("aborts a follow-up admission check at the queue cutoff", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit)
+      .mockResolvedValueOnce({
+        allowed: false,
+        retryAfterMs: 4_000,
+        reason: "cooldown",
+      })
+      .mockImplementationOnce(
+        (signal) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+      );
+    const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "queued-admission-deadline",
+      fetch: upstream,
+      coordinator: c,
+      swarm: { requestTimeoutMs: 10_000 },
+      jitter: () => 0,
+      maxPending: 1,
+    });
+    const request = {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 11 }),
+    };
+    const exhausted = expect(fetch(url, request)).rejects.toMatchObject({
+      code: "mcp_admission_wait_exhausted",
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(c.admit).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(c.admit).mock.calls[1][0]?.aborted).toBe(true);
+    await exhausted;
+    expect(upstream).not.toHaveBeenCalled();
+    expect((await fetch(url, request)).status).toBe(200);
+  });
+
   it.each([120_000, 300_000])(
     "keeps the full queue cap when the %dms timeout has room for the call",
     async (requestTimeoutMs) => {

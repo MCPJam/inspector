@@ -199,34 +199,40 @@ export function createMcpBackpressureFetch(options: {
     const startedAt = Date.now();
     // A notification such as notifications/initialized has no RPC timer.
     const rpcTimeoutMs = id === undefined ? undefined : requestTimeoutMs;
-    const queueBudgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
+    const queueEndsAt =
+      startedAt + (id === undefined ? waitBudgetMs : requestWaitBudgetMs);
     // Check admission before applying the shorter budget for queueing.
-    const deadline = withDeadline(
+    const initialDeadline = withDeadline(
       signal ?? undefined,
       Math.min(waitBudgetMs, rpcTimeoutMs ?? Infinity),
       "toolCall",
     );
-    let waited = false;
+    let deadline = initialDeadline;
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
         const decision = await options.coordinator.admit(deadline.signal);
         deadline.signal.throwIfAborted();
-        if (waited && Date.now() >= startedAt + queueBudgetMs)
+        const now = Date.now();
+        if (deadline !== initialDeadline && now >= queueEndsAt)
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
         if (decision.allowed) break;
         // Positive jitter ONLY: Retry-After is a minimum, never shortened.
         const delayMs =
           Math.max(25, decision.retryAfterMs) +
           (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
-        if (
-          !Number.isFinite(delayMs) ||
-          Date.now() + delayMs >= startedAt + queueBudgetMs
-        )
+        const until = now + delayMs;
+        if (!Number.isFinite(delayMs) || until >= queueEndsAt)
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
-        waited = true;
+        if (deadline === initialDeadline) {
+          initialDeadline.dispose();
+          deadline = withDeadline(
+            signal ?? undefined,
+            queueEndsAt - now,
+            "toolCall",
+          );
+        }
         options.onWait?.({ reason: decision.reason, delayMs });
-        const until = Date.now() + delayMs;
         // Recheck the kill switch locally, without polling Convex early.
         while (enabled() && Date.now() < until) {
           deadline.signal.throwIfAborted();
