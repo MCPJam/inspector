@@ -135,6 +135,7 @@ export const memberClassifications = {
       clearElicitationHandler: UNDOCUMENTED,
       clearMrtrInputCollector: PYTHON,
       connectToServer: PYTHON,
+      describeMcpCallTarget: "app-internal",
       disconnectAllServers: PYTHON,
       disconnectServer: PYTHON,
       ensureEventsSupport: DEFERRED,
