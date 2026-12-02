@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Info } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -15,10 +16,12 @@ const SUITE_OWNERSHIP_INFO_COPY =
   "This suite’s settings are managed outside the app and are read-only here. Update the source that defines the suite, or duplicate it to edit a copy.";
 
 export function SuiteOwnershipInfoButton() {
+  const descriptionId = useId();
+
   return (
     <Popover>
       <Tooltip>
-        <TooltipTrigger asChild>
+        <TooltipTrigger asChild aria-describedby={descriptionId}>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -40,6 +43,9 @@ export function SuiteOwnershipInfoButton() {
           {SUITE_OWNERSHIP_INFO_COPY}
         </TooltipContent>
       </Tooltip>
+      <span id={descriptionId} className="sr-only">
+        {SUITE_OWNERSHIP_INFO_COPY}
+      </span>
       <PopoverContent
         onOpenAutoFocus={(event) => event.preventDefault()}
         className="text-left leading-relaxed"

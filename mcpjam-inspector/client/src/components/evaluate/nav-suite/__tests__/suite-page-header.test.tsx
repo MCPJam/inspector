@@ -83,6 +83,27 @@ describe("SuitePageHeader ownership info", () => {
     expect(info).toHaveFocus();
   });
 
+  it("keeps the explanation as the trigger's accessible description when open", async () => {
+    const user = userEvent.setup();
+    renderHeader(true);
+
+    const info = screen.getByRole("button", {
+      name: "Why can't I edit this suite?",
+    });
+    await user.tab();
+    expect(info).toHaveFocus();
+    expect(info).toHaveAccessibleDescription(OWNERSHIP_INFO_COPY);
+    const descriptionId = info.getAttribute("aria-describedby");
+
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      OWNERSHIP_INFO_COPY,
+    );
+    expect(info).toHaveFocus();
+    expect(info.getAttribute("aria-describedby")).toBe(descriptionId);
+    expect(info).toHaveAccessibleDescription(OWNERSHIP_INFO_COPY);
+  });
+
   it("closes the explanation with Escape and restores focus", async () => {
     const user = userEvent.setup();
     renderHeader(true);
