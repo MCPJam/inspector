@@ -82,10 +82,10 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
                     ? "bg-success"
                     : outcome === "failed"
                       ? "bg-destructive"
-                      : outcome === "leftRecording"
-                        ? "bg-warning"
-                        : outcome === "pending"
-                          ? "bg-pending"
+                      : outcome === "pending"
+                        ? "bg-pending"
+                        : outcome === "leftRecording"
+                          ? "bg-warning"
                           : "bg-muted-foreground/40",
                 )}
                 style={{

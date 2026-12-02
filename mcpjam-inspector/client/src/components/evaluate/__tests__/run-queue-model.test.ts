@@ -100,6 +100,11 @@ describe("cellStatus", () => {
       ]),
     ).toBe("failed");
     expect(cellStatus([])).toBeNull();
+    expect(
+      cellStatus([
+        iteration("a", { status: "left_recording", result: "failed" }),
+      ]),
+    ).toBe("left_recording");
   });
 });
 

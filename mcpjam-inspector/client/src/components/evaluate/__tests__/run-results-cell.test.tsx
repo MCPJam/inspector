@@ -92,6 +92,25 @@ describe("CellResults", () => {
     ).toEqual(["bg-success", "bg-pending"]);
   });
 
+  it("labels a cell that left the recording apart from a failure", () => {
+    render(
+      <CellResults
+        items={[
+          iteration("a", { status: "left_recording", result: "failed" }),
+          iteration("b", { status: "completed", result: "passed" }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Left the recording")).toHaveClass("text-warning");
+    const bar = screen.getByRole("img", {
+      name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
+    });
+    expect([...bar.children].map((segment) => segment.className)).toEqual([
+      "bg-success",
+      "bg-warning",
+    ]);
+  });
+
   it.each([
     [{ status: "completed", result: "passed" }, "Pass", "text-success"],
     [{ status: "completed", result: "failed" }, "Fail", "text-destructive"],
