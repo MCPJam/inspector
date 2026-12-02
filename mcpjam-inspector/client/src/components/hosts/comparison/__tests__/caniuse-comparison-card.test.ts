@@ -137,6 +137,35 @@ describe("comparison image card", () => {
     expect(labels).toContain("MCP capability comparison");
   });
 
+  it("keeps distinct background identifiers in a Slack and VS Code export", async () => {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready: Promise.resolve() },
+    });
+    const compared = [subjects["preset:slack"], subjects["preset:vscode"]];
+    const fields = [
+      hostConfigField("styles.--color-background-primary"),
+      hostConfigField("styles.--color-background-secondary"),
+    ];
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const metrics = ctx.measureText("");
+    ctx.measureText = (value) => ({
+      ...metrics,
+      width: value.length * Number.parseFloat(ctx.font.split(" ")[1]) * 0.52,
+    });
+    const renderedRows = ["", ""];
+    ctx.fillText = (value, x, y) => {
+      if (x === 63 && y >= 280 && y < 380) {
+        renderedRows[Math.floor((y - 280) / 50)] += value;
+      }
+    };
+
+    await drawCaniuseComparisonCard(canvas, compared, fields, "", new AbortController().signal);
+
+    expect(renderedRows).toEqual(["--color-background-primary", "--color-background-secondary"]);
+  });
+
   it("draws full, bold status labels at thumbnail-readable sizes across four columns", async () => {
     Object.defineProperty(document, "fonts", {
       configurable: true,

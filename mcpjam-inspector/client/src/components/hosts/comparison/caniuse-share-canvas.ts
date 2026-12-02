@@ -13,13 +13,16 @@ const STATUS_COLORS = {
   unknown: "--muted-foreground",
 };
 
-export function shareTextLines(value: string, measure: (line: string) => number, width: number) {
+export function shareTextLines(
+  value: string, measure: (line: string) => number, width: number, { identifier = false } = {},
+) {
   let widestLine = measure(value);
   if (widestLine <= width) return [value];
-  const words = value.split(" ");
+  const parts = value.split(identifier ? /(?<=[-_.])(?=[\w])/u : " ");
+  const separator = identifier ? "" : " ";
   let lines = [value];
-  for (let index = 1; index < words.length; index++) {
-    const candidate = [words.slice(0, index).join(" "), words.slice(index).join(" ")];
+  for (let index = 1; index < parts.length; index++) {
+    const candidate = [parts.slice(0, index).join(separator), parts.slice(index).join(separator)];
     const widestCandidate = Math.max(...candidate.map(measure));
     if (widestCandidate < widestLine) {
       lines = candidate;

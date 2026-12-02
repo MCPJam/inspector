@@ -122,7 +122,9 @@ export async function drawCaniuseComparisonCard(
     if (row.difference === 2) rect(CARD_INSET, y + 2, 4, 44, 2, "--primary");
     const labelWidth = fieldWidth - 25;
     ctx.font = '650 23px "Caniuse Instrument Sans", sans-serif';
-    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth);
+    const labelLines = shareTextLines(row.label, (line) => ctx.measureText(line).width, labelWidth, {
+      identifier: row.label.startsWith("--"),
+    });
     labelLines.forEach((line, index) => {
       const twoLines = labelLines.length === 2;
       fit(line, CARD_INSET + 15, y + (twoLines ? 21 + index * 21 : 30), labelWidth, twoLines ? 20 : 23, 650);
