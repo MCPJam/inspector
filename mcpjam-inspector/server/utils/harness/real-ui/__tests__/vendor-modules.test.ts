@@ -66,24 +66,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type ConnectorRow = { name: string; url: string; connected: boolean };
+/** `unreachable`: its page says "Can't connect" rather than "Not connected". */
+type ConnectorRow = { name: string; url: string; connected: boolean; unreachable?: boolean };
+
+const PANE = ".dframe-pane-primary";
+const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
 
 /**
- * claude.ai's connector settings as the module drives them: a View and a More
- * options button per connector, named after it; the open connector's name,
- * address and Disconnect in the pane; and the add dialog `dialog` shows, by
- * the connectors there and how many times it was read.
+ * claude.ai's connector pages (/plugins/yours) as the module drives them.
+ * The list renders `listDelay` reads after each visit, with a View and a
+ * "More actions for" button per connector. A connector's page shows its
+ * name, address and "Connected" or "Not connected", with a Connect button.
+ * The add dialog shows `dialog`, by the connectors there and how many times
+ * it was read. With `steps: 1`, Continue adds the connector and closes the
+ * dialog; otherwise its second step's Add does, `closeDelay` reads later.
+ * Leaving the page before the dialog closes drops the add. Every added
+ * connector starts "Not connected". With `handoff`, Continue (or Connect,
+ * with `handoffAt: "connect"`) hands the account to a person instead: a
+ * consent redirect off the page, or a password form in the dialog.
  */
 function claudeConnectors(
   rows: ConnectorRow[],
   dialog: (rows: ConnectorRow[], reads: number) => string | undefined,
+  options: {
+    listDelay?: number;
+    steps?: 1 | 2;
+    closeDelay?: number;
+    handoff?: "consent" | "password";
+    handoffAt?: "continue" | "connect";
+  } = {},
 ): PageDriver {
+  let url = "https://claude.ai/new";
+  let password = false;
+  let page: "list" | "connector" | "other" = "other";
+  let listReads = 0;
   let open: ConnectorRow | undefined;
   let removing: ConnectorRow | undefined;
+  let dialogState: "closed" | "form" | "step2" | "closing" = "closed";
+  let closingReads = 0;
   let dialogReads = 0;
   const form = { name: "", url: "" };
+  const listed = () => page === "list" && listReads > (options.listDelay ?? 0);
   /** The connector whose `${action} <name>` button the selector names, exactly or by pattern. */
   const rowFor = (selector: string, action: string) => {
+    if (!listed()) return undefined;
     const named = /^\.dframe-pane-primary >> role=button\[name=(?:"(.*)"|\/(.*)\/)\]$/.exec(selector);
     if (!named) return undefined;
     const label = (row: ConnectorRow) => `${action} ${row.name}`;
@@ -91,22 +117,50 @@ function claudeConnectors(
       named[1] !== undefined ? named[1] === label(row) : new RegExp(named[2]).test(label(row)),
     );
   };
+  const add = () => {
+    dialogState = "closed";
+    rows.push({ ...form, connected: false });
+  };
+  /** The dialog, while open; an add that is closing it lands on the last read. */
+  const dialogShown = () => {
+    if (dialogState === "closing" && closingReads-- <= 0) add();
+    if (dialogState === "closed") return undefined;
+    return dialog(rows, dialogReads++) ?? (dialogState === "form" ? undefined : "Add custom connector");
+  };
   return {
-    ...cannedDriver({ url: "https://claude.ai/new" }),
+    ...cannedDriver({ url }),
+    async url() {
+      return url;
+    },
+    navigate: vi.fn(async (next: string) => {
+      url = next;
+      password = false;
+      // The old address redirects to /plugins/yours.
+      page = /^https:\/\/claude\.ai\/(plugins|customize\/connectors)\/yours$/.test(next) ? "list" : "other";
+      listReads = 0;
+      open = undefined;
+      dialogState = "closed";
+    }),
     async readText(selector) {
       switch (selector) {
-        case '.dframe-pane-primary [placeholder="Search"]':
-          return "";
-        case ".dframe-pane-primary":
+        case `${PANE} [data-testid="plugins-tabbed-list-mine"]`:
+          listReads += page === "list" ? 1 : 0;
+          return listed() ? "" : undefined;
+        case PANE:
           return open && `${open.name} ${open.url}`;
-        case '.dframe-pane-primary >> role=button[name="Disconnect"]':
-          return open?.connected ? "Disconnect" : undefined;
+        case `${PANE} >> text="Connected"`:
+          return open?.connected ? "Connected" : undefined;
+        case `${PANE} >> text="Not connected"`:
+          return open && !open.connected && !open.unreachable ? "Not connected" : undefined;
+        case `${PANE} >> text=/^Can.t connect$/`:
+          return open?.unreachable ? "Can’t connect" : undefined;
         case "role=dialog":
-          return dialog(rows, dialogReads++);
+          return dialogShown();
+        case 'input[type="password"]':
+          return password ? "" : undefined;
         case "role=dialog >> text=Step 2 of 2":
-          return "Step 2 of 2";
         case 'role=dialog >> role=button[name="Add"]':
-          return "Add";
+          return dialogState === "step2" ? "Step 2 of 2" : undefined;
       }
       const row = rowFor(selector, "View");
       return row && `View ${row.name}`;
@@ -116,15 +170,39 @@ function claudeConnectors(
       if (selector.endsWith('[placeholder="MCP server URL"]')) form.url = value;
     }),
     click: vi.fn(async (selector: string) => {
-      open = rowFor(selector, "View") ?? open;
-      removing = rowFor(selector, "More options for") ?? removing;
-      if (selector === "role=dialog >> role=button[name=/^(Remove|Delete)$/]" && removing) {
+      const handsOff =
+        options.handoff !== undefined &&
+        selector === ((options.handoffAt ?? "continue") === "continue" ? 'role=dialog >> role=button[name="Continue"]' : CONNECT);
+      if (handsOff && options.handoff === "consent") {
+        url = "https://claude.ai/oauth/authorize?client_id=connector";
+        page = "other";
+        open = undefined;
+        dialogState = "closed";
+        return;
+      }
+      if (handsOff) {
+        password = true;
+        return;
+      }
+      const viewed = rowFor(selector, "View");
+      if (viewed) {
+        open = viewed;
+        page = "connector";
+      }
+      removing = rowFor(selector, "More actions for") ?? removing;
+      if (selector === ":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]" && removing) {
         rows.splice(rows.indexOf(removing), 1);
       }
-      if (selector === 'role=dialog >> role=button[name="Add"]') {
-        open = { ...form, connected: true };
-        rows.push(open);
+      if (selector === `${PANE} >> role=button[name=/^Add( connector)?$/]` && listed()) dialogState = "form";
+      if (selector === 'role=dialog >> role=button[name="Continue"]') {
+        if (options.steps === 1) add();
+        else dialogState = "step2";
       }
+      if (selector === 'role=dialog >> role=button[name="Add"]') {
+        dialogState = "closing";
+        closingReads = options.closeDelay ?? 0;
+      }
+      if (selector === CONNECT && open) open.connected = true;
     }),
   };
 }
@@ -319,7 +397,7 @@ describe("claude.ai", () => {
         failure: { kind: "plan_limit", step: "connector", message: expect.stringContaining("each server this run uses") },
       });
       expect(rows.map((row) => row.name)).toEqual(["MCPJam orders 1a2b3c4d"]);
-      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
     });
 
     it("still makes room by removing one another run added", async () => {
@@ -349,7 +427,7 @@ describe("claude.ai", () => {
         failure: { kind: "plan_limit", step: "connector" },
       });
       expect(rows.map((row) => row.name)).toEqual(["MCPJam"]);
-      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
     });
 
     it("keeps a connector under MCPJam's name whose address isn't this run's forwarding endpoint", async () => {
@@ -368,8 +446,21 @@ describe("claude.ai", () => {
         failure: { kind: "connector_failed", step: "connector" },
       });
       expect([...rows, ...taken]).toHaveLength(3);
-      expect(full.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
-      expect(same.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(full.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
+      expect(same.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
+    });
+
+    it("replaces the run's connector when its server doesn't respond, and keeps one at another address", async () => {
+      const own = [{ ...connector, url: "https://inspector.example/mcp/connector-1", connected: false, unreachable: true }];
+      await claudeWebPageModule.ensureConnector(claudeConnectors(own, () => ADD_FORM), connector, ctx);
+      expect(own).toEqual([{ ...connector, connected: true }]);
+      // Another tunnel's connector under the run's name is not MCPJam's to remove here.
+      const other = [{ ...connector, url: "https://old-tunnel.example/mcp/connector-1", connected: false, unreachable: true }];
+      await expect(
+        claudeWebPageModule.ensureConnector(claudeConnectors(other, () => ADD_FORM), connector, ctx),
+      ).rejects.toMatchObject({
+        failure: { kind: "connector_failed", step: "connector", message: expect.stringContaining("Remove it in claude.ai") },
+      });
     });
 
     it("makes room by removing one MCPJam added on this run's endpoint, then adds the run's", async () => {
@@ -389,6 +480,52 @@ describe("claude.ai", () => {
       const upsell = claudeConnectors(rows, () => `${ADD_FORM} Upgrade to Max for higher usage.`);
       await claudeWebPageModule.ensureConnector(upsell, connector, ctx);
       expect(rows.map((row) => row.name)).toEqual(["Drive", connector.name]);
+    });
+
+    it("waits for the connector list, so it keeps a connector already there", async () => {
+      const rows = [{ ...connector, connected: true }];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { listDelay: 2 });
+      // Three list reads at the poll's backoff take longer than `ctx` allows.
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("Add"));
+    });
+
+    it("connects a connector claude.ai added as not connected", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(driver.click).toHaveBeenCalledWith(CONNECT);
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("leaves the page only once the add dialog has closed, which would drop the add", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { closeDelay: 2 });
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("adds a connector that needs no sign-in on Continue, with no second step", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { steps: 1 });
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(driver.click).not.toHaveBeenCalledWith('role=dialog >> role=button[name="Add"]');
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
+      for (const [handoffAt, steps] of [["continue", 2], ["continue", 1], ["connect", 1]] as const) {
+        for (const handoff of ["consent", "password"] as const) {
+          const rows: ConnectorRow[] = [];
+          const driver = claudeConnectors(rows, () => ADD_FORM, { steps, handoff, handoffAt });
+          await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+            failure: { kind: "needs_sign_in", reason: handoff, step: "connector" },
+          });
+          // It stays on the consent page or password prompt for the person.
+          expect(driver.navigate).toHaveBeenCalledTimes(handoffAt === "connect" ? 2 : 1);
+        }
+      }
     });
   });
 });
@@ -696,10 +833,11 @@ describe("the hosted driver", () => {
   });
 
   it("stops claude.ai's connector step before it changes any connector on the account", async () => {
-    // Its chat menu needs a key pressed on one element, which this browser
-    // refuses: stopping at the menu would leave the account's connectors changed.
+    // Its chat menu needs a key pressed on one element. A browser that presses
+    // only where focus is stops here: stopping at the menu would leave the
+    // account's connectors changed.
     const send = vi.fn(async (_command: BrowserAgentCommand) => executed({ url: "https://claude.ai/new" }));
-    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude });
+    const driver = { ...createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude }), pressesOnElement: false };
     const connector = { name: "MCPJam orders 1a2b3c4d", url: "https://inspector.example/mcp/connector-1" };
     await expect(claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 300 })).rejects.toMatchObject({
       failure: { kind: "driver", step: "connector" },
@@ -725,19 +863,37 @@ describe("the hosted driver", () => {
     await expect(driver.readText("main")).rejects.toMatchObject({ code: "failed" });
   });
 
-  it("refuses a key press aimed at an element, which the browser would send wherever focus is", async () => {
+  it("presses a key on the element a selector names, or where focus is without one", async () => {
     const send = vi.fn(async (_command: BrowserAgentCommand) => executed());
     const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude });
     // Its reads and acts find elements with Playwright's engine in the browser.
     expect(driver.playwrightSelectors).toBe(true);
-    await expect(driver.press("ArrowRight", '[data-testid="add-menu-connectors"]')).rejects.toMatchObject({
-      code: "unsupported",
-    });
-    expect(send).not.toHaveBeenCalled();
+    expect(driver.pressesOnElement).toBe(true);
+    await driver.press("ArrowRight", '[data-testid="add-menu-connectors"]');
     await driver.press("Escape");
     expect(send.mock.calls.map(([command]) => command)).toEqual([
+      {
+        op: "act",
+        verb: "press",
+        target: { selector: '[data-testid="add-menu-connectors"]' },
+        value: "ArrowRight",
+        observeAfter: "none",
+      },
       { op: "act", verb: "press", value: "Escape", observeAfter: "none" },
     ]);
+  });
+
+  it("reports a key press whose element is missing as not found", async () => {
+    const send = vi.fn(
+      async (_command: BrowserAgentCommand): Promise<BrowserAgentResult> => ({
+        status: "executed",
+        commandId: "c",
+        ok: false,
+        error: { code: "target_not_found", message: "no element matches #menu" },
+      }),
+    );
+    const driver = createHostedPageDriver(send, { sites: WEB_CLIENT_SITES.claude });
+    await expect(driver.press("ArrowRight", "#menu")).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("reads a site's JSON from the page's text, and goes back to the page it was on", async () => {

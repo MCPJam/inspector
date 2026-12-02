@@ -42,6 +42,8 @@ const harnessInstances: Array<{
   // this instance.
   runScriptedStep: (...args: unknown[]) => unknown;
   getRecordingStartedAt: ReturnType<typeof vi.fn>;
+  captureSnapshot: ReturnType<typeof vi.fn>;
+  visibleHostAppControl: ReturnType<typeof vi.fn>;
   captureLiveThumbnail?: ReturnType<typeof vi.fn>;
 }> = [];
 
@@ -61,7 +63,13 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
         viewTools: { list: vi.fn().mockResolvedValue(null), available: false },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
         dispose: vi.fn().mockResolvedValue(undefined),
+        showWorkspace: vi.fn().mockResolvedValue(undefined),
+        hasRetainedAppCapacity: vi.fn().mockReturnValue(true),
+        showMountedApp: vi.fn().mockResolvedValue(true),
+        isWidgetMounted: vi.fn().mockReturnValue(true),
         executeAction: vi.fn(),
+        captureSnapshot: vi.fn(),
+        visibleHostAppControl: vi.fn().mockResolvedValue(undefined),
         runScriptedStep: (...args: unknown[]) => runScriptedStepImpl(...args),
         // Recording-start origin for `videoOffsetMs`. Null (no recording) is
         // the default, matching a harness that never launched Chromium.
@@ -120,6 +128,35 @@ it("forwards profile capabilities and reads through the session manager", async 
   await options.readResource?.("box-origin", { uri: "box://fixture/document" });
   expect(read).toHaveBeenCalledWith("box-origin", { uri: "box://fixture/document" });
   await ctx.dispose();
+});
+
+it("opens only an admitted launcher and coalesces a second open into a tab selection", async () => {
+  const manager = new MCPClientManager();
+  const meta = { ui: { resourceUri: "ui://library" }, "openai/ui": { entrypoints: [{ type: "global" }] } };
+  const tool = { name: "library", inputSchema: { type: "object" as const }, _meta: meta };
+  vi.spyOn(manager, "listTools").mockResolvedValue({ tools: [tool] });
+  vi.spyOn(manager, "getAllToolsMetadata").mockReturnValue({ library: meta });
+  const execute = vi.spyOn(manager, "executeTool").mockResolvedValue({ content: [{ type: "text", text: "Ready" }] });
+  isRenderableMcpAppTool.mockReturnValue(true);
+  renderMcpAppToolResult.mockImplementation(async ({ toolCallId, toolName, serverId }) => ({
+    toolCallId, toolName, serverId, ts: Date.now(), elapsedMs: 4, status: "rendered",
+  }));
+
+  const ctx = await createBrowserSessionContext({ model: CLAUDE_MODEL, mcpClientManager: manager });
+  try {
+    await ctx.startWorkspace({ host: { hostStyle: "chatgpt" }, servers: [{ id: "allowed", name: "Parts" }], discoverApps: true });
+    const [{ onWorkspaceIntent }] = vi.mocked(McpAppBrowserHarness).mock.calls[0];
+    const intent = { kind: "open-app", serverId: "allowed", toolName: "library", entrypoint: "global" } as const;
+    await onWorkspaceIntent?.({ ...intent, serverId: "outside" });
+    await expect(onWorkspaceIntent?.({ ...intent, toolName: "unlisted" })).rejects.toThrow(/unavailable/);
+    expect(execute).not.toHaveBeenCalled();
+    await Promise.all([onWorkspaceIntent?.(intent), onWorkspaceIntent?.(intent)]);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(renderMcpAppToolResult).toHaveBeenCalledOnce();
+    expect(ctx.drainNewArtifacts().observations).toEqual([expect.objectContaining({ toolName: "library", status: "rendered" })]);
+  } finally {
+    await ctx.dispose();
+  }
 });
 
 describe("boundFollowUpsForArtifact (R1 durable-artifact bounds)", () => {
@@ -982,6 +1019,50 @@ describe("createBrowserSessionContext — widget interaction checks", () => {
       passed: true,
     });
     expect(ctx.scriptedCheckFailures).toHaveLength(0);
+  });
+
+  it("records persona clicks on named, unambiguous controls", async () => {
+    rendered();
+    const ctx = await createBrowserSessionContext({ mcpClientManager: managerWithWidget() });
+    ctx.setKeepWidgetsMountedForSteps(true);
+    await ctx.renderPinnedToolResult(renderArgs);
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId.mockReturnValue("tc-1");
+    harness.captureSnapshot.mockResolvedValue({
+      elements: [
+        { role: { role: "button", name: "Save" } },
+        { role: { role: "button", name: "Duplicate" }, ambiguous: true },
+        { role: { role: "textbox", name: "Title" } },
+      ],
+    });
+
+    const controls = await ctx.listPersonaAppControls();
+    expect(controls).toEqual([{ toolCallId: "tc-1", role: "button", name: "Save" }]);
+    await expect(ctx.clickPersonaAppControl(controls[0]!)).resolves.toEqual({ ok: true });
+    expect(runScriptedStepImpl).toHaveBeenCalledWith({
+      toolCallId: "tc-1",
+      step: { kind: "click", target: { role: { role: "button", name: "Save", exact: true } } },
+      priorWidgetToolCalls: [],
+    });
+    expect(ctx.browserInteractionSteps).toMatchObject([{
+      toolCallId: "tc-1",
+      action: "left_click",
+      actor: "persona",
+      target: { role: "button", name: "Save" },
+      elapsedMs: 1,
+      ok: true,
+    }]);
+
+    harness.visibleHostAppControl.mockResolvedValue("Show app");
+    const [showApp] = await ctx.listPersonaAppControls();
+    expect(showApp).toEqual({
+      toolCallId: "tc-1", role: "button", name: "Show app", scope: "host",
+    });
+    await ctx.clickPersonaAppControl(showApp!);
+    expect(ctx.browserInteractionSteps[1]).toMatchObject({
+      actor: "persona",
+      target: { role: "button", name: "Show app", scope: "host" },
+    });
   });
 
   it("forwards prior widget tool calls across separate unified steps (widgetToolCalled sees an earlier interact's call)", async () => {

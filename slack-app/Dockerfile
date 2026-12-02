@@ -53,6 +53,7 @@ COPY slack-app/package.json slack-app/
 COPY evaluators/package.json ./evaluators/package.json
 COPY discord-app/package.json ./discord-app/package.json
 COPY vitest/package.json ./vitest/package.json
+COPY python/package.json ./python/package.json
 
 # Install ONLY this workspace's runtime subset (~38 MB) instead of the whole
 # monorepo — the bot needs @slack/bolt and dotenv, not the inspector's build

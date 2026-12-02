@@ -111,7 +111,7 @@ function OverviewFindings({
   projectId: string;
   personas: readonly FindingsPersonaDoc[];
 }) {
-  const waveGroupId = row.wave.anchor.swarmRunGroupId;
+  const waveGroupId = row.wave.anchor?.swarmRunGroupId;
   const signals = useQuery(
     waveSignalsQuery,
     waveGroupId ? { projectId, swarmRunGroupId: waveGroupId } : "skip",
@@ -129,7 +129,7 @@ function OverviewFindings({
   const envelope = useInsightsEnvelope({
     kind: "journey_run",
     projectId,
-    runId: row.wave.anchor.runId,
+    runId: row.wave.anchor?.runId,
   });
   return (
     <SwarmFindingsTab

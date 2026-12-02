@@ -6249,6 +6249,11 @@ var PAGE_TEXT_FN = `() => {
   return out.trim();
 }`;
 var DEFAULT_PAGE_TEXT_MAX_BYTES = 16e3;
+var PAGE_TEXT_MAX_BYTES_CEILING = 4e5;
+function pageTextBudget(own, requested) {
+  if (requested === void 0 || !Number.isFinite(requested)) return own;
+  return Math.min(Math.max(own, Math.floor(requested)), PAGE_TEXT_MAX_BYTES_CEILING);
+}
 var PAGE_TEXT_RETRIEVAL_HINT = 'narrow with observe {mode:"a11y", rootSelector} or scroll and re-read';
 
 // server/services/browserd/daemon/a11y-refs.ts
@@ -8936,6 +8941,15 @@ var ChromiumDriver = class {
           stillOurs();
           await focusBackendNodeId(cdp, refNode.backendNodeId);
           stillOurs();
+        } else if (selector) {
+          if (!page.pressSelector) {
+            throw new ActError2(
+              "unsupported_target",
+              "this browser presses a key on a ref or where focus is, not on a selector"
+            );
+          }
+          stillOurs();
+          return page.pressSelector(selector, action.value);
         }
         return page.press(action.value);
       case "scroll": {
@@ -9321,7 +9335,7 @@ var ChromiumDriver = class {
       case "screenshot":
         return this.observeScreenshot(tabId, entry, permit);
       case "text": {
-        return this.observeText(tabId, entry, permit, action.rootSelector);
+        return this.observeText(tabId, entry, permit, action.rootSelector, action.textBytes);
       }
       case "a11y": {
         const rendered = await this.renderA11y(tabId, entry, action);
@@ -9450,7 +9464,7 @@ var ChromiumDriver = class {
    * because a tree has boundaries to drop at; running text has none, and a cut
    * string with a counted marker is honest about exactly that.
    */
-  async observeText(tabId, entry, permit, rootSelector) {
+  async observeText(tabId, entry, permit, rootSelector, textBytes) {
     const read = async () => {
       const text2 = rootSelector === void 0 ? await entry.page.pageText() : await this.readElementText(entry, rootSelector);
       if (typeof text2 === "string" || permit()) return text2;
@@ -9464,7 +9478,7 @@ var ChromiumDriver = class {
       const text2 = await read();
       if (typeof text2 !== "string") return text2;
       const after2 = await this.snapshot(entry.page);
-      const output = this.cappedText(text2);
+      const output = this.cappedText(text2, textBytes);
       if (before.url === after2.url && before.domSignal === after2.domSignal) {
         return this.observation(tabId, entry, output, after2, permit);
       }
@@ -9479,7 +9493,7 @@ var ChromiumDriver = class {
     if (typeof text !== "string") return text;
     const after = await this.snapshot(entry.page);
     return {
-      ...this.observation(tabId, entry, this.cappedText(text), after, permit),
+      ...this.observation(tabId, entry, this.cappedText(text, textBytes), after, permit),
       settled: false
     };
   }
@@ -9510,10 +9524,10 @@ var ChromiumDriver = class {
     return text ?? { ok: false, error: nothingMatches(selector) };
   }
   /** The text observation's payload, cut to budget with the counted marker. */
-  cappedText(text) {
+  cappedText(text, textBytes) {
     const capped = capText(
       text,
-      this.pageTextMaxBytes,
+      pageTextBudget(this.pageTextMaxBytes, textBytes),
       PAGE_TEXT_RETRIEVAL_HINT
     );
     return { text: capped, ...capped !== text ? { truncated: true } : {} };
@@ -11397,6 +11411,7 @@ function wrapPage(page, localSecurity = false, localBudget) {
     typeText: (text) => page.keyboard.type(text),
     fillSelector: (selector, text) => page.fill(selector, text, { timeout: ACT_TIMEOUT_MS }),
     press: (key) => page.keyboard.press(key),
+    pressSelector: (selector, key) => page.press(selector, key, { timeout: ACT_TIMEOUT_MS }),
     scrollBy: ({ dx, dy }) => page.mouse.wheel(dx, dy),
     // Move first: `mouse.wheel` delivers at the pointer's current position,
     // not at the element the caller named.

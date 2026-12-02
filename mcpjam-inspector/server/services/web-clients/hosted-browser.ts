@@ -34,6 +34,7 @@ import type { SessionClient } from "../browserd/browser-session.js";
 import type { BrowserdCommandResponse } from "../browserd/browserd-codec.js";
 import { toContractResult } from "../browserd/local/agent-door.js";
 import type { BrowserAction } from "../browserd/protocol.js";
+import { PAGE_TEXT_MAX_BYTES_CEILING } from "../browserd/daemon/page-text.js";
 import { BrowserSessionService } from "../browserd/session-service.js";
 import { logger } from "../../utils/logger.js";
 import {
@@ -160,8 +161,14 @@ export function sessionBrowserTransport(args: {
       const refused = await unlessOnSites(commandId);
       if (refused) return refused;
     }
+    // A page module parses what it reads, often a vendor's JSON, so a text
+    // read takes the largest budget rather than the one sized for a model.
+    const action: BrowserAction =
+      mapped.action.kind === "observe" && mapped.action.mode === "text"
+        ? { ...mapped.action, textBytes: PAGE_TEXT_MAX_BYTES_CEILING }
+        : mapped.action;
     try {
-      const response = await toDaemon(commandId, mapped.action);
+      const response = await toDaemon(commandId, action);
       return toContractResult({ response, commandId, policy: args.policy }).result;
     } catch (error) {
       // The command may have reached the page: it is never retried here.

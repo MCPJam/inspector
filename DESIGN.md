@@ -53,6 +53,18 @@ colors:
   run-origin-cli-bg: "oklch(0.65 0.11 195 / 0.1)"
   run-origin-agent-border: "oklch(0.62 0.21 330 / 0.5)"
   run-origin-agent-bg: "oklch(0.62 0.21 330 / 0.1)"
+  account-avatar-1-bg: "oklch(0.65 0.15 255 / 0.16)"
+  account-avatar-1-fg: "oklch(0.45 0.15 255)"
+  account-avatar-2-bg: "oklch(0.65 0.15 295 / 0.16)"
+  account-avatar-2-fg: "oklch(0.45 0.15 295)"
+  account-avatar-3-bg: "oklch(0.65 0.15 160 / 0.16)"
+  account-avatar-3-fg: "oklch(0.45 0.15 160)"
+  account-avatar-4-bg: "oklch(0.65 0.15 75 / 0.16)"
+  account-avatar-4-fg: "oklch(0.45 0.15 75)"
+  account-avatar-5-bg: "oklch(0.65 0.15 15 / 0.16)"
+  account-avatar-5-fg: "oklch(0.45 0.15 15)"
+  account-avatar-6-bg: "oklch(0.65 0.15 210 / 0.16)"
+  account-avatar-6-fg: "oklch(0.45 0.15 210)"
   overlay: "oklch(0 0 0 / 0.5)"
   json-key: "oklch(0.55 0.2 255)"
   json-string: "oklch(0.5 0.1 55)"
@@ -121,6 +133,18 @@ colors:
   run-origin-cli-bg-dark: "oklch(0.78 0.1 195 / 0.15)"
   run-origin-agent-border-dark: "oklch(0.74 0.18 330 / 0.5)"
   run-origin-agent-bg-dark: "oklch(0.74 0.18 330 / 0.15)"
+  account-avatar-1-bg-dark: "oklch(0.7 0.13 255 / 0.22)"
+  account-avatar-1-fg-dark: "oklch(0.84 0.1 255)"
+  account-avatar-2-bg-dark: "oklch(0.7 0.13 295 / 0.22)"
+  account-avatar-2-fg-dark: "oklch(0.84 0.1 295)"
+  account-avatar-3-bg-dark: "oklch(0.7 0.13 160 / 0.22)"
+  account-avatar-3-fg-dark: "oklch(0.84 0.1 160)"
+  account-avatar-4-bg-dark: "oklch(0.7 0.13 75 / 0.22)"
+  account-avatar-4-fg-dark: "oklch(0.84 0.1 75)"
+  account-avatar-5-bg-dark: "oklch(0.7 0.13 15 / 0.22)"
+  account-avatar-5-fg-dark: "oklch(0.84 0.1 15)"
+  account-avatar-6-bg-dark: "oklch(0.7 0.13 210 / 0.22)"
+  account-avatar-6-fg-dark: "oklch(0.84 0.1 210)"
   overlay-dark: "oklch(0 0 0 / 0.5)"
   json-key-dark: "oklch(0.7 0.18 255)"
   json-string-dark: "oklch(0.7 0.1 55)"
@@ -319,14 +343,15 @@ unreadable.
 hub, sandbox proxy iframe, view iframe). They are role-based names for that one
 drawing. Do not reuse them as a general accent palette.
 
-**Directory portal copies are scoped.** The Readiness page copies a directory's
-submission portal one to one, so inside `.portal-claude` and `.portal-openai`
-(`mcpjam-inspector/client/src/components/readiness/portal-theme.css`) the role
-tokens take that portal's colours, in light and dark. Components there still use
-role tokens; only the values change. The scope overrides the surface, text,
-border and ring roles and leaves the status roles alone, so MCPJam's additions on
-those screens (the rehearsal bar, results marked "MCPJam") keep MCPJam's status
-colours. Do not apply the scope anywhere else.
+**Readiness forms** use MCPJam role tokens in both light and dark mode while
+retaining the directory submission layouts.
+
+**caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
+HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
+`CaniuseLoadingScreen` keeps that black with a white spinner until the page
+renders. Both run before the caniuse.dev styles load, when role tokens still hold
+the app's light theme, so they use literal black and white. Use them only on
+that loading screen.
 
 **Two syntax palettes, and they are not interchangeable.** The `json-*` tokens
 belong to the JSON viewer alone. The `code-*` tokens serve multi-language code —
@@ -425,6 +450,11 @@ Tab sets open on their first visible tab. Do not seed the active tab from the
 current selection or from which tab holds it; a caller may open a specific tab
 only for an explicit deep link (a "Settings" action that opens the Settings tab).
 
+App-wide notices (a failed payment, an expired session) use `AppBanner`: left
+aligned, a warning tint when the reader must act, a quiet dismissible bordered
+box when they can't, and the action at the right edge. A quiet notice still
+names the reader's step: "Ask an owner to update the card."
+
 Docs equivalents follow the product: buttons match the app's Add Server button,
 tables are bottom-hairline only, callouts are left-rail editorial marks.
 
@@ -491,6 +521,14 @@ entirely, and errors belong adjacent to where they occurred. A message asking
 someone to select, enter or fix something belongs beside the control they are
 looking at.
 
+**One message per box.** When a surface has several warnings or errors at once,
+give each its own bordered notice, with the action that fixes it beside it. Never
+stack several messages in one shared box: a long block of unrelated sentences
+hides which one is blocking and which button belongs to which problem. The
+Set up run sheet's `PreflightNotice`
+(`mcpjam-inspector/client/src/components/evaluate/preflight-notice.tsx`) is the
+reference.
+
 ### Tone
 
 Don't blame the reader, and don't use "invalid" or "illegal" — NN/g names both.
@@ -533,7 +571,8 @@ on a tinted surface. Match severity to impact; not every failure is `destructive
   there is one place to change. The exceptions are a package-local accent
   palette deliberately outside the role system — chat-ui's
   `--trace-waterfall-*` — and the directory portal copies (`.portal-claude`,
-  `.portal-openai`), which hold a portal's own colours. Adding another is a
+  `.portal-openai`), which hold a portal's own colours, and caniuse.dev's
+  loading screen, which paints before any stylesheet loads. Adding another is a
   decision to make on purpose: it won't track the theme, and nothing will
   check it.
 - Don't hand-edit generated regions: this file's front matter, the fenced blocks in

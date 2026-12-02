@@ -1,6 +1,7 @@
 /**
- * A web client on a local Inspector. The browser is Playwright on this
- * machine, on a persistent profile the person signed in to by hand. Each
+ * A web client on a local Inspector. The browser is the Playground's Browser
+ * pane when it has one open (`local-pane-browser.ts`), otherwise Playwright
+ * on this machine, on a persistent profile the person signed in to by hand. Each
  * server is reached through a capability connector in this process's local
  * registry (the forwarding endpoint reads the same one). The vendor's app
  * dials them through the person's HTTPS tunnel.
@@ -19,12 +20,14 @@ import {
 } from "@/shared/web-clients";
 import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
 import { logger } from "../../utils/logger.js";
+import { mockTransportOf } from "../../utils/mock-servers.js";
 import { isOutsideRepository } from "../../utils/outside-repository.js";
 import { createMemorySendJournal } from "../../utils/harness/real-ui/drive-turn.js";
 import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
 import { launchTurnBrowser } from "./local-browser-launch.js";
 import { localWebConnectors, type LocalConnectorRegistry } from "./local-connectors.js";
+import { findPaneBrowser, paneBrowserDriver, type FindPaneBrowser } from "./local-pane-browser.js";
 import { pause } from "./run-web-client-turn.js";
 import type {
   WebClientEnvironment,
@@ -83,6 +86,13 @@ async function upstreamOf(
       `${serverId} isn't a server with a URL, so the vendor's app can't reach it. Connect it over HTTP, then run again.`,
     );
   }
+  // A mock has no address the vendor's app could reach; this Inspector serves
+  // it in process, and the forwarder would dial the placeholder instead.
+  if (mockTransportOf(config)) {
+    throw new Error(
+      `${serverId} is a mock server, which only MCPJam can reach, so the vendor's app can't use it. Run it from Playground, or point the vendor's app at the server the mock is based on.`,
+    );
+  }
   const headers: Record<string, string> = {};
   new Headers(config.requestInit?.headers).forEach((value, name) => {
     headers[name] = value;
@@ -121,6 +131,10 @@ export function createLocalWebClientEnvironment(deps: {
   headless: boolean;
   registry?: LocalConnectorRegistry;
   launch?: LaunchLocalBrowser;
+  /** Finds the Browser pane's browser for the turn's chat; absent, the turn opens its own. */
+  findPaneBrowser?: FindPaneBrowser;
+  projectId?: string;
+  chatSessionId?: string;
   profileWaitMs?: number;
   profilePollMs?: number;
 }): WebClientEnvironment {
@@ -152,13 +166,23 @@ export function createLocalWebClientEnvironment(deps: {
       const deadline =
         waitUntil ?? Date.now() + (deps.profileWaitMs ?? PROFILE_WAIT_MS);
       const poll = deps.profilePollMs ?? PROFILE_POLL_MS;
+      // The pane's browser when the person allowed the local Browser and the
+      // pane has one open. Otherwise, including when the local Browser is
+      // disabled on this server, the turn launches its own window.
+      const pane = deps.projectId
+        ? deps.findPaneBrowser?.({
+            projectId: deps.projectId,
+            ...(deps.chatSessionId ? { chatSessionId: deps.chatSessionId } : {}),
+          })
+        : undefined;
+      const profileKey = pane ? `pane:${pane.handle.bootId}` : deps.profileDir;
       for (let waited = false; ; waited = true) {
         // A stopped run launches nothing, even once the profile frees.
         signal?.throwIfAborted();
         const expired = Date.now() >= deadline;
         // A profile free at the first look is taken whatever the budget; one
         // that frees while the turn waits, only within it.
-        if (!openProfiles.has(deps.profileDir) && !(waited && expired)) break;
+        if (!openProfiles.has(profileKey) && !(waited && expired)) break;
         if (expired) {
           throw new RealUiError({
             kind: "turn_running",
@@ -169,7 +193,12 @@ export function createLocalWebClientEnvironment(deps: {
         // A pause never runs past the deadline.
         await pause(Math.min(poll, Math.max(0, deadline - Date.now())), signal);
       }
-      openProfiles.add(deps.profileDir);
+      openProfiles.add(profileKey);
+      if (pane) {
+        const { driver } = paneBrowserDriver({ browser: pane, vendor: deps.vendor, sites });
+        // The pane's browser stays open for the person; the turn only lets go of it.
+        return { driver, close: async () => void openProfiles.delete(profileKey) };
+      }
       let launched: Awaited<ReturnType<LaunchLocalBrowser>> | undefined;
       try {
         const browser = await (deps.launch ?? launchTurnBrowser)(deps.profileDir, { headless: deps.headless });
@@ -216,7 +245,12 @@ export function createLocalWebClientEnvironment(deps: {
  * before it opens a browser.
  */
 export function createLocalWebClientEnvironmentFactory(
-  options: { env?: NodeJS.ProcessEnv; registry?: LocalConnectorRegistry; launch?: LaunchLocalBrowser } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    registry?: LocalConnectorRegistry;
+    launch?: LaunchLocalBrowser;
+    findPaneBrowser?: FindPaneBrowser;
+  } = {},
 ): WebClientEnvironmentFactory {
   const env = options.env ?? process.env;
   return async (turn) => {
@@ -236,6 +270,9 @@ export function createLocalWebClientEnvironmentFactory(
       headless: env.MCPJAM_WEB_CLIENTS_HEADLESS?.trim() === "true",
       ...(options.registry ? { registry: options.registry } : {}),
       ...(options.launch ? { launch: options.launch } : {}),
+      findPaneBrowser: options.findPaneBrowser ?? findPaneBrowser,
+      projectId: turn.projectId,
+      ...(turn.chatSessionId ? { chatSessionId: turn.chatSessionId } : {}),
     });
   };
 }

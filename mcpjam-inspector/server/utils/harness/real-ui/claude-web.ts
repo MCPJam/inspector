@@ -74,6 +74,27 @@ async function onSite(driver: PageDriver): Promise<URL> {
 const waitVisible = (driver: PageDriver, selector: string, ctx: StepContext, what: string, step: RealUiStep) =>
   waitVisibleUnlessBlocked(driver, selector, ctx, { what, step, challengeSelectors: [CHALLENGE] });
 
+/**
+ * Waits for `done` while adding a connector. An account handoff (a consent
+ * page, a password or code prompt, a human check) is read first, so a dialog
+ * that closes onto one, or holds one, stops the turn as `needs_sign_in`.
+ */
+async function waitConnectorUnlessBlocked(
+  driver: PageDriver,
+  done: () => Promise<boolean>,
+  ctx: StepContext,
+  what: string,
+): Promise<void> {
+  await driver.waitFor(
+    async () => {
+      const blocked = await commonBlocker(driver, { challengeSelectors: [CHALLENGE], step: "connector" });
+      if (blocked) throw new RealUiError(blocked);
+      return done();
+    },
+    { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what },
+  );
+}
+
 /** The organization the account's chats are kept in: the first that can chat. */
 async function chatOrganization(driver: PageDriver): Promise<Record<string, unknown>> {
   const orgs = list(await readVendorJson(driver, `${ORIGIN}/api/organizations`)).map(record);
@@ -96,6 +117,35 @@ async function accountEmail(driver: PageDriver): Promise<string | undefined> {
   }
 }
 
+/** Opens the connector list and waits for its rows (they render after the page). */
+async function openConnectorList(driver: PageDriver, ctx: StepContext): Promise<void> {
+  await driver.navigate(CONNECTORS);
+  await waitVisible(driver, `${PANE} [data-testid="plugins-tabbed-list-mine"]`, ctx, "the connector list", "connector");
+  // /plugins/yours can open a popover over the list on load.
+  await driver.press("Escape");
+}
+
+/** A connector whose server doesn't answer: "Can't connect" on /plugins/yours. */
+const UNREACHABLE = `${PANE} >> text=/^Can.t connect$/`;
+
+/** Opens connector `name`'s page and waits for its details to render. */
+async function openConnector(driver: PageDriver, name: string, ctx: StepContext): Promise<void> {
+  await driver.click(`${PANE} >> ${role("button", `View ${name}`)}`);
+  await driver.waitFor(
+    async () =>
+      (await connectorConnected(driver)) ||
+      (await driver.readText(`${PANE} >> text="Not connected"`)) !== undefined ||
+      (await driver.readText(UNREACHABLE)) !== undefined,
+    { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the connector's page" },
+  );
+}
+
+/** A connector's page: a Disconnect button (old page) or "Connected" (/plugins/id/*). */
+async function connectorConnected(driver: PageDriver): Promise<boolean> {
+  if ((await driver.readText(`${PANE} >> ${role("button", "Disconnect")}`)) !== undefined) return true;
+  return (await driver.readText(`${PANE} >> text="Connected"`)) !== undefined;
+}
+
 async function connectorRowVisible(driver: PageDriver, name: string) {
   return (await driver.readText(`${PANE} >> ${role("button", `View ${name}`)}`)) !== undefined;
 }
@@ -113,16 +163,15 @@ function isForwardingEndpoint(url: string, origin: string): boolean {
  */
 async function removeOwnConnector(driver: PageDriver, name: string, origin: string, ctx: StepContext): Promise<boolean> {
   if (!isMcpjamName(name)) return false;
-  await driver.navigate(CONNECTORS);
-  await driver.type(`${PANE} [placeholder="Search"]`, name);
-  await driver.click(`${PANE} >> ${role("button", `View ${name}`)}`);
+  await openConnectorList(driver, ctx);
+  await openConnector(driver, name, ctx);
   const pane = (await driver.readText(PANE)) ?? "";
   if (!pane.split(/\s+/).some((word) => isForwardingEndpoint(word, origin))) return false;
-  await driver.navigate(CONNECTORS);
-  await driver.type(`${PANE} [placeholder="Search"]`, name);
-  await driver.click(`${PANE} >> ${role("button", `More options for ${name}`)}`);
+  await openConnectorList(driver, ctx);
+  await driver.click(`${PANE} >> ${role("button", `More actions for ${name}`)}`);
   await driver.click("role=menuitem[name=/^(Remove|Delete)/]");
-  await driver.click("role=dialog >> role=button[name=/^(Remove|Delete)$/]");
+  // /plugins/yours confirms in an alertdialog.
+  await driver.click(":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]");
   await driver.waitFor(async () => !(await connectorRowVisible(driver, name)), {
     timeoutMs: ctx.timeoutMs,
     signal: ctx.signal,
@@ -136,7 +185,7 @@ async function addConnector(
   connector: { name: string; url: string },
   ctx: StepContext,
 ): Promise<void> {
-  await driver.click(`${PANE} >> ${role("button", "Add connector")}`);
+  await driver.click(`${PANE} >> role=button[name=/^Add( connector)?$/]`);
   await driver.click(role("menuitem", "Add custom connector"));
   const dialog = "role=dialog";
   // The form, or a plan wall in its place. Another mention of upgrading is
@@ -152,12 +201,31 @@ async function addConnector(
   await driver.type(`${dialog} >> [placeholder="Name"]`, connector.name);
   await driver.type(`${dialog} >> [placeholder="MCP server URL"]`, connector.url);
   await driver.click(`${dialog} >> ${role("button", "Continue")}`);
-  await waitVisible(driver, `${dialog} >> text=Step 2 of 2`, ctx, "the connector's second step", "connector");
+  // A connector that needs no sign-in is added on Continue: the dialog
+  // closes with no second step (/plugins/yours).
+  let secondStep = false;
+  await waitConnectorUnlessBlocked(
+    driver,
+    async () => {
+      secondStep = (await driver.readText(`${dialog} >> text=Step 2 of 2`)) !== undefined;
+      return secondStep || (await driver.readText(dialog)) === undefined;
+    },
+    ctx,
+    "the connector's second step",
+  );
+  if (!secondStep) return;
   if ((await driver.readText(`${dialog} >> ${role("button", "Add")}`)) === undefined) {
     // No Add without authorization: someone has to approve MCPJam's sign-in.
     throw needsSignIn("consent", "connector", "Adding the connector needs someone to approve access.");
   }
   await driver.click(`${dialog} >> ${role("button", "Add")}`);
+  // Leaving before the dialog closes can drop the add (/plugins/yours).
+  await waitConnectorUnlessBlocked(
+    driver,
+    async () => (await driver.readText(dialog)) === undefined,
+    ctx,
+    "claude.ai to add the connector",
+  );
 }
 
 /** The connector page shows `url`, directly or in its details. */
@@ -218,13 +286,10 @@ export const claudeWebPageModule: RealUiPageModule = {
         message: "MCPJam adds only its own connectors to claude.ai, under its name and at its forwarding endpoint.",
       });
     }
-    await driver.navigate(CONNECTORS);
-    await waitVisible(driver, `${PANE} [placeholder="Search"]`, ctx, "the connector list", "connector");
-    await driver.type(`${PANE} [placeholder="Search"]`, connector.name);
+    await openConnectorList(driver, ctx);
     if (await connectorRowVisible(driver, connector.name)) {
-      await driver.click(`${PANE} >> ${role("button", `View ${connector.name}`)}`);
-      const connected =
-        (await driver.readText(`${PANE} >> ${role("button", "Disconnect")}`)) !== undefined;
+      await openConnector(driver, connector.name, ctx);
+      const connected = await connectorConnected(driver);
       if (connected && (await pointsAt(driver, connector.url))) return;
       // Never Reconnect: it only sends `initialize` again, so a connector
       // that broke stays broken. Remove it and add it fresh.
@@ -242,8 +307,7 @@ export const claudeWebPageModule: RealUiPageModule = {
       if (!(error instanceof RealUiError) || error.failure.kind !== "plan_limit") throw error;
       // Free allows one custom connector. Only one provably MCPJam's makes
       // room; with anything else there, the turn stops at the plan's limit.
-      await driver.navigate(CONNECTORS);
-      await driver.type(`${PANE} [placeholder="Search"]`, MCPJAM_CONNECTOR_PREFIX);
+      await openConnectorList(driver, ctx);
       const shown = await driver.readText(`${PANE} >> role=button[name=/^View ${MCPJAM_NAME}$/]`);
       const other = shown?.replace(/^View\s+/, "").trim();
       if (!other || other === connector.name) throw error;
@@ -256,10 +320,26 @@ export const claudeWebPageModule: RealUiPageModule = {
         });
       }
       if (!(await removeOwnConnector(driver, other, origin, ctx))) throw error;
-      await driver.navigate(CONNECTORS);
+      await openConnectorList(driver, ctx);
       await addConnector(driver, connector, ctx);
     }
-    await waitVisible(driver, `${PANE} >> ${role("button", "Disconnect")}`, ctx, "the connector to connect", "connector");
+    await openConnectorList(driver, ctx);
+    await waitVisible(driver, `${PANE} >> ${role("button", `View ${connector.name}`)}`, ctx, "the added connector", "connector");
+    await openConnector(driver, connector.name, ctx);
+    // /plugins/yours adds a connector "Not connected"; its Connect button
+    // connects one that needs no sign-in.
+    const notConnected = `${PANE} >> text="Not connected"`;
+    await waitConnectorUnlessBlocked(
+      driver,
+      async () => (await connectorConnected(driver)) || (await driver.readText(notConnected)) !== undefined,
+      ctx,
+      "the connector's status",
+    );
+    if (!(await connectorConnected(driver))) {
+      await driver.click(`${PANE} >> role=button[name="Connect"s] >> nth=-1`);
+    }
+    // Connect can open a consent page or a password prompt instead.
+    await waitConnectorUnlessBlocked(driver, () => connectorConnected(driver), ctx, "the connector to connect");
     if (!(await pointsAt(driver, connector.url))) {
       throw new RealUiError({
         kind: "connector_failed",
@@ -280,7 +360,8 @@ export const claudeWebPageModule: RealUiPageModule = {
   async enableConnector(driver, name, ctx) {
     const toggle = `role=menuitemcheckbox[name="${cssString(name)}"]`;
     await driver.click('[data-testid="chat-input-attach"]');
-    await driver.press("ArrowRight", '[data-testid="add-menu-connectors"]');
+    // The submenu is "Plugins" since the /plugins redesign.
+    await driver.press("ArrowRight", ':is([data-testid="add-menu-connectors"], [data-testid="add-menu-plugins"])');
     await waitVisible(driver, toggle, ctx, "the connector in the chat menu", "enable_connector");
     if ((await driver.readText(`${toggle}[checked=true]`)) === undefined) {
       await driver.click(toggle);

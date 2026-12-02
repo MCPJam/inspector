@@ -82,7 +82,9 @@ export function createHostedPageDriver(
     canEvaluate: false,
     // Reads and acts find their element with Playwright's engine in the browser.
     playwrightSelectors: true,
-    pressesOnElement: false,
+    // A key aimed at an element is pressed on it: the browser focuses what
+    // the selector names first, as Playwright's `locator.press` does.
+    pressesOnElement: true,
     async navigate(url) {
       assertOnSites(url, options.sites);
       const result = await run({ op: "navigate", url, observeAfter: "none" });
@@ -103,14 +105,7 @@ export function createHostedPageDriver(
     waitFor: pollUntil,
     click: (selector) => act("click", selector),
     type: (selector, text) => act("type", selector, text),
-    async press(key, selector) {
-      // The browser presses where focus is and takes no selector for a key,
-      // so a key meant for one element is refused rather than sent to another.
-      if (selector) {
-        throw new PageDriverError("unsupported", `The hosted browser can't press ${key} on ${selector}.`);
-      }
-      await act("press", undefined, key);
-    },
+    press: (key, selector) => act("press", selector, key),
     async readText(selector) {
       // The element's `innerText`, found by Playwright's engine in the
       // browser: the same element and text the Playwright driver reads.

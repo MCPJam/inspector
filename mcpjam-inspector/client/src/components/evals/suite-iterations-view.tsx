@@ -28,7 +28,7 @@ import {
   EXECUTION_BUDGET_DEFAULTS,
   DEFAULT_SUITE_WIDE_THRESHOLD_PERCENT,
 } from "@mcpjam/sdk/contract";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useHostList } from "@/hooks/useClients";
 import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import {
@@ -40,6 +40,8 @@ import { useScheduledEvalsEnabled } from "@/hooks/useScheduledEvalsEnabled";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
 import { useSandboxImages } from "@/hooks/useSandboxImages";
 import { useEphemeralCloudAvailable } from "@/hooks/useProjectComputer";
+import { suiteOnMcpjamUrl } from "@/lib/eval-launch-reason";
+import { HOSTED_MODE } from "@/lib/config";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
@@ -61,9 +63,14 @@ import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities
 import { SuiteEnvironmentComposerBar } from "./suite-environment-composer-bar";
 import { toast } from "sonner";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { useCodeGradingGates } from "./code-grading/code-grading-flags";
+import { SetupCleanupRow } from "./code-grading/setup-cleanup-row";
+import { GradingRow } from "./code-grading/grading-row";
+import { suiteCodeEvaluators } from "./evaluator-library/suite-code-evaluators";
 import {
   buildHostNamesById,
   compareRunsBySequence,
+  evalSandboxPhaseRefusal,
   evalSuitePinsSandboxImage,
   generationEnvironmentChoices,
   generationEnvironmentId,
@@ -268,6 +275,7 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
       "defaultPredicates",
       "judgeConfig",
       "judgeRubric",
+      "codeEvaluators",
     ],
     computerEnvironment: ["computerEnvironmentId"],
     // One clock per row, so each badge names exactly the clock it belongs to.
@@ -276,6 +284,8 @@ const ROW_DRAFT_KEYS: Partial<Record<EvalSuiteSettingKey, SuiteSettingsKey[]>> =
     iterationTimeoutMs: ["iterationTimeoutMs"],
     runTimeoutMs: ["runTimeoutMs"],
     turnRetries: ["turnRetries"],
+    scripts: ["scripts"],
+    grading: ["grading"],
   };
 
 /**
@@ -789,6 +799,9 @@ export function SuiteIterationsView({
   // page more honest; they must never make it less usable than the page that
   // had none.
   const capabilitiesReady = capabilitiesState === "ready" && capabilities;
+  const codeGradingGates = useCodeGradingGates(
+    capabilitiesReady ? capabilities : null,
+  );
 
   // IS THIS SUITE CI'S? — asked of two sources, and answered once.
   //
@@ -1373,11 +1386,14 @@ export function SuiteIterationsView({
     projectId: projectId ?? null,
     includePrivateBacking: true,
   });
+  const sandboxPhaseRefusal = evalSandboxPhaseRefusal("suite", suite, {
+    ephemeralCloudAvailable,
+  });
   const evalRunsDisabledReason =
     evalRunsDisabledReasonProp ??
     (suitePinsSandboxImage && ephemeralCloudAvailable === false
       ? EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE
-      : null);
+      : (sandboxPhaseRefusal?.message ?? null));
   // Out of credits, a run whose every model is a locked MCPJam one could only
   // be refused, so its buttons say so before the click. Each control asks
   // about the cases it launches: the suite for Run all, one case for its Run.
@@ -1734,6 +1750,10 @@ export function SuiteIterationsView({
   const handleBackToOverview = () => {
     navigation.toSuiteOverview(suite._id);
   };
+  // A failed setup or cleanup script's card leads to Setup and cleanup.
+  const editScripts = editingDisabled
+    ? undefined
+    : () => navigation.toSuiteEdit(suite._id);
 
   // ── The three rows that used to vanish ─────────────────────────────────
   //
@@ -2160,16 +2180,13 @@ export function SuiteIterationsView({
         <div className="shrink-0">
           <SuiteHeader
             settingsTabStrip={settingsTabs.strip}
+            onBackToSuite={
+              settingsTabs.enabled
+                ? undefined
+                : () => navigation.toSuiteOverview(suite._id)
+            }
             settingsActions={
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                <Button
-                  hidden={settingsTabs.enabled}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigation.toSuiteOverview(suite._id)}
-                >
-                  Back to suite
-                </Button>
                 {editingDisabled ? null : draftChanges.length > 0 ? (
                   <SuiteSettingsCommitBar
                     layout="inline"
@@ -2509,6 +2526,7 @@ export function SuiteIterationsView({
                           ? onEditTestCase(testCaseId)
                           : navigation.toTestEdit(suite._id, testCaseId)
                 }
+                onEditScripts={editScripts}
                 onCrumbsChange={onResultCrumbsChange}
               />
             ) : selectedRunId && selectedRunState.isLoading ? (
@@ -2632,6 +2650,7 @@ export function SuiteIterationsView({
                               }),
                           }
                         : {})}
+                      onEditScripts={editScripts}
                       fallbackBody={runDetailView}
                     />
                   ) : (
@@ -3255,7 +3274,12 @@ export function SuiteIterationsView({
                       <CloudUnreachableNotice
                         data-testid="suite-eval-cloud-unreachable"
                         message={EVAL_SANDBOX_CLOUD_UNREACHABLE_MESSAGE}
-                        detail="Runs started here would fail their computer setup — Run all is disabled until cloud sandboxes are reachable."
+                        detail={HOSTED_MODE
+                          ? "Run all stays off until cloud sandboxes are reachable."
+                          : "Open the suite on MCPJam to run it. Run all is off here because local runs would fail their setup."}
+                        {...(HOSTED_MODE ? {} : {
+                          action: { label: "Open on MCPJam", href: suiteOnMcpjamUrl(suite._id) },
+                        })}
                       />
                     </div>
                   ) : null}
@@ -3278,6 +3302,20 @@ export function SuiteIterationsView({
               disabled={editingDisabled}
               className="m-0 min-w-0 space-y-8 border-0 p-0"
             >
+              <SetupCleanupRow
+                key={suite._id}
+                suite={suite}
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.scripts}
+                runRefusal={sandboxPhaseRefusal?.message}
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("scripts")}
+                    conflict={rowIsConflict("scripts")}
+                  />
+                }
+              />
               <BudgetSettingRow
                 settingKey="turnTimeoutMs"
                 label="Per-turn timeout"
@@ -3468,6 +3506,12 @@ export function SuiteIterationsView({
                     />
                   }
                   judgeRubric={draft.current.judgeRubric}
+                  codeEvaluators={suiteCodeEvaluators({
+                    suite,
+                    draft,
+                    dispatch: dispatchDraft,
+                    gate: codeGradingGates.grading,
+                  })}
                   groundednessEvidence={{
                     result: groundedness.result ?? null,
                     pending: groundedness.pending,
@@ -3483,6 +3527,17 @@ export function SuiteIterationsView({
                   }
                 />
               </div>
+              <GradingRow
+                draft={draft}
+                dispatch={dispatchDraft}
+                gate={codeGradingGates.grading}
+                accessory={
+                  <LedgerRowChips
+                    dirty={rowIsDirty("grading")}
+                    conflict={rowIsConflict("grading")}
+                  />
+                }
+              />
             </fieldset>
           </div>
         </div>
