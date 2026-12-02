@@ -1,0 +1,20 @@
+{
+  "task": "EFTW-59",
+  "pr": "https://github.com/MCPJam/inspector/pull/8258",
+  "approvedForPublication": true,
+  "fixture": "Illustrative PR conversation, synthetic data. Same PR and write permission, comment input omitted in both states. Before no comment; after automatic actual reporter/publisher output. Not an actual GitHub production screenshot. Eval verdict unchanged; branch protection configured separately.",
+  "beforeCommit": "599e6b42ccbe38b5c896a574555dc7234a205760",
+  "afterCommit": "1d4ac5f9a94e42d403f94ca5d2e395246efdabe2",
+  "artifacts": [
+    {
+      "file": "default-comment-light.png",
+      "sha256": "0d4db815e09bd9595c2843688fbab8176f6cb949f70ce7a8ce78b7e6096e077e",
+      "bytes": 181870
+    },
+    {
+      "file": "default-comment-dark.png",
+      "sha256": "eac5614ba4eb1d13b042a49c1dacc751766b33515ba945d3f56ef6e11d189927",
+      "bytes": 180947
+    }
+  ]
+}
