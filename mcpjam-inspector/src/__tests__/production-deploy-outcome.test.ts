@@ -161,10 +161,11 @@ describe("Inspector production deployment outcome notifications", () => {
     "docker-release / Build amd64",
     "docker-release / Build arm64",
     "docker-release / publish",
-    "docker-publish",
+    "docker-publish / publish",
     "build-mac / build-mac",
     "build-windows / make-windows",
     "finalize",
+    "shipped",
   ])("reports a failed Release production job: %s", (jobName) => {
     const notification = build(
       workflowRun("Release"),
@@ -173,6 +174,33 @@ describe("Inspector production deployment outcome notifications", () => {
     );
     expect(notification).toMatchObject({ kind: "failed" });
     expect(notification?.text).toContain(`\`${jobName}\``);
+  });
+
+  it("reports Release shipped validation failure alongside historical optional skips", () => {
+    const notification = build(
+      workflowRun("Release"),
+      ".github/workflows/release.yml",
+      [
+        { name: "deploy-backend-prod", conclusion: "skipped" },
+        { name: "publish-evals-action", conclusion: "skipped" },
+        { name: "deploy-webapp / deploy", conclusion: "skipped" },
+        { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+        { name: "roll-out-hosted-template", conclusion: "skipped" },
+        { name: "docker-release / publish", conclusion: "skipped" },
+        { name: "publish-packages", conclusion: "skipped" },
+        { name: "docker-publish", conclusion: "skipped" },
+        { name: "finalize", conclusion: "skipped" },
+        { name: "shipped", conclusion: "failure" },
+      ],
+    );
+    expect(notification).toMatchObject({ kind: "failed" });
+    expect(notification?.text).toContain("`shipped`");
+    expect(notification?.text).not.toContain(
+      "`deploy-backend-prod` was skipped",
+    );
+    expect(notification?.text).not.toContain(
+      "`deploy-webapp / deploy` was skipped",
+    );
   });
 
   it("reports Release follow-on skips only after the webapp deployed", () => {

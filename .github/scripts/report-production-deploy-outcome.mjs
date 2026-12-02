@@ -16,10 +16,11 @@ const PRODUCTION_WORKFLOWS = new Map([
         { name: "docker-release / Build amd64", required: false },
         { name: "docker-release / Build arm64", required: false },
         { name: "docker-release / publish", required: false },
-        { name: "docker-publish", required: false },
+        { name: "docker-publish / publish", required: false },
         { name: "build-mac / build-mac", required: false },
         { name: "build-windows / make-windows", required: false },
         { name: "finalize", required: false },
+        { name: "shipped", required: false },
         { name: "deploy-backend-prod", required: false },
         { name: "deploy-webapp / deploy", required: false },
         {
