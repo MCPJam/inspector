@@ -93,7 +93,12 @@ function RecoveryStep({ recovery }: { recovery: CreditRecovery }) {
   return (
     <>
       {sentence.slice(0, at)}
-      <a className="underline hover:no-underline" href={recovery.url}>
+      <a
+        className="underline hover:no-underline"
+        href={recovery.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         {recovery.url}
       </a>
       {sentence.slice(at + recovery.url.length)}
