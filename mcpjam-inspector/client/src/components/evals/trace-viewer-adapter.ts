@@ -92,17 +92,64 @@ export interface AdaptedTraceResult
   toolRenderOverrides: Record<string, ToolRenderOverride>;
 }
 
+function getUnambiguousInternalScreenshotToolCallIds(
+  traceSpans: EvalTraceSpan[],
+): Set<string> {
+  const toolCallIdCounts = new Map<string, number>();
+  for (const span of traceSpans) {
+    if (span.category !== "tool" || typeof span.toolCallId !== "string") {
+      continue;
+    }
+    toolCallIdCounts.set(
+      span.toolCallId,
+      (toolCallIdCounts.get(span.toolCallId) ?? 0) + 1,
+    );
+  }
+
+  return new Set<string>(
+    traceSpans.flatMap((span) =>
+      span.category === "tool" &&
+      span.toolName === "computer" &&
+      span.toolOrigin === "builtin" &&
+      !span.serverId &&
+      span.status === "ok" &&
+      typeof span.toolCallId === "string" &&
+      toolCallIdCounts.get(span.toolCallId) === 1
+        ? [span.toolCallId]
+        : [],
+    ),
+  );
+}
+
 export function adaptTraceToUiMessages(params: {
   trace: TraceEnvelope | TraceSourceMessage | TraceSourceMessage[] | null;
   toolsMetadata?: Record<string, Record<string, unknown>>;
   toolServerMap?: ToolServerMap;
   connectedServerIds?: string[];
   toolResultDisplay?: ToolResultDisplay;
+  hideInternalScreenshotCalls?: boolean;
 }): AdaptedTraceResult {
+  const traceSpans =
+    params.trace &&
+    !Array.isArray(params.trace) &&
+    "spans" in params.trace &&
+    Array.isArray(params.trace.spans)
+      ? params.trace.spans
+      : [];
+  const internalScreenshotToolCallIds = params.hideInternalScreenshotCalls
+    ? getUnambiguousInternalScreenshotToolCallIds(traceSpans)
+    : undefined;
   // Only `toolRenderOverrides` needs the placeholder→real widget-type bridge;
   // narrow the cast to that field so the rest of the result keeps compile-time
   // checking against the package shape.
-  const result = adaptTraceToUiMessagesImpl(params);
+  const result = adaptTraceToUiMessagesImpl({
+    trace: params.trace,
+    toolsMetadata: params.toolsMetadata,
+    toolServerMap: params.toolServerMap,
+    connectedServerIds: params.connectedServerIds,
+    toolResultDisplay: params.toolResultDisplay,
+    internalScreenshotToolCallIds,
+  });
   // Stabilize message React keys across the streaming-trace → persisted-blob
   // swap. The package adapter assigns index-based ids (`trace-<role>-<index>`),
   // but the streaming envelope and the persisted blob reconstruct the message

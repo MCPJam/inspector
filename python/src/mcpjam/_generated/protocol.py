@@ -17,6 +17,219 @@ class _Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
 
 
+class EvalResultInputExpectedToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EvalResultInputActualToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EvalResultInputTokens(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    input: float | None = Field(default=None)
+    output: float | None = Field(default=None)
+    total: float | None = Field(default=None)
+
+
+class EvalMatchOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
+    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
+    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
+    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+
+
+class EvalResultInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_title: str = Field(alias="caseTitle")
+    passed: bool
+    query: str | None = Field(default=None)
+    duration_ms: float | None = Field(default=None, alias="durationMs")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    expected_tool_calls: list[EvalResultInputExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
+    actual_tool_calls: list[EvalResultInputActualToolCallsItem] | None = Field(default=None, alias="actualToolCalls")
+    tokens: EvalResultInputTokens | None = Field(default=None)
+    error: str | None = Field(default=None)
+    error_details: str | None = Field(default=None, alias="errorDetails")
+    trace: dict[str, Any] | None = Field(default=None)
+    external_iteration_id: str | None = Field(default=None, alias="externalIterationId")
+    external_case_id: str | None = Field(default=None, alias="externalCaseId")
+    case_id: str | None = Field(default=None, alias="caseId")
+    intent: str | None | None = Field(default=None)
+    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped", "left_recording"] | None = Field(default=None)
+    metadata: dict[str, Any] | None = Field(default=None)
+    is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+    expected_output: str | None = Field(default=None, alias="expectedOutput")
+    advanced_config: dict[str, Any] | None = Field(default=None, alias="advancedConfig")
+    widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
+
+
+class EvalRunReporterAddFromPromptOverridesExpectedToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EvalRunReporterAddFromPromptOverrides(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_title: str | None = Field(default=None, alias="caseTitle")
+    passed: bool | None = Field(default=None)
+    query: str | None = Field(default=None)
+    duration_ms: float | None = Field(default=None, alias="durationMs")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    expected_tool_calls: list[EvalRunReporterAddFromPromptOverridesExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
+    error: str | None = Field(default=None)
+    error_details: str | None = Field(default=None, alias="errorDetails")
+    external_iteration_id: str | None = Field(default=None, alias="externalIterationId")
+    external_case_id: str | None = Field(default=None, alias="externalCaseId")
+    case_id: str | None = Field(default=None, alias="caseId")
+    intent: str | None | None = Field(default=None)
+    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped", "left_recording"] | None = Field(default=None)
+    metadata: dict[str, Any] | None = Field(default=None)
+    is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+    expected_output: str | None = Field(default=None, alias="expectedOutput")
+    advanced_config: dict[str, Any] | None = Field(default=None, alias="advancedConfig")
+    widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+
+
+class RunToEvalResultsOptionsExpectedToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class RunToEvalResultsOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_prefix: str = Field(alias="casePrefix")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    prompt_selector: Literal["first", "last"] | None = Field(default=None, alias="promptSelector")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    expected_tool_calls: list[RunToEvalResultsOptionsExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
+    case_id: str | None = Field(default=None, alias="caseId")
+    intent: str | None | None = Field(default=None)
+
+
+class SuiteRunToEvalResultsOptionsExpectedToolCallsByTestValueItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class SuiteRunToEvalResultsOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_prefix: str = Field(alias="casePrefix")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    prompt_selector: Literal["first", "last"] | None = Field(default=None, alias="promptSelector")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    expected_tool_calls_by_test: dict[str, list[SuiteRunToEvalResultsOptionsExpectedToolCallsByTestValueItem]] | None = Field(default=None, alias="expectedToolCallsByTest")
+    case_id_by_test: dict[str, str] | None = Field(default=None, alias="caseIdByTest")
+    intent_by_test: dict[str, str | None] | None = Field(default=None, alias="intentByTest")
+
+
+class EvalRunReporterInputTransport(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    operation_timeout_ms: int | None = Field(default=None, alias="operationTimeoutMs")
+    max_response_bytes: int | None = Field(default=None, alias="maxResponseBytes")
+    max_request_bytes: int | None = Field(default=None, alias="maxRequestBytes")
+    max_artifact_bytes: int | None = Field(default=None, alias="maxArtifactBytes")
+
+
+class EvalRunReporterInputServerReplayConfigsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    server_id: str = Field(alias="serverId")
+    url: str
+
+
+class EvalRunReporterInputPassCriteria(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    minimum_pass_rate: float = Field(alias="minimumPassRate")
+
+
+class EvalRunReporterInputQueueLimits(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    max_count: int | None = Field(default=None, alias="maxCount")
+    max_bytes: int | None = Field(default=None, alias="maxBytes")
+
+
+class EvalRunReporterInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    transport: EvalRunReporterInputTransport | None = Field(default=None)
+    api_key: str | None = Field(default=None, alias="apiKey")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    project: str | None = Field(default=None)
+    server_names: list[str] | None = Field(default=None, alias="serverNames")
+    server_replay_configs: list[EvalRunReporterInputServerReplayConfigsItem] | None = Field(default=None, alias="serverReplayConfigs")
+    suite_name: str = Field(alias="suiteName")
+    suite_description: str | None = Field(default=None, alias="suiteDescription")
+    notes: str | None = Field(default=None)
+    pass_criteria: EvalRunReporterInputPassCriteria | None = Field(default=None, alias="passCriteria")
+    strict: bool | None = Field(default=None)
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    external_run_id: str | None = Field(default=None, alias="externalRunId")
+    run_group_id: str | None = Field(default=None, alias="runGroupId")
+    framework: str | None = Field(default=None)
+    ci: dict[str, Any] | None = Field(default=None)
+    expected_iterations: int | None = Field(default=None, alias="expectedIterations")
+    tags: list[str] | None = Field(default=None)
+    run_name: str | None = Field(default=None, alias="runName")
+    run_tags: list[str] | None = Field(default=None, alias="runTags")
+    run_metadata: dict[str, str | float | bool] | None = Field(default=None, alias="runMetadata")
+    terminal_status: Literal["cancelled", "timed_out"] | None = Field(default=None, alias="terminalStatus")
+    results: list[EvalResultInput] | None = Field(default=None)
+    queue_limits: EvalRunReporterInputQueueLimits | None = Field(default=None, alias="queueLimits")
+    agent: Any | None = Field(default=None)
+    executor: Any | None = Field(default=None)
+    mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
+
+
+class EvalRunReporterRecordFromPromptOverridesExpectedToolCallsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    tool_name: str = Field(alias="toolName")
+    arguments: dict[str, Any] | None = Field(default=None)
+
+
+class EvalRunReporterRecordFromPromptOverrides(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_title: str | None = Field(default=None, alias="caseTitle")
+    passed: bool | None = Field(default=None)
+    query: str | None = Field(default=None)
+    duration_ms: float | None = Field(default=None, alias="durationMs")
+    provider: str | None = Field(default=None)
+    model: str | None = Field(default=None)
+    expected_tool_calls: list[EvalRunReporterRecordFromPromptOverridesExpectedToolCallsItem] | None = Field(default=None, alias="expectedToolCalls")
+    error: str | None = Field(default=None)
+    error_details: str | None = Field(default=None, alias="errorDetails")
+    external_iteration_id: str | None = Field(default=None, alias="externalIterationId")
+    external_case_id: str | None = Field(default=None, alias="externalCaseId")
+    case_id: str | None = Field(default=None, alias="caseId")
+    intent: str | None | None = Field(default=None)
+    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped", "left_recording"] | None = Field(default=None)
+    metadata: dict[str, Any] | None = Field(default=None)
+    is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
+    expected_output: str | None = Field(default=None, alias="expectedOutput")
+    advanced_config: dict[str, Any] | None = Field(default=None, alias="advancedConfig")
+    widget_snapshots: list[dict[str, Any]] | None = Field(default=None, alias="widgetSnapshots")
+    match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    billing_payment_id: str | None = Field(default=None, alias="billingPaymentId")
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+
+
 class EvaluatorDescriptorAssertionInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
     type: str
@@ -70,12 +283,51 @@ class EvalSuiteConfigDefaults(_Model):
     evaluators: list[EvaluatorDescriptor] | None = Field(default=None)
 
 
-class EvalMatchOptions(_Model):
+class MCPJamReportingConfigTransport(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
-    tool_call_order: Literal["ignore", "strict", "superset"] | None = Field(default=None, alias="toolCallOrder")
-    max_extra_tool_calls: int | None | None = Field(default=None, alias="maxExtraToolCalls")
-    allow_extra_tool_calls: bool | None = Field(default=None, alias="allowExtraToolCalls")
-    argument_matching: Literal["exact", "partial", "ignore"] | None = Field(default=None, alias="argumentMatching")
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    operation_timeout_ms: int | None = Field(default=None, alias="operationTimeoutMs")
+    max_response_bytes: int | None = Field(default=None, alias="maxResponseBytes")
+    max_request_bytes: int | None = Field(default=None, alias="maxRequestBytes")
+    max_artifact_bytes: int | None = Field(default=None, alias="maxArtifactBytes")
+
+
+class MCPJamReportingConfigServerReplayConfigsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    server_id: str = Field(alias="serverId")
+    url: str
+
+
+class MCPJamReportingConfigPassCriteria(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    minimum_pass_rate: float = Field(alias="minimumPassRate")
+
+
+class MCPJamReportingConfig(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    transport: MCPJamReportingConfigTransport | None = Field(default=None)
+    api_key: str | None = Field(default=None, alias="apiKey")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    project: str | None = Field(default=None)
+    server_names: list[str] | None = Field(default=None, alias="serverNames")
+    server_replay_configs: list[MCPJamReportingConfigServerReplayConfigsItem] | None = Field(default=None, alias="serverReplayConfigs")
+    suite_name: str | None = Field(default=None, alias="suiteName")
+    suite_description: str | None = Field(default=None, alias="suiteDescription")
+    notes: str | None = Field(default=None)
+    pass_criteria: MCPJamReportingConfigPassCriteria | None = Field(default=None, alias="passCriteria")
+    strict: bool | None = Field(default=None)
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    external_run_id: str | None = Field(default=None, alias="externalRunId")
+    run_group_id: str | None = Field(default=None, alias="runGroupId")
+    framework: str | None = Field(default=None)
+    ci: dict[str, Any] | None = Field(default=None)
+    expected_iterations: int | None = Field(default=None, alias="expectedIterations")
+    tags: list[str] | None = Field(default=None)
+    run_name: str | None = Field(default=None, alias="runName")
+    run_tags: list[str] | None = Field(default=None, alias="runTags")
+    run_metadata: dict[str, str | float | bool] | None = Field(default=None, alias="runMetadata")
+    terminal_status: Literal["cancelled", "timed_out"] | None = Field(default=None, alias="terminalStatus")
 
 
 class EvalSuiteConfig(_Model):
@@ -83,6 +335,7 @@ class EvalSuiteConfig(_Model):
     name: str | None = Field(default=None)
     defaults: EvalSuiteConfigDefaults | None = Field(default=None)
     match_options: EvalMatchOptions | None = Field(default=None, alias="matchOptions")
+    mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
 class EvalSuiteRunOptions(_Model):
@@ -102,6 +355,7 @@ class EvalSuiteRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
 class EvalExpectedToolCall(_Model):
@@ -165,6 +419,7 @@ class EvalTestRunOptions(_Model):
     client_version: str | None = Field(default=None, alias="clientVersion")
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
+    mcpjam: MCPJamReportingConfig | None = Field(default=None)
 
 
 class ToolCall(_Model):
@@ -515,6 +770,57 @@ class EvaluateToolCallsOptions(_Model):
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
 
 
+class ReportEvalResultsInputTransport(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    operation_timeout_ms: int | None = Field(default=None, alias="operationTimeoutMs")
+    max_response_bytes: int | None = Field(default=None, alias="maxResponseBytes")
+    max_request_bytes: int | None = Field(default=None, alias="maxRequestBytes")
+    max_artifact_bytes: int | None = Field(default=None, alias="maxArtifactBytes")
+
+
+class ReportEvalResultsInputServerReplayConfigsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    server_id: str = Field(alias="serverId")
+    url: str
+
+
+class ReportEvalResultsInputPassCriteria(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    minimum_pass_rate: float = Field(alias="minimumPassRate")
+
+
+class ReportEvalResultsInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    transport: ReportEvalResultsInputTransport | None = Field(default=None)
+    api_key: str | None = Field(default=None, alias="apiKey")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    project: str | None = Field(default=None)
+    server_names: list[str] | None = Field(default=None, alias="serverNames")
+    server_replay_configs: list[ReportEvalResultsInputServerReplayConfigsItem] | None = Field(default=None, alias="serverReplayConfigs")
+    suite_name: str = Field(alias="suiteName")
+    suite_description: str | None = Field(default=None, alias="suiteDescription")
+    notes: str | None = Field(default=None)
+    pass_criteria: ReportEvalResultsInputPassCriteria | None = Field(default=None, alias="passCriteria")
+    strict: bool | None = Field(default=None)
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    external_run_id: str | None = Field(default=None, alias="externalRunId")
+    run_group_id: str | None = Field(default=None, alias="runGroupId")
+    framework: str | None = Field(default=None)
+    ci: dict[str, Any] | None = Field(default=None)
+    expected_iterations: int | None = Field(default=None, alias="expectedIterations")
+    tags: list[str] | None = Field(default=None)
+    run_name: str | None = Field(default=None, alias="runName")
+    run_tags: list[str] | None = Field(default=None, alias="runTags")
+    run_metadata: dict[str, str | float | bool] | None = Field(default=None, alias="runMetadata")
+    terminal_status: Literal["cancelled", "timed_out"] | None = Field(default=None, alias="terminalStatus")
+    results: list[EvalResultInput]
+    agent: Any | None = Field(default=None)
+    executor: Any | None = Field(default=None)
+    mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
+
+
 class SupportedReasoningEffortsInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     route: Literal["direct", "hosted", "orgCloud", "org"]
@@ -522,6 +828,59 @@ class SupportedReasoningEffortsInput(_Model):
     model_id: str = Field(alias="modelId")
     catalog_efforts: list[str] | None = Field(default=None, alias="catalogEfforts")
     harness: Literal["claude-code", "codex", "cursor", "copilot-cli", "opencode", "claude-web", "chatgpt-web"] | None = Field(default=None)
+
+
+class UploadEvalArtifactInputTransport(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    timeout_ms: int | None = Field(default=None, alias="timeoutMs")
+    operation_timeout_ms: int | None = Field(default=None, alias="operationTimeoutMs")
+    max_response_bytes: int | None = Field(default=None, alias="maxResponseBytes")
+    max_request_bytes: int | None = Field(default=None, alias="maxRequestBytes")
+    max_artifact_bytes: int | None = Field(default=None, alias="maxArtifactBytes")
+
+
+class UploadEvalArtifactInputServerReplayConfigsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="allow", arbitrary_types_allowed=True, protected_namespaces=())
+    server_id: str = Field(alias="serverId")
+    url: str
+
+
+class UploadEvalArtifactInputPassCriteria(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    minimum_pass_rate: float = Field(alias="minimumPassRate")
+
+
+class UploadEvalArtifactInput(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    enabled: bool | None = Field(default=None)
+    transport: UploadEvalArtifactInputTransport | None = Field(default=None)
+    api_key: str | None = Field(default=None, alias="apiKey")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    project: str | None = Field(default=None)
+    server_names: list[str] | None = Field(default=None, alias="serverNames")
+    server_replay_configs: list[UploadEvalArtifactInputServerReplayConfigsItem] | None = Field(default=None, alias="serverReplayConfigs")
+    suite_name: str = Field(alias="suiteName")
+    suite_description: str | None = Field(default=None, alias="suiteDescription")
+    notes: str | None = Field(default=None)
+    pass_criteria: UploadEvalArtifactInputPassCriteria | None = Field(default=None, alias="passCriteria")
+    strict: bool | None = Field(default=None)
+    fail_on_tool_error: bool | None = Field(default=None, alias="failOnToolError")
+    external_run_id: str | None = Field(default=None, alias="externalRunId")
+    run_group_id: str | None = Field(default=None, alias="runGroupId")
+    framework: str | None = Field(default=None)
+    ci: dict[str, Any] | None = Field(default=None)
+    expected_iterations: int | None = Field(default=None, alias="expectedIterations")
+    tags: list[str] | None = Field(default=None)
+    run_name: str | None = Field(default=None, alias="runName")
+    run_tags: list[str] | None = Field(default=None, alias="runTags")
+    run_metadata: dict[str, str | float | bool] | None = Field(default=None, alias="runMetadata")
+    terminal_status: Literal["cancelled", "timed_out"] | None = Field(default=None, alias="terminalStatus")
+    artifact: str | dict[str, Any]
+    format: Literal["junit-xml", "jest-json", "vitest-json", "custom"]
+    custom_parser: Any | None = Field(default=None, alias="customParser")
+    agent: Any | None = Field(default=None)
+    executor: Any | None = Field(default=None)
+    mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
 
 
 EvaluatorDescriptor = EvaluatorDescriptorAssertion | EvaluatorDescriptorJudge | EvaluatorDescriptorCustom
@@ -537,6 +896,129 @@ class EvalExecutionContextMethods(Remote):
             {
             "id": id,
             "value": value,
+            },
+        )
+
+
+class EvalRunReporterMethods(Remote):
+    _kind = "EvalRunReporter"
+
+    async def add(self, result: EvalResultInput | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.add`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.add",
+            {
+            "result": coerce(result, (EvalResultInput,)),
+            },
+        )
+
+    async def add_from_prompt(self, prompt_result: Remote, overrides: EvalRunReporterAddFromPromptOverrides | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``EvalRunReporter.addFromPrompt`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.addFromPrompt",
+            {
+            "promptResult": prompt_result,
+            "overrides": coerce(overrides, (EvalRunReporterAddFromPromptOverrides,)),
+            },
+        )
+
+    async def add_from_run(self, test: Remote, options: RunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.addFromRun`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.addFromRun",
+            {
+            "test": test,
+            "options": coerce(options, (RunToEvalResultsOptions,)),
+            },
+        )
+
+    async def add_from_suite_run(self, suite: Remote, options: SuiteRunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.addFromSuiteRun`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.addFromSuiteRun",
+            {
+            "suite": suite,
+            "options": coerce(options, (SuiteRunToEvalResultsOptions,)),
+            },
+        )
+
+    async def finalize(self) -> Any:
+        """Calls ``EvalRunReporter.finalize`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.finalize",
+            {
+            },
+        )
+
+    async def flush(self) -> Any:
+        """Calls ``EvalRunReporter.flush`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.flush",
+            {
+            },
+        )
+
+    async def get_added_count(self) -> Any:
+        """Calls ``EvalRunReporter.getAddedCount`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.getAddedCount",
+            {
+            },
+        )
+
+    async def get_buffered_count(self) -> Any:
+        """Calls ``EvalRunReporter.getBufferedCount`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.getBufferedCount",
+            {
+            },
+        )
+
+    async def record(self, result: EvalResultInput | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.record`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.record",
+            {
+            "result": coerce(result, (EvalResultInput,)),
+            },
+        )
+
+    async def record_from_prompt(self, prompt_result: Remote, overrides: EvalRunReporterRecordFromPromptOverrides | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``EvalRunReporter.recordFromPrompt`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.recordFromPrompt",
+            {
+            "promptResult": prompt_result,
+            "overrides": coerce(overrides, (EvalRunReporterRecordFromPromptOverrides,)),
+            },
+        )
+
+    async def record_from_run(self, test: Remote, options: RunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.recordFromRun`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.recordFromRun",
+            {
+            "test": test,
+            "options": coerce(options, (RunToEvalResultsOptions,)),
+            },
+        )
+
+    async def record_from_suite_run(self, suite: Remote, options: SuiteRunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.recordFromSuiteRun`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.recordFromSuiteRun",
+            {
+            "suite": suite,
+            "options": coerce(options, (SuiteRunToEvalResultsOptions,)),
+            },
+        )
+
+    async def set_expected_iterations(self, count: int) -> Any:
+        """Calls ``EvalRunReporter.setExpectedIterations`` on the driver."""
+        return await self._invoke(
+            "EvalRunReporter.setExpectedIterations",
+            {
+            "count": count,
             },
         )
 
@@ -1008,6 +1490,26 @@ async def release_mcpjam_model_leases() -> Any:
     )
 
 
+async def report_eval_results(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.reportEvalResults`` on the driver."""
+    return await call_function(
+        "reportEvalResults",
+        {
+        "input": coerce(input, (ReportEvalResultsInput,)),
+        },
+    )
+
+
+async def report_eval_results_safely(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.reportEvalResultsSafely`` on the driver."""
+    return await call_function(
+        "reportEvalResultsSafely",
+        {
+        "input": coerce(input, (ReportEvalResultsInput,)),
+        },
+    )
+
+
 async def resolve_match_options(suite: EvalMatchOptions | Mapping[str, Any] | None = None, test_case: EvalMatchOptions | Mapping[str, Any] | None = None, run_override: EvalMatchOptions | Mapping[str, Any] | None = None) -> Any:
     """Calls ``functions.resolveMatchOptions`` on the driver."""
     return await call_function(
@@ -1030,5 +1532,15 @@ async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Ma
     )
 
 
+async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.uploadEvalArtifact`` on the driver."""
+    return await call_function(
+        "uploadEvalArtifact",
+        {
+        "input": coerce(input, (UploadEvalArtifactInput,)),
+        },
+    )
+
+
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "resolve_match_options", "supported_reasoning_efforts")
+FUNCTIONS = ("create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "supported_reasoning_efforts", "upload_eval_artifact")

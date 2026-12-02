@@ -437,6 +437,7 @@ export function SwarmsSessionsPanel({
                 <ShareUsageThreadDetail
                   threadId={selectedThreadId}
                   sessionLink={sessionLink}
+                  hideInternalScreenshotCalls
                   promote={
                     selectedRow?.projectId
                       ? {

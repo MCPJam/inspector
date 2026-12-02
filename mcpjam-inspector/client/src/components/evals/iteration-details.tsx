@@ -1,5 +1,6 @@
 import { describeEvalIterationError } from "@/lib/eval-iteration-error";
 import { IterationErrorCards } from "./code-grading/script-failure-cards";
+import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
@@ -1339,6 +1340,11 @@ export function IterationDetails({
         iteration={iteration}
         fallback={iterationError}
         onEditScripts={onEditScripts}
+      />
+      <IterationRecordingSummary
+        iteration={iteration}
+        steps={snapshotSteps}
+        className={layoutMode === "full" ? "shrink-0 px-3" : undefined}
       />
 
       {!hasTrace && !scorecard && !isProbe && (
