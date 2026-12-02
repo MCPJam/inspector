@@ -3,6 +3,7 @@ import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stre
 import { buildLocalExecutionRecord, type LocalExecutionAttempt } from "./local-execution-record.js";
 import { inspectorAiRequestHeaders } from "./ai-request-headers.js";
 import type { ModelCallCostEvidence } from "@mcpjam/sdk";
+import { appendCurrentMcpToolResults } from "./harness/forwarding/native-transcript.js";
 import {
   MAX_WRITEBACK_CALLS,
   localUsageCallsBody,
@@ -86,7 +87,6 @@ import {
 import {
   type DirectChatTurnPersistEvent,
 } from "./direct-chat-turn.js";
-import { appendDedupedModelMessages } from "@/shared/eval-trace";
 import {
   formatProviderOverloadError,
   isProviderOverloadError,
@@ -823,8 +823,11 @@ function buildLocalOrgOnPersist(params: {
     // Usage is recorded even when a partial transcript cannot be persisted.
     if (isStreamErrored() || !onConversationComplete) return;
 
-    const fullHistory: ModelMessage[] = [...options.messages];
-    appendDedupedModelMessages(fullHistory, event.responseMessages);
+    const fullHistory = appendCurrentMcpToolResults(
+      options.messages,
+      event.responseMessages,
+      event.toolResults,
+    );
     const outcome = await onConversationComplete(
       fullHistory,
       await withLocalUsageCost(event.turnTrace, event.calls, usageCost),

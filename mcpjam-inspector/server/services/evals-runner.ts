@@ -734,6 +734,8 @@ export type EvalIterationOutcome = {
   creditsExhausted?: boolean;
   /** The setup refusal, when the organization's native harness trial is used up. */
   nativeHarnessTrialRefusal?: string;
+  timedOut?: boolean;
+  skipped?: boolean;
   /**
    * OUR infrastructure failed this trial. The run summary leaves it out of
    * `total`/`passed`/`failed`, as the backend's legacy header does.
@@ -746,6 +748,29 @@ export type EvalIterationOutcome = {
    */
   leftRecording?: true;
 };
+
+type GradeableEvalIterationOutcome =
+  Pick<
+    EvalIterationOutcome,
+    "infraError" | "leftRecording" | "skipped" | "timedOut"
+  > & { evaluation: Pick<EvaluationResult, "passed"> };
+
+export function summarizeGradeableEvalIterations(
+  outcomes: readonly GradeableEvalIterationOutcome[],
+) {
+  const summary = { total: 0, passed: 0, failed: 0 };
+  for (const outcome of outcomes) {
+    if (
+      outcome.infraError ||
+      outcome.leftRecording ||
+      outcome.skipped
+    ) continue;
+    summary.total += 1;
+    if (outcome.evaluation.passed) summary.passed += 1;
+    else summary.failed += 1;
+  }
+  return summary;
+}
 
 /**
  * Did OUR infrastructure fail this iteration? Classifies the failed turn's
@@ -2903,18 +2928,18 @@ const runHostedIteration = async (
 // the guard-vs-model-free-fork at the top and the per-branch runner family
 // differ. `runTestCase` / `streamTestCase` are thin wrappers below.
 // Locate the pending/running iteration row for a (test, runIndex) so a timeout
-// or credit stop can settle it. Prefers the precreated id; otherwise pairs like
+// or credit stop can settle it. Prefers the known id; otherwise pairs like
 // the recorder does: by case, iteration and model, or by case and iteration
 // alone for a case with no prompt.
 async function findIterationIdForTimeout(args: {
   convexClient: ConvexHttpClient;
   runId: string | null;
-  precreatedIterationId?: string;
+  knownIterationId?: string;
   test: EvalTestCase;
   runIndex: number;
 }): Promise<string | undefined> {
-  if (args.precreatedIterationId) {
-    return args.precreatedIterationId;
+  if (args.knownIterationId) {
+    return args.knownIterationId;
   }
   if (args.runId === null) {
     return undefined;
@@ -2966,7 +2991,7 @@ async function findIterationIdForTimeout(args: {
 async function markIterationTimedOut(args: {
   convexClient: ConvexHttpClient;
   runId: string | null;
-  precreatedIterationId?: string;
+  knownIterationId?: string;
   test: EvalTestCase;
   runIndex: number;
   /** The budget that expired, so the message names the real number. */
@@ -3413,7 +3438,7 @@ const executeTestCase = async (params: {
             await markIterationTimedOut({
               convexClient,
               runId,
-              precreatedIterationId,
+              knownIterationId: startedIterationId,
               test: timeoutTest,
               runIndex,
               budgetMs: budgets.unitTimeoutMs,
@@ -3445,7 +3470,7 @@ const executeTestCase = async (params: {
           await markIterationTimedOut({
             convexClient,
             runId,
-            precreatedIterationId,
+            knownIterationId: startedIterationId,
             test: timeoutTest,
             runIndex,
             budgetMs: budgets.unitTimeoutMs,
@@ -3458,8 +3483,9 @@ const executeTestCase = async (params: {
         timedOutOutcome: () =>
           ({
             evaluation: { passed: false },
-            ...(precreatedIterationId
-              ? { iterationId: precreatedIterationId }
+            timedOut: true,
+            ...(startedIterationId
+              ? { iterationId: startedIterationId }
               : {}),
           }) as unknown as T,
       });
@@ -3822,7 +3848,7 @@ const executeTestCase = async (params: {
         runId,
         test,
         runIndex,
-        precreatedIterationId:
+        knownIterationId:
           committedIterationIds?.[runIndex] ?? precreatedIterationIds[runIndex],
       });
       if (iterationId) {
@@ -3835,6 +3861,11 @@ const executeTestCase = async (params: {
           error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
         });
       }
+      outcomes.push({
+        evaluation: evaluateMultiTurnResults([], []),
+        skipped: true,
+        ...(iterationId ? { iterationId } : {}),
+      });
       continue;
     }
     const precreatedIterationId = committedIterationIds
@@ -4845,18 +4876,10 @@ export const runEvalSuiteWithAiSdk = async ({
     for (const [resultIndex, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const outcomes = result.value;
-        for (const { evaluation, infraError, leftRecording } of outcomes) {
-          // An infra trial measured nothing about the server, and one that
-          // left its recording measured a different journey: in no count,
-          // matching the backend's header.
-          if (infraError || leftRecording) continue;
-          summary.total += 1;
-          if (evaluation.passed) {
-            summary.passed += 1;
-          } else {
-            summary.failed += 1;
-          }
-        }
+        const gradeable = summarizeGradeableEvalIterations(outcomes);
+        summary.total += gradeable.total;
+        summary.passed += gradeable.passed;
+        summary.failed += gradeable.failed;
         summary.policyBlockedIterations += outcomes.filter(
           (outcome) => (outcome.policyBlockCount ?? 0) > 0,
         ).length;

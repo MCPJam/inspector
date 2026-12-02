@@ -60,7 +60,8 @@ def members(cls: type) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for base in own_mro(cls):
         for name, value in vars(base).items():
-            public = not name.startswith("_") or name in DUNDERS
+            # Overrides of the runtime's own interface (`wire_ref`) aren't API.
+            public = (not name.startswith("_") or name in DUNDERS) and name not in vars(Remote)
             kinds = (classmethod, property)
             if public and name not in found and (callable(value) or isinstance(value, kinds)):
                 found[name] = value

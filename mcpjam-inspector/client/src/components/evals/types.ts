@@ -15,7 +15,10 @@ import type {
   EvalTraceBlobV1,
   EvalTraceBrowserInteractionStepView,
 } from "@/shared/eval-trace";
-import type { EvalStreamToolCall } from "@/shared/eval-stream-events";
+import type {
+  EvalStreamToolCall,
+  QuickRunExecutionSummary,
+} from "@/shared/eval-stream-events";
 import type {
   EvalMatchOptions,
   Predicate,
@@ -776,13 +779,17 @@ export type CompareRunRecord = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "unavailable";
   /**
    * When `status === "running"` and there is no iteration yet, true if this run
    * replaces a prior completed/failed attempt (user hit Retry or re-ran compare).
    */
   isRetrying?: boolean;
   iteration: EvalIteration | null;
+  quickRunExecutionSummary?: QuickRunExecutionSummary;
+  quickRunCompareRunId?: string;
+  quickRunCompareAnchorIterationId?: string | null;
   error?: string | null;
   startedAt: number | null;
   completedAt: number | null;
