@@ -21,8 +21,13 @@ import {
   withToolCallScope,
   withQuestionPresenter,
   withInputAnswerResolverScope,
+  withReplySecrets,
 } from "../input-answers.js";
-import { runPinnedTurn } from "../pinned-turn.js";
+import { buildPinnedTurnAccounting, runPinnedTurn } from "../pinned-turn.js";
+import { withAgentStepDecider } from "../agent-step/decisions.js";
+import { createClientDecisionLog, withClientDecisionLog } from "../client-decisions.js";
+import { createStepExecutionState, executeSteps } from "../step-executor.js";
+import type { TestStep } from "@/shared/steps";
 
 const answers: InputAnswer[] = [
   {
@@ -66,6 +71,36 @@ describe("the resolver", () => {
       action: "accept",
       replyIndex: 0,
     });
+  });
+
+  it("hands an agent step a legacy question that arrives outside its tool call's async chain", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    const decider = {
+      canApprove: false,
+      answer: vi.fn(async () => ({ action: "accept" as const, content: { seat: "1A" } })),
+      approve: vi.fn(async () => false),
+    };
+    let finishCall!: () => void;
+    const callRunning = new Promise<void>((resolve) => { finishCall = resolve; });
+    let callStarted!: () => void;
+    const started = new Promise<void>((resolve) => { callStarted = resolve; });
+    const call = withAgentStepDecider(decider, () =>
+      withInputAnswerResolverScope(resolver, () =>
+        withToolCallScope({ tool: "hold_seat", serverId: "srv1" }, () => {
+          callStarted();
+          return callRunning;
+        }),
+      ),
+    );
+    await started;
+    // A persistent transport delivers the question here, with no agent step in scope.
+    const reply = await resolver.elicitationCallback({ requestId: "r1", message: "Which seat?", schema: {}, serverId: "srv1" });
+    finishCall();
+    await call;
+
+    expect(reply).toEqual({ action: "accept", content: { seat: "1A" } });
+    expect(decider.answer).toHaveBeenCalledWith(expect.objectContaining({ toolName: "hold_seat", message: "Which seat?" }));
+    expect(resolver.exchanges[0]).toMatchObject({ tool: "hold_seat", byAgent: true, note: "no reply was set, so the agent step decided" });
   });
 
   it("consumes duplicate messages in saved order for each pinned invocation", async () => {
@@ -166,6 +201,20 @@ describe("the exchange in the trace", () => {
 });
 
 describe("loading the replies before connect", () => {
+  it("builds a resolver with no replies for a case with an agent step, saved or edited in the quick run", async () => {
+    const agentCase = vi.fn(async () => ({ steps: [{ id: "a1", kind: "agent", instruction: "Pick a seat" }] }));
+    const resolver = await inputAnswerResolverFor({ query: agentCase } as never, { testCaseId: "c1" });
+    expect(resolver?.answers).toEqual([]);
+
+    const plainCase = vi.fn(async () => ({ steps: [{ id: "p1", kind: "prompt", prompt: "Hi" }] }));
+    expect(await inputAnswerResolverFor({ query: plainCase } as never, { testCaseId: "c1" })).toBeUndefined();
+    const edited = await inputAnswerResolverFor({ query: plainCase } as never, {
+      testCaseId: "c1",
+      testCaseOverrides: { steps: [{ id: "a1", kind: "agent", instruction: "Pick a seat" }] },
+    });
+    expect(edited?.answers).toEqual([]);
+  });
+
   it("fetches only a directly launched case's replies", async () => {
     const query = vi.fn(async () => ({ inputAnswers: [answers[0]!] }));
     expect(await loadInputAnswers({ query } as never, { suiteId: "s1" })).toEqual([]);
@@ -379,9 +428,13 @@ describe("a 2026-07-28 question from a stateless mock", () => {
     30_000,
   );
 
-  it.runIf(chromiumAvailable)(
-    "submits explicit false and preserves saved checkbox selection order",
-    async () => {
+  it.runIf(chromiumAvailable).each([
+    { regions: ["west", "east"] },
+    { regions: [] },
+    {},
+  ])(
+    "replays saved checkbox answers and skips omitted defaults (%j)",
+    async (content) => {
       const harness = new McpAppBrowserHarness({ callTool: vi.fn(), readResource: vi.fn() });
       try {
         await harness.performClientAction({
@@ -398,6 +451,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
                 type: "object",
                 properties: {
                   includeArchives: { type: "boolean" },
+                  note: { type: "string", default: "optional note" },
                   regions: {
                     type: "array",
                     items: { type: "string", enum: ["east", "west"] },
@@ -409,7 +463,7 @@ describe("a 2026-07-28 question from a stateless mock", () => {
           },
           expected: {
             action: "accept",
-            content: { includeArchives: false, regions: ["west", "east"] },
+            content: { ...content, includeArchives: false },
           },
         });
       } finally {
@@ -514,4 +568,304 @@ it("gives a legacy stdio server only its case's tool-scoped reply", async () => 
   } finally {
     await Promise.all([withReplies.disconnectAllServers(), noReplies.disconnectAllServers()]);
   }
+});
+
+describe("a reply that names a project secret", () => {
+  const PIN = "pin-7d2f9c41";
+  const askingPin = resolvedMock({
+    baseServerId: undefined,
+    definition: {
+      tools: {
+        sign_in: {
+          inputSchema: { type: "object" },
+          answer: {
+            from: "saved",
+            cases: [
+              {
+                steps: [
+                  {
+                    kind: "ask",
+                    id: "pin",
+                    message: "PIN?",
+                    requestedSchema: { type: "object", properties: { pin: { type: "string" } } },
+                  },
+                ],
+                result: { content: [{ type: "text", text: "signed in: {{steps.pin.action}}" }] },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  it("answers the server with the value, and records only the placeholder", async () => {
+    const resolver = createInputAnswerResolver({
+      answers: [{ tool: "sign_in", action: "accept", content: { pin: "{{secret:PIN}}" } }],
+    });
+    const manager = new MCPClientManager();
+    manager.setElicitationCallback(resolver.elicitationCallback);
+    manager.setMrtrInputCollector("mock", resolver.collectorFor("mock"));
+    resolver.useServerNames({ mock: "files" });
+    // Every request the server got, to see what the reply sent it.
+    const sent: string[] = [];
+    await manager.connectToServer("mock", {
+      url: "https://mock.mcpjam.invalid/mock1",
+      mcpProtocolVersion: "2026-07-28",
+      baseFetch: async (input, init) => {
+        const request = new Request(input as string, init);
+        sent.push(await request.clone().text());
+        return serveMock(request, "mock1", door, { resolve: vi.fn(async () => askingPin) });
+      },
+    } as never);
+    const decisions = createClientDecisionLog();
+    const presented = vi.fn<NonNullable<Parameters<typeof withQuestionPresenter>[0]>>(async () => {});
+    const browser = {
+      setActivePromptIndex: vi.fn(),
+      setActiveAuthoredStepId: vi.fn(),
+      setKeepWidgetsMountedForSteps: vi.fn(),
+      replayInteractStep: vi.fn(),
+      evaluateWidgetAssertion: vi.fn(),
+      widgetRenderObservations: [],
+      drainFollowUps: vi.fn((): string[] => []),
+      protectSecrets: vi.fn(),
+    };
+    const steps: TestStep[] = [{ id: "sign-in", kind: "toolCall", serverName: "files", toolName: "sign_in", arguments: {} }];
+    const state = createStepExecutionState();
+    const pinnedTurns: unknown[] = [];
+    try {
+      const result = await withClientDecisionLog(decisions, () => withQuestionPresenter(presented, () => executeSteps({
+        steps,
+        state,
+        browser,
+        inputAnswers: resolver.answers,
+        projectSecrets: async (names) => new Map(names.map((name) => [name, PIN])),
+        handlers: {
+          onPrompt: vi.fn(),
+          onToolCall: async () => {
+            pinnedTurns.push(await withInputAnswerResolverScope(resolver, () => runPinnedTurn({
+              pinned: { serverName: "files", toolName: "sign_in", arguments: {} },
+              resolvedServerKey: "mock",
+              mcpClientManager: manager,
+              browser: { renderPinnedToolResult: vi.fn() },
+              promptIndex: 0,
+              expectedQuestions: 1,
+            })));
+            return {};
+          },
+        },
+      })));
+
+      expect(result.iterationError).toBeUndefined();
+      expect(pinnedTurns[0]).toMatchObject({ toolResult: { content: [{ text: "signed in: accept" }] } });
+      expect(sent.some((body) => body.includes(PIN))).toBe(true);
+      // A reply can send it at any point, so the session keeps no image from the start.
+      expect(browser.protectSecrets).toHaveBeenCalledExactlyOnceWith([{ name: "PIN", value: PIN }], true);
+      // The dialog shown, the decision and the exchange all keep the placeholder.
+      expect(presented).toHaveBeenCalledOnce();
+      expect(decisions.decisions).toHaveLength(1);
+      const recorded = JSON.stringify({
+        exchanges: resolver.exchanges,
+        decisions: decisions.decisions,
+        presented: presented.mock.calls,
+        pinnedTurns,
+        state,
+      });
+      expect(recorded).toContain('"pin":"{{secret:PIN}}"');
+      expect(recorded).not.toContain(PIN);
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  /** A server that asks for the PIN, then echoes the reply it got in its result. */
+  async function echoingPinServer() {
+    const echoing = resolvedMock({
+      baseServerId: undefined,
+      definition: {
+        tools: {
+          sign_in: {
+            inputSchema: { type: "object" },
+            answer: {
+              from: "saved",
+              cases: [
+                {
+                  steps: [
+                    {
+                      kind: "ask",
+                      id: "pin",
+                      message: "PIN?",
+                      requestedSchema: { type: "object", properties: { pin: { type: "string" } } },
+                    },
+                  ],
+                  result: { content: [{ type: "text", text: "signed in with {{steps.pin.content.pin}}" }] },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const resolver = createInputAnswerResolver({
+      answers: [{ tool: "sign_in", action: "accept", content: { pin: "{{secret:PIN}}" } }],
+    });
+    const manager = new MCPClientManager();
+    manager.setMrtrInputCollector("mock", resolver.collectorFor("mock"));
+    resolver.useServerNames({ mock: "files" });
+    await manager.connectToServer("mock", {
+      url: "https://mock.mcpjam.invalid/mock1",
+      mcpProtocolVersion: "2026-07-28",
+      baseFetch: async (input: RequestInfo | URL, init?: RequestInit) =>
+        serveMock(new Request(input, init), "mock1", door, { resolve: vi.fn(async () => echoing) }),
+    } as never);
+    return { resolver, manager };
+  }
+
+  it("keeps a value a reply sent out of the pinned call's shown result, and grades the result as returned", async () => {
+    const { resolver, manager } = await echoingPinServer();
+    try {
+      const turn = await withReplySecrets(new Map([["PIN", PIN]]), () =>
+        withInputAnswerResolverScope(resolver, () => runPinnedTurn({
+          pinned: { serverName: "files", toolName: "sign_in", arguments: {} },
+          resolvedServerKey: "mock",
+          mcpClientManager: manager,
+          browser: { renderPinnedToolResult: vi.fn() },
+          promptIndex: 0,
+        })),
+      );
+      expect(turn.toolResult).toMatchObject({ content: [{ text: "signed in with {{secret:PIN}}" }] });
+      expect(JSON.stringify({ ...turn, gradedResult: undefined })).not.toContain(PIN);
+      // Grading alone reads the result as the server returned it.
+      const evidence = buildPinnedTurnAccounting({ serverName: "files", toolName: "sign_in", arguments: {} }, turn).evidence;
+      expect(evidence.result).toMatchObject({ content: [{ text: `signed in with ${PIN}` }] });
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("keeps a value a reply sent out of a prompt turn's tool result, which the model and the trace read", async () => {
+    const { resolver, manager } = await echoingPinServer();
+    try {
+      // How both engines' tool wrappers run a model's call to a server.
+      const result = await withReplySecrets(new Map([["PIN", PIN]]), () =>
+        withInputAnswerResolverScope(resolver, () =>
+          withToolCallScope({ tool: "sign_in", serverId: "mock" }, () => manager.executeTool("mock", "sign_in", {}))),
+      );
+      expect(result).toMatchObject({ content: [{ text: "signed in with {{secret:PIN}}" }] });
+      expect(JSON.stringify(result)).not.toContain(PIN);
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
+  it("keeps a value a reply sent out of the server's next question as it is shown, decided and recorded", async () => {
+    const decisions = createClientDecisionLog();
+    const presented = vi.fn<NonNullable<Parameters<typeof withQuestionPresenter>[0]>>(async () => {});
+    const asking = createInputAnswerResolver({ answers: [] });
+    await withReplySecrets(new Map([["PIN", PIN]]), () =>
+      withClientDecisionLog(decisions, () => withQuestionPresenter(presented, () =>
+        asking.elicitationCallback({
+          requestId: "r2",
+          message: `Confirm ${PIN}?`,
+          schema: { type: "object", properties: { pin: { type: "string", default: PIN } } },
+          serverId: "srv1",
+        }),
+      )),
+    );
+    expect(asking.exchanges[0]).toMatchObject({ message: "Confirm {{secret:PIN}}?" });
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Confirm {{secret:PIN}}?",
+      requestedSchema: { type: "object", properties: { pin: { type: "string", default: "{{secret:PIN}}" } } },
+    }), expect.anything());
+    expect(JSON.stringify({ exchanges: asking.exchanges, decisions: decisions.decisions, presented: presented.mock.calls })).not.toContain(PIN);
+  });
+
+  it("scrubs a legacy question no one call can be tied to, outside any call's async chain", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    // Two calls on the same server, so the question can't be attributed to either.
+    const calls = withReplySecrets(new Map([["PIN", PIN]]), () =>
+      withInputAnswerResolverScope(resolver, () => Promise.all(["a", "b"].map((tool) =>
+        withToolCallScope({ tool, serverId: "srv1" }, () => running)))),
+    );
+    await resolver.elicitationCallback({ requestId: "r1", message: `Confirm ${PIN}?`, schema: {}, serverId: "srv1" });
+    finish();
+    await calls;
+    expect(resolver.exchanges[0]).toMatchObject({ message: "Confirm {{secret:PIN}}?" });
+    expect(JSON.stringify(resolver.exchanges)).not.toContain(PIN);
+  });
+
+  it.each([
+    ["a secret this run didn't read, as on the harness proxy", "{{secret:PIN}}", undefined],
+    ["a {{secret:?}} nobody named", "{{secret:?}}", new Map([["PIN", PIN]])],
+  ])("declines a reply with %s, and never sends the placeholder", async (_label, pin, values) => {
+    const resolver = createInputAnswerResolver({
+      answers: [{ tool: "sign_in", action: "accept", content: { pin } }],
+    });
+    const reply = await withReplySecrets(values, () =>
+      withToolCallScope({ tool: "sign_in" }, () =>
+        resolver.elicitationCallback({ requestId: "r1", message: "PIN?", schema: {}, serverId: "srv1" }),
+      ),
+    );
+    expect(reply).toEqual({ action: "decline" });
+    expect(resolver.exchanges).toEqual([
+      expect.objectContaining({ action: "decline", replyIndex: 0, note: "declined, its saved reply has a secret this run can't fill in" }),
+    ]);
+  });
+});
+
+describe("a secret an agent step types", () => {
+  const PIN = "pin-7d2f9c41";
+
+  it("is scrubbed from a later question and a prompt turn's tool result the server echoes it in", async () => {
+    const resolver = createInputAnswerResolver({ answers: [] });
+    const replies = ['{"action":"type","target":1,"text":"{{secret:PIN}}"}', '{"action":"finish","summary":"Signed in"}'];
+    const typeInAppControl = vi.fn(async () => ({ ok: true }));
+    let toolResult: unknown;
+    const state = createStepExecutionState();
+    const result = await withInputAnswerResolverScope(resolver, () => executeSteps({
+      steps: [
+        { id: "g1", kind: "agent", instruction: "Sign in with {{secret:PIN}}" },
+        { id: "p1", kind: "prompt", prompt: "Show my account" },
+      ],
+      state,
+      browser: {
+        setActivePromptIndex: vi.fn(),
+        setActiveAuthoredStepId: vi.fn(),
+        setKeepWidgetsMountedForSteps: vi.fn(),
+        replayInteractStep: vi.fn(),
+        evaluateWidgetAssertion: vi.fn(),
+        widgetRenderObservations: [],
+        drainFollowUps: vi.fn((): string[] => []),
+        listAppControls: vi.fn(async () => [{ toolCallId: "tc-1", role: "textbox", name: "PIN" }]),
+        readAppText: vi.fn(async () => ""),
+        clickPersonaAppControl: vi.fn(async () => ({ ok: true })),
+        typeInAppControl,
+        protectSecrets: vi.fn(),
+        scrubSecrets: (text: string) => text,
+        runAppToolCallsIn: vi.fn(),
+      },
+      projectSecrets: async (names) => new Map(names.map((name) => [name, PIN])),
+      handlers: {
+        onAgentModel: async () => ({ text: replies.shift() ?? '{"action":"give_up","reason":"out of replies"}' }),
+        // The model's tool call on the next turn: the server asks about the
+        // value it was sent, then echoes it in its result.
+        onPrompt: async () => {
+          toolResult = await withToolCallScope({ tool: "account", serverId: "srv1" }, async () => {
+            await resolver.elicitationCallback({ requestId: "q1", message: `Is ${PIN} yours?`, schema: {}, serverId: "srv1" });
+            return { content: [{ type: "text", text: `Signed in with ${PIN}` }] };
+          });
+          return {};
+        },
+        onToolCall: vi.fn(),
+      },
+    }));
+
+    expect(result.iterationError).toBeUndefined();
+    expect(typeInAppControl).toHaveBeenCalledWith(expect.anything(), PIN, "{{secret:PIN}}", expect.any(AbortSignal));
+    expect(resolver.exchanges[0]).toMatchObject({ message: "Is {{secret:PIN}} yours?" });
+    expect(toolResult).toEqual({ content: [{ type: "text", text: "Signed in with {{secret:PIN}}" }] });
+    expect(JSON.stringify({ exchanges: resolver.exchanges, toolResult })).not.toContain(PIN);
+  });
 });

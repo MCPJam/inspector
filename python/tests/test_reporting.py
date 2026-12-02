@@ -95,6 +95,46 @@ async def test_upload_eval_artifact_parses_junit_and_custom(api: Api) -> None:
     assert custom["summary"]["total"] == 3 and custom["summary"]["passed"] == 2
 
 
+async def test_upload_eval_artifact_forwards_every_reporting_option(api: Api, fixtures: dict[str, str]) -> None:
+    before = len(fixture_calls(fixtures)["reports"])
+    await api.call(
+        api.ns.upload_eval_artifact,
+        {"suite_name": "forwarded", "artifact": JUNIT, "format": "junit-xml", "project": "proj_forwarded"},
+    )
+    assert {report["project"] for report in reports_since(fixtures, before)} == {"proj_forwarded"}
+
+
+async def test_junit_artifact_keeps_a_self_closing_testcase_apart(api: Api) -> None:
+    junit = '<testsuite><testcase name="ok"/><testcase name="broken"><failure message="bad"/></testcase></testsuite>'
+    output = await api.call(
+        api.ns.upload_eval_artifact, {"suite_name": "self-closing", "artifact": junit, "format": "junit-xml"}
+    )
+    assert output["summary"]["total"] == 2 and output["summary"]["failed"] == 1
+
+
+async def test_upload_eval_artifact_wires_a_custom_parser_given_as_a_model(api: Api) -> None:
+    def parse(artifact: Any) -> list[dict[str, Any]]:
+        return [{"case_title": line, "passed": True} for line in str(artifact).split()]
+
+    from mcpjam._generated.protocol import UploadEvalArtifactInput
+
+    given = UploadEvalArtifactInput(suite_name="model", artifact="a b", format="custom", custom_parser=parse)
+    output = await api.call(api.ns.upload_eval_artifact, given)
+    assert output["summary"]["total"] == 2
+
+
+async def test_upload_eval_artifact_awaits_a_parser_object_with_an_async_call(api: Api) -> None:
+    class Parser:
+        async def __call__(self, artifact: Any) -> list[dict[str, Any]]:
+            return [{"case_title": line, "passed": True} for line in str(artifact).split()]
+
+    output = await api.call(
+        api.ns.upload_eval_artifact,
+        {"suite_name": "async-call", "artifact": "a b c", "format": "custom", "custom_parser": Parser()},
+    )
+    assert output["summary"]["total"] == 3
+
+
 async def test_an_eval_run_reports_with_mcpjam_config(api: Api, fixtures: dict[str, str]) -> None:
     manager = await connected(api, fixtures)
     runner = await api.new("HostRunner", runner_config(fixtures, await api.call(manager.get_tools), manager))
