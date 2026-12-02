@@ -11,21 +11,19 @@ import { pathToFileURL } from "node:url";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DAYS = 31;
 const MERGER_UNKNOWN = "(merger unknown)";
-const APPROVER_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /**
  * Whether `pr` merged with an approval that counts. Like the ruleset, it reads
  * each reviewer's latest non-COMMENTED review submitted by the merge, so a
  * later CHANGES_REQUESTED or a dismissal replaces an earlier approval. One of
  * those stances must be APPROVED, from a human account (bot approvals such as
- * review assistants do not satisfy the control) other than the author, whose
- * association with the repository is owner, org member or collaborator. The
- * ruleset ignores approvals from accounts without write access; association is
- * the closest signal the reviews list carries, and an org member whose base
- * permission is read still passes it. The comparison is inclusive because
- * auto-merge lands the approval and the merge in the same second.
+ * review assistants do not satisfy the control) other than the author, who
+ * `canWrite` says has write access. The ruleset ignores approvals from
+ * accounts without it, and an org member whose base permission is read is one
+ * of those. The comparison is inclusive because auto-merge lands the approval
+ * and the merge in the same second.
  */
-export function hasQualifyingApproval(pr, reviews) {
+export async function hasQualifyingApproval(pr, reviews, canWrite) {
   const mergedAt = Date.parse(pr.merged_at);
   const stances = new Map();
   for (const review of reviews) {
@@ -46,13 +44,41 @@ export function hasQualifyingApproval(pr, reviews) {
       stances.set(review.user.login, review);
     }
   }
-  return [...stances.values()].some(
-    (review) =>
+  for (const review of stances.values()) {
+    if (
       review.state === "APPROVED" &&
       review.user.type === "User" &&
       review.user.login !== pr.user.login &&
-      APPROVER_ASSOCIATIONS.has(review.author_association),
-  );
+      (await canWrite(review.user.login))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A `canWrite` for hasQualifyingApproval that reads each login's repository
+ * permission once. GitHub only has the permission as it is now, so a reviewer
+ * who has since lost write access makes an earlier merge show as unapproved;
+ * the report errs toward listing a merge rather than hiding one.
+ */
+export function writeAccessChecker(repo, get) {
+  const cache = new Map();
+  return (login) => {
+    if (!cache.has(login)) {
+      cache.set(
+        login,
+        get(
+          `/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`,
+        ).then(
+          // `push` is true for write, maintain and admin.
+          (res) => res.user.permissions.push,
+        ),
+      );
+    }
+    return cache.get(login);
+  };
 }
 
 /**
@@ -219,6 +245,7 @@ async function main() {
     until,
     (path) => github(path, token),
   );
+  const canWrite = writeAccessChecker(repo, (path) => github(path, token));
   const merges = [];
   for (const { number } of listed) {
     // The list endpoint omits `merged_by`; only the single-PR read has it.
@@ -237,7 +264,7 @@ async function main() {
       // anomaly instead of a login that never matches the author.
       mergedBy: pr.merged_by?.login ?? null,
       mergedAt: pr.merged_at,
-      approved: hasQualifyingApproval(pr, reviews),
+      approved: await hasQualifyingApproval(pr, reviews, canWrite),
     });
   }
   merges.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt));

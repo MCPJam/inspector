@@ -7,168 +7,203 @@ import {
   renderMarkdown,
   reportWindow,
   summarize,
+  writeAccessChecker,
 } from "./unapproved-merges.mjs";
 
 const pr = {
   user: { login: "author" },
   merged_at: "2026-10-05T12:00:00Z",
 };
-const review = (
-  login,
-  state,
-  submitted_at,
-  type = "User",
-  author_association = "MEMBER",
-) => ({
+const review = (login, state, submitted_at, type = "User") => ({
   user: { login, type },
   state,
   submitted_at,
-  author_association,
 });
+// Every login has write access except "reader".
+const canWrite = async (login) => login !== "reader";
 
-test("an approval from another person before the merge counts", () => {
+test("an approval from another person before the merge counts", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("reviewer", "APPROVED", "2026-10-05T11:00:00Z")],
+      canWrite,
+    ),
     true,
   );
 });
 
-test("the author cannot approve their own pull request", () => {
+test("the author cannot approve their own pull request", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("author", "APPROVED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("author", "APPROVED", "2026-10-05T11:00:00Z")],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("a bot approval does not satisfy the control", () => {
+test("a bot approval does not satisfy the control", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("coderabbitai[bot]", "APPROVED", "2026-10-05T11:00:00Z", "Bot"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("coderabbitai[bot]", "APPROVED", "2026-10-05T11:00:00Z", "Bot")],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("an approval from an account without write access does not count", () => {
+test("an approval from an account without write access does not count", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("outsider", "APPROVED", "2026-10-05T11:00:00Z", "User", "NONE"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("reader", "APPROVED", "2026-10-05T11:00:00Z")],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("an approval from an outside collaborator counts", () => {
+test("a read-only approval next to one with write access still counts", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review(
-        "contractor",
-        "APPROVED",
-        "2026-10-05T11:00:00Z",
-        "User",
-        "COLLABORATOR",
-      ),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reader", "APPROVED", "2026-10-05T10:00:00Z"),
+        review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     true,
   );
 });
 
-test("an approval submitted after the merge does not count", () => {
+test("an approval submitted after the merge does not count", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T13:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("reviewer", "APPROVED", "2026-10-05T13:00:00Z")],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("comments and change requests are not approvals", () => {
+test("comments and change requests are not approvals", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "COMMENTED", "2026-10-05T11:00:00Z"),
-      review("other", "CHANGES_REQUESTED", "2026-10-05T11:30:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "COMMENTED", "2026-10-05T11:00:00Z"),
+        review("other", "CHANGES_REQUESTED", "2026-10-05T11:30:00Z"),
+      ],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("a later change request from the same reviewer replaces their approval", () => {
+test("a later change request from the same reviewer replaces their approval", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
-      review("reviewer", "CHANGES_REQUESTED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
+        review("reviewer", "CHANGES_REQUESTED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("a later approval from the same reviewer replaces their change request", () => {
+test("a later approval from the same reviewer replaces their change request", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "CHANGES_REQUESTED", "2026-10-05T10:00:00Z"),
-      review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "CHANGES_REQUESTED", "2026-10-05T10:00:00Z"),
+        review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     true,
   );
 });
 
-test("a comment after an approval leaves the approval standing", () => {
+test("a comment after an approval leaves the approval standing", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
-      review("reviewer", "COMMENTED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
+        review("reviewer", "COMMENTED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     true,
   );
 });
 
-test("a dismissed review is not an approval", () => {
+test("a dismissed review is not an approval", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "DISMISSED", "2026-10-05T10:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("reviewer", "DISMISSED", "2026-10-05T10:00:00Z")],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("a dismissal is the reviewer's latest stance over an earlier approval", () => {
+test("a dismissal is the reviewer's latest stance over an earlier approval", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
-      review("reviewer", "DISMISSED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "APPROVED", "2026-10-05T10:00:00Z"),
+        review("reviewer", "DISMISSED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("an approval in the same second as the merge counts (auto-merge)", () => {
+test("an approval in the same second as the merge counts (auto-merge)", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T12:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [review("reviewer", "APPROVED", "2026-10-05T12:00:00Z")],
+      canWrite,
+    ),
     true,
   );
 });
 
-test("on equal timestamps the later-listed review is the stance", () => {
+test("on equal timestamps the later-listed review is the stance", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
-      review("reviewer", "CHANGES_REQUESTED", "2026-10-05T11:00:00Z"),
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [
+        review("reviewer", "APPROVED", "2026-10-05T11:00:00Z"),
+        review("reviewer", "CHANGES_REQUESTED", "2026-10-05T11:00:00Z"),
+      ],
+      canWrite,
+    ),
     false,
   );
 });
 
-test("a review from a deleted account (user: null) does not count", () => {
+test("a review from a deleted account (user: null) does not count", async () => {
   assert.equal(
-    hasQualifyingApproval(pr, [
-      { user: null, state: "APPROVED", submitted_at: "2026-10-05T11:00:00Z" },
-    ]),
+    await hasQualifyingApproval(
+      pr,
+      [{ user: null, state: "APPROVED", submitted_at: "2026-10-05T11:00:00Z" }],
+      canWrite,
+    ),
     false,
   );
 });
@@ -299,7 +334,22 @@ test("an approval on a later page of reviews is found", async () => {
     "/repos/o/r/pulls/1/reviews?per_page=100&page=2",
   ]);
   assert.equal(reviews.length, 101);
-  assert.equal(hasQualifyingApproval(pr, reviews), true);
+  assert.equal(await hasQualifyingApproval(pr, reviews, canWrite), true);
+});
+
+test("write access is read once per login, from the permission's push flag", async () => {
+  const requested = [];
+  const check = writeAccessChecker("o/r", async (path) => {
+    requested.push(path);
+    return { user: { permissions: { push: path.includes("/writer/") } } };
+  });
+  assert.equal(await check("writer"), true);
+  assert.equal(await check("writer"), true);
+  assert.equal(await check("reader"), false);
+  assert.deepEqual(requested, [
+    "/repos/o/r/collaborators/writer/permission",
+    "/repos/o/r/collaborators/reader/permission",
+  ]);
 });
 
 const merges = [
