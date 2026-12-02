@@ -1093,9 +1093,9 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
 
   "swarm/app_view_replaced": entry(
     "swarm/app_view_replaced",
-    "App view unavailable",
-    "The app view changed during the session. Try running the session again.",
-    ["The session tried to use tools from a view that closed or was replaced."],
+    "Couldn't use the MCP App widget",
+    "The MCP App widget was replaced during the session. Try running the session again.",
+    ["The session tried to use tools from the previous widget."],
     ["If the error keeps happening, share the error details with support."],
     "unknown-error",
   ),

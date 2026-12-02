@@ -328,7 +328,7 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     );
   });
 
-  it("shows the app view replacement summary and keeps the stack in Details", async () => {
+  it("shows the MCP App widget replacement summary and keeps the stack in Details", async () => {
     const stack =
       "page.evaluate: Error: View replaced; list view tools again at request (<anonymous>:49139:31) at Object.list (<anonymous>:49146:36)";
     attempt.status = "failed";
@@ -341,15 +341,15 @@ describe("NewSwarmRunningStep — provider rate-limit card", () => {
     await openTheSession();
 
     const summary =
-      "The app view changed during the session. Try running the session again.";
+      "The MCP App widget was replaced during the session. Try running the session again.";
     const banner = screen.getByTestId("new-swarm-running-failure");
     expect(banner).toHaveTextContent(summary);
     expect(banner).not.toHaveTextContent("page.evaluate");
 
     const card = await screen.findByTestId("swarm-live-pane-failure");
-    expect(within(card).getByText("App view unavailable")).toHaveClass(
-      "font-bold",
-    );
+    expect(
+      within(card).getByText("Couldn't use the MCP App widget"),
+    ).toHaveClass("font-bold");
     expect(card).toHaveTextContent(summary);
     expect(card).not.toHaveTextContent(stack);
 
