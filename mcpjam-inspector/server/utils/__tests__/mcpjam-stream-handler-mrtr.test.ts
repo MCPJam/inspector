@@ -6,6 +6,13 @@ import {
 import { SCOPE_STEP_UP_SUSPEND_CODE } from "@/shared/scope-step-up";
 import { handleMCPJamFreeChatModel } from "../mcpjam-stream-handler";
 import type { MrtrEngineResume } from "../mrtr-hosted-chat.js";
+import { MrtrSuspendedSignal } from "../mrtr-hosted-collector.js";
+import {
+  initInputRequiredState,
+  resumeInputRequiredOperation,
+  toolCallMetadataOf,
+} from "@mcpjam/sdk";
+import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
 
 let lastExecution: Promise<void> | null = null;
 let writtenChunks: any[] = [];
@@ -131,6 +138,73 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
           m.content.some((p: any) => p.type === "tool-call"),
       ) && !history.some((m) => m?.role === "tool");
     expect(hasUnresolved).toBe(true);
+  });
+
+  // KES-1071 (O5): the paused call's span is in the FIRST run, and the leg a
+  // later request resumes is rebuilt from the operation state the first leg
+  // stored, so it names that same span.
+  it("a suspended call's span keeps the value it sent, and the resumed leg carries it", async () => {
+    global.fetch = vi.fn().mockResolvedValue(createSseResponse(toolCallStep));
+    let sent: unknown;
+    const tool = {
+      _serverId: "srv",
+      execute: vi.fn(async (_input: unknown, options: unknown) => {
+        sent = options;
+        throw new MrtrSuspendedSignal("op-1", 0);
+      }),
+    };
+    // The call is pending until a tool message answers it.
+    vi.mocked(hasUnresolvedToolCalls).mockImplementation(
+      (messages: any[]) =>
+        messages.some((m) => m?.role === "assistant" && Array.isArray(m.content)) &&
+        !messages.some((m) => m?.role === "tool"),
+    );
+    vi.mocked(executeToolCallsFromMessages).mockImplementation(
+      async (messages: any[], options: any) => {
+        await options.tools.do_thing.execute({ x: 1 }, { toolCallId: "call-1", messages });
+        return [];
+      },
+    );
+    const onConversationComplete = vi.fn();
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "do it" }] as any,
+      modelId: "openai/gpt-5-mini",
+      systemPrompt: "sys",
+      tools: { do_thing: tool } as any,
+      mcpClientManager: managerStub(),
+      chatSessionId: "cs_1",
+      toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" },
+      onConversationComplete,
+    } as any);
+    await lastExecution;
+
+    const firstRun = onConversationComplete.mock.calls[0]![1];
+    const seed = { scheme: "turn" as const, turnId: firstRun.turnId };
+    const value = `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+    expect(toolCallMetadataOf(sent)).toEqual({ traceparent: value });
+    expect(
+      firstRun.spans.find((s: any) => s.id === "backend-tool-call-1"),
+    ).toMatchObject({ traceparent: value });
+
+    // The first leg's params are what the hosted continuation stores; a later
+    // request resumes from them as JSON.
+    const state = JSON.parse(
+      JSON.stringify(
+        initInputRequiredState({
+          method: "tools/call",
+          params: { name: "do_thing", arguments: { x: 1 }, _meta: { traceparent: value } },
+        }),
+      ),
+    );
+    const legs: Array<Record<string, any>> = [];
+    await resumeInputRequiredOperation({} as never, state, {}, {
+      sender: async (request: any) => {
+        legs.push(request.params);
+        return { content: [] };
+      },
+    });
+    expect(legs).toHaveLength(1);
+    expect(legs[0]!._meta).toEqual({ traceparent: value });
   });
 
   it("keeps the finished provider call's llm span and cost when a tool suspends", async () => {

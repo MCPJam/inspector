@@ -21,6 +21,8 @@ import {
 } from "../tool-approval-token";
 import { logger } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
+import { MCPClientManager } from "@mcpjam/sdk";
+import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
 
 /**
  * An approval id the engine itself would have minted for this call (MJ-008).
@@ -1796,6 +1798,75 @@ describe("mcpjam-stream-handler", () => {
       },
     });
   });
+
+  // KES-1071: the value each MCP call is sent names the backend tool span the
+  // turn saves. A recording manager stands in for the server; the same test
+  // pins that the wrapper's options reach the manager's closure intact, which
+  // KES-1072's meter relies on too.
+  it.each([true, false])(
+    "sends each MCP tool call the saved tool span's ids (plan: %s)",
+    async (planned) => {
+      global.fetch = vi.fn().mockResolvedValue(
+        createSseResponse([
+          { type: "tool-input-available", toolCallId: "call-1", toolName: "echo_meta", input: {} },
+          { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+        ]),
+      );
+      vi.mocked(hasUnresolvedToolCalls).mockImplementation(
+        (messages) =>
+          messages.some(
+            (message: any) =>
+              message?.role === "assistant" &&
+              Array.isArray(message.content) &&
+              message.content.some((part: any) => part.type === "tool-call"),
+          ) && !messages.some((message: any) => message?.role === "tool"),
+      );
+      const manager = new MCPClientManager();
+      vi.spyOn(manager, "listTools").mockResolvedValue({
+        tools: [{ name: "echo_meta", inputSchema: { type: "object" } }],
+      } as never);
+      const executeTool = vi.fn(async () => ({ content: [{ type: "text", text: "ok" }] }));
+      vi.spyOn(manager, "executeTool").mockImplementation(executeTool as never);
+      vi.mocked(executeToolCallsFromMessages).mockImplementation(
+        async (messages: any[], options: any) => {
+          const result = await options.tools.echo_meta.execute({}, { toolCallId: "call-1", messages });
+          const toolResultMessage = {
+            role: "tool",
+            content: [{ type: "tool-result", toolCallId: "call-1", toolName: "echo_meta",
+              output: { type: "json", value: result }, result }],
+          };
+          messages.splice(2, 0, toolResultMessage);
+          return [toolResultMessage] as any;
+        },
+      );
+      const onConversationComplete = vi.fn();
+      await handleMCPJamFreeChatModel({
+        messages: [{ role: "user", content: "call echo_meta" }] as any,
+        modelId: "openai/gpt-5-mini",
+        systemPrompt: "",
+        tools: (await manager.getToolsForAiSdk(["srv"])) as any,
+        mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({ echo_meta: {} }) } as any,
+        chatSessionId: "cs_1",
+        ...(planned ? { toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" as const } } : {}),
+        onConversationComplete,
+      });
+      await lastExecution;
+
+      const turnTrace = onConversationComplete.mock.calls[0]![1];
+      const span = turnTrace.spans.find((s: any) => s.id === "backend-tool-call-1");
+      if (!planned) {
+        expect(executeTool.mock.calls[0]).toEqual(["srv", "echo_meta", {}, undefined]);
+        expect(span).not.toHaveProperty("traceparent");
+        return;
+      }
+      const seed = { scheme: "turn" as const, turnId: turnTrace.turnId };
+      const value = `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+      expect(executeTool.mock.calls[0]![3]).toEqual(
+        expect.objectContaining({ metadata: { traceparent: value } }),
+      );
+      expect(span).toMatchObject({ category: "tool", traceparent: value });
+    },
+  );
 
   // Browser-rendered MCP App eval PR 14: the hosted eval runner's widget
   // render hook rides `onToolResult` and must complete BEFORE the next

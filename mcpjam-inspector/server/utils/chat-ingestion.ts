@@ -874,16 +874,39 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type SaveSkipReason = Extract<
+  PersistChatOutcome,
+  { outcome: "not-attempted" }
+>["reason"];
+
+/**
+ * Why a chat turn's save would not be attempted, from what is known before
+ * the turn runs; `persistChatSessionToConvex` answers `not-attempted` for
+ * exactly these. `authorized` is whether the turn has an authorization
+ * source: the header itself is resolved after the turn, so a save this
+ * clears can still fail.
+ */
+export function chatSaveSkipReason(input: {
+  chatSessionId?: string;
+  authorized: boolean;
+}): SaveSkipReason | undefined {
+  if (!process.env.CONVEX_HTTP_URL) return "no-convex-url";
+  if (!input.chatSessionId) return "no-session-id";
+  return input.authorized ? undefined : "no-auth";
+}
+
 export async function persistChatSessionToConvex(
   options: PersistChatSessionOptions,
   c?: Context,
 ): Promise<PersistChatOutcome> {
   const convexUrl = process.env.CONVEX_HTTP_URL;
-  if (!convexUrl) {
-    return { outcome: "not-attempted", reason: "no-convex-url" };
-  }
-  if (!options.chatSessionId) {
-    return { outcome: "not-attempted", reason: "no-session-id" };
+  const skip = chatSaveSkipReason({
+    chatSessionId: options.chatSessionId,
+    // A failed authorization is a failed save, reported below.
+    authorized: Boolean(options.authHeader || options.authorizationFailure),
+  });
+  if (skip || !convexUrl) {
+    return { outcome: "not-attempted", reason: skip ?? "no-convex-url" };
   }
 
   const perAttemptTimeoutMs = options.timeoutMs ?? DEFAULT_INGEST_TIMEOUT_MS;
@@ -905,7 +928,6 @@ export async function persistChatSessionToConvex(
   };
 
   if (options.authorizationFailure) return retain({ outcome: "failed", failureKind: "http_error", status: options.authorizationFailure.status });
-  if (!options.authHeader) return { outcome: "not-attempted", reason: "no-auth" };
 
   const logFailure = (detail: {
     failureKind: PersistChatFailureKind | "version_conflict";

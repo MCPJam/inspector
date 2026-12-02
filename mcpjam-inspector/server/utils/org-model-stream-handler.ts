@@ -57,6 +57,7 @@ import {
   type PersistedTurnTrace,
 } from "./chat-ingestion";
 import { handleMCPJamFreeChatModel } from "./mcpjam-stream-handler.js";
+import type { ToolTraceContextPlan } from "../services/trace-context/tool-trace-context.js";
 import {
   admitEachLocalOrgAttempt,
   localOrgAttemptRefusal,
@@ -100,6 +101,8 @@ import type { MrtrEngineResume } from "./mrtr-hosted-chat.js";
 import type { SettleSuspendedToolCall } from "./direct-chat-scope-step-up.js";
 
 export interface OrgModelHandlerOptions {
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   turnAuthorization?: TurnAuthorization;
   projectId: string;
   providerKey: string;
@@ -320,6 +323,8 @@ export function formatLocalStreamError(error: unknown): string {
 
 export interface OrgLocalModelHandlerOptions {
   turnAuthorization?: TurnAuthorization;
+  /** Send `traceparent` on this turn's MCP tool calls. Absent: none sent. */
+  toolTraceContext?: ToolTraceContextPlan;
   /** The resolved local provider config (from /stream/org/resolve). */
   provider: OrgProviderResolvedConfig;
   /**
@@ -695,6 +700,7 @@ export function handleLocalOrgChatModel(
     tools: turnTools,
     progressivePlan: options.progressivePlan,
     discoveryState: options.discoveryState,
+    toolTraceContext: options.toolTraceContext,
     abortSignal: options.abortSignal,
     maxSteps: resolvedMaxSteps,
     onLiveTextDelta,
@@ -972,6 +978,7 @@ export async function handleHostedOrgChatModel(
 
   return handleMCPJamFreeChatModel({
     turnAuthorization: options.turnAuthorization,
+    toolTraceContext: options.toolTraceContext,
     messages: options.messages,
     modelId: options.modelId,
     modelSelection: options.modelSelection,
