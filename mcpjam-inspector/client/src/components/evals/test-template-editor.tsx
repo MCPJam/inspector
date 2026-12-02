@@ -1104,6 +1104,7 @@ export function TestTemplateEditor({
   }, [liveStatusRecord]);
   const [routeCompareAnchorIterationId, setRouteCompareAnchorIterationId] =
     useState<string | null>(openCompareIterationId);
+  const previousOpenCompareIterationIdRef = useRef(openCompareIterationId);
   const routeQuickRunState = useMemo(
     () =>
       readQuickRunCompareState(
@@ -1201,6 +1202,7 @@ export function TestTemplateEditor({
    * different models).
    */
   const compareRequestGenByModelRef = useRef<Record<string, number>>({});
+  const compareLifecycleGenerationRef = useRef(0);
   /** Per-model AbortControllers for cancelling superseded streaming runs. */
   const compareAbortControllersRef = useRef<Record<string, AbortController>>(
     {},
@@ -1388,6 +1390,21 @@ export function TestTemplateEditor({
   }, [selectedTestCaseId]);
 
   useEffect(() => {
+    const anchorChanged =
+      previousOpenCompareIterationIdRef.current !== openCompareIterationId;
+    previousOpenCompareIterationIdRef.current = openCompareIterationId;
+    if (anchorChanged && openCompareIterationId != null) {
+      compareLifecycleGenerationRef.current += 1;
+      for (const [modelValue, controller] of Object.entries(
+        compareAbortControllersRef.current,
+      )) {
+        compareRequestGenByModelRef.current[modelValue] =
+          (compareRequestGenByModelRef.current[modelValue] ?? 0) + 1;
+        controller.abort();
+      }
+      setCompareRunRecords({});
+      setActiveCompareRunId(null);
+    }
     setRouteCompareAnchorIterationId(openCompareIterationId);
   }, [openCompareIterationId, selectedTestCaseId]);
 
@@ -3467,10 +3484,17 @@ export function TestTemplateEditor({
         ? (activeCompareRunId ?? latestHistoricalCompareRunId)
         : null;
     const compareRunId = reusableCompareRunId ?? createCompareSessionId();
+    const compareLifecycleGeneration = compareLifecycleGenerationRef.current;
     const startsNewCompareSession = reusableCompareRunId == null;
     const compareAnchorIterationId = startsNewCompareSession
       ? null
       : routeCompareAnchorIterationId;
+    const publishCompareRunGroup = () => {
+      if (startsNewCompareSession) {
+        setRouteCompareAnchorIterationId(null);
+      }
+      setActiveCompareRunId(compareRunId);
+    };
 
     if (startsNewCompareSession) {
       try {
@@ -3487,9 +3511,7 @@ export function TestTemplateEditor({
         );
         return;
       }
-      setRouteCompareAnchorIterationId(null);
     }
-    setActiveCompareRunId(compareRunId);
 
     let preparedRuns: Array<{
       modelValue: string;
@@ -3597,7 +3619,45 @@ export function TestTemplateEditor({
       });
     }
 
+    if (
+      compareLifecycleGenerationRef.current !== compareLifecycleGeneration
+    ) {
+      return;
+    }
+
+    const createPreparationFailureRecord = (
+      failure: (typeof preparationFailures)[number],
+    ): CompareRunRecord => ({
+      ...buildCompareRunRecord({
+        modelValue: failure.modelValue,
+        modelLabel: failure.modelLabel,
+        iteration: null,
+        error: getBillingErrorMessage(
+          failure.error,
+          "Failed to prepare compare run",
+        ),
+        startedAt: null,
+        completedAt: Date.now(),
+      }),
+      quickRunCompareRunId: compareRunId,
+      quickRunCompareAnchorIterationId: compareAnchorIterationId,
+    });
+
     if (preparedRuns.length === 0) {
+      setCompareRunRecords((previous) => {
+        const allowed = new Set(selectedModelValues);
+        const next: Record<string, CompareRunRecord> = {};
+        for (const key of Object.keys(previous)) {
+          if (allowed.has(key)) {
+            next[key] = previous[key];
+          }
+        }
+        for (const failure of preparationFailures) {
+          next[failure.modelValue] = createPreparationFailureRecord(failure);
+        }
+        return next;
+      });
+      publishCompareRunGroup();
       toast.error(
         getBillingErrorMessage(
           preparationFailures[0]?.error,
@@ -3698,22 +3758,12 @@ export function TestTemplateEditor({
           launchSnapshot: { ...launchSnapshot, modelValue },
         };
       }
-      for (const { modelValue, modelLabel, error } of preparationFailures) {
-        next[modelValue] = {
-          ...buildCompareRunRecord({
-            modelValue,
-            modelLabel,
-            iteration: null,
-            error: getBillingErrorMessage(error, "Failed to prepare compare run"),
-            startedAt: null,
-            completedAt: Date.now(),
-          }),
-          quickRunCompareRunId: compareRunId,
-          quickRunCompareAnchorIterationId: compareAnchorIterationId,
-        };
+      for (const failure of preparationFailures) {
+        next[failure.modelValue] = createPreparationFailureRecord(failure);
       }
       return next;
     });
+    publishCompareRunGroup();
     setReplayIteration(null);
     setInspectIterationId(null);
     setMissingAppEvidenceStepId(null);

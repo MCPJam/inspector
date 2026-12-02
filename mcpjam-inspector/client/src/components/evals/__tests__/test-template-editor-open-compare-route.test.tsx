@@ -4933,6 +4933,577 @@ describe("TestTemplateEditor run view from route", () => {
     expect(runsTab.querySelectorAll("span")).toHaveLength(1);
   });
 
+  it("resets the active Quick group for a new saved compare and failed preflight", async () => {
+    const savedRepresentative = makeCompletedIteration({
+      id: "iter-prior-compare",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 900,
+      tokensUsed: 90,
+      toolCallCount: 1,
+      compareRunId: "prior-compare",
+    });
+    const targetSavedCompare = makeCompletedIteration({
+      id: "iter-target-compare",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 700,
+      tokensUsed: 70,
+      toolCallCount: 2,
+      compareRunId: "target-compare",
+    });
+    const view = await runCompareWithSummaries(
+      {
+        "gpt-4": summarizeIterations([
+          { status: "failed", result: "failed" },
+          {
+            iterationId: savedRepresentative._id,
+            status: "completed",
+            result: "passed",
+          },
+        ]),
+      },
+      savedRepresentative,
+      {
+        initialIterations: [savedRepresentative],
+        routeExecutionSummaries: [
+          {
+            iterationId: savedRepresentative._id,
+            modelValue: "openai/gpt-4",
+            summary: summarizeIteration(savedRepresentative),
+          },
+        ],
+        caseDoc: {
+          ...caseDoc,
+          models: [{ provider: "openai", model: "gpt-4" }],
+        },
+        openCompareFromRoute: true,
+      },
+    );
+    const user = userEvent.setup();
+    let selectedTab: "edit" | "runs" | null = null;
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: "View results, last run failed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", savedRepresentative._id);
+    });
+
+    const renderEditor = (
+      anchor: EvalIteration,
+      suiteIterations: EvalIteration[],
+      openCompareFromRoute: boolean,
+    ) => (
+      <TestTemplateEditor
+        suiteIterations={suiteIterations}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={compareAvailableModels}
+        openCompareIterationId={anchor._id}
+        openCompareFromRoute={openCompareFromRoute}
+        onSelectTab={(tab) => {
+          selectedTab = tab;
+        }}
+      />
+    );
+
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        renderEditor(savedRepresentative, [savedRepresentative], true),
+      );
+    });
+    await user.click(screen.getByRole("tab", { name: "Edit" }));
+    expect(selectedTab).toBe("edit");
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedRepresentative]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute={false}
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedRepresentative]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute={true}
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: "View results, last run failed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", savedRepresentative._id);
+    });
+
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (
+        name === "testSuites:getTestIteration" &&
+        (args as { iterationId?: string } | null)?.iterationId ===
+          targetSavedCompare._id
+      ) {
+        return targetSavedCompare;
+      }
+      return originalQuery?.(name, args);
+    });
+    window.history.replaceState(
+      buildQuickRunNavigationState(
+        {
+          iteration: targetSavedCompare,
+          runs: [
+            {
+              modelValue: "openai/gpt-4",
+              success: true,
+              iteration: targetSavedCompare,
+              executionSummary: summarizeIteration(targetSavedCompare),
+            },
+          ],
+        },
+        targetSavedCompare._id,
+      ),
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${targetSavedCompare._id}`,
+    );
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        renderEditor(
+          targetSavedCompare,
+          [savedRepresentative, targetSavedCompare],
+          true,
+        ),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /View results/ })).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run passed" }),
+    ).toBeInTheDocument();
+    expect(
+      within(getCompareCard("GPT-4")).getByTestId(
+        "compare-run-chat-surface",
+      ),
+    ).toHaveAttribute("data-iteration", targetSavedCompare._id);
+
+    const priorCompletionCount = analyticsTrackMock.mock.calls.filter(
+      ([name, properties]) =>
+        name === "compare_model_completed" &&
+        properties.model === "openai/gpt-4",
+    ).length;
+    prepareSingleTestCaseRunMock.mockRejectedValueOnce(
+      new Error("Model preparation failed"),
+    );
+    await user.click(
+      screen.queryByRole("button", { name: /run compare|quick run/i }) ??
+        screen.getByRole("button", { name: /retry all/i }),
+    );
+    await waitFor(() => {
+      expect(prepareSingleTestCaseRunMock).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      within(getCompareCard("GPT-4")).getAllByText("Model preparation failed")
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run failed" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run passed" }),
+    ).not.toBeInTheDocument();
+    expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
+    expect(
+      analyticsTrackMock.mock.calls.filter(
+        ([name, properties]) =>
+          name === "compare_model_completed" &&
+          properties.model === "openai/gpt-4",
+      ),
+    ).toHaveLength(priorCompletionCount);
+
+    await user.click(screen.getByRole("tab", { name: "Edit" }));
+    expect(selectedTab).toBe("edit");
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedRepresentative, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute={false}
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedRepresentative, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute={true}
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /View results/ })).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run failed" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run passed" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the target saved Compare cue and trace when an old Quick stream completes", async () => {
+    const savedCompare = makeCompletedIteration({
+      id: "iter-in-flight-compare",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 900,
+      tokensUsed: 90,
+      toolCallCount: 1,
+      compareRunId: "in-flight-compare",
+    });
+    const targetSavedCompare = makeCompletedIteration({
+      id: "iter-in-flight-target",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 700,
+      tokensUsed: 70,
+      toolCallCount: 2,
+      compareRunId: "in-flight-target",
+    });
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    const view = await runCompareWithSummaries(
+      { "gpt-4": summarizeIterations([{ status: "failed", result: "failed" }]) },
+      savedCompare,
+      {
+        initialIterations: [savedCompare, targetSavedCompare],
+        completionGate: streamGate,
+        routeExecutionSummaries: [
+          {
+            iterationId: savedCompare._id,
+            modelValue: "openai/gpt-4",
+            summary: summarizeIteration(savedCompare),
+          },
+        ],
+        caseDoc: {
+          ...caseDoc,
+          models: [{ provider: "openai", model: "gpt-4" }],
+        },
+        openCompareFromRoute: true,
+      },
+    );
+    const user = userEvent.setup();
+    let selectedTab: "edit" | "runs" | null = null;
+
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (
+        name === "testSuites:getTestIteration" &&
+        (args as { iterationId?: string } | null)?.iterationId ===
+          targetSavedCompare._id
+      ) {
+        return targetSavedCompare;
+      }
+      return originalQuery?.(name, args);
+    });
+    window.history.replaceState(
+      buildQuickRunNavigationState(
+        {
+          iteration: targetSavedCompare,
+          runs: [
+            {
+              modelValue: "openai/gpt-4",
+              success: true,
+              iteration: targetSavedCompare,
+              executionSummary: summarizeIteration(targetSavedCompare),
+            },
+          ],
+        },
+        targetSavedCompare._id,
+      ),
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${targetSavedCompare._id}`,
+    );
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedCompare, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={targetSavedCompare._id}
+          openCompareFromRoute
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", targetSavedCompare._id);
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Edit" }));
+    expect(selectedTab).toBe("edit");
+    window.history.replaceState(
+      {},
+      "",
+      "/evaluate/suite/suite-1/test/case-1/edit",
+    );
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          simpleCaseEditor
+          suiteIterations={[savedCompare, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute={false}
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    window.history.replaceState(
+      {},
+      "",
+      "/evaluate/suite/suite-1/test/case-1/edit?openCompare=1",
+    );
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedCompare, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={null}
+          openCompareFromRoute
+          onSelectTab={(tab) => {
+            selectedTab = tab;
+          }}
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", targetSavedCompare._id);
+    });
+
+    await act(async () => {
+      releaseStream();
+      await Promise.all(
+        streamEvalTestCaseMock.mock.results.map((result) =>
+          result.type === "return" ? result.value : undefined,
+        ),
+      );
+    });
+    await user.click(
+      within(getCompareCard("GPT-4")).getByRole("button", { name: "Chat" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", targetSavedCompare._id);
+    });
+  });
+
+  it("ignores in-flight Quick preparation after switching saved Compare anchors", async () => {
+    const savedCompare = makeCompletedIteration({
+      id: "iter-in-flight-preparation",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 900,
+      tokensUsed: 90,
+      toolCallCount: 1,
+      compareRunId: "in-flight-preparation",
+    });
+    const targetSavedCompare = makeCompletedIteration({
+      id: "iter-in-flight-preparation-target",
+      provider: "openai",
+      model: "gpt-4",
+      durationMs: 700,
+      tokensUsed: 70,
+      toolCallCount: 2,
+      compareRunId: "in-flight-preparation-target",
+    });
+    const view = await runCompareWithSummaries(
+      { "gpt-4": summarizeIterations([{ status: "failed", result: "failed" }]) },
+      savedCompare,
+      {
+        initialIterations: [savedCompare, targetSavedCompare],
+        routeExecutionSummaries: [
+          {
+            iterationId: savedCompare._id,
+            modelValue: "openai/gpt-4",
+            summary: summarizeIteration(savedCompare),
+          },
+        ],
+        caseDoc: {
+          ...caseDoc,
+          models: [{ provider: "openai", model: "gpt-4" }],
+        },
+        openCompareFromRoute: true,
+      },
+    );
+    let releasePreparation!: () => void;
+    const controlledPreparation = new Promise<void>((resolve) => {
+      releasePreparation = resolve;
+    });
+    prepareSingleTestCaseRunMock.mockImplementationOnce(async () => {
+      await controlledPreparation;
+      throw new Error("Stale preparation failed");
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /retry all/i }));
+    await waitFor(() => {
+      expect(prepareSingleTestCaseRunMock).toHaveBeenCalledTimes(2);
+    });
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (
+        name === "testSuites:getTestIteration" &&
+        (args as { iterationId?: string } | null)?.iterationId ===
+          targetSavedCompare._id
+      ) {
+        return targetSavedCompare;
+      }
+      return originalQuery?.(name, args);
+    });
+    window.history.replaceState(
+      buildQuickRunNavigationState(
+        {
+          iteration: targetSavedCompare,
+          runs: [
+            {
+              modelValue: "openai/gpt-4",
+              success: true,
+              iteration: targetSavedCompare,
+              executionSummary: summarizeIteration(targetSavedCompare),
+            },
+          ],
+        },
+        targetSavedCompare._id,
+      ),
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${targetSavedCompare._id}`,
+    );
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          suiteIterations={[savedCompare, targetSavedCompare]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+          openCompareIterationId={targetSavedCompare._id}
+          openCompareFromRoute
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+    });
+    await act(async () => {
+      releasePreparation();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("shows a routed Quick outcome when no saved row is loaded", async () => {
     const routeAnchorId = "iter-summary-only-route";
     const summary = summarizeIterations([
