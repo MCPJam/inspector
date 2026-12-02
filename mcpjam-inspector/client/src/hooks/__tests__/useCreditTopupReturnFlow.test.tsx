@@ -3,16 +3,38 @@ import { renderHook } from "@testing-library/react";
 
 // vi.mock is hoisted above imports — declare mock fns via vi.hoisted so
 // they're available when the factory runs.
-const { toastSuccessMock, toastErrorMock, posthogCaptureMock } = vi.hoisted(
-  () => ({
-    toastSuccessMock: vi.fn(),
-    toastErrorMock: vi.fn(),
-    posthogCaptureMock: vi.fn(),
-  }),
-);
+const {
+  toastSuccessMock,
+  toastErrorMock,
+  toastInfoMock,
+  posthogCaptureMock,
+  paymentsHistory,
+} = vi.hoisted(() => ({
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastInfoMock: vi.fn(),
+  posthogCaptureMock: vi.fn(),
+  paymentsHistory: {
+    entries: undefined as
+      | Array<{ sessionId: string; status: string }>
+      | undefined,
+  },
+}));
 
 vi.mock("sonner", () => ({
-  toast: { success: toastSuccessMock, error: toastErrorMock },
+  toast: {
+    success: toastSuccessMock,
+    error: toastErrorMock,
+    info: toastInfoMock,
+  },
+}));
+
+vi.mock("@/hooks/usePaymentsHistory", () => ({
+  usePaymentsHistory: () => ({
+    entries: paymentsHistory.entries,
+    isLoading: false,
+    isAuthenticated: true,
+  }),
 }));
 
 vi.mock("@/lib/analytics", () => ({
@@ -24,6 +46,8 @@ import {
   stashPendingTopup,
 } from "../useCreditTopup";
 import {
+  TOPUP_RETURN_PENDING_MESSAGE,
+  TOPUP_RETURN_SUCCESS_MESSAGE,
   useCreditTopupReturnFlow,
   useCreditTopupReturnFlowBilling,
 } from "../useCreditTopupReturnFlow";
@@ -249,13 +273,40 @@ describe("useCreditTopupReturnFlow", () => {
     );
   });
 
-  it("on the billing page, tells someone an agent sent to go back to it", () => {
-    setLocationSearch("?topup=success&session_id=cs_1");
-    renderHook(() =>
-      useCreditTopupReturnFlowBilling({ organizationId: "org-1" }),
-    );
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "Credits added. If an agent sent you here, go back and tell it to continue.",
-    );
+  describe("on the billing page", () => {
+    afterEach(() => {
+      paymentsHistory.entries = undefined;
+      toastInfoMock.mockReset();
+    });
+
+    it("waits for the payment history to show the credits before telling someone to go back to their agent", () => {
+      setLocationSearch("?topup=success&session_id=cs_1");
+      paymentsHistory.entries = [{ sessionId: "cs_1", status: "pending" }];
+      const { rerender } = renderHook(() =>
+        useCreditTopupReturnFlowBilling({ organizationId: "org-1" }),
+      );
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        TOPUP_RETURN_PENDING_MESSAGE,
+        expect.objectContaining({ id: expect.any(String) }),
+      );
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+
+      paymentsHistory.entries = [{ sessionId: "cs_1", status: "succeeded" }];
+      rerender();
+      expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        TOPUP_RETURN_SUCCESS_MESSAGE,
+        { id: toastInfoMock.mock.calls[0]![1].id },
+      );
+    });
+
+    it("does not confirm on another checkout's grant", () => {
+      setLocationSearch("?topup=success&session_id=cs_1");
+      paymentsHistory.entries = [{ sessionId: "cs_0", status: "succeeded" }];
+      renderHook(() =>
+        useCreditTopupReturnFlowBilling({ organizationId: "org-1" }),
+      );
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+    });
   });
 });

@@ -29,7 +29,11 @@ import {
   type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import { classifyModelIdProvider } from "@/shared/model-provider";
-import { isSpendLimitCode, runStopRefusal } from "@/shared/credit-exhaustion";
+import {
+  isSpendLimitCode,
+  runStopRefusal,
+  spendLimitStepOf,
+} from "@/shared/credit-exhaustion";
 import { isXaaConnectFailureReason } from "@/shared/xaa-connect-failure";
 import {
   describeProviderNotAllowlisted,
@@ -191,11 +195,12 @@ const SPEND_LIMIT_CARDS: Readonly<
 function describeSpendLimit(
   recovery: CreditRecovery | undefined,
 ): NormalizedError | undefined {
-  if (!recovery || !Object.hasOwn(SPEND_LIMIT_CARDS, recovery.reason)) {
+  const limitStep = recovery && spendLimitStepOf(recovery);
+  if (!limitStep || !Object.hasOwn(SPEND_LIMIT_CARDS, limitStep.reason)) {
     return undefined;
   }
-  const card = SPEND_LIMIT_CARDS[recovery.reason];
-  const step = formatCreditRecovery(recovery);
+  const card = SPEND_LIMIT_CARDS[limitStep.reason];
+  const step = formatCreditRecovery(limitStep);
   return {
     ...describeAsSlug("provider/mcpjam_limit"),
     docsAnchor: "/troubleshooting/error-codes",

@@ -34,6 +34,7 @@ import {
   storeReplayConfig,
 } from "../../services/evals/route-helpers";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
 import {
   checkEvalExecutionAdmission,
   checkEvalHarnessAdmission,
@@ -82,7 +83,10 @@ import {
 } from "./eval-case-batch.js";
 import { logger } from "../../utils/logger";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
-import { convexReadFetch } from "../v1/convex-read-errors.js";
+import {
+  convexReadFetch,
+  translateConvexReadError,
+} from "../v1/convex-read-errors.js";
 import {
   resolveOrgModelConfig,
   type ResolvedOrgModelConfig,
@@ -2427,8 +2431,36 @@ async function keyedLaunchAlreadyStarted(
 const sourceRunSelectionQuery = makeFunctionReference<
   "query",
   { runId: string },
-  { resumeSelection?: unknown } | null
+  { suiteId?: unknown; resumeSelection?: unknown } | null
 >("testSuites:getTestSuiteRun");
+
+/**
+ * The unfinished case ids of the run a resume names, read with the caller's
+ * token, or undefined when the source carries no selection. A source the
+ * caller cannot read, or one from another suite, answers
+ * `RESUME_SOURCE_NOT_FOUND` here: the backend's own check for that case throws
+ * an untyped error that every route would answer as a 500.
+ */
+async function readResumeSourceCaseIds(
+  client: ConvexHttpClient,
+  runId: string,
+  suiteId: string,
+): Promise<string[] | undefined> {
+  let sourceRun: { suiteId?: unknown; resumeSelection?: unknown } | null;
+  try {
+    sourceRun = await client.query(sourceRunSelectionQuery, { runId });
+  } catch (error) {
+    const translated = translateConvexReadError(error, {
+      scope: "evals.resume",
+      redactedIsRefusal: true,
+    });
+    throw translated.status === 404 ? resumeSourceNotFoundError() : translated;
+  }
+  if (!sourceRun || String(sourceRun.suiteId) !== suiteId) {
+    throw resumeSourceNotFoundError();
+  }
+  return parseResumeSelection(sourceRun.resumeSelection)?.caseIds;
+}
 
 /**
  * Prepare phase of a suite run: validate, upsert suite + cases, create the
@@ -2512,27 +2544,43 @@ export async function prepareEvalRun(
     );
   }
 
+  // A resume runs the source run's own cases, and the backend refuses inline
+  // tests or a snapshot refresh beside it. Refused here, before the suite's
+  // cases are upserted or its snapshot refreshed.
+  if (resumeFromRunId && (tests.length > 0 || refreshSnapshot)) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Resuming a run cannot be combined with inline tests or refreshSnapshot; resume runs the source run's own unfinished cases.",
+      { reason: "RESUME_SCOPE_CONFLICT" },
+    );
+  }
+
+  // A resume runs only the source run's unfinished cases, and the backend
+  // refuses caseIds beside it, so the cap counts the source run's own
+  // selection.
+  const resumeCaseIds =
+    resumeFromRunId && suiteId
+      ? await readResumeSourceCaseIds(
+          createConvexClients(convexAuthToken).convexClient,
+          resumeFromRunId,
+          suiteId,
+        )
+      : undefined;
   // Bare suite reruns (scheduled worker, /api/v1 suiteId-only) carry no wire
   // tests — cap-math over the empty list would let unattended runs bypass
   // MAX_TOTAL_LLM_CALLS. Assert over the persisted cases instead; the wired
   // path below re-derives the same cases for execution.
-  if (suiteId && tests.length === 0) {
+  //
+  // A resume source with no selection (still running, or nothing left) is
+  // refused by the backend with its `RESUME_*` reason, which counting the
+  // whole suite here would hide behind the cap's.
+  if (suiteId && tests.length === 0 && (!resumeFromRunId || resumeCaseIds)) {
     const { convexClient: capClient } = createConvexClients(convexAuthToken);
     const allPersistedCases = (await capClient.query(
       "testSuites:listTestCases" as any,
       { suiteId },
     )) as Parameters<typeof buildCapEntriesFromPersistedCases>[0] | null;
-    // A resume runs only the source run's unfinished cases, and the backend
-    // refuses caseIds beside it, so the cap counts the source run's own
-    // selection, read with the caller's token. Without one (an older backend)
-    // the whole suite is still counted.
-    const resumeCaseIds = resumeFromRunId
-      ? parseResumeSelection(
-          (await capClient.query(sourceRunSelectionQuery, {
-            runId: resumeFromRunId,
-          }))?.resumeSelection,
-        )?.caseIds
-      : undefined;
     const capCaseIds = caseIds?.length ? caseIds : resumeCaseIds;
     // Single-case runs narrow cap-math (and the runnable check) to the chosen
     // case(s) so a one-case run of a large suite isn't rejected by the suite's

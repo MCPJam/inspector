@@ -18,6 +18,7 @@ import {
 } from "../src/contract/index.js";
 import { describeError } from "../src/error-describer/index.js";
 import { readEvalRunCreditRecovery } from "../src/eval-credit-recovery.js";
+import { PlatformApiError } from "../src/platform/errors.js";
 
 type CreditRefusalFixture = {
   __name: string;
@@ -416,6 +417,51 @@ describe("the error describer", () => {
       expect(described.nextSteps[0]).toMatch(/^On Free, upgrade/);
     }
   );
+
+  // The Inspector's fee refusal and the backend's spend-budget refusal, as the
+  // platform client raises them: a plain FORBIDDEN or RATE_LIMITED with the
+  // refusal code in `details.reason`.
+  it.each([
+    [
+      403,
+      "FORBIDDEN",
+      "PLATFORM_FEE_REQUIRED",
+      "This work requires platform credits. Add credits or contact your organization administrator.",
+      "v2-free-daily-owner",
+    ],
+    [
+      429,
+      "RATE_LIMITED",
+      "ORGANIZATION_SPEND_BUDGET_REACHED",
+      "This organization's spend budget is reached.",
+      "spend-cap-member",
+    ],
+  ] as const)(
+    "gives the recovery for an HTTP %i %s whose details carry MCPJam's refusal code",
+    (status, code, reason, message, fixtureName) => {
+      const fixture = recoveryCases.find(
+        (candidate) => candidate.__name === fixtureName
+      )!;
+      const described = describeError(
+        new PlatformApiError(message, code, {
+          status,
+          details: { reason, recovery: fixture.body.recovery },
+        })
+      );
+      expect(described.slug).toBe("provider/mcpjam_limit");
+      expect(described.nextSteps).toEqual([fixture.expectedRecovery]);
+    }
+  );
+
+  it("keeps the HTTP classification for a 403 without MCPJam's refusal code", () => {
+    const described = describeError(
+      new PlatformApiError("Forbidden", "FORBIDDEN", {
+        status: 403,
+        details: { recovery: recoveryFixture!.body.recovery },
+      })
+    );
+    expect(described.slug).toBe("auth/http_403");
+  });
 
   it("keeps the catalog's steps for MCPJam's wording without its refusal code", () => {
     const described = describeError(

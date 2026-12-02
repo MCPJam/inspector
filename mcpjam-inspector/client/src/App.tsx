@@ -2959,9 +2959,9 @@ export function HomeRoute() {
 }
 
 export default function App() {
-  usePlanCheckoutReturn();
   const activeTab = useActiveTab();
   const currentOrgRoute = useCurrentOrgRoute();
+  usePlanCheckoutReturn(currentOrgRoute?.orgId ?? null);
   const billingLocation = useCurrentLocationParts();
   const navigate = useAppNavigate();
   const [hostsTabSelectedHostId, setHostsTabSelectedHostId] = useState<

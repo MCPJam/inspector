@@ -7,12 +7,12 @@ import {
   isCreditBlock,
   readEvalRunIncompleteCases,
   replayLaunchResumeInstruction,
-  resumeSourceOfRun,
   stoppedRunResumeInstruction,
   withLaunchKey,
 } from "../src/eval-credit-resume.js";
 import {
   creditStopResumeFields,
+  pinnedReplayInput,
   resumesOnSourceTarget,
 } from "../src/platform/eval-credit-resume-fields.js";
 
@@ -68,21 +68,25 @@ describe("isCreditBlock", () => {
   });
 });
 
-describe("resumeSourceOfRun", () => {
-  it("reads only the suite, never the run's target", () => {
-    expect(resumeSourceOfRun({ suiteId: "s1" })).toEqual({ suiteId: "s1" });
-    expect(resumeSourceOfRun({})).toEqual({});
-  });
-});
-
 describe("resume instructions", () => {
-  it("resumes a stopped run on its suite and names no target", () => {
+  it("resumes a stopped run on its suite, names no target, and is safe to repeat", () => {
     expect(
       stoppedRunResumeInstruction("p1", { id: "run_9", suiteId: "s1" })
     ).toEqual({
       tool: "run_eval_suite",
-      arguments: { project: "p1", suite: "s1", resumeFromRunId: "run_9" },
+      arguments: {
+        project: "p1",
+        suite: "s1",
+        resumeFromRunId: "run_9",
+        idempotencyKey: "resume:run_9",
+      },
     });
+  });
+
+  it("pins an allAttached replay that resolved to no target to no target", () => {
+    expect(
+      pinnedReplayInput({ suite: "Smoke", allAttached: true }, [])
+    ).toEqual({ suite: "Smoke" });
   });
 
   it("replays a refused launch with its selectors, knobs and group key", () => {
@@ -230,6 +234,21 @@ describe("incompleteCasesOfIterations", () => {
       cases: [{ testCaseId: "c1", title: "Case c1" }],
       truncated: true,
     });
+  });
+
+  it("rethrows when the caller cancelled the read", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const aborted = new DOMException("Aborted", "AbortError");
+    const listEvalRunIterations = vi.fn().mockRejectedValue(aborted);
+    await expect(
+      readEvalRunIncompleteCases(
+        { listEvalRunIterations },
+        controller.signal,
+        "p1",
+        { id: "run_1", resumeSelection: { caseIds: ["c1"], totalCaseCount: 1 } }
+      )
+    ).rejects.toBe(aborted);
   });
 
   it("gives nothing when the read fails", async () => {

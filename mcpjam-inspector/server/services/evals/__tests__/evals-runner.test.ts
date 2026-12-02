@@ -165,6 +165,7 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
+import { HarnessInfraSetupError } from "../../../utils/harness/harness-provider-error";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
@@ -477,6 +478,38 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     }
   });
 
+  // A sandbox setup error keeps its code on `evidence`, under the Error the
+  // refusal reader reads only the message of.
+  it("stops a hosted run on a setup error's spend-budget code", async () => {
+    const orchestration = await import("../../../utils/chat-v2-orchestration");
+    vi.mocked(orchestration.prepareChatV2).mockRejectedValueOnce(
+      new HarnessInfraSetupError(
+        "An owner or admin needs to raise this organization's budget to continue.",
+        { source: "platform_setup", code: "spend_budget_reached" },
+      ),
+    );
+    const config = buildQuickRunConfig();
+    config.config.tests[0].model = "claude-haiku-4.5";
+    config.config.tests[0].provider = "anthropic";
+    config.config.tests[0].runs = 3;
+    let nextId = 0;
+    convexClient.action.mockImplementation(async (name) =>
+      name === "testSuites:startQuickRunIteration"
+        ? { iterationId: `iteration-${++nextId}` }
+        : { iterationId: "iteration" },
+    );
+    const result = await runEvalSuiteWithAiSdk({
+      ...config,
+      modelApiKeys: {},
+    });
+
+    expect(result?.quickRunIterationOutcomes).toHaveLength(1);
+    expect(result?.quickRunIterationOutcomes?.[0]).toMatchObject({
+      creditsExhausted: true,
+      creditRecovery: { action: "raise_budget", actor: "owner_or_admin" },
+    });
+  });
+
   // The same captured code path, for a gateway throttle: retryable, so the
   // remaining trials still run.
   it("runs every hosted trial past a gateway throttle's rate-limit code", async () => {
@@ -676,6 +709,38 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       expect.objectContaining({
         status: "failed",
         summary: { total: 2, passed: 1, failed: 1, passRate: 0.5 },
+      }),
+    );
+  });
+
+  it("records a credit refusal's recovery on the run it finalizes", async () => {
+    const fixture = creditRefusalCorpus.cases.find(
+      (candidate) => candidate.stopsRun && candidate.expectedRecovery !== null,
+    )!;
+    const success = streamTextMock.getMockImplementation()!;
+    streamTextMock
+      .mockImplementationOnce(success)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error(fixture.body.error), {
+          responseBody: JSON.stringify(fixture.body),
+        });
+      });
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 3;
+    const recorder = {
+      startIteration: vi.fn().mockResolvedValue("iteration"),
+      finishIteration: vi.fn().mockResolvedValue(undefined),
+      finalize: vi.fn().mockResolvedValue(undefined),
+    };
+    await runEvalSuiteWithAiSdk({
+      ...config,
+      runId: "suite-run",
+      recorder,
+    } as any);
+    expect(recorder.finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        creditRecovery: fixture.body.recovery,
       }),
     );
   });
