@@ -15,6 +15,7 @@ const {
   mockRequestJudge,
   mockNavigateApp,
   mockUseQuery,
+  mockJourneyRunState,
   mockThreadState,
   mockBrowserArtifactsState,
   mockHydrateTurnTraceSpans,
@@ -24,12 +25,23 @@ const {
   mockCopyToClipboard,
   mockScoreState,
 } = vi.hoisted(() => ({
+  mockJourneyRunState: { run: undefined as unknown },
   mockScoreState: { error: false },
   mockMessageView: vi.fn(),
   mockAdaptTraceToUiMessages: vi.fn(),
   mockRequestJudge: vi.fn().mockResolvedValue(null),
   mockNavigateApp: vi.fn(),
-  mockUseQuery: vi.fn(() => undefined),
+  mockUseQuery: vi.fn((queryName: unknown) => {
+    const queryPath =
+      typeof queryName === "string"
+        ? queryName
+        : queryName && typeof queryName === "object"
+          ? Reflect.get(queryName, Symbol.for("functionName"))
+          : undefined;
+    return queryPath === "journeyRuns:getJourneyRun"
+      ? mockJourneyRunState.run
+      : undefined;
+  }),
   mockThreadState: {
     sourceType: "scenario",
     synthetic: false as boolean,
@@ -38,6 +50,7 @@ const {
     runAttemptStatus: undefined as unknown,
     runAttemptErrorCode: undefined as unknown,
     runAttemptErrorMessage: undefined as unknown,
+    journeyRunId: undefined as string | undefined,
     messageCount: 2,
     messagesBlobUrl: "https://storage.example.com/thread.json",
     analysisPhase: undefined as string | undefined,
@@ -97,6 +110,7 @@ vi.mock("@/hooks/useSharedChatThreads", () => ({
       runAttemptStatus: mockThreadState.runAttemptStatus,
       runAttemptErrorCode: mockThreadState.runAttemptErrorCode,
       runAttemptErrorMessage: mockThreadState.runAttemptErrorMessage,
+      journeyRunId: mockThreadState.journeyRunId,
       analysisPhase: mockThreadState.analysisPhase,
       messagesBlobUrl: mockThreadState.messagesBlobUrl,
       modelId: "openai/gpt-oss-120b",
@@ -255,6 +269,8 @@ describe("ShareUsageThreadDetail", () => {
     vi.clearAllMocks();
     mockScoreState.error = false;
     mockThreadState.sourceType = "scenario";
+    mockThreadState.journeyRunId = undefined;
+    mockJourneyRunState.run = undefined;
     mockTurnTracesState.traces = [];
     mockHydrateTurnTraceSpans.mockResolvedValue([]);
     mockThreadState.synthetic = false;
@@ -607,14 +623,130 @@ describe("ShareUsageThreadDetail", () => {
     });
   });
 
-  it("auto-runs the judge for an ungraded swarm session", async () => {
+  it("auto-runs the judge when the saved run policy enables it", async () => {
     mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = {
+      _id: "run-1",
+      snapshot: {
+        judgeConfig: { goalCompletion: { enabled: true, autoRun: true } },
+      },
+    };
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
     await waitFor(() => {
       expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
     });
+    expect(mockUseQuery).toHaveBeenCalledWith(
+      expect.anything(),
+      { runId: "run-1" },
+    );
+  });
+
+  it("preserves the current automatic default for a run without saved judge config", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = { _id: "run-1", snapshot: {} };
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    await waitFor(() => {
+      expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
+    });
+  });
+
+  it.each([
+    { enabled: true, autoRun: false },
+    { enabled: false, autoRun: true },
+  ])("does not auto-run unless both saved flags are enabled: $enabled/$autoRun", async (policy) => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = {
+      _id: "run-1",
+      snapshot: { judgeConfig: { goalCompletion: policy } },
+    };
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", { name: /^grade$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("waits for saved run metadata before automatically grading", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = undefined;
+    const { rerender } = render(
+      <ShareUsageThreadDetail threadId="thread-1" />,
+    );
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(mockUseQuery).toHaveBeenCalledWith(expect.anything(), {
+      runId: "run-1",
+    });
+
+    mockJourneyRunState.run = {
+      _id: "run-1",
+      snapshot: {
+        judgeConfig: { goalCompletion: { enabled: false, autoRun: false } },
+      },
+    };
+    rerender(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", { name: /^grade$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not automatically grade a swarm session without run metadata", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = undefined;
+    mockJourneyRunState.run = undefined;
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", { name: /^grade$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not automatically grade when the linked run query has no result", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = null;
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(mockUseQuery).toHaveBeenCalledWith(expect.anything(), {
+      runId: "run-1",
+    });
+    expect(
+      await screen.findByRole("button", { name: /^grade$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not auto-run the judge when the saved run policy disables it", async () => {
+    const user = userEvent.setup();
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockJourneyRunState.run = {
+      _id: "run-1",
+      snapshot: {
+        judgeConfig: { goalCompletion: { enabled: false, autoRun: false } },
+      },
+    };
+
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: /^grade$/i }));
+    expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
   });
 
   it("hides the Replay tab when the session has no browser artifacts", async () => {

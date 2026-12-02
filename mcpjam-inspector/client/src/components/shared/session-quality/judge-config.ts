@@ -27,8 +27,8 @@ export type GoalCompletionJudgeSlot = {
   judgeSelection?: ModelSelection;
   threshold?: number;
   /**
-   * When true, the judge fires automatically as each run completes. Default
-   * off so surfaces preserve cost-conscious behavior until they opt in.
+   * When true, the judge fires automatically as each run completes. The
+   * backend defaults this to on; an explicit false keeps the surface manual.
    */
   autoRun?: boolean;
   /**
@@ -184,3 +184,12 @@ export type GoalJudgeRunOverride = {
  */
 export const MANAGED_DEFAULT_JUDGE_MODEL = GOAL_COMPLETION_DEFAULTS.judgeModel;
 export const DEFAULT_JUDGE_THRESHOLD = GOAL_COMPLETION_DEFAULTS.threshold;
+
+export function isGoalCompletionAutomatic(
+  config?: GoalCompletionJudgeSlot,
+): boolean {
+  return (
+    (config?.enabled ?? GOAL_COMPLETION_DEFAULTS.enabled) &&
+    (config?.autoRun ?? GOAL_COMPLETION_DEFAULTS.autoRun)
+  );
+}

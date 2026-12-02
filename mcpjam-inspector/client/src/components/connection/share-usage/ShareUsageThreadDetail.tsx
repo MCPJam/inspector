@@ -56,21 +56,31 @@ import { SessionClientModelChip } from "@/components/connection/share-usage/sess
 import { SessionAnalyzeNowButton } from "@/components/connection/share-usage/session-analyze-now";
 import { ConvertPromotableSessionDialog } from "@/components/chat-v2/history/convert-promotable-session-dialog";
 import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-to-eval-navigation";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import { Gavel, RotateCcw } from "lucide-react";
 import { JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
+import { isGoalCompletionAutomatic } from "@/components/shared/session-quality/judge-config";
 import {
   SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
+import { SWARM_QUERIES, type JourneyRun } from "@/lib/swarm-api";
+
+const getJourneyRunQuery = makeFunctionReference<
+  "query",
+  { runId: string },
+  JourneyRun | null
+>(SWARM_QUERIES.getJourneyRun);
 
 const EMPTY_SPANS: EvalTraceSpan[] = [];
 
 /**
  * Goal-completion judge section for SWARM sessions — auto-runs on open when
- * no verdict exists yet. States: pending/running → judging placeholder;
+ * the saved run policy allows it and no verdict exists yet. States:
+ * pending/running → judging placeholder;
  * completed → shared JudgeVerdictCard + Re-judge; failed → "Judge unavailable"
  * + Retry. A session that is not yet gradeable (no succeeded attempt) is a
  * skip, not a failure: no toast, no stuck spinner. Calls
@@ -93,9 +103,11 @@ export function isNotGradeableSwarmSessionError(err: unknown): boolean {
 export function SwarmJudgeSection({
   threadId,
   goalScore,
+  automatic,
 }: {
   threadId: string;
   goalScore?: SharedChatThread["goalScore"];
+  automatic?: boolean;
 }) {
   const requestJudge = useAction(
     "swarmJudge:requestSwarmSessionJudge" as never,
@@ -119,6 +131,7 @@ export function SwarmJudgeSection({
     async ({ silent = false }: { silent?: boolean } = {}) => {
       const requestedFor = threadId;
       const serial = ++requestSerialRef.current;
+      autoAttemptedRef.current = true;
       const isStale = () =>
         activeThreadRef.current !== requestedFor ||
         requestSerialRef.current !== serial;
@@ -159,10 +172,10 @@ export function SwarmJudgeSection({
   }, [threadId]);
 
   useEffect(() => {
-    if (goalScore || autoAttemptedRef.current) return;
+    if (automatic !== true || goalScore || autoAttemptedRef.current) return;
     autoAttemptedRef.current = true;
     void rerun({ silent: true });
-  }, [goalScore, rerun]);
+  }, [automatic, goalScore, rerun]);
 
   const judging = requesting || goalScore?.status === "running";
 
@@ -213,6 +226,17 @@ export function SwarmJudgeSection({
             Retry
           </Button>
         </div>
+      ) : !goalScore && automatic !== true ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="rounded-xl"
+          onClick={() => void rerun()}
+        >
+          <Gavel className="mr-1.5 size-3.5" />
+          Grade
+        </Button>
       ) : goalScore &&
         goalScore.status === "completed" &&
         typeof goalScore.score === "number" &&
@@ -364,6 +388,18 @@ export function ShareUsageThreadDetail({
     threadId,
     includeRecordedContext: true,
   });
+  const judgeRunId =
+    thread?.sourceType === "swarm" ? thread.journeyRunId : undefined;
+  const judgeRun = useQuery(
+    getJourneyRunQuery,
+    judgeRunId ? { runId: judgeRunId } : "skip",
+  );
+  const automaticJudge =
+    judgeRunId && judgeRun
+      ? isGoalCompletionAutomatic(
+          judgeRun.snapshot?.judgeConfig?.goalCompletion,
+        )
+      : undefined;
   const { snapshots } = useSharedChatWidgetSnapshots({ threadId });
   const { traces: turnTraces } = useSharedChatTurnTraces({ threadId });
   const requestPayloads = useRequestPayloads(threadId, turnTraces);
@@ -754,7 +790,11 @@ export function ShareUsageThreadDetail({
       }
       return (
         <div className="flex h-full flex-col">
-          <SwarmJudgeSection threadId={threadId} goalScore={thread.goalScore} />
+          <SwarmJudgeSection
+            threadId={threadId}
+            goalScore={thread.goalScore}
+            automatic={automaticJudge}
+          />
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
             <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
             {/* This branch has no header, so the disabled promote button and
@@ -904,7 +944,11 @@ export function ShareUsageThreadDetail({
       {/* Swarm-only: render before the first score exists so deployments with
           automatic judging disabled still expose the on-demand entry point. */}
       {thread.sourceType === "swarm" ? (
-        <SwarmJudgeSection threadId={threadId} goalScore={thread.goalScore} />
+        <SwarmJudgeSection
+          threadId={threadId}
+          goalScore={thread.goalScore}
+          automatic={automaticJudge}
+        />
       ) : null}
 
       {/* Trace / Chat / [Browser] / Raw tabs. The Browser tab appears when the
