@@ -172,16 +172,16 @@ function manualError(reason: unknown): NormalizedError | null {
   if (reason === "not_gradeable") return null;
   if (reason === "disabled") {
     return gradingError({
-      title: "Grading is disabled",
-      oneLine: "Grading is disabled for this session.",
-      nextStep: "Retry when grading is enabled for this session.",
+      title: "Manual grading is disabled",
+      oneLine: "Manual grading is disabled for all sessions.",
+      nextStep: "Try again later.",
       severity: "warning",
     });
   }
   if (reason === "already_running") {
     return gradingError({
       title: "Grading is already running",
-      oneLine: "A judge is already running for this session.",
+      oneLine: "Grading is already running for this session.",
       nextStep: "Wait for it to finish, then Retry.",
       severity: "warning",
     });

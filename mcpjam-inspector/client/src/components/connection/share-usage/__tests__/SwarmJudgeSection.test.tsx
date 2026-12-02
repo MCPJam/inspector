@@ -112,10 +112,10 @@ describe("SwarmJudgeSection", () => {
       "not_gradeable",
       "This session isn’t ready for grading.",
     ],
-    ["disabled", "Grading is disabled for this session."],
+    ["disabled", "Manual grading is disabled for all sessions."],
     [
       "already_running",
-      "A judge is already running for this session.",
+      "Grading is already running for this session.",
     ],
     ["failed", "Couldn't grade this session. Try grading it again."],
   ])("shows plain feedback for manual result %s", async (reason, message) => {
@@ -130,7 +130,7 @@ describe("SwarmJudgeSection", () => {
     if (reason !== "not_gradeable") {
       expect(screen.getByRole("alert")).toHaveTextContent(
         reason === "disabled"
-          ? "Grading is disabled"
+          ? "Manual grading is disabled"
           : reason === "already_running"
             ? "Grading is already running"
             : "Grading couldn't complete",
