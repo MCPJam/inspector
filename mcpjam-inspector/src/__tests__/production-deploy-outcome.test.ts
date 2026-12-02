@@ -335,7 +335,7 @@ describe("Inspector production deployment outcome notifications", () => {
     ).toBeNull();
   });
 
-  it("verifies workflow identity and reads only the triggering attempt jobs", async () => {
+  it("verifies workflow identity and reads the triggering attempt jobs", async () => {
     const event = workflowRun("Deploy Webapp");
     const requests: { url: URL; init: RequestInit }[] = [];
     const fetchImpl = async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -370,6 +370,44 @@ describe("Inspector production deployment outcome notifications", () => {
     expect(requests[0]?.init.headers).toMatchObject({
       authorization: "Bearer test-token",
     });
+  });
+
+  it("combines prior jobs when a partial rerun omits them from the latest attempt", async () => {
+    const event = workflowRun("Deploy Webapp");
+    event.workflow_run.run_attempt = 2;
+    const requests: URL[] = [];
+    const fetchImpl = async (input: URL | RequestInfo) => {
+      const url = new URL(input.toString());
+      requests.push(url);
+      const body = url.pathname.endsWith("/workflows/41")
+        ? {
+            id: 41,
+            name: "Deploy Webapp",
+            path: ".github/workflows/deploy-webapp.yml",
+          }
+        : {
+            total_count: 2,
+            jobs: [
+              { name: "deploy", conclusion: "success", run_attempt: 1 },
+              { name: "smoke", conclusion: "success", run_attempt: 2 },
+            ],
+          };
+      return { ok: true, json: async () => body } as Response;
+    };
+
+    expect(
+      await fetchDeploymentNotification(event, {
+        repository,
+        serverUrl,
+        apiUrl,
+        token: "test-token",
+        fetchImpl,
+      }),
+    ).toBeNull();
+    expect(requests[1]?.pathname).toBe(
+      "/repos/MCPJam/inspector/actions/runs/48392017/jobs",
+    );
+    expect(requests[1]?.searchParams.get("filter")).toBe("all");
   });
 
   it("posts Slack messages only through an injected fetch implementation", async () => {
