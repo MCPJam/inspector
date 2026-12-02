@@ -719,10 +719,18 @@ export function HostedBrowserBody({
 
   const send = useCallback(
     (events: BrowserInputEvent[]) => {
-      if (!forwarder || !holding || events.length === 0) return;
+      // A save keeps the browser for the agent even if handing back the
+      // person's lease failed: their input waits until it ends.
+      if (
+        !forwarder ||
+        !holding ||
+        agentHoldsBrowser(projectId, sessionId) ||
+        events.length === 0
+      )
+        return;
       forwarder.push(events);
     },
-    [forwarder, holding],
+    [forwarder, holding, projectId, sessionId],
   );
 
   const selectionReady =
@@ -1325,8 +1333,11 @@ export function HostedBrowserBody({
         // browser back, and this input is dropped. Resumed directly: the
         // handoff registry learns of this hold only on the next render.
         if (agentHoldsBrowser(projectId, sessionId)) {
-          await setLeaseAction("resume");
-          setTakeoverNotice(AGENT_HOLDS_NOTICE);
+          // A failed resume leaves the person holding it, and its error
+          // banner says so: the notice would claim the opposite.
+          if (await setLeaseAction("resume")) {
+            setTakeoverNotice(AGENT_HOLDS_NOTICE);
+          }
           return;
         }
         if (!anchor) {

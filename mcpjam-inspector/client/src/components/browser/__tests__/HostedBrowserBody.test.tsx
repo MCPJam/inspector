@@ -954,6 +954,30 @@ describe("the hosted pane — driving it", () => {
     await save;
   });
 
+  it("drops input during a save even when handing the browser back failed", async () => {
+    // The resume is refused, so the pane still holds the lease: no notice
+    // claims MCPJam has it, and keystrokes still don't reach the browser.
+    let finishSave!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    let save: Promise<void> | undefined;
+    api.resumeLease = { took: false, lease: { state: "held" }, yours: true };
+    api.duringAcquire = async () => {
+      save = withBrowserForAgent("proj-1", undefined, () => saving);
+    };
+    renderBody();
+    const image = await deliverFrame();
+    (image.parentElement as HTMLElement).focus();
+    await userEvent.keyboard("k");
+    await waitFor(() => expect(api.leaseCalls).toEqual(["acquire", "resume"]));
+    await userEvent.keyboard("j");
+    expect(api.inputs).toHaveLength(0);
+    expect(screen.queryByText(/MCPJam is using the browser/)).toBeNull();
+    finishSave();
+    await save;
+  });
+
   it("does not take the browser for a lone modifier", async () => {
     // A resting hand, or a host shortcut beginning. Taking the agent's browser
     // for one would be the keyboard's version of taking it on a hover.
