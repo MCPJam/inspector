@@ -626,8 +626,8 @@ describe("mapMcpImageToolOutputs", () => {
           },
         ],
       },
-      result: imageResult,
     });
+    expect((mapped[0] as any).content[0]).not.toHaveProperty("result");
   });
 
   it("uses preserved raw MCP result to omit direct images when direct images are disabled", async () => {
@@ -852,7 +852,8 @@ describe("mapMcpImageToolOutputs", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("resolves linked MCP image resources after UI-message conversion", async () => {
+  it("does not read linked resources from browser history replay", async () => {
+    const resolveLinkedResourceServerId = vi.fn(async () => "srv-1");
     const readLinkedResource = vi.fn(
       async ({
         uri,
@@ -896,48 +897,13 @@ describe("mapMcpImageToolOutputs", () => {
       ] as any,
       {
         readLinkedResource,
+        resolveLinkedResourceServerId,
       }
     );
 
-    expect(mapped).toEqual([
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "tool-call",
-            toolCallId: "call-1",
-            toolName: "qa_return_linked_image_resource",
-            input: {},
-            providerExecuted: undefined,
-          },
-        ],
-      },
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call-1",
-            toolName: "qa_return_linked_image_resource",
-            output: {
-              type: "content",
-              value: [
-                {
-                  type: "file",
-                  mediaType: "image/png",
-                  data: { type: "data", data: "aGVsbG8=" },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ]);
-    expect(readLinkedResource).toHaveBeenCalledWith({
-      serverId: "srv-1",
-      uri: "mcp://images/one",
-      options: undefined,
-    });
+    expect(JSON.stringify(mapped)).not.toContain("aGVsbG8=");
+    expect(resolveLinkedResourceServerId).not.toHaveBeenCalled();
+    expect(readLinkedResource).not.toHaveBeenCalled();
   });
 
   it("restores direct MCP image output after UI-message conversion", async () => {

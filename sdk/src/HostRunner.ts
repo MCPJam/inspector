@@ -75,13 +75,8 @@ import type {
 import {
   ensureJsonSchemaObject,
   isAppOnlyTool,
-  scrubMetaFromToolResult,
+  projectMcpToolResultForModel,
 } from "./mcp-client-manager/tool-converters.js";
-import { mcpCallToolResultToModelOutput } from "./mcp-client-manager/model-output.js";
-import {
-  projectToolResultByRule,
-  structuredContentRuleOf,
-} from "./mcp-client-manager/tool-result-rule.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
@@ -251,21 +246,12 @@ function convertToToolSet(
         const result = await tool.execute(args as Record<string, unknown>);
         return assertCallToolResult(result, `Tool "${tool.name}" result`);
       },
-      toModelOutput: ({ output }) => {
-        const visible = scrubMetaFromToolResult(output as CallToolResult);
-        const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
-        if (rule) {
-          return projectToolResultByRule(visible, rule, {
-            modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
-          });
-        }
-        return (mcpCallToolResultToModelOutput(visible, {
-          modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
-        }) ?? {
-          type: "json" as const,
-          value: visible as any,
-        }) as any;
-      },
+      toModelOutput: ({ output }) =>
+        projectMcpToolResultForModel(
+          output as CallToolResult,
+          tool._meta,
+          { modelVisibleMcpToolResults: options.modelVisibleMcpToolResults },
+        ),
     });
 
     Object.assign(converted, { [originalMcpInputSchema]: tool.inputSchema });
