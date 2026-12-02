@@ -5,30 +5,40 @@ import {
 } from "@/shared/steps";
 import { formatCriterion } from "@/shared/predicate-kinds";
 import type { EvalStepReplay } from "@/shared/eval-step-replay";
-import type { StepRunEvidence } from "./step-run-evidence";
-
-type RecordValue = Record<string, unknown>;
-const asRecord = (value: unknown): RecordValue | undefined =>
-  typeof value === "object" &&
-  value !== null &&
-  !Array.isArray(value)
-    ? (value as RecordValue)
-    : undefined;
-
-function evidenceText(value: unknown): string {
-  if (value === undefined) return "Unavailable";
-  return JSON.stringify(value) ?? String(value);
-}
+import { FormattedValue } from "./formatted-value";
+import { asRecord, type StepRunEvidence } from "./step-run-evidence";
 
 function EvidenceLine({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate text-foreground">
-        {evidenceText(value)}
-      </span>
+      <EvidenceValue label={label} value={value} />
     </div>
   );
+}
+
+function EvidenceValue({
+  label,
+  value,
+  kind = "json",
+}: {
+  label: string;
+  value: unknown;
+  kind?: "json" | "text";
+}) {
+  if (value === undefined) {
+    return <span>Unavailable</span>;
+  }
+  if (kind === "text" && typeof value === "string") {
+    return (
+      <FormattedValue
+        kind="text"
+        value={value}
+        copyLabel={`Copy ${label.toLowerCase()}`}
+      />
+    );
+  }
+  return <FormattedValue kind="json" value={value} />;
 }
 
 export function StepToolEvidence({ evidence }: { evidence?: StepRunEvidence }) {
@@ -42,35 +52,30 @@ export function StepToolEvidence({ evidence }: { evidence?: StepRunEvidence }) {
     );
   }
 
+  const lines = messages.length
+    ? messages
+    : calls.map((call) => ({ label: "Tool request", value: call }));
+
   return (
     <div className="space-y-1.5 text-xs">
-      {messages.length
-        ? messages.map((message, index) => {
-            const record = asRecord(message.value);
-            return (
-              <EvidenceLine
-                key={`${message.label}-${index}`}
-                label={message.label}
-                value={
-                  record?.error ??
+      {lines.map(({ label, value }, index) => {
+        const record = asRecord(value);
+        return (
+          <EvidenceLine
+            key={`${label}-${index}`}
+            label={label}
+            value={
+              messages.length
+                ? (record?.error ??
                   record?.input ??
                   record?.output ??
                   record?.result ??
-                  message.value
-                }
-              />
-            );
-          })
-        : calls.map((call, index) => {
-            const record = asRecord(call);
-            return (
-              <EvidenceLine
-                key={index}
-                label="Tool request"
-                value={record?.arguments ?? record?.input ?? call}
-              />
-            );
-          })}
+                  value)
+                : (record?.arguments ?? record?.input ?? value)
+            }
+          />
+        );
+      })}
       {!messages.some((message) => message.label === "Tool result") ? (
         <p className="text-muted-foreground">No stored tool result is available.</p>
       ) : null}
@@ -90,9 +95,12 @@ export function StepPromptEvidence({ evidence }: { evidence?: StepRunEvidence })
       {evidence?.expectedOutput ? (
         <section>
           <h4 className="font-medium text-foreground">Expected response</h4>
-          <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
-            {evidence.expectedOutput}
-          </p>
+          <FormattedValue
+            kind="text"
+            value={evidence.expectedOutput}
+            copyLabel="Copy expected response"
+            className="mt-1"
+          />
         </section>
       ) : null}
       <StepToolEvidence evidence={evidence} />
@@ -100,31 +108,11 @@ export function StepPromptEvidence({ evidence }: { evidence?: StepRunEvidence })
   );
 }
 
-function observedToolCallValue(
-  evidence: StepRunEvidence | undefined,
-  expectedName: string,
-): string | undefined {
-  if (!evidence) return undefined;
-  const requests = evidence.toolMessages
+function observedToolCalls(evidence: StepRunEvidence | undefined): unknown[] {
+  const requests = evidence?.toolMessages
     .filter((message) => message.label === "Tool request")
     .map((message) => message.value);
-  const calls: unknown[] = requests.length ? requests : [...evidence.actualToolCalls];
-  return (
-    calls
-      .map((call, index) => {
-        const record = asRecord(call);
-        const name = record?.toolName ?? record?.name;
-        const value = record?.input ?? record?.arguments ?? record;
-        const prefix =
-          typeof name === "string" && name !== expectedName
-            ? `${name}: `
-            : calls.length > 1
-              ? `Call ${index + 1}: `
-              : "";
-        return `${prefix}${evidenceText(value)}`;
-      })
-      .join("; ") || undefined
-  );
+  return requests?.length ? requests : (evidence?.actualToolCalls ?? []);
 }
 
 export function StepAssertionEvidence({
@@ -143,26 +131,28 @@ export function StepAssertionEvidence({
     : toolCalledWith
       ? assertion.args.args ?? {}
       : formatCriterion({ predicate: assertion });
-  const observed = toolCalledWith
-    ? observedToolCallValue(evidence, assertion.toolName)
-    : undefined;
+  const observed = toolCalledWith ? observedToolCalls(evidence) : undefined;
   const rows = [
-    ["Expected", evidenceText(expected)],
-    ["Observed", observed ?? "Unavailable"],
+    ["Expected", expected, toolCalledWith ? "json" : "text"],
+    ["Observed", observed?.length ? observed : undefined, "json"],
   ] as const;
 
   return (
     <div className="space-y-1 text-xs">
       {result?.reason ? <p className="text-foreground">{result.reason}</p> : null}
       <dl className="divide-y divide-border/30">
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value, kind]) => (
           <div
             key={label}
             className="grid grid-cols-[minmax(68px,.25fr)_minmax(0,1fr)] items-baseline gap-1.5 py-1"
           >
             <dt className="text-[11px] text-muted-foreground">{label}</dt>
             <dd className="min-w-0 break-words text-card-foreground">
-              <code>{value}</code>
+              <EvidenceValue
+                label={`${label.toLowerCase()} value`}
+                value={value}
+                kind={kind}
+              />
             </dd>
           </div>
         ))}

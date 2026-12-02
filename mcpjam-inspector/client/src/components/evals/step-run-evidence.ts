@@ -8,11 +8,9 @@ export type StepRunEvidence = {
   toolMessages: Array<{ label: string; value: unknown }>;
 };
 
-type RecordValue = Record<string, unknown>;
-
-function asRecord(value: unknown): RecordValue | undefined {
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as RecordValue)
+    ? (value as Record<string, unknown>)
     : undefined;
 }
 
