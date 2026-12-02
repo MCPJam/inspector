@@ -312,11 +312,14 @@ function skipped(reason: string): HarnessPromptImage {
 export async function prepareHarnessPromptImages(args: {
   attachments: HarnessPromptAttachment[];
   history: ModelMessage[];
+  priorConversationImageBase64Bytes?: number;
   abortSignal?: AbortSignal;
 }): Promise<HarnessPromptImage[]> {
   const results: HarnessPromptImage[] = [];
   const sharp = await sharpLibrary();
-  const historyUsed = conversationImageBase64Bytes(args.history);
+  const historyUsed =
+    conversationImageBase64Bytes(args.history) +
+    (args.priorConversationImageBase64Bytes ?? 0);
   let turnUsed = 0;
   const skipReasons: string[] = [];
 

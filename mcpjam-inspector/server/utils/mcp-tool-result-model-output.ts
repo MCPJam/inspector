@@ -15,6 +15,7 @@ import {
   mcpCallToolResultToModelOutputWithLinkedResources,
   projectToolResultByRule,
   readModelOutputImage,
+  resolveModelVisibleMcpToolResults,
   structuredContentRuleOf,
 } from "@mcpjam/sdk";
 import {
@@ -281,7 +282,7 @@ function stripPrivateMcpContentBlock(block: unknown): unknown {
   return resource === visible.resource ? visible : { ...visible, resource };
 }
 
-function stripPrivateMcpToolResult(result: unknown): unknown {
+export function stripPrivateMcpToolResult(result: unknown): unknown {
   if (!isObjectRecord(result)) return result;
   const visible = stripPrivateMcpMetadata(result);
   const rawContent = result.content;
@@ -290,6 +291,49 @@ function stripPrivateMcpToolResult(result: unknown): unknown {
   return content.some((block, index) => block !== rawContent[index])
     ? { ...visible, content }
     : visible;
+}
+
+export function filterPinnedNativeToolResultText(
+  result: unknown,
+  modelVisibleMcpToolResults?: McpModelVisibleToolResultPolicy["modelVisibleMcpToolResults"],
+): unknown {
+  if (!isObjectRecord(result) || !Array.isArray(result.content)) return result;
+
+  const policy = resolveModelVisibleMcpToolResults(modelVisibleMcpToolResults);
+  let didChange = false;
+  const content: unknown[] = [];
+  for (const block of result.content) {
+    if (!isObjectRecord(block)) {
+      content.push(block);
+      continue;
+    }
+    if (block.type === "text" && !policy.directContent.text) {
+      didChange = true;
+      continue;
+    }
+    if (
+      block.type === "resource" &&
+      isObjectRecord(block.resource) &&
+      typeof block.resource.text === "string" &&
+      !policy.embeddedResources.text
+    ) {
+      const { text: _hiddenText, ...resource } = block.resource;
+      content.push({ ...block, resource });
+      didChange = true;
+      continue;
+    }
+    if (
+      block.type === "resource_link" &&
+      !(typeof block.mimeType === "string" && block.mimeType.startsWith("image/")) &&
+      !policy.linkedResources.text
+    ) {
+      didChange = true;
+      continue;
+    }
+    content.push(block);
+  }
+
+  return didChange ? { ...result, content } : result;
 }
 
 function stripPrivateMcpToolOutput(output: unknown): unknown {

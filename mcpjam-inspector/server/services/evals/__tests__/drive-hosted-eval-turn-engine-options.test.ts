@@ -2,6 +2,7 @@ import { buildLiveEffectiveCapabilities } from "../../environments/effective-cap
 import { resolveTurnSkills } from "../../environments/turn-skills";
 import { jsonSchema } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 /**
  * The exact options a hosted eval turn hands the engine, per route. Pinned so
@@ -52,6 +53,20 @@ import {
 import type { ToolCallStep } from "@/shared/steps";
 import type { TestStep } from "@/shared/steps";
 import { createStepExecutionState, executeSteps } from "../step-executor";
+import {
+  decodeHarnessAttachments,
+  takeHarnessPromptAttachments,
+} from "../../../utils/harness/harness-attachments.js";
+import {
+  HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+  HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+  harnessPromptImageHistory,
+  prepareHarnessPromptImages,
+  resetHarnessPromptImageLibraryForTests,
+  setHarnessPromptImageLibraryLoaderForTests,
+  shouldPrepareHarnessPromptImages,
+  withHarnessPromptImages,
+} from "../../../utils/harness/harness-prompt-images.js";
 
 const manager = { id: "manager" };
 const selection = {
@@ -378,6 +393,7 @@ describe("hosted eval turn engine options", () => {
       extraBodyFields: { maxOutputTokens: HOSTED_STEP_MAX_OUTPUT_TOKENS },
       harness: "claude-code",
       modelSelection: selection,
+      onHarnessPromptImageBytesAdmitted: expect.any(Function),
     });
   });
 
@@ -580,11 +596,25 @@ describe("hosted eval turn engine options", () => {
   });
 
   it("preserves two prompt-step deltas and the complete Eval transcript", async () => {
+    const pinnedImageData =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
     const executeTool = vi
       .spyOn(mcpClientManager, "executeTool")
-      .mockResolvedValue({
-        content: [{ type: "text", text: "opaque receipt" }],
+      .mockResolvedValueOnce({
+        content: [{ type: "text", text: "receipt without image" }],
+        structuredContent: { receiptId: "receipt-122" },
+      })
+      .mockResolvedValueOnce({
+        content: [
+          { type: "text", text: "opaque receipt" },
+          {
+            type: "image",
+            data: pinnedImageData,
+            mimeType: "image/png",
+          },
+        ],
+        structuredContent: { receiptId: "receipt-123" },
       });
     const input = params({
       harness: "claude-code", mcpClientManager, projectId: "project-1",
@@ -638,28 +668,39 @@ describe("hosted eval turn engine options", () => {
       stepIndex: 0,
       turnOrdinal: 0,
     });
-    const pinned = await handlers.onToolCall({
+    const pinnedWithoutImage = await handlers.onToolCall({
       step: {
-        id: "pinned",
+        id: "pinned-without-image",
+        kind: "toolCall",
+        serverName: "Weather",
+        toolName: "show_map",
+        arguments: { city: "LA" },
+      } satisfies ToolCallStep,
+      stepIndex: 1,
+      turnOrdinal: 1,
+    });
+    const pinnedWithImage = await handlers.onToolCall({
+      step: {
+        id: "pinned-with-image",
         kind: "toolCall",
         serverName: "Weather",
         toolName: "show_map",
         arguments: { city: "SF" },
       } satisfies ToolCallStep,
-      stepIndex: 1,
-      turnOrdinal: 1,
+      stepIndex: 2,
+      turnOrdinal: 2,
     });
     const second = await handlers.onPrompt({
       step: { id: "second", kind: "prompt", prompt: "second prompt" },
-      stepIndex: 2,
-      turnOrdinal: 2,
+      stepIndex: 3,
+      turnOrdinal: 3,
     });
 
     expect(first.messages).toEqual(firstMessages);
     expect(first.iterationError).toBeUndefined();
     expect(second.messages).toEqual(secondMessages);
     expect(second.iterationError).toBeUndefined();
-    expect(pinned.messages).toEqual([
+    expect(pinnedWithoutImage.messages).toEqual([
       { role: "user", content: 'Pinned tool call: show_map on "Weather"' },
       expect.objectContaining({
         role: "assistant",
@@ -667,7 +708,7 @@ describe("hosted eval turn engine options", () => {
           expect.objectContaining({
             type: "tool-call",
             toolName: "show_map",
-            input: { city: "SF" },
+            input: { city: "LA" },
           }),
         ]),
       }),
@@ -676,33 +717,419 @@ describe("hosted eval turn engine options", () => {
         content: [
           expect.objectContaining({
             type: "tool-result",
-            output: { type: "text", value: expect.stringContaining("opaque receipt") },
+            output: { type: "text", value: expect.stringContaining("receipt without image") },
           }),
         ],
       }),
     ]);
     expect(input.acc.messageHistory).toEqual([
       ...firstMessages,
-      ...pinned.messages,
+      ...pinnedWithoutImage.messages,
+      ...pinnedWithImage.messages,
       ...secondMessages,
     ]);
-    expect(executeTool).toHaveBeenCalledOnce();
+    expect(executeTool).toHaveBeenCalledTimes(2);
     expect(
       runAssistantTurnMock.mock.calls.map(([options]) => options.messages),
     ).toHaveLength(2);
     expect(runAssistantTurnMock.mock.calls[0]![0].messages).toEqual([
       { role: "user", content: "first prompt" },
     ]);
-    expect(runAssistantTurnMock.mock.calls[1]![0].messages).toEqual([{
-      role: "user", content: [
-        { type: "text", text: expect.stringContaining("opaque receipt") },
-        { type: "text", text: "second prompt" },
-      ],
-    }]);
+    const nextTurnMessages = runAssistantTurnMock.mock.calls[1]![0].messages;
+    expect(nextTurnMessages).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            type: "file",
+            mediaType: "image/png",
+            data: { type: "data", data: pinnedImageData },
+          }),
+          expect.objectContaining({
+            type: "text",
+            text: expect.stringContaining("receiptId"),
+          }),
+        ]),
+      }),
+    ]);
+    const promptText = nextTurnMessages[0]!.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    expect(promptText).toContain("opaque receipt");
+    expect(promptText).toContain('"input":{"city":"SF"}');
+    expect(promptText).toContain("receipt without image");
+    expect(promptText).not.toContain(pinnedImageData);
+    const attachmentInput = takeHarnessPromptAttachments(nextTurnMessages);
+    expect(attachmentInput.attachments).toMatchObject([
+      {
+        mediaType: "image/png",
+        data: { type: "data", data: pinnedImageData },
+        sourceType: "file",
+      },
+    ]);
+    expect(attachmentInput.attachments[0]?.name).toMatch(/^pinned-pinned-2-/);
+    decodeHarnessAttachments(attachmentInput.attachments);
+    const decoded = attachmentInput.attachments[0]?.decoded;
+    if (!decoded || !("bytes" in decoded)) {
+      throw new Error("Expected pinned image attachment to decode");
+    }
+    expect(Array.from(decoded.bytes)).toEqual(
+      Array.from(Buffer.from(pinnedImageData, "base64")),
+    );
+    expect(JSON.stringify(attachmentInput.messages)).toContain("receiptId");
+    expect(JSON.stringify(attachmentInput.messages)).not.toContain(
+      pinnedImageData,
+    );
     expect(runAssistantTurnMock.mock.calls[0]![0].evalRequireResume).toBe(false);
     expect(runAssistantTurnMock.mock.calls[1]![0].evalRequireResume).toBe(true);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(2);
     expect(input.acc.pendingNativeToolResults).toEqual([]);
+  });
+
+  it("reads pinned image resource links through the selected server", async () => {
+    const uri = "https://fixture.invalid/screenshot.png";
+    const imageData = Buffer.from("synthetic-png-bytes").toString("base64");
+    const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
+    vi.spyOn(mcpClientManager, "executeTool").mockResolvedValue({
+      content: [
+        {
+          type: "resource_link",
+          uri,
+          name: "screenshot",
+          mimeType: "image/png",
+        },
+      ],
+    });
+    const readResource = vi
+      .spyOn(mcpClientManager, "readResource")
+      .mockResolvedValue({
+        contents: [{ uri, mimeType: "image/png", blob: imageData }],
+      });
+    const input = params({
+      harness: "claude-code",
+      mcpClientManager,
+      modelVisibleMcpToolResults: {
+        linkedResources: { blob: { enabled: true, image: true } },
+      },
+    });
+    const handlers = buildHostedStepHandlers({
+      ...input,
+      resolvePinnedServerKey: () => "srv-1",
+      pinnedToolErrors: [],
+    });
+    await handlers.onToolCall({
+      step: {
+        id: "pinned-link",
+        kind: "toolCall",
+        serverName: "Diagnostics",
+        toolName: "latest_screenshot",
+        arguments: {},
+      },
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(readResource).toHaveBeenCalledWith("srv-1", { uri });
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).toContain(
+      imageData,
+    );
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).toContain(
+      '"type":"file"',
+    );
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).not.toContain(
+      "resource reader unavailable",
+    );
+  });
+
+  it("enforces the aggregate image budget across native Eval turns and resets per attempt", async () => {
+    const imageBytes = 800 * 1024;
+    const preparedImageBytes = 768 * 1024;
+    const imageSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const imageDataByTurn = Array.from({ length: 4 }, (_, turn) => {
+      const bytes = Buffer.alloc(imageBytes, turn + 1);
+      imageSignature.copy(bytes);
+      return bytes.toString("base64");
+    });
+    const preparedImageDataByTurn = Array.from({ length: 4 }, (_, turn) =>
+      Buffer.alloc(preparedImageBytes, turn + 1).toString("base64"),
+    );
+    expect(imageDataByTurn[0]?.length).toBe(Math.ceil(imageBytes / 3) * 4);
+    expect(preparedImageDataByTurn[0]?.length).toBe(1024 * 1024);
+
+    type TestSharpPipeline = {
+      rotate: () => TestSharpPipeline;
+      clone: () => TestSharpPipeline;
+      resize: (options: {
+        width: number;
+        height: number;
+        fit: "inside";
+        withoutEnlargement: boolean;
+      }) => TestSharpPipeline;
+      metadata: () => Promise<{ format?: string }>;
+      png: () => TestSharpPipeline;
+      jpeg: () => TestSharpPipeline;
+      webp: (options: { quality: number }) => TestSharpPipeline;
+      toBuffer: () => Promise<Buffer>;
+    };
+    type TestSharp = (
+      input: Buffer,
+      options?: Record<string, unknown>,
+    ) => TestSharpPipeline;
+    let imageMarker = 0;
+    const pipeline: TestSharpPipeline = {
+      rotate: () => pipeline,
+      clone: () => pipeline,
+      resize: () => pipeline,
+      metadata: async () => ({ format: "png" }),
+      png: () => pipeline,
+      jpeg: () => pipeline,
+      webp: () => pipeline,
+      toBuffer: async () => Buffer.alloc(preparedImageBytes, imageMarker),
+    };
+    const fakeSharp: TestSharp = (input) => {
+      imageMarker = input[8] ?? 0;
+      return pipeline;
+    };
+    setHarnessPromptImageLibraryLoaderForTests(async () => fakeSharp);
+
+    const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
+    let toolCallIndex = 0;
+    const executeTool = vi
+      .spyOn(mcpClientManager, "executeTool")
+      .mockImplementation(async () => {
+        const turn = toolCallIndex++;
+        return {
+          content: [
+            { type: "text", text: `receipt-${turn}` },
+            ...Array.from({ length: turn < 3 ? 5 : 1 }, () => ({
+              type: "image" as const,
+              data: imageDataByTurn[turn]!,
+              mimeType: "image/png",
+            })),
+          ],
+        };
+      });
+    const capturedOptions: RunAssistantTurnOptions[] = [];
+    const preparedTurns: Awaited<ReturnType<typeof prepareHarnessPromptImages>>[] = [];
+    const inlineImageCounts: number[] = [];
+    const preparedModelInputs: RunAssistantTurnOptions["messages"][] = [];
+    runAssistantTurnMock.mockImplementation(
+      async (options: RunAssistantTurnOptions) => {
+        capturedOptions.push(options);
+        const attachmentInput = takeHarnessPromptAttachments(options.messages);
+        decodeHarnessAttachments(attachmentInput.attachments);
+        expect(
+          shouldPrepareHarnessPromptImages({
+            isApprovalResume: false,
+            promptImageInput: true,
+            attachmentCount: attachmentInput.attachments.length,
+          }),
+        ).toBe(true);
+        preparedTurns.push(
+          await prepareHarnessPromptImages({
+            attachments: attachmentInput.attachments,
+            history: harnessPromptImageHistory(attachmentInput.messages),
+            priorConversationImageBase64Bytes:
+              options.priorConversationImageBase64Bytes,
+          }),
+        );
+        const admittedImageBytes = preparedTurns.at(-1)!.reduce(
+          (total, result) =>
+            result.status === "attached" ? total + result.base64Bytes : total,
+          0,
+        );
+        if (admittedImageBytes > 0) {
+          options.onHarnessPromptImageBytesAdmitted?.(admittedImageBytes);
+        }
+        const inlinePrompt = withHarnessPromptImages(
+          attachmentInput.messages,
+          preparedTurns.at(-1)!,
+        );
+        preparedModelInputs.push(inlinePrompt);
+        inlineImageCounts.push(
+          inlinePrompt
+            .filter((message) => message.role === "user")
+            .flatMap((message) =>
+              Array.isArray(message.content) ? message.content : [],
+            )
+            .filter((part) => part.type === "image").length,
+        );
+        return {
+          messages: [...options.messages, { role: "assistant", content: "ok" }],
+          usage: {},
+          turnResult: { state: "finished", dispatch: "not-started" },
+          turnTrace: { spans: [] },
+        };
+      },
+    );
+
+    try {
+      const modelVisibleMcpToolResults = {
+        directContent: { image: true },
+      };
+      const input = params({
+        harness: "claude-code",
+        mcpClientManager,
+        modelVisibleMcpToolResults,
+      });
+      const handlers = buildHostedStepHandlers({
+        ...input,
+        resolvePinnedServerKey: () => "srv-1",
+        pinnedToolErrors: [],
+      });
+      const sameAttemptBytes: number[] = [];
+      for (let turn = 0; turn < 3; turn++) {
+        input.prompt = `image prompt ${turn}`;
+        input.promptIndex = turn;
+        await handlers.onToolCall({
+          step: {
+            id: `pinned-${turn}`,
+            kind: "toolCall",
+            serverName: "Weather",
+            toolName: "show_map",
+            arguments: { turn },
+          },
+          stepIndex: turn,
+          turnOrdinal: turn,
+        });
+        await driveHostedEvalTurn(input);
+        sameAttemptBytes.push(
+          input.acc.nativeEvalPromptImageBase64BytesUsed ?? 0,
+        );
+      }
+
+      const newAttempt = params({
+        harness: "claude-code",
+        mcpClientManager,
+        modelVisibleMcpToolResults,
+      });
+      newAttempt.prompt = "fresh attempt prompt";
+      newAttempt.promptIndex = 0;
+      const newAttemptHandlers = buildHostedStepHandlers({
+        ...newAttempt,
+        resolvePinnedServerKey: () => "srv-1",
+        pinnedToolErrors: [],
+      });
+      await newAttemptHandlers.onToolCall({
+        step: {
+          id: "pinned-fresh",
+          kind: "toolCall",
+          serverName: "Weather",
+          toolName: "show_map",
+          arguments: { turn: 3 },
+        },
+        stepIndex: 0,
+        turnOrdinal: 0,
+      });
+      await driveHostedEvalTurn(newAttempt);
+
+      expect(input.acc).not.toBe(newAttempt.acc);
+      expect(
+        capturedOptions.map((turn) => turn.priorConversationImageBase64Bytes),
+      ).toEqual([
+        undefined,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+        undefined,
+      ]);
+      expect(
+        preparedTurns.map(
+          (results) => results.filter((result) => result.status === "attached").length,
+        ),
+      ).toEqual([4, 4, 0, 1]);
+      expect(inlineImageCounts).toEqual([4, 4, 0, 1]);
+      expect(sameAttemptBytes).toEqual([
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+      ]);
+      expect(
+        preparedTurns.map((results) =>
+          results.reduce(
+            (total, result) =>
+              result.status === "attached" ? total + result.base64Bytes : total,
+            0,
+          ),
+        ),
+      ).toEqual([
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET,
+        0,
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET / 4,
+      ]);
+      expect(input.acc.nativeEvalPromptImageBase64BytesUsed).toBe(
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+      );
+      expect(newAttempt.acc.nativeEvalPromptImageBase64BytesUsed).toBe(
+        HARNESS_PROMPT_IMAGE_TURN_BUDGET / 4,
+      );
+      expect(executeTool.mock.calls.map(([serverId]) => serverId)).toEqual([
+        "srv-1",
+        "srv-1",
+        "srv-1",
+        "srv-1",
+      ]);
+
+      for (const [index, turn] of capturedOptions.entries()) {
+        expect(turn.messages).toHaveLength(1);
+        const resultTurn = index === 3 ? 3 : index;
+        const prompt = index === 3 ? "fresh attempt prompt" : `image prompt ${index}`;
+        const rawPromptText = takeHarnessPromptAttachments(turn.messages).messages
+          .filter((message) => message.role === "user")
+          .flatMap((message) =>
+            Array.isArray(message.content) ? message.content : [],
+          )
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        const rawAttachments = takeHarnessPromptAttachments(turn.messages).attachments;
+        expect(rawPromptText).toContain(prompt);
+        expect(rawPromptText).toContain(`receipt-${resultTurn}`);
+        expect(rawAttachments).toHaveLength(resultTurn === 3 ? 1 : 5);
+        const rawAttachmentData = rawAttachments.map((attachment) => {
+          const data = attachment.data;
+          return data && typeof data === "object" && "data" in data
+            ? data.data
+            : data;
+        });
+        expect(rawAttachmentData).toContain(imageDataByTurn[resultTurn]);
+        const modelParts = preparedModelInputs[index]!
+          .filter((message) => message.role === "user")
+          .flatMap((message) =>
+            Array.isArray(message.content) ? message.content : [],
+          );
+        const modelText = modelParts
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        expect(modelText).not.toContain(imageDataByTurn[resultTurn]);
+        expect(modelText).not.toContain(preparedImageDataByTurn[resultTurn]);
+        const modelImages = modelParts.filter((part) => part.type === "image");
+        expect(modelText).toContain(prompt);
+        expect(modelText).toContain(`receipt-${resultTurn}`);
+        if (index === 2) {
+          expect(modelImages).toHaveLength(0);
+        } else {
+          expect(modelImages).toHaveLength(index === 3 ? 1 : 4);
+          expect(modelImages).toContainEqual(
+            expect.objectContaining({ image: preparedImageDataByTurn[resultTurn] }),
+          );
+        }
+        for (let earlier = 0; earlier < resultTurn; earlier++) {
+          expect(rawPromptText).not.toContain(`image prompt ${earlier}`);
+          expect(rawPromptText).not.toContain(`receipt-${earlier}`);
+          expect(rawAttachmentData).not.toContain(imageDataByTurn[earlier]);
+          expect(modelText).not.toContain(`image prompt ${earlier}`);
+          expect(modelText).not.toContain(`receipt-${earlier}`);
+          expect(modelImages).not.toContainEqual(
+            expect.objectContaining({ image: preparedImageDataByTurn[earlier] }),
+          );
+        }
+      }
+    } finally {
+      resetHarnessPromptImageLibraryForTests();
+    }
   });
 
   it("stops later prompt steps after a native setup failure", async () => {

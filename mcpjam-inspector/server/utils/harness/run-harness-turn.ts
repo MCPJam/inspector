@@ -1614,6 +1614,8 @@ export async function runHarnessTurn(
         ? prepareHarnessPromptImages({
             attachments: promptAttachments.attachments,
             history: harnessPromptImageHistory(promptAttachments.messages),
+            priorConversationImageBase64Bytes:
+              options.priorConversationImageBase64Bytes,
             abortSignal,
           })
         : Promise.resolve<HarnessPromptImage[]>([]);
@@ -3767,19 +3769,31 @@ export async function runHarnessTurn(
           resumedActions = approvedContinuationCalls(resumable?.resumeState, approvalContinuations);
         }
         modelInvoked = true;
+        const promptMessages = withHarnessTurnContext(withHarnessAttachmentNote(
+          withHarnessPromptImages(promptAttachments.messages, images),
+          buildHarnessAttachmentNote(attachmentOutcomes, images),
+        ), [
+          options.harnessTurnContext,
+          scopeHandoffContext,
+          resetReason === "sandbox-restored" && SESSION_RESTORED_NOTE,
+        ].filter(Boolean).join("\n\n"));
+        const admittedImageBytes = images.reduce(
+          (total, image) =>
+            image.status === "attached" ? total + image.base64Bytes : total,
+          0,
+        );
+        if (admittedImageBytes > 0) {
+          options.onHarnessPromptImageBytesAdmitted?.(admittedImageBytes);
+        }
         const res = resumeFromApproval
           ? await agent.continueStream({
               session,
               toolApprovalContinuations: approvalContinuations,
               abortSignal: effectiveAbortSignal,
-            } as unknown as Parameters<typeof agent.continueStream>[0])
+          } as unknown as Parameters<typeof agent.continueStream>[0])
           : await agent.stream({
               session,
-              messages: withHarnessTurnContext(withHarnessAttachmentNote(
-                withHarnessPromptImages(promptAttachments.messages, images),
-                buildHarnessAttachmentNote(attachmentOutcomes, images),
-              ), [options.harnessTurnContext, scopeHandoffContext, resetReason === "sandbox-restored" && SESSION_RESTORED_NOTE]
-                .filter(Boolean).join("\n\n")),
+              messages: promptMessages,
               // Hand the harness the combined abort signal so a user cancel OR a
               // lost-lease liveness abort propagates into the in-sandbox run.
               abortSignal: effectiveAbortSignal,

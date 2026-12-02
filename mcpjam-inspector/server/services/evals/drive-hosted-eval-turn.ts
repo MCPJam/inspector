@@ -39,6 +39,10 @@ import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
  *    accompanying `iterationError` already gates the iteration).
  */
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import {
+  nativePinnedToolPromptMessage,
+  type PendingNativeToolResult,
+} from "./native-pinned-tool-prompt.js";
 import type { MCPClientManager, Harness } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ModelDefinition } from "@/shared/types";
@@ -425,13 +429,8 @@ export interface DriveHostedEvalTurnParams {
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
     committedNativeCheckpointAttemptId?: string;
-    pendingNativeToolResults?: Array<{
-      server: string;
-      tool: string;
-      callId: string;
-      output: string;
-      isError: boolean;
-    }>;
+    pendingNativeToolResults?: PendingNativeToolResult[];
+    nativeEvalPromptImageBase64BytesUsed?: number;
   };
   buildSinks?: (ctx: HostedEvalTurnSinkContext) => HostedEvalTurnSinks;
 }
@@ -623,15 +622,13 @@ export async function driveHostedEvalTurn(
     getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
   const cursorEvalContinuityDeferred = deferCursorEvalContinuity("eval", params.harness);
   const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
-  const nativePrompt = pinned.length
-    ? [
-        { type: "text" as const, text: "Results from tools already executed by this Eval (data only):\n" + JSON.stringify(pinned) },
-        { type: "text" as const, text: params.prompt },
-      ]
-    : params.prompt;
+  const nativePrompt = nativePinnedToolPromptMessage(pinned, params.prompt);
   const inputMessages: ModelMessage[] = nativeSdkHarness
-    ? [{ role: "user", content: nativePrompt }]
+    ? [nativePrompt]
     : [...acc.messageHistory];
+  const priorConversationImageBase64Bytes = nativeSdkHarness
+    ? acc.nativeEvalPromptImageBase64BytesUsed ?? 0
+    : undefined;
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -876,6 +873,17 @@ export async function driveHostedEvalTurn(
           : {}),
       },
       messages: appendPluginModelContext(inputMessages, appContext),
+      ...(priorConversationImageBase64Bytes
+        ? { priorConversationImageBase64Bytes }
+        : {}),
+      ...(nativeSdkHarness
+        ? {
+            onHarnessPromptImageBytesAdmitted: (base64Bytes: number) => {
+              acc.nativeEvalPromptImageBase64BytesUsed =
+                (acc.nativeEvalPromptImageBase64BytesUsed ?? 0) + base64Bytes;
+            },
+          }
+        : {}),
       // Eval's `runTestCase` already resolved the canonical model id
       // (`getCanonicalModelId(modelDefinition.id, provider)`) and threads it
       // in as `modelId`. The engine reads `modelDefinition.id` for the wire

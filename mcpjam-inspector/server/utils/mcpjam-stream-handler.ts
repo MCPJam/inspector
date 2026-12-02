@@ -965,6 +965,8 @@ function applyToolRefresh(
 
 export interface MCPJamHandlerOptions {
   turnAuthorization?: TurnAuthorization;
+  priorConversationImageBase64Bytes?: number;
+  onHarnessPromptImageBytesAdmitted?: (base64Bytes: number) => void;
   /**
    * The route's stage timing. A harness turn adds its stages and first text,
    * and sends its closing event to the timing's `harnessTurnEvent` sink.

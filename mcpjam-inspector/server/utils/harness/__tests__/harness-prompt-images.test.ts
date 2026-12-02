@@ -339,6 +339,18 @@ describe("prepareHarnessPromptImages", () => {
     if (result?.status === "skipped") {
       expect(result.reason).toMatch(/this conversation already carries/);
     }
+    const [carriedUsageResult] = await prepareHarnessPromptImages({
+      attachments: [imageAttachment(small)],
+      history: [],
+      priorConversationImageBase64Bytes:
+        HARNESS_PROMPT_IMAGE_CONVERSATION_BUDGET,
+    });
+    expect(carriedUsageResult?.status).toBe("skipped");
+    if (carriedUsageResult?.status === "skipped") {
+      expect(carriedUsageResult.reason).toMatch(
+        /this conversation already carries/,
+      );
+    }
   });
 
   it("skips later images once this turn's 4 MiB budget is full", async () => {

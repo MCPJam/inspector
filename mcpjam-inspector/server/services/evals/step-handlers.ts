@@ -1,8 +1,19 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
-import type { ModelMessage, UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  type ModelMessage,
+  type UIMessage,
+} from "ai";
+import { structuredContentRuleOf } from "@mcpjam/sdk";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
-import { convertToMcpjamModelMessages } from "../../utils/mcp-tool-result-model-output.js";
+import { mapMcpImageToolOutputs } from "../../utils/mcp-tool-result-model-output.js";
+import {
+  filterPinnedNativeToolResultText,
+  omitPinnedNativeHiddenTextResources,
+  stripPinnedNativeToolResultMetadata,
+} from "./native-pinned-tool-prompt.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -392,14 +403,17 @@ export function buildHostedStepHandlers(
       toolName: step.toolName,
       arguments: desanitizeFromConvexTransport(step.arguments),
     };
+    let cancelledRawMessages: ModelMessage[] | undefined;
+    let historyRecorded = false;
     try {
+      const serverId = ctx.resolvePinnedServerKey(pinned);
       // Mirror the local pinned branch's pre-steps; the executor already
       // stamped `setActivePromptIndex(turnOrdinal)` before dispatching here.
       ctx.browser.setActiveWidgetChecks([]);
       await ctx.browser.dismissCarriedWidget();
       const result = await runPinnedTurn({
         pinned,
-        resolvedServerKey: ctx.resolvePinnedServerKey(pinned),
+        resolvedServerKey: serverId,
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,
         promptIndex: turnOrdinal,
@@ -435,33 +449,6 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
-        const modelVisibleResult = await convertToMcpjamModelMessages(
-          [
-            {
-              role: "assistant",
-              parts: [
-                {
-                  type: "dynamic-tool",
-                  toolCallId: result.toolCallId,
-                  toolName,
-                  state: "output-available",
-                  input: result.toolCall.arguments,
-                  output: result.toolResult,
-                },
-              ],
-            } satisfies Omit<UIMessage, "id">,
-          ],
-          {
-            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
-          },
-        );
-        (acc.pendingNativeToolResults ??= []).push({
-          server: step.serverName,
-          tool: toolName,
-          callId: result.toolCallId,
-          output: JSON.stringify(modelVisibleResult) ?? "",
-          isError: result.toolResultIsError === true,
-        });
         const toolResultMessage: ModelMessage = {
           role: "tool",
           content: [
@@ -475,13 +462,120 @@ export function buildHostedStepHandlers(
             },
           ],
         };
-        recordedMessages = [accounting.userMessage, toolCallMessage, toolResultMessage];
+        recordedMessages = [
+          accounting.userMessage,
+          toolCallMessage,
+          toolResultMessage,
+        ];
+        cancelledRawMessages = recordedMessages;
+        const structuredContentRule = structuredContentRuleOf(
+          ctx.modelVisibleMcpToolResults,
+        );
+        const resultMessage = [
+          {
+            role: "assistant",
+            parts: [
+              {
+                type: "dynamic-tool",
+                toolCallId: result.toolCallId,
+                toolName,
+                state: "output-available",
+                input: result.toolCall.arguments,
+                output: omitPinnedNativeHiddenTextResources(
+                  structuredContentRule
+                    ? stripPinnedNativeToolResultMetadata(result.toolResult)
+                    : filterPinnedNativeToolResultText(
+                        result.toolResult,
+                        ctx.modelVisibleMcpToolResults,
+                      ),
+                  ctx.modelVisibleMcpToolResults,
+                ),
+              },
+            ],
+          } satisfies Omit<UIMessage, "id">,
+        ];
+        const convertedResult = await convertToModelMessages(resultMessage);
+        const resultWithOrigin: ModelMessage[] = convertedResult.map(
+          (message) => {
+            if (message.role === "assistant" && Array.isArray(message.content)) {
+              return {
+                ...message,
+                content: message.content.map((part) =>
+                  part.type === "tool-call" &&
+                  part.toolCallId === result.toolCallId
+                    ? {
+                        ...part,
+                        providerOptions: mergeMcpToolOriginMetadata(
+                          part.providerOptions,
+                          serverId,
+                        ),
+                      }
+                    : part,
+                ),
+              };
+            }
+            if (message.role === "tool") {
+              return {
+                ...message,
+                content: message.content.map((part) =>
+                  part.type === "tool-result" &&
+                  part.toolCallId === result.toolCallId
+                    ? {
+                        ...part,
+                        providerOptions: mergeMcpToolOriginMetadata(
+                          part.providerOptions,
+                          serverId,
+                        ),
+                      }
+                    : part,
+                ),
+              };
+            }
+            return message;
+          },
+        );
+        const modelVisibleResult = await mapMcpImageToolOutputs(resultWithOrigin, {
+          modelVisibleMcpToolResults: {
+            ...ctx.modelVisibleMcpToolResults,
+            structuredContent: structuredContentRule ?? "both",
+          },
+          abortSignal: ctx.abortSignal,
+          ...(serverId
+            ? {
+                resolveLinkedResourceServerId: () => serverId,
+                readLinkedResource: ({
+                  serverId: linkedServerId,
+                  uri,
+                  options,
+                }) =>
+                  options?.abortSignal
+                    ? ctx.mcpClientManager.readResource(
+                        linkedServerId,
+                        { uri },
+                        { signal: options.abortSignal },
+                      )
+                    : ctx.mcpClientManager.readResource(linkedServerId, { uri }),
+              }
+            : {}),
+        });
+        if (ctx.abortSignal?.aborted) {
+          throw ctx.abortSignal.reason ?? new Error("Operation aborted");
+        }
+        (acc.pendingNativeToolResults ??= []).push({
+          server: step.serverName,
+          tool: toolName,
+          callId: result.toolCallId,
+          input: result.toolCall.arguments,
+          output: modelVisibleResult,
+          isError: result.toolResultIsError === true,
+        });
       }
       acc.messageHistory.push(...recordedMessages);
       // The trace transcript moves at every site the model transcript does; a
       // pinned turn is inspector-executed (no harness narration to enrich), so
       // its slice is identical in both.
       acc.traceMessageHistory.push(...recordedMessages);
+      historyRecorded = true;
       (acc.toolsCalledByPrompt[turnOrdinal] ??= []).push(
         ...accounting.toolCalls,
       );
@@ -519,6 +613,19 @@ export function buildHostedStepHandlers(
           : {}),
       };
     } catch (error) {
+      if (
+        ctx.abortSignal?.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
+        if (cancelledRawMessages && !historyRecorded) {
+          acc.messageHistory.push(...cancelledRawMessages);
+          acc.traceMessageHistory.push(...cancelledRawMessages);
+        }
+        return {
+          usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+          cancelled: true,
+        };
+      }
       // Not a setup failure (that flag means "pinned server not connected");
       // a failed outcome halts the executor, records the remaining steps as
       // skipped, and lets the iteration persist with the error.
