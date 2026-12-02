@@ -10,6 +10,7 @@ export const PROMPT_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "prompts-list",
     category: "prompts",
+    capability: "prompts",
     title: "Prompts List",
     description: "Server lists prompts with name and description.",
     async run(ctx) {
