@@ -40,22 +40,17 @@ export function SwarmPersonaGoals({
       {journeys.map((journey) => (
         <li
           key={journey._id}
-          className="flex flex-wrap items-center justify-between gap-2 py-3"
+          className="flex items-center gap-2 py-2"
         >
           <p className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
             {journey.goal}
           </p>
-          <div className="flex shrink-0 items-center gap-2">
+          <EditGoal journey={journey} onSave={onSave}>
             {environmentsEnabled && Boolean(journey.environmentIds?.length) && (
-              <JourneyEnvironmentsEditor
-                projectId={projectId}
-                journey={journey}
-                environments={environments}
-              />
+              <JourneyEnvironmentsEditor {...{ projectId, journey, environments }} />
             )}
-            <JourneyGradingEditor journey={journey} projectId={projectId} />
-            <EditGoal journey={journey} onSave={onSave} />
-          </div>
+            <JourneyGradingEditor {...{ journey, projectId }} />
+          </EditGoal>
         </li>
       ))}
     </ul>
@@ -65,9 +60,11 @@ export function SwarmPersonaGoals({
 function EditGoal({
   journey,
   onSave,
+  children,
 }: {
   journey: JourneyListJourney;
   onSave: (id: string, goal: string) => Promise<void>;
+  children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -77,7 +74,7 @@ function EditGoal({
         <Button
           size="icon"
           variant="ghost"
-          className="size-7"
+          className="size-7 shrink-0"
           aria-label={`Edit goal: ${journey.goal}`}
         >
           <Pencil />
@@ -102,10 +99,11 @@ function EditGoal({
           }}
         >
           <Textarea aria-label="Goal" name="goal" defaultValue={journey.goal} disabled={saving} required />
-          <Button type="submit" size="sm" disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
+          </div>
         </form>
+        <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">{children}</div>
       </PopoverContent>
     </Popover>
   );

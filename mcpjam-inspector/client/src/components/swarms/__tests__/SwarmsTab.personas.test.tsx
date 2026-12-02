@@ -308,6 +308,7 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(screen.getByRole("columnheader", { name: "Server" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Client" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Model" })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Date" })).toBeVisible();
     expect(screen.getByText("Saved server")).toBeVisible();
     expect(screen.getAllByText("Completed")).toHaveLength(2);
     await user.click(screen.getByRole("combobox", { name: "Status filter" }));
@@ -357,6 +358,7 @@ describe("SwarmsTab — persona create/edit", () => {
       await screen.findByText("Reconcile the payouts ledger")
     ).toBeVisible();
     expect(screen.getByRole("button", { name: /edit goal: reconcile/i })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Goal grading" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^run$/i })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /remove goal/i })
@@ -367,6 +369,7 @@ describe("SwarmsTab — persona create/edit", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /edit goal: reconcile/i }));
     const dialog = screen.getByRole("dialog", { name: "Edit goal" });
+    expect(within(dialog).getByRole("button", { name: "Goal grading" })).toBeVisible();
     const goal = within(dialog).getByRole("textbox", { name: "Goal" });
     await user.clear(goal);
     await user.type(goal, "Reconcile last month's payouts");

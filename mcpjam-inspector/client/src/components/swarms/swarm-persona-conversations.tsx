@@ -55,8 +55,7 @@ const statusStyles = new Map([
   ["failed", "bg-destructive/15 text-destructive"],
 ]);
 const dateFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 });
 
 export function SwarmPersonaConversations({
@@ -131,10 +130,10 @@ export function SwarmPersonaConversations({
         <div className="flex flex-wrap gap-2">
           {filters.map(({ label, placeholder, value, set, options }) => (
             <Select key={label} value={value} onValueChange={set}>
-              <SelectTrigger aria-label={label} size="sm" className="max-w-44 rounded-full text-xs dark:bg-transparent">
+              <SelectTrigger aria-label={label} className="h-8 w-auto min-w-0 max-w-44 shrink-0 gap-1.5 px-2.5 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent align="end">
                 <SelectItem value={all}>{placeholder}</SelectItem>
                 {options.map((option) => (
                   <SelectItem key={option} value={`value:${option}`}>
@@ -148,46 +147,47 @@ export function SwarmPersonaConversations({
       </div>
       {visible.length ? (
         <div className="overflow-hidden rounded-lg border border-border bg-card [&>[data-slot=table-container]]:max-h-[30rem]">
-          <Table aria-label="Persona conversations" className="min-w-[42rem] text-[13px]">
+          <Table aria-label="Persona conversations" className="min-w-[52rem] table-fixed text-[13px]">
             <TableHeader className="sticky top-0 z-10 bg-card [&_th]:h-9 [&_th]:bg-muted/60 [&_th]:px-4.5 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:tracking-[0.06em] [&_th]:uppercase">
               <TableRow className="border-border/60 hover:bg-transparent">
                 {["Goal", "Server", "Client", "Model", "Status"].map((label) => (
-                  <TableHead key={label} scope="col">{label}</TableHead>
+                  <TableHead key={label} scope="col" className={label === "Goal" ? "w-[26%]" : undefined}>{label}</TableHead>
                 ))}
-                <TableHead><span className="sr-only">Open session</span></TableHead>
+                <TableHead scope="col" className="w-36">Date</TableHead>
+                <TableHead className="w-12"><span className="sr-only">Open session</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="bg-popover text-muted-foreground [&_td]:px-4.5">
               {visible.map((item) => (
                 <TableRow key={item.row.id} className="relative border-border/60 hover:bg-muted/30 has-focus-visible:bg-muted/30">
-                  <TableCell className="h-[3.25rem] w-[32%] min-w-40 whitespace-normal">
+                  <TableCell className="h-[3.25rem]">
                     <button
                       type="button"
-                      className="text-left font-semibold text-foreground [overflow-wrap:anywhere] after:absolute after:inset-0 after:cursor-pointer focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                      className="block w-full text-left font-semibold text-foreground after:absolute after:inset-0 after:cursor-pointer focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                       onClick={(event) => {
                         sessionTrigger.current = event.currentTarget;
                         setSelectedId(item.row.id);
                       }}
                       aria-description={`${item.client}, ${item.date}`}
                     >
-                      {item.goal}
+                      <span className="block truncate">{item.goal}</span>
                     </button>
-                    <div className="text-xs">{item.date}</div>
                   </TableCell>
-                  <TableCell className="w-1/5 whitespace-normal [overflow-wrap:anywhere]">{item.server}</TableCell>
-                  <TableCell className="w-1/6">
-                    <span className="inline-flex items-center gap-1.5">
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.server}</TableCell>
+                  <TableCell>
+                    <span className="flex items-center gap-1.5">
                       <JourneyHostLogoMark label={item.client} hostStyle={item.hostStyle} />
-                      {item.client}
+                      <span className="truncate">{item.client}</span>
                     </span>
                   </TableCell>
-                  <TableCell className="w-1/5 whitespace-normal">{item.model}</TableCell>
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{item.model}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className={`rounded-sm text-[11px] font-semibold tracking-[0.06em] uppercase ${statusStyles.get(item.status.toLowerCase()) ?? "text-muted-foreground"}`}>
                       {item.status}
                     </Badge>
                   </TableCell>
-                  <TableCell className="w-8"><ChevronRight aria-hidden="true" className="size-3.5" /></TableCell>
+                  <TableCell className="tabular-nums">{item.date}</TableCell>
+                  <TableCell><ChevronRight aria-hidden="true" className="size-3.5" /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
