@@ -10,6 +10,7 @@ import {
   executeSteps,
 } from "../step-executor";
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
+import { currentToolDispatchAbortSignal } from "../../../utils/tool-dispatch-authorization.js";
 
 vi.mock("../drive-hosted-eval-turn", () => ({
   driveHostedEvalTurn: vi.fn(async () => ({ kind: "completed" })),
@@ -155,6 +156,40 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
 
     expect(authorizeBeforeExecute).toHaveBeenCalledWith("srv-1");
     expect(order).toEqual(["authorize:srv-1", "execute"]);
+  });
+
+  it("propagates the iteration abort signal through pinned tool dispatch", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    const scope = { runId: "run-1", iterationId: "iteration-1" };
+    let observedSignal: AbortSignal | undefined;
+    const executeTool = vi.fn(async () => {
+      await Promise.resolve();
+      observedSignal = currentToolDispatchAbortSignal();
+      return { content: [], isError: false };
+    });
+    const ctx = makeCtx(acc, browser, {
+      abortSignal: controller.signal,
+      evalAuthContext: {
+        kind: "user_bearer",
+        token: "Bearer t",
+        turnAuthorization: {
+          dispatchScope: scope,
+          getAuthorization: vi.fn(async () => "Bearer t"),
+        },
+      },
+      mcpClientManager: { executeTool },
+    });
+    const handlers = buildHostedStepHandlers(ctx);
+
+    await handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(observedSignal).toBe(controller.signal);
   });
 
   it("does not dispatch when authorization resolves after the iteration aborts", async () => {

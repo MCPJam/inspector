@@ -5405,6 +5405,7 @@ export async function runChatEngineLoop(
     ? createToolDispatchGate(
         () => turnAuthorization.getAuthorization(dispatchScope),
         dispatchScope,
+        abortSignal,
       )
     : undefined;
   // Typed settings and origin are authoritative on every step.

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createToolDispatchGate,
+  currentToolDispatchAbortSignal,
   currentToolDispatchScope,
 } from "../tool-dispatch-authorization.js";
 
@@ -66,12 +67,44 @@ describe("tool dispatch authorization gate", () => {
 
   it("keeps the exact scope through an asynchronous tool dispatch", async () => {
     const scope = { runId: "run-1", iterationId: "iteration-2" };
-    const gate = createToolDispatchGate(async () => {}, scope)!;
+    const controller = new AbortController();
+    const gate = createToolDispatchGate(async () => {}, scope, controller.signal)!;
     const observed = await gate.run(async () => {
       await Promise.resolve();
-      return currentToolDispatchScope();
+      return {
+        scope: currentToolDispatchScope(),
+        abortSignal: currentToolDispatchAbortSignal(),
+      };
     });
 
-    expect(observed).toEqual(scope);
+    expect(observed).toEqual({ scope, abortSignal: controller.signal });
+  });
+
+  it("stops a dispatch when the turn aborts during authorization", async () => {
+    const controller = new AbortController();
+    const reason = new Error("iteration timed out");
+    let startAuthorization!: () => void;
+    const authorizationStarted = new Promise<void>((resolve) => {
+      startAuthorization = resolve;
+    });
+    let releaseAuthorization!: () => void;
+    const authorize = vi.fn(() => new Promise<void>((resolve) => {
+      releaseAuthorization = resolve;
+      startAuthorization();
+    }));
+    const dispatch = vi.fn();
+    const gate = createToolDispatchGate(
+      authorize,
+      { runId: "run-1", iterationId: "iteration-1" },
+      controller.signal,
+    )!;
+    const pending = gate.run(dispatch);
+
+    await authorizationStarted;
+    controller.abort(reason);
+    releaseAuthorization();
+
+    await expect(pending).rejects.toBe(reason);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

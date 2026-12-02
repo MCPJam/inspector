@@ -282,6 +282,7 @@ export async function runPinnedTurn(
           },
           () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
         ),
+      params.abortSignal,
     );
     const isError =
       !!rawResult &&

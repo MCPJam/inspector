@@ -172,7 +172,10 @@ import {
   WORKOS_API_KEY_FEATURE,
 } from "../../services/service-credential.js";
 import { bearerForDispatch, bearerNow, type RunBearer } from "../../utils/run-bearer.js";
-import { currentToolDispatchScope } from "../../utils/tool-dispatch-authorization.js";
+import {
+  currentToolDispatchAbortSignal,
+  currentToolDispatchScope,
+} from "../../utils/tool-dispatch-authorization.js";
 
 // ── Zod Schemas ──────────────────────────────────────────────────────
 
@@ -1880,12 +1883,16 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     bearerToken: bearerNow(bearerToken),
-    getBearerToken: () => {
+    getBearerToken: async () => {
+      const abortSignal = currentToolDispatchAbortSignal();
+      abortSignal?.throwIfAborted();
       const scope = currentToolDispatchScope();
-      return bearerForDispatch(
+      const authorization = await bearerForDispatch(
         bearerToken,
         scope ? { ...scope, serverId } : undefined,
       );
+      abortSignal?.throwIfAborted();
+      return authorization;
     },
     projectId,
     xaaIssuer: options?.xaaIssuer,

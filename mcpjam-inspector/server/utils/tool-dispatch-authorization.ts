@@ -2,17 +2,33 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { ToolSet } from "ai";
 import type { TurnDispatchScope } from "../services/turn-authorization.js";
 
-const dispatchScopeStorage = new AsyncLocalStorage<TurnDispatchScope>();
+const dispatchContextStorage = new AsyncLocalStorage<{
+  scope?: TurnDispatchScope;
+  abortSignal?: AbortSignal;
+}>();
 
 export function currentToolDispatchScope(): TurnDispatchScope | undefined {
-  return dispatchScopeStorage.getStore();
+  return dispatchContextStorage.getStore()?.scope;
+}
+
+export function currentToolDispatchAbortSignal(): AbortSignal | undefined {
+  return dispatchContextStorage.getStore()?.abortSignal;
 }
 
 export function withToolDispatchScope<T>(
   scope: TurnDispatchScope | undefined,
   dispatch: () => T,
+  abortSignal?: AbortSignal,
 ): T {
-  return scope ? dispatchScopeStorage.run(scope, dispatch) : dispatch();
+  if (!scope && !abortSignal) return dispatch();
+  const current = dispatchContextStorage.getStore();
+  return dispatchContextStorage.run(
+    {
+      scope: scope ?? current?.scope,
+      abortSignal: abortSignal ?? current?.abortSignal,
+    },
+    dispatch,
+  );
 }
 
 export interface ToolDispatchGate {
@@ -22,6 +38,7 @@ export interface ToolDispatchGate {
 export function createToolDispatchGate(
   authorize: (() => Promise<unknown>) | undefined,
   scope?: TurnDispatchScope,
+  abortSignal?: AbortSignal,
 ): ToolDispatchGate | undefined {
   if (!authorize) return undefined;
 
@@ -40,7 +57,8 @@ export function createToolDispatchGate(
           throw error;
         }
         if (refused) throw refusal;
-        return withToolDispatchScope(scope, dispatch);
+        abortSignal?.throwIfAborted();
+        return withToolDispatchScope(scope, dispatch, abortSignal);
       })();
     },
   };

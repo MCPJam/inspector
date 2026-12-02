@@ -61,7 +61,10 @@ import { SAVED_ACCOUNT_UNAVAILABLE } from "../../../utils/oauth-account-sets.js"
 import { parseChallengeHeader } from "@mcpjam/sdk";
 import { __resetPrivateAuthorizationServerMaterialCacheForTests } from "../../../utils/hosted-oauth-refresh.js";
 import { buildHostConnectionPins } from "../../../services/host-connection-pins.js";
-import { registerMockInProcessHandler } from "../../../services/mock/registry.js";
+import {
+  registerMockInProcessHandler,
+  type MockInProcessHandler,
+} from "../../../services/mock/registry.js";
 import { withToolDispatchScope } from "../../../utils/tool-dispatch-authorization.js";
 
 // This device has approved every stdio command: the per-device approval gate
@@ -88,7 +91,7 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
-  it("uses the current iteration and server scope when authorizing a mock dial", async () => {
+  it("uses the current iteration/server scope and fences a timed-out mock dial", async () => {
     const authorizeForDispatch = vi.fn(async () => "dispatch-token");
     const bearer = {
       current: () => "initial-token",
@@ -119,10 +122,11 @@ describe("web auth manager batching", () => {
     ) as typeof fetch;
 
     let observedBearer: string | undefined;
-    registerMockInProcessHandler(async (_mockId, _request, door) => {
+    const mockHandler = vi.fn<MockInProcessHandler>(async (_mockId, _request, door) => {
       observedBearer = door.bearerToken;
       return Response.json({ ok: true });
     });
+    registerMockInProcessHandler(mockHandler);
     try {
       await createAuthorizedManager(
         callerContextFromHono(mockContext),
@@ -143,6 +147,29 @@ describe("web auth manager batching", () => {
         serverId: "server-1",
       });
       expect(observedBearer).toBe("dispatch-token");
+
+      let releaseAuthorization!: (authorization: string) => void;
+      let startAuthorization!: () => void;
+      const authorizationStarted = new Promise<void>((resolve) => {
+        startAuthorization = resolve;
+      });
+      authorizeForDispatch.mockImplementationOnce(() => new Promise<string>((resolve) => {
+        releaseAuthorization = resolve;
+        startAuthorization();
+      }));
+      const controller = new AbortController();
+      const pending = withToolDispatchScope(
+        scope,
+        () => config.baseFetch(new Request("https://mock.mcpjam.invalid/mock-1")),
+        controller.signal,
+      );
+
+      await authorizationStarted;
+      controller.abort(new Error("iteration timed out"));
+      releaseAuthorization("late-dispatch-token");
+      await pending;
+
+      expect(mockHandler).toHaveBeenCalledOnce();
     } finally {
       registerMockInProcessHandler(undefined);
     }
