@@ -16,10 +16,7 @@ import {
   HOST_TEMPLATE_IDS,
   type HostTemplateId,
 } from "@mcpjam/sdk/host-config/templates";
-import {
-  extractHostDeviceCapabilities,
-  extractHostSafeAreaInsets,
-} from "@/lib/client-config";
+import { extractHostSafeAreaInsets } from "@/lib/client-config";
 
 interface ProjectClientConfigSyncProps {
   activeProjectId: string;
@@ -58,18 +55,18 @@ export function ProjectClientConfigSync({
       displayMode,
       locale,
       timeZone,
-      // Same rule for touch/hover: until the toggles leave the desktop default
-      // (or a phone/tablet device sets them), say what the host says, which
-      // for Cursor and the Copilot web client is nothing at all.
+      // Touch/hover and insets go out only when someone set them: the host
+      // template's own values, or a playground toggle or device preset the
+      // user picked. Nothing fills in "hover on, touch off" or four zeros for
+      // a host that sends neither.
       deviceCapabilities:
         hover && !touch
           ? hostTemplateDeviceCapabilities(hostStyle, themeMode)
-          : { hover, touch },
+          : { ...(hover ? {} : { hover }), ...(touch ? { touch } : {}) },
       // The device presets are a phone simulator — notch, island, gesture bar
       // — and they win as soon as the user picks one. Until then the emulated
-      // host should say what the real one says: Claude reports 12px on every
-      // edge, most hosts omit the key entirely and resolve to zero. Seeding
-      // from the store alone made every host look like Claude reports nothing.
+      // host says what the real one says: Claude reports 12px on every edge,
+      // most hosts omit the key entirely.
       safeAreaInsets:
         safeAreaPreset === "none"
           ? hostTemplateSafeAreaInsets(hostStyle, themeMode)
@@ -133,31 +130,38 @@ function hostTemplateHostContext(
 }
 
 /**
- * The insets the selected host declares in its template `hostContext`.
- *
- * Falls back to zeros for a host that omits `safeAreaInsets` — which is most
- * of them. The renderer leaves the key out for those hosts through their
- * `safeAreaInsets` capability, so the zeros only fill the editor. A template
- * id the SDK does not know also lands on zeros rather than throwing.
+ * The insets the selected host declares in its template `hostContext`, or
+ * undefined when it declares none (or has no template), so the key stays out
+ * of the default context.
  */
 function hostTemplateSafeAreaInsets(
   hostStyle: PreferencesState["hostStyle"],
   theme: PreferencesState["themeMode"],
 ) {
-  return extractHostSafeAreaInsets(hostTemplateHostContext(hostStyle, theme));
+  const hostContext = hostTemplateHostContext(hostStyle, theme);
+  return hostContext?.safeAreaInsets === undefined
+    ? undefined
+    : extractHostSafeAreaInsets(hostContext);
 }
 
 /**
- * The touch/hover the selected host declares in its template `hostContext`,
- * or undefined when it declares none (or has no template), so the key stays
- * out of the default context.
+ * The touch/hover fields the selected host declares in its template
+ * `hostContext`, or undefined when it declares none (or has no template).
  */
 function hostTemplateDeviceCapabilities(
   hostStyle: PreferencesState["hostStyle"],
   theme: PreferencesState["themeMode"],
 ) {
-  const hostContext = hostTemplateHostContext(hostStyle, theme);
-  return hostContext?.deviceCapabilities === undefined
-    ? undefined
-    : extractHostDeviceCapabilities(hostContext);
+  const declared = hostTemplateHostContext(
+    hostStyle,
+    theme,
+  )?.deviceCapabilities;
+  if (!declared || typeof declared !== "object" || Array.isArray(declared)) {
+    return undefined;
+  }
+  const { hover, touch } = declared as { hover?: unknown; touch?: unknown };
+  return {
+    ...(typeof hover === "boolean" ? { hover } : {}),
+    ...(typeof touch === "boolean" ? { touch } : {}),
+  };
 }

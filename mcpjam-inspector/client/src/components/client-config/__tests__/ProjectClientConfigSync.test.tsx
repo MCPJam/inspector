@@ -76,9 +76,9 @@ describe("ProjectClientConfigSync", () => {
     });
   });
 
-  it("falls back to zeros for a host that declares no insets", async () => {
+  it("leaves insets out for a host that declares none", async () => {
     // Slackbot omits `hostContext.safeAreaInsets` entirely, so a widget there
-    // reads `undefined`. Zeros are the honest emulation of that.
+    // reads `undefined`; four zeros would be a value Slackbot never sends.
     render(
       <PreferencesStoreProvider
         themeMode="light"
@@ -90,10 +90,13 @@ describe("ProjectClientConfigSync", () => {
     );
 
     await waitFor(() => {
-      expect(useHostContextStore.getState().defaultHostContext).toMatchObject({
-        safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-      });
+      expect(useHostContextStore.getState().defaultHostContext).toHaveProperty(
+        "locale",
+      );
     });
+    expect(
+      useHostContextStore.getState().defaultHostContext,
+    ).not.toHaveProperty("safeAreaInsets");
   });
 
   it("leaves touch/hover out for a host whose template declares none", async () => {
@@ -139,9 +142,13 @@ describe("ProjectClientConfigSync", () => {
     });
 
     await waitFor(() => {
-      expect(useHostContextStore.getState().defaultHostContext).toMatchObject({
-        deviceCapabilities: { hover: true, touch: true },
-      });
+      expect(
+        (
+          useHostContextStore.getState().defaultHostContext as {
+            deviceCapabilities?: unknown;
+          }
+        ).deviceCapabilities,
+      ).toEqual({ touch: true });
     });
   });
 

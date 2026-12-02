@@ -33,13 +33,22 @@ describe("resolveWidgetDeviceCapabilities", () => {
     ).toEqual({ hover: false, touch: true });
   });
 
-  it("sends the host config's declared value, filling missing fields", () => {
+  it("sends only the fields the host config declares", () => {
     expect(
       resolveWidgetDeviceCapabilities({
         configured: { touch: true },
         playground: undefined,
       }),
-    ).toEqual({ hover: true, touch: true });
+    ).toEqual({ touch: true });
+  });
+
+  it("sends only the playground toggle that left the desktop default", () => {
+    expect(
+      resolveWidgetDeviceCapabilities({
+        configured: undefined,
+        playground: { hover: true, touch: true },
+      }),
+    ).toEqual({ touch: true });
   });
 });
 
@@ -66,15 +75,15 @@ describe("resolveWidgetSafeAreaInsets", () => {
     ).toEqual(notch);
   });
 
-  it("keeps zero insets for a host that sends them but declares no value", () => {
+  it("sends no zeros for a host that sends insets but declares no value", () => {
     expect(
       resolveWidgetSafeAreaInsets({
         configured: undefined,
-        playground: undefined,
+        playground: { top: 0, right: 0, bottom: 0, left: 0 },
         hostSendsInsets: true,
         playgroundOverride: false,
       }),
-    ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    ).toBeUndefined();
   });
 });
 

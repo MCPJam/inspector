@@ -4,10 +4,10 @@ const DESKTOP_CAPABILITIES: DeviceCapabilities = { hover: true, touch: false };
 
 /**
  * `hostContext.deviceCapabilities` for the widget, or `undefined` to leave the
- * key out. Several hosts (Cursor, the Copilot web client) never send it, so a
- * widget there reads `undefined`, not "hover on, touch off". The playground
- * toggles only take over once they leave the desktop default, which is also
- * what picking a phone or tablet device does.
+ * key out. Only fields someone set go out: the host config's declared
+ * `touch`/`hover`, or a playground toggle moved off the desktop default (as
+ * picking a phone or tablet device does). Setting `touch` alone must not make
+ * the widget see `hover: true` too.
  */
 export function resolveWidgetDeviceCapabilities({
   configured,
@@ -17,29 +17,25 @@ export function resolveWidgetDeviceCapabilities({
   configured: Partial<DeviceCapabilities> | undefined;
   /** The playground's touch/hover toggles; `undefined` outside the playground. */
   playground: DeviceCapabilities | undefined;
-}): DeviceCapabilities | undefined {
-  if (configured) {
-    return {
-      hover: configured.hover ?? DESKTOP_CAPABILITIES.hover,
-      touch: configured.touch ?? DESKTOP_CAPABILITIES.touch,
-    };
+}): Partial<DeviceCapabilities> | undefined {
+  const set: Partial<DeviceCapabilities> = {};
+  for (const key of ["hover", "touch"] as const) {
+    if (configured) {
+      if (typeof configured[key] === "boolean") set[key] = configured[key];
+    } else if (playground && playground[key] !== DESKTOP_CAPABILITIES[key]) {
+      set[key] = playground[key];
+    }
   }
-  if (
-    playground &&
-    (playground.hover !== DESKTOP_CAPABILITIES.hover ||
-      playground.touch !== DESKTOP_CAPABILITIES.touch)
-  ) {
-    return playground;
-  }
-  return undefined;
+  return Object.keys(set).length ? set : undefined;
 }
 
 /**
  * `hostContext.safeAreaInsets` for the widget, or `undefined` to leave the key
- * out. A host whose MCP Apps capabilities say `safeAreaInsets: false` omits
- * the key entirely, so a widget there must not see four zeros. A device preset
- * or custom insets picked in the playground still win: that is a phone
- * simulator, not the emulated host.
+ * out. Insets go out only when the host config declares them or the user picks
+ * a device preset or custom insets in the playground; nothing else fills in
+ * zeros. A host whose MCP Apps capabilities say `safeAreaInsets: false` drops
+ * even declared insets, unless the playground pick overrides it: that is a
+ * phone simulator, not the emulated host.
  */
 export function resolveWidgetSafeAreaInsets({
   configured,
@@ -56,6 +52,7 @@ export function resolveWidgetSafeAreaInsets({
 }): SafeAreaInsets | undefined {
   if (!hostSendsInsets && !playgroundOverride) return undefined;
   if (configured) {
+    // SEP-1865 requires all four edges once the key is present.
     return {
       top: configured.top ?? 0,
       right: configured.right ?? 0,
@@ -63,7 +60,7 @@ export function resolveWidgetSafeAreaInsets({
       left: configured.left ?? 0,
     };
   }
-  return playground ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  return playgroundOverride ? playground : undefined;
 }
 
 /**

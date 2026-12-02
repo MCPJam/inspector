@@ -1243,6 +1243,55 @@ describe("MCPAppsRenderer tool input streaming", () => {
     });
   });
 
+  it("sends no zero insets for a host that sends insets but sets no value", async () => {
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext).not.toHaveProperty("safeAreaInsets");
+    expect(hostContext).not.toHaveProperty("deviceCapabilities");
+  });
+
+  it("sends touch alone when only touch is set, without adding hover", async () => {
+    mockHostContextStoreState.draftHostContext = {
+      deviceCapabilities: { touch: true },
+    };
+    render(
+      <ScenarioHostStyleProvider value="claude">
+        <HostedRenderer {...baseProps} />
+      </ScenarioHostStyleProvider>,
+    );
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
+  it("sends only the playground toggle the user changed", async () => {
+    Object.assign(mockPlaygroundStoreState, {
+      isPlaygroundActive: true,
+      capabilities: { hover: true, touch: true },
+    });
+    render(<HostedRenderer {...baseProps} />);
+    await vi.waitFor(() => {
+      expect(mockBridge.connect).toHaveBeenCalled();
+    });
+    const hostContext = appBridgeArgsRef.current?.options?.hostContext as
+      | Record<string, unknown>
+      | undefined;
+    expect(hostContext?.deviceCapabilities).toEqual({ touch: true });
+  });
+
   it("ignores a stale playground preset once the playground is closed", async () => {
     Object.assign(mockPlaygroundStoreState, {
       isPlaygroundActive: false,

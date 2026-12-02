@@ -90,9 +90,9 @@ export function buildDefaultProjectHostContext(args: {
   displayMode: HostDisplayMode;
   locale: string;
   timeZone: string;
-  /** Left out of the context when undefined: the host sends no such key. */
-  deviceCapabilities?: HostDeviceCapabilities;
-  safeAreaInsets: HostSafeAreaInsets;
+  /** Each is left out of the context when undefined: the host sends no such key. */
+  deviceCapabilities?: Partial<HostDeviceCapabilities>;
+  safeAreaInsets?: HostSafeAreaInsets;
 }): ProjectHostContextDraft {
   return {
     theme: args.theme,
@@ -103,7 +103,7 @@ export function buildDefaultProjectHostContext(args: {
     ...(args.deviceCapabilities
       ? { deviceCapabilities: args.deviceCapabilities }
       : {}),
-    safeAreaInsets: args.safeAreaInsets,
+    ...(args.safeAreaInsets ? { safeAreaInsets: args.safeAreaInsets } : {}),
   };
 }
 
@@ -114,8 +114,8 @@ export function buildDefaultProjectClientConfig(args: {
   displayMode: HostDisplayMode;
   locale: string;
   timeZone: string;
-  deviceCapabilities?: HostDeviceCapabilities;
-  safeAreaInsets: HostSafeAreaInsets;
+  deviceCapabilities?: Partial<HostDeviceCapabilities>;
+  safeAreaInsets?: HostSafeAreaInsets;
 }): ProjectClientConfig {
   return composeProjectClientConfig({
     connectionConfig: buildDefaultProjectConnectionConfig(),
