@@ -76,9 +76,13 @@ import { useEvalHandlers } from "./evals/use-eval-handlers";
 import { LaunchedCaseJudge } from "./evaluate/case-scorecard/launched-case-judge";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { createSuiteFromPayload } from "./evals/create-suite-from-payload";
+import { EVAL_CODE_EVALUATORS_FLAG } from "./evals/code-grading/code-grading-flags";
+import { useEvaluatorLibraryEnabled } from "./evals/evaluator-library/evaluator-library-flag";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ConnectedSuitesOverview as SuitesOverview } from "./evaluate/suites-overview";
 import { SuiteListRunReview } from "./evaluate/suite-list-run-review";
+import { useRunSuiteOnArrival } from "./evals/use-run-suite-on-arrival";
 import { ProjectRunsTable } from "./evals/project-runs-table";
 import { stripTimestampSuffix } from "./evals/suite-overview-presentation";
 import { draftTestCaseId, isDraftTestCaseId } from "./evals/draft-test-case";
@@ -194,6 +198,9 @@ function EvaluateTabContent({
   ensureServersReady,
   handleConnect,
 }: EvaluateTabProps) {
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-page uses `hostsEnabled` as both a feature gate AND a
@@ -421,7 +428,7 @@ function EvaluateTabContent({
       return;
     }
     // Missing from the overview is not yet proof the suite is gone — not
-    // until the suite's OWN query has answered. "Promote to test case" into a
+    // until the suite's OWN query has answered. "Save as test case" into a
     // NEW suite creates it in an action, whose result can reach this client
     // before the overview subscription's update does; and the promote dialog
     // holds that same subscription (same args), so this page can mount on a
@@ -594,6 +601,8 @@ function EvaluateTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         track("eval_suite_created", {
@@ -618,6 +627,8 @@ function EvaluateTabContent({
       projectId,
       setSuiteEnvironments,
       environmentCapabilities,
+      codeEvaluatorsFlagEnabled,
+      evaluatorLibraryEnabled,
     ],
   );
 
@@ -657,6 +668,10 @@ function EvaluateTabContent({
   useEffect(() => {
     if (route.type === "run-detail") setRunReviewSuiteId(null);
   }, [route.type]);
+  useRunSuiteOnArrival(
+    route.type === "list" && visibleSuites.length > 0,
+    setRunReviewSuiteId,
+  );
   const handleSelectSuite = useCallback((suiteId: string) => {
     navigatePlaygroundEvalsRoute({ type: "suite-overview", suiteId });
   }, []);

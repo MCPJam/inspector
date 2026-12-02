@@ -1,5 +1,5 @@
 /** The test case page's title row and its delete dialog. */
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ListChecks, Play, Save, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { DisabledReasonTooltip } from "@mcpjam/design-system/tooltip";
@@ -12,6 +12,54 @@ import {
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
 import { EVAL_DESTRUCTIVE_BUTTON_CLASS } from "@/components/evals/constants";
+
+/** A New case's title row: its title and Save case, off while saving. */
+export function NewCaseHeader({
+  title,
+  saving,
+  lockedReason,
+  onTitleChange,
+  onSave,
+  children,
+}: {
+  title: string;
+  saving: boolean;
+  /** Why this suite takes no new cases here; null when it does. */
+  lockedReason: string | null;
+  onTitleChange: (title: string) => void;
+  onSave: () => void;
+  /** Shown beside Save case. */
+  children?: ReactNode;
+}) {
+  return (
+    <div className="border-b border-border px-4 py-2.5 sm:px-6">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <input
+          type="text"
+          value={title}
+          aria-label="Test case title"
+          placeholder="Untitled test case"
+          readOnly={saving || lockedReason !== null}
+          onChange={(event) => onTitleChange(event.target.value)}
+          className="min-w-0 flex-1 basis-[min(100%,12rem)] bg-transparent px-0 py-0 text-base font-semibold tracking-tight placeholder:text-muted-foreground focus:outline-none"
+        />
+        {children}
+        <DisabledReasonTooltip reason={lockedReason} variant="muted">
+          <Button
+            type="button"
+            size="sm"
+            className="h-8"
+            disabled={saving || lockedReason !== null}
+            onClick={onSave}
+          >
+            <Save className="mr-2 h-3.5 w-3.5" aria-hidden />
+            Save case
+          </Button>
+        </DisabledReasonTooltip>
+      </div>
+    </div>
+  );
+}
 
 /**
  * The title, then Delete, Save, Test Case Evaluators and Run. Locked

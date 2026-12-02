@@ -200,6 +200,39 @@ describe("PartSwitch", () => {
     onExitFullscreen: vi.fn(),
   };
 
+  it("tags a recorded click with its turn and the clicked element's text", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    const onRecorderStep = vi.fn();
+    render(
+      <PartSwitch
+        {...defaultProps}
+        part={{
+          type: "dynamic-tool",
+          toolName: "search_flights",
+          toolCallId: "call-7",
+          state: "output-available",
+          input: {},
+          output: { content: [] },
+        } as any}
+        toolsMetadata={{
+          search_flights: { ui: { resourceUri: "ui://widget/flights.html" } },
+        }}
+        recordCapable
+        resolvePromptIndex={() => 2}
+        onRecorderStep={onRecorderStep}
+      />,
+    );
+    const step = { kind: "click", target: { testId: "fare-row" } };
+    mockWidgetReplay.mock.calls.at(-1)?.[0].onRecorderStep(step, "LA2045 · $412");
+    expect(onRecorderStep).toHaveBeenCalledWith({
+      promptIndex: 2,
+      toolName: "search_flights",
+      toolCallId: "call-7",
+      step,
+      elementText: "LA2045 · $412",
+    });
+  });
+
   it("uses the gated widget route for context delivered in AI SDK result metadata", async () => {
     mockDetectUIType.mockReturnValue("mcp-apps");
     const originalResult = { content: [], structuredContent: { count: 7 }, _meta: { private: "widget-only" } };

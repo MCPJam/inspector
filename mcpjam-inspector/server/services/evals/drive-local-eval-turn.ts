@@ -1,4 +1,5 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { cloneTraceValue } from "../../utils/live-chat-trace-stream";
 import { buildResolvedModelRequestPayload } from "../../utils/model-request-payload";
@@ -40,7 +41,11 @@ import {
 } from "../../utils/call-cost/local-usage-cost.js";
 import type { ModelCallCostEvidence } from "@mcpjam/sdk";
 import type { PrepareChatV2Result } from "../../utils/chat-v2-orchestration.js";
-import { buildPinnedTurnAccounting, runPinnedTurn } from "./pinned-turn.js";
+import {
+  buildPinnedTurnAccounting,
+  runPinnedTurn,
+  type PinnedCallEvidence,
+} from "./pinned-turn.js";
 import type { PinnedTurnSsePayload } from "./pinned-turn-sse.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { withWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -120,7 +125,8 @@ export function modelLayerForErrorSpan(
 }
 
 export type LocalEvalTurnOutcome =
-  | { kind: "completed" }
+  // `pinnedCall`: a pinned turn's own result, for the assertions that grade it.
+  | { kind: "completed"; pinnedCall?: PinnedCallEvidence }
   | { kind: "cancelled" }
   | { kind: "failed"; timeout: TimeoutMetadata };
 
@@ -185,6 +191,7 @@ export type LocalModelCallSettled = {
 };
 
 export type DriveLocalEvalTurnParams = {
+  expectedQuestions?: number;
   promptIndex: number;
   promptTurn: PromptTurn;
   acc: LocalEvalTurnAcc;
@@ -288,6 +295,7 @@ export async function driveLocalEvalTurn(
       browser,
       promptIndex,
       toolPolicyGate,
+      expectedQuestions: params.expectedQuestions,
     });
     const accounting = buildPinnedTurnAccounting(pinned, pinnedResult);
     acc.conversationMessages.push(
@@ -304,7 +312,7 @@ export async function driveLocalEvalTurn(
     acc.pinnedToolErrors.push(...accounting.toolErrors);
     if (accounting.iterationError && !acc.iterationError) {
       acc.iterationError = accounting.iterationError;
-      acc.pinnedSetupFailure = true;
+      acc.pinnedSetupFailure = pinnedResult.setupFailure === true;
     }
     sinks?.onPinnedTurn?.({
       prompt: accounting.prompt,
@@ -326,7 +334,7 @@ export async function driveLocalEvalTurn(
         ? { iterationError: pinnedResult.iterationError }
         : {}),
     });
-    return { kind: "completed" };
+    return { kind: "completed", pinnedCall: accounting.evidence };
   }
 
   if (!llmModel || !prepared) {
@@ -353,13 +361,22 @@ export async function driveLocalEvalTurn(
 
   const promptInputLength = acc.activePromptInputMessages.length;
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, toolPolicyGate),
   } as ToolSet;
   const toolsForTurn = toolPolicyGate
     ? toolPolicyGate.wrap(mergedTools)
     : mergedTools;
+  // This driver always runs MCPJam's own engine, which reads only the prompt.
+  // A case whose host names a harness was prepared for that harness, so its
+  // prompt leaves the server instructions out: add them here.
+  const enginePrompt = [
+    prepared.enhancedSystemPrompt ?? "",
+    prepared.serverInstructionsInPrompt ? "" : prepared.serverInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const admittedModel = await params.beforeModelCall?.({
     tools: toolsForTurn,
     messages: acc.activePromptInputMessages,
@@ -410,10 +427,10 @@ export async function driveLocalEvalTurn(
     // (system prompt only: no transcript/matcher/persistence impact).
     systemPrompt: EVAL_WIDGET_MODEL_CONTEXT
       ? withWidgetContextSystemPrompt(
-          prepared.enhancedSystemPrompt ?? "",
+          enginePrompt,
           browser.browserInteractionSteps
         )
-      : prepared.enhancedSystemPrompt ?? "",
+      : enginePrompt,
     ...(prepared.resolvedTemperature == null
       ? {}
       : { temperature: prepared.resolvedTemperature }),

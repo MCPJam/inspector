@@ -2,14 +2,19 @@
  * The editor's draft from a stored case, and whether the draft has changed
  * since. The comparison is today's editor's (hasUnsavedChanges): normalized
  * steps, title, runs, scenario, outcome, config, envelopes, kind, the judge
- * opt-out and the negative flag the draft would save.
+ * opt-out and the negative flag the draft would save, and the replies and
+ * approval rules a recording brings.
  */
 import { stableStringifyJson } from "@mcpjam/sdk/widget-runtime";
-import { normalizeAdvancedConfig } from "@/components/evals/case-save-payload";
+import {
+  caseAccountsChanged,
+  normalizeAdvancedConfig,
+} from "@/components/evals/case-save-payload";
 import { DEFAULTS } from "@/components/evals/constants";
 import { loadCaseSteps } from "@/components/evals/load-case-steps";
 import type { EvalCase } from "@/components/evals/types";
 import type { CasePredicates } from "@/shared/eval-matching";
+import { newStepId } from "@/shared/steps";
 import {
   initialToolsChoice,
   readSimpleCase,
@@ -31,11 +36,29 @@ export function seedCaseStepsDraft(testCase: EvalCase): CaseStepsDraft {
     expectedOutput: testCase.expectedOutput ?? "",
     judgeConfigOverride: testCase.judgeConfigOverride,
     kind: testCase.kind,
+    inputAnswers: testCase.inputAnswers,
+    toolApprovals: testCase.toolApprovals,
     toolsChoice: initialToolsChoice({
       tools,
       isNegativeTest: testCase.isNegativeTest,
     }),
     // Only No tools fills the stash, from the steps it removes.
+    stashedTools: [],
+  };
+}
+
+/** A New case: one empty prompt, and the tool question not answered yet. */
+export function blankCaseStepsDraft(
+  title: string,
+  runs: number,
+): CaseStepsDraft {
+  return {
+    title,
+    runs,
+    scenario: "",
+    steps: [{ id: newStepId("prompt"), kind: "prompt", prompt: "" }],
+    expectedOutput: "",
+    toolsChoice: "unset",
     stashedTools: [],
   };
 }
@@ -83,6 +106,11 @@ export function isCaseStepsDirty(
     [draft.kind, testCase.kind],
     [draft.judgeConfigOverride, testCase.judgeConfigOverride],
     [draft.toolsChoice === "noTool", testCase.isNegativeTest ?? false],
+    [draft.inputAnswers ?? [], testCase.inputAnswers ?? []],
+    [draft.toolApprovals ?? [], testCase.toolApprovals ?? []],
   ];
-  return pairs.some(([a, b]) => stable(a) !== stable(b));
+  return (
+    caseAccountsChanged(draft, testCase) ||
+    pairs.some(([a, b]) => stable(a) !== stable(b))
+  );
 }
