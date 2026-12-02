@@ -654,6 +654,122 @@ describe("MCPJamLimitDialog", () => {
     expect(
       screen.queryByRole("button", { name: "Learn more about BYOK" }),
     ).not.toBeInTheDocument();
+    const impression = trackMock.mock.calls.find(
+      ([event]) => event === "plan_limit_dialog_shown",
+    );
+    expect(impression?.[1].primary_action).toBe("contact_support");
+  });
+
+  it("offers an owner request, not Buy credits, for an owner-or-admin step before the membership resolves", () => {
+    authState.user = { id: "user-1" };
+    // The org isn't in the list yet, so the client can't tell a member apart.
+    upgradeState.effectivePlan = "team";
+    upgradeState.canManageBilling = false;
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      organizationId: "org_paid",
+      recovery: {
+        version: 1,
+        reason: "balance_exhausted",
+        action: "buy_credits",
+        actor: "owner_or_admin",
+        url: "https://app.mcpjam.com/organizations/org_paid/billing",
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    expect(screen.getByTestId("limit-dialog-description")).toHaveTextContent(
+      "Only an organization owner or admin can buy credits.",
+    );
+    expect(screen.getByRole("link", { name: "Request credits" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Buy credits" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Learn more about BYOK" }),
+    ).not.toBeInTheDocument();
+    const impression = trackMock.mock.calls.find(
+      ([event]) => event === "plan_limit_dialog_shown",
+    );
+    expect(impression?.[1]).toMatchObject({
+      primary_action: "request_owner",
+      request_action: "buyCredits",
+    });
+  });
+
+  it("offers only Compare plans for the caller's upgrade step", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_free", myRole: "owner" });
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      recovery: {
+        version: 1,
+        reason: "allowance_exhausted",
+        action: "upgrade_plan",
+        actor: "caller",
+        plan: "pro",
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    expect(screen.getByRole("button", { name: "Compare plans" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Learn more about BYOK" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the raise-budget link in a new tab for the caller's budget step", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org_paid", myRole: "owner" });
+    upgradeState.effectivePlan = "team";
+    const url = "https://app.mcpjam.com/organizations/org_paid/billing";
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      recovery: {
+        version: 1,
+        reason: "spend_budget_reached",
+        action: "raise_budget",
+        actor: "caller",
+        url,
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    const link = screen.getByRole("link", { name: "Raise spend budget" });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByRole("button", { name: "Buy credits" }),
+    ).not.toBeInTheDocument();
+    const impression = trackMock.mock.calls.find(
+      ([event]) => event === "plan_limit_dialog_shown",
+    );
+    expect(impression?.[1].primary_action).toBe("raise_budget");
+  });
+
+  it("keeps the billing copy and controls for a wait step", () => {
+    authState.user = { id: "user-1" };
+    sortedOrganizationsState.push({ _id: "org-1", myRole: "owner" });
+    useMCPJamLimitDialogStore.setState({
+      isOpen: true,
+      intent: "topup",
+      recovery: {
+        version: 1,
+        reason: "plan_unreadable",
+        action: "wait",
+        actor: "caller",
+        resetAt: Date.UTC(2026, 11, 2),
+      },
+    });
+    render(<MCPJamLimitDialog />);
+
+    expect(screen.getByTestId("limit-dialog-description")).toHaveTextContent(
+      /^Your Free credits reset daily. /,
+    );
+    expect(screen.getByRole("button", { name: "Compare plans" })).toBeVisible();
   });
 
   it("keeps the out-of-credits copy when the refusal carries no numbers", () => {

@@ -180,7 +180,7 @@ describe("exa web search — organization AI key policy refusals", () => {
     );
     const result = await runSearch();
     expect(result.error).toBe(
-      "Out of MCPJam credits. Buy credits to keep going: https://app.mcpjam.com/billing",
+      "MCPJam refused this web search. Buy credits to keep going: https://app.mcpjam.com/billing",
     );
     expect(result.error).not.toMatch(/BYOK|try again|wait/i);
   });
@@ -260,6 +260,28 @@ describe("exa web search — organization AI key policy refusals", () => {
     expect(await runSearch()).toEqual({ error: "Web search failed (429)." });
   });
 
+  it("does not call a 402 spend budget an empty balance", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      json(402, {
+        ok: false,
+        code: "spend_budget_reached",
+        error: "This organization's spend budget is reached.",
+        recovery: {
+          version: 1,
+          reason: "budget_reached",
+          action: "raise_budget",
+          actor: "caller",
+          url: "https://app.mcpjam.com/budget",
+        },
+      }),
+    );
+    const result = await runSearch();
+    expect(result.error).toBe(
+      "MCPJam refused this web search. Raise the organization's spend budget: https://app.mcpjam.com/budget",
+    );
+    expect(result.error).not.toMatch(/out of MCPJam credits/i);
+  });
+
   it("upgrades a Free refusal rather than telling it to buy credits", async () => {
     global.fetch = vi.fn().mockResolvedValue(
       json(402, {
@@ -277,7 +299,7 @@ describe("exa web search — organization AI key policy refusals", () => {
       }),
     );
     expect((await runSearch()).error).toBe(
-      "Out of MCPJam credits. Upgrade to Pro to keep going: https://app.mcpjam.com/billing",
+      "MCPJam refused this web search. Upgrade to Pro to keep going: https://app.mcpjam.com/billing",
     );
   });
 });

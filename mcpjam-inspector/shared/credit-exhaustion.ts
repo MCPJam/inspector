@@ -338,3 +338,16 @@ export function recoveryForStopCode(
     ? recorded
     : undefined;
 }
+
+/**
+ * The one step for a recovery whose reason is a spend limit, normalized as
+ * {@link runStopRefusal} does: a step other than that limit's own (a purchase
+ * on a locked wallet) is replaced by it. `undefined` for any other reason.
+ */
+export function spendLimitStepOf(
+  recovery: CreditRecovery,
+): CreditRecovery | undefined {
+  return Object.hasOwn(SPEND_LIMIT_BY_REASON, recovery.reason)
+    ? spendLimitRecovery(SPEND_LIMIT_BY_REASON[recovery.reason], recovery)
+    : undefined;
+}

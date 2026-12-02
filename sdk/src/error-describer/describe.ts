@@ -1093,12 +1093,8 @@ function mcpjamCreditRecovery(
  */
 function applyCreditRecovery(
   entry: ErrorCatalogEntry,
-  slug: string,
-  error: unknown,
-  context: DescribeContext | undefined,
+  recovery: CreditRecovery | undefined,
 ): ErrorCatalogEntry {
-  if (!CREDIT_SLUGS.has(slug)) return entry;
-  const recovery = mcpjamCreditRecovery(error, context);
   if (!recovery) return entry;
   return {
     ...entry,
@@ -1115,7 +1111,15 @@ export function describeError(
     const rawMessage = redactString(getErrorMessage(error));
     const fromContext = contextSlug(error, context);
     const resolved = fromContext ? { slug: fromContext } : resolveSlug(error);
-    const slug = retargetQuotaForSurface(resolved.slug, context);
+    const surfaceSlug = retargetQuotaForSurface(resolved.slug, context);
+    const recovery = mcpjamCreditRecovery(error, context);
+    // The fee and spend-budget refusals arrive as a plain 403 or 429, which
+    // classify by status as an auth failure or a provider quota. Their
+    // refusal code already proves they are MCPJam's credit refusals.
+    const slug =
+      recovery && !CREDIT_SLUGS.has(surfaceSlug)
+        ? "provider/mcpjam_limit"
+        : surfaceSlug;
     const rawCode =
       resolved.rawCode ?? (fromContext ? httpStatusOf(error) : undefined);
     const annotated = annotateWithChallenge(
@@ -1134,7 +1138,7 @@ export function describeError(
         : { ...context, challenge: challengeSummaryFromError(error) }
     );
     const entry = applyOriginContext(
-      applyCreditRecovery(annotated, slug, error, context),
+      applyCreditRecovery(annotated, recovery),
       slug,
       context,
     );
