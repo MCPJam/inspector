@@ -28,19 +28,9 @@ import {
 import { errorSpanFields, toolSpanFields } from "./tool-span-fields.js";
 
 /**
- * Pull the MCP error code off a thrown tool error. This is an MCP-LAYER code,
- * not necessarily a server JSON-RPC *response*: the MCP SDK raises `McpError`
- * with the same negative-code shape for both server error responses
- * (`-32602` invalid params, `-32601` method not found) AND client-side
- * lifecycle failures (`-32001` request timeout, `-32000` connection closed).
- * We can't reliably distinguish those by code, so we capture all of them and
- * the UI labels them neutrally as "MCP error" rather than claiming the server
- * returned them.
- *
- * Accepts only NEGATIVE integers — every MCP/JSON-RPC code is negative.
- * Transport errors (`StreamableHTTPError`, `SseError`) carry an HTTP status on
- * `.code` (e.g. `401`, a positive number); excluding non-negatives keeps those
- * out (they still surface via the existing error text + red dot).
+ * The JSON-RPC code on a thrown tool error, for `mcpErrorCode`. Negative
+ * integers only, so an HTTP status on `.code` stays out. Which side sent the
+ * code, and the cause when there is none, come from `toolSpanFields`.
  */
 function extractMcpErrorCode(error: unknown): number | undefined {
   const code = (error as { code?: unknown } | null)?.code;

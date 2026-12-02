@@ -67,13 +67,9 @@ export type EvalTraceSpan = {
   ttfcMs?: number;
   // ── MCP error metadata (tool spans) ──
   /**
-   * MCP-layer error code from a failed `tools/call` (negative integer). Covers
-   * both server JSON-RPC error responses (e.g. -32602 invalid params) and
-   * SDK-local lifecycle failures (-32001 request timeout, -32000 connection
-   * closed) — we can't distinguish source by code, so the UI labels it
-   * neutrally as an "MCP error" rather than claiming the server returned it.
-   * Absent for `isError: true` domain errors (no code per spec). See
-   * `mcpErrorCodeLabel`.
+   * The JSON-RPC code a failed `tools/call` raised (negative integer), the
+   * server's or MCPJam's client's own; `errorSource` says which. Absent for an
+   * `isError` result, a timeout and a closed connection. See `mcpErrorCodeLabel`.
    */
   mcpErrorCode?: number;
   // ── Harness evidence provenance (tool spans on harness runs) ──
@@ -113,16 +109,9 @@ export type EvalTraceSpan = {
 } & McpCallSpanFields;
 
 /**
- * Error-code names. Source of truth = the MCP SDK `ErrorCode` enum
- * (@modelcontextprotocol/sdk types.ts). Of these:
- *   - -32700/-32600/-32601/-32602/-32603 are JSON-RPC 2.0 spec standard errors
- *     (MCP is built on JSON-RPC 2.0, so it inherits them);
- *   - -32000 (connection closed), -32001 (request timeout), -32042 (url
- *     elicitation required) are MCP-SDK additions, NOT the JSON-RPC spec.
- *     -32000/-32001 are client-side transport/lifecycle conditions, not server
- *     faults.
- * Unmapped codes fall back to the raw number (see mcpErrorCodeLabel), so this
- * map drifting behind the SDK degrades to "show the code", never a wrong name.
+ * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are
+ * JSON-RPC 2.0's own, the rest MCP's. Unmapped codes fall back to the raw
+ * number (see mcpErrorCodeLabel), so drift degrades to "show the code".
  */
 const MCP_ERROR_CODE_NAMES: Record<number, string> = {
   [-32700]: "Parse error",
@@ -199,10 +188,7 @@ export const OTEL_ATTR = {
   modelId: "gen_ai.request.model",
   inputTokens: "gen_ai.usage.input_tokens",
   outputTokens: "gen_ai.usage.output_tokens",
-  // MCP tool-span fields. `rpc.response.status_code` (string at export) applies
-  // to genuine JSON-RPC *responses*; SDK-local codes (-32000/-32001) are
-  // transport/lifecycle errors and would map to span status / error.type
-  // instead. The exporter (deferred) must branch on that.
+  // The backend exports it only when the server sent the code.
   mcpErrorCode: "rpc.response.status_code",
 } as const;
 
