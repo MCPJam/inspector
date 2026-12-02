@@ -23,6 +23,7 @@ import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { useMemo } from "react";
 import { ChevronDown, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ProviderLogo } from "@/components/chat-v2/chat-input/model/provider-logo";
 import {
   ModelSelector,
   type ModelSelectorExtraOption,
@@ -60,10 +61,7 @@ import {
 import { setEffortForRow } from "@/lib/reasoning-effort-selection";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type { ModelReasoningEffort } from "@mcpjam/sdk/browser";
-import {
-  harnessModelLockReasonsByRow,
-  type HarnessModelTarget,
-} from "@/lib/harness-model-locks";
+import type { HarnessModelTarget } from "@/lib/harness-model-locks";
 import type { HarnessModelPurpose } from "@/shared/harness-model-support";
 import { cn } from "@/lib/utils";
 import type { ModelDefinition } from "@/shared/types";
@@ -91,7 +89,7 @@ export function ModelsPill({
   harnessTargets,
   purpose = "eval",
 }: {
-  variant?: "pill" | "table";
+  variant?: "pill" | "table" | "workspace";
   projectId: string;
   value: ModelSelection;
   onChange: (next: ModelSelection) => void;
@@ -131,19 +129,13 @@ export function ModelsPill({
     () => orgSavableModels(listedModels, requireOrgKeys),
     [listedModels, requireOrgKeys],
   );
-  // Per ROW, not per id: the hosted row and an org-connection row of one id
-  // run on different keys, and a harness may run one and refuse the other.
-  // Under the organization's key policy a harness runs only on an
-  // organization connection that serves its API.
-  const harnessLockReasons = useMemo(
-    () =>
-      harnessModelLockReasonsByRow(
-        availableModels,
-        harnessTargets ?? [],
-        purpose,
-        { requireOrgKeys },
-      ),
-    [availableModels, harnessTargets, purpose, requireOrgKeys],
+  // Rows no selected client can run are locked by the selector itself
+  // (`harnessScope`), per ROW: the hosted row and an org-connection row of
+  // one id run on different keys, and a harness may run one and refuse the
+  // other.
+  const harnessScope = useMemo(
+    () => ({ targets: harnessTargets ?? [], purpose }),
+    [harnessTargets, purpose],
   );
 
   const targets = value.explicitTargets;
@@ -357,8 +349,7 @@ export function ModelsPill({
   const rowDisabledReason = (
     model: ModelDefinition,
     state: { selected: boolean },
-  ): string | undefined =>
-    harnessLockReasons.get(modelRowKey(model)) ?? rowCapReason(model, state);
+  ): string | undefined => rowCapReason(model, state);
 
   const extraOptions: ModelSelectorExtraOption[] = [
     {
@@ -385,7 +376,50 @@ export function ModelsPill({
   ];
 
   const trigger =
-    variant === "table" ? (
+    variant === "workspace" ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled}
+        data-testid={testId}
+        aria-label="Models"
+        title={disallowedNotice}
+        className="h-auto min-h-8 justify-start gap-1.5 px-2 text-left font-normal whitespace-normal"
+      >
+        {disallowedNotice ? (
+          <TriangleAlert
+            className="size-3.5 shrink-0 text-warning"
+            aria-hidden
+            data-testid="models-pill-org-keys-warning"
+          />
+        ) : null}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          {includeDefaults || targets.length === 0 ? (
+            <span>{includeDefaults ? "Client defaults" : "Select models"}</span>
+          ) : null}
+          {pickedRows.map(({ id, key, row, target }) => {
+            const model = row ?? savedModelRow(id, availableModels);
+            return (
+              <span key={key} className="inline-flex min-w-0 items-center gap-1">
+                {model.provider !== "unknown" ? (
+                  <span aria-hidden className="shrink-0">
+                    <ProviderLogo
+                      provider={model.provider}
+                      customProviderName={model.customProviderName}
+                    />
+                  </span>
+                ) : null}
+                <span className="break-words [overflow-wrap:anywhere]">
+                  {modelTargetLabel(target, targets, nameForId)}
+                </span>
+              </span>
+            );
+          })}
+        </span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+      </Button>
+    ) : variant === "table" ? (
       <Button
         type="button"
         variant="ghost"
@@ -541,6 +575,7 @@ export function ModelsPill({
       requireOrgKeys={requireOrgKeys}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
+      harnessScope={harnessScope}
       currentModel={selectedModels[0] ?? NO_EXPLICIT_MODEL}
       availableModels={availableModels}
       onModelChange={addModel}

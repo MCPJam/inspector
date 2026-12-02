@@ -27,7 +27,7 @@ import type { TestStep } from "./steps";
 import type { EvalStepStatus } from "./eval-stream-events";
 import type { EvalTraceVideoMeta } from "./eval-trace";
 
-export type EvalStepResultStatus = "ok" | "fail" | "skipped" | "pending";
+export type EvalStepResultStatus = Exclude<EvalStepStatus, "running"> | "pending";
 
 /**
  * One verdict row per authored step. Persisted at `testIteration.metadata.stepResults`
@@ -41,6 +41,22 @@ export type EvalStepResultRecord = {
   kind: TestStep["kind"];
   status: EvalStepResultStatus;
   reason?: string;
+  /**
+   * Where this step left its recording: each question the run declined
+   * because no saved reply fit, and each call it denied because no approval
+   * rule covered it. Persisted only; the public steps route leaves it out.
+   */
+  offRecording?: OffRecordingMark[];
+};
+
+/** One place a run left the script its case recorded. */
+export type OffRecordingMark = {
+  kind: "question" | "approval";
+  server?: string;
+  tool?: string;
+  /** The question's message; absent for an approval. */
+  message?: string;
+  reason: string;
 };
 
 /** Public-safe evidence for one step, lifted from the resolved trace envelope. */
@@ -107,6 +123,7 @@ const STEP_STATUSES: ReadonlySet<EvalStepResultStatus> = new Set([
   "fail",
   "skipped",
   "pending",
+  "not_applicable",
 ]);
 /** Narrow an open-shaped persisted status to a known enum value, else undefined. */
 function safeStatus(v: unknown): EvalStepResultStatus | undefined {
@@ -224,7 +241,7 @@ export function parseStepStatusById(
     const stepId = str(r.stepId);
     const status = str(r.status);
     if (!stepId) continue;
-    if (status === "ok" || status === "fail" || status === "skipped") {
+    if (status === "ok" || status === "fail" || status === "skipped" || status === "not_applicable") {
       map.set(stepId, status);
     }
   }

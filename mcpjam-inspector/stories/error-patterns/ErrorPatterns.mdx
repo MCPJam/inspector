@@ -1,19 +1,14 @@
 import { Meta } from "@storybook/addon-docs/blocks";
 
-<Meta title="Error Patterns/Overview" />
+<Meta title="Components/Error Patterns/Overview" />
 
 # Error Patterns
 
 Four surfaces carry errors in MCPJam. This page is for choosing between them.
 
-The four error checks drafted for DESIGN.md govern what a message *says*: E1 plain
-language, E2 precisely indicates the problem, E3 offers a way out, E4 consistent.
-**They are not in DESIGN.md yet.** They exist as a draft shared in Slack, and this
-page quotes that draft. A draft pull request
-([MCPJam/inspector#7336](https://github.com/MCPJam/inspector/pull/7336)) adds them
-to DESIGN.md and is not merged. They do not say where the message goes, and placement is where most weak error copy actually
-comes from: the message is thin because the container had no room for a cause or a
-step. Writing better sentences into a toast does not fix that.
+[The Errors section of DESIGN.md](https://github.com/MCPJam/inspector/blob/main/DESIGN.md#errors)
+defines the standard for error copy and placement. The examples below show how
+to apply it.
 
 ## Pick the surface
 
@@ -21,7 +16,7 @@ Four questions, in order. The first that applies decides.
 
 | | Question | Surface |
 | --- | --- | --- |
-| **1** | Can the page render at all? | **Full-page error** |
+| **1** | Is the page unable to render? | **Full-page error** |
 | **2** | Is the reader's own input wrong or missing? | **FieldError**, beside the control |
 | **3** | Does the message need a cause, a next step, or raw detail? | **ErrorCard** |
 | | None of the above, and it happened out of view in one line | **Toast** |

@@ -3,7 +3,8 @@
  *
  * Every tool a turn advertises carries a `needsApproval` declaration, and this
  * module is where the value comes from. There is exactly one input besides the
- * tool's own nature: the host's `requireToolApproval` switch.
+ * tool's own nature: the host's `requireToolApproval` switch. Whether that
+ * switch applies to a turn, and who answers, is {@link turnApprovalPolicy}'s.
  *
  * Local harness Off is pre-approval after explicit consent: MCPJam answers
  * native runtime approval requests while the runtime keeps its ask mode.
@@ -78,4 +79,101 @@ export function needsApprovalFor(
     case "setting":
       return requireToolApproval === true;
   }
+}
+
+/**
+ * Where a turn comes from decides, before any tool is built, whether the
+ * host's switch applies and who answers a call that needs approval. MCPJam's
+ * engine and every harness read this one table, so a policy change edits it
+ * and nothing else.
+ *
+ *  - `chat`      Playground and User Testing participants: the switch
+ *                applies, and the person answers.
+ *  - `eval`      Suite and quick runs: the switch does not apply, so only
+ *                `always` tools need approval, and MCPJam denies them.
+ *  - `synthetic` Swarms and simulated User Testing sessions: the switch
+ *                applies, and MCPJam denies each gated call.
+ *  - `api`       The v1 chat API: the switch does not apply; `toolMode`
+ *                narrows the tools instead.
+ *  - `event`     MCP Events: the switch does not apply; the trigger's
+ *                `approvalPolicy` decides what runs.
+ *
+ * `toolMode` and `approvalPolicy` decide which tools may run at all; this
+ * table decides only who answers.
+ */
+export type ApprovalOrigin = "chat" | "eval" | "synthetic" | "api" | "event";
+
+export type TurnApprovalPolicy = {
+  /** The host's `requireToolApproval` switch applies to this turn's tools. */
+  readonly applySwitch: boolean;
+  /** `deny`: nobody can answer, so MCPJam refuses the call with
+   *  {@link SYNTHETIC_SESSION_APPROVAL_DENIAL} and the model carries on. */
+  readonly answer: "person" | "deny";
+};
+
+const TURN_APPROVAL_POLICY: Readonly<
+  Record<ApprovalOrigin, TurnApprovalPolicy>
+> = {
+  chat: { applySwitch: true, answer: "person" },
+  eval: { applySwitch: false, answer: "deny" },
+  synthetic: { applySwitch: true, answer: "deny" },
+  api: { applySwitch: false, answer: "deny" },
+  event: { applySwitch: false, answer: "deny" },
+};
+
+export function turnApprovalPolicy(origin: ApprovalOrigin): TurnApprovalPolicy {
+  return TURN_APPROVAL_POLICY[origin];
+}
+
+/** The host's switch as a turn from `origin` applies it. */
+export function appliedToolApproval(
+  origin: ApprovalOrigin,
+  requireToolApproval: unknown,
+): boolean {
+  return turnApprovalPolicy(origin).applySwitch && requireToolApproval === true;
+}
+
+/** MCPJam's engine pauses for the person (`prompt`) or answers each gated
+ *  call itself with a denial and continues (`auto-deny`). */
+export function engineApprovalMode(
+  origin: ApprovalOrigin,
+): "prompt" | "auto-deny" {
+  return turnApprovalPolicy(origin).answer === "person" ? "prompt" : "auto-deny";
+}
+
+/** The answer a turn's `approvalMode` carries, for an engine that is handed
+ *  the setting rather than the origin, such as a harness. */
+export function approvalAnswerOf(
+  approvalMode: string | undefined,
+): TurnApprovalPolicy["answer"] {
+  return approvalMode === "auto-deny" ? "deny" : "person";
+}
+
+/** What the model reads when MCPJam denies a call nobody can answer, on
+ *  every engine, so a run reads the same whichever one ran it. */
+export const SYNTHETIC_SESSION_APPROVAL_DENIAL =
+  "approval-denied (synthetic session)";
+
+/**
+ * The key a tool result carries when a case's saved client decisions, not its
+ * server, kept the call from running. Neither kind reached the server, so
+ * neither is the server's error.
+ *
+ *  - `denied`  The case denied it, as the recording did. It is not a tool span
+ *              or a tool error: the model reads the AI SDK's `execution-denied`
+ *              output, as for a call the person denied in the Playground.
+ *  - `refused` Nothing in the case let it run: no rule fits, the rule's
+ *              limit is used up, or the approval couldn't be shown. The call
+ *              still fails, since the run no longer did what the recording
+ *              did.
+ */
+export const CLIENT_DENIAL_MARKER = "mcpjamClientDenial";
+
+export type ClientDenial = "denied" | "refused";
+
+/** Which kind of saved decision kept this result's call from running, if one did. */
+export function clientDenialOf(result: unknown): ClientDenial | undefined {
+  if (typeof result !== "object" || result === null) return undefined;
+  const value = (result as Record<string, unknown>)[CLIENT_DENIAL_MARKER];
+  return value === "denied" || value === "refused" ? value : undefined;
 }

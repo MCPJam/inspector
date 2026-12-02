@@ -24,7 +24,11 @@ function pinnedAddressOptions(
 }
 
 export async function startLocalBrowserProxy(
-  policy: LocalBrowserSecurityPolicy,
+  policy: Pick<
+    LocalBrowserSecurityPolicy,
+    "allowsRequest" | "resolveDestination" | "isActive" | "onRevoked"
+  >,
+  options: { maxTransferBytes?: number } = {},
 ) {
   const username = "browser";
   const password = randomBytes(32).toString("hex");
@@ -33,10 +37,12 @@ export async function startLocalBrowserProxy(
   );
   const sockets = new Set<Socket>();
   let closed = false;
+  let remaining = options.maxTransferBytes ?? Infinity;
   const authorized = (req: IncomingMessage) => {
     const actual = Buffer.from(req.headers["proxy-authorization"] ?? "");
     return (
       !closed &&
+      remaining > 0 &&
       policy.isActive() &&
       actual.length === expected.length &&
       timingSafeEqual(actual, expected)
@@ -102,11 +108,20 @@ export async function startLocalBrowserProxy(
     },
   );
   function track(socket: Socket) {
-    if (closed || sockets.size >= 256) {
+    if (closed || remaining <= 0 || sockets.size >= 256) {
       socket.destroy();
       return;
     }
     sockets.add(socket);
+    if (options.maxTransferBytes !== undefined) {
+      // Charge reads on both sides, including opaque TLS and worker traffic.
+      socket.on("data", (chunk: Buffer) => {
+        remaining -= chunk.length;
+        if (remaining <= 0) {
+          for (const connection of sockets) connection.destroy();
+        }
+      });
+    }
     socket.once("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
   }
@@ -128,7 +143,7 @@ export async function startLocalBrowserProxy(
       return;
     }
     try {
-      const target = new URL(upgrade ? req.url ?? "" : `https://${req.url}`);
+      const target = new URL(upgrade ? (req.url ?? "") : `https://${req.url}`);
       if (
         !(upgrade ? ["http:", "ws:"] : ["https:"]).includes(target.protocol) ||
         target.username ||
@@ -220,6 +235,7 @@ export async function startLocalBrowserProxy(
   unsubscribe = policy.onRevoked(close);
   return {
     proxy: { server: url, username, password, bypass: "<-loopback>" },
+    exhausted: () => remaining <= 0,
     close,
   };
 }

@@ -1,3 +1,5 @@
+import { approvalMessages, durableApprovalProxyError, readApiApproval, registerApiApprovals, verifyResumedCalls, type ApiApprovalResume } from "./chat-turn-approvals.js";
+import { canonicalJson } from "../../utils/tool-approval-token.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { HOSTED_MODE } from "../../config.js";
 import {
@@ -119,10 +121,12 @@ import {
   isRuntimeAccountModel,
 } from "@/shared/model-provider";
 import { isBedrockModelId, type ModelProvider } from "@/shared/types";
+import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval";
 import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { createManualHostedConnection } from "../web/auth.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration.js";
+import { HarnessToolNameCollisionError } from "../../utils/harness/harness-tool-names.js";
 import { resolveTurnRuntime } from "../../utils/resolve-turn-runtime.js";
 import { withSelectionRouting } from "../../utils/selection-rail.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
@@ -153,15 +157,20 @@ import { admitWarmChatManager } from "../../utils/harness/warm-approval-binding.
 import { harnessApiWarmEnabled } from "../../utils/harness/harness-flags.js";
 import {
   describePlaygroundBoxRefusal,
+  playgroundCredentialRefusal,
   playgroundHarnessBoxUnavailableReason,
+  type PlaygroundBoxReason,
 } from "../../utils/harness/playground-box.js";
+import { getHarnessAdapter, harnessUsesExternalAccount, supportsDurableApiApprovals } from "../../utils/harness/registry.js";
 import type { HarnessBox } from "../../utils/harness/harness-box.js";
 import {
   assertHarnessDispatchable,
   engineLabel,
+  hostChoosesModel,
   hostRoutingSelectionForModel,
   hostSelectionForModel,
   resolveChatSessionEngine,
+  toolModeHarnessPolicy,
   type ChatSessionEngine,
 } from "./chat-session-host-target.js";
 import { v1Error, v1Resource } from "./envelope.js";
@@ -333,6 +342,7 @@ const turnSchema = z
     reasoningEffort: z.enum(MODEL_REASONING_EFFORTS).optional(),
     maxSteps: z.number().int().min(1).max(MAX_STEPS_CEILING).optional(),
     toolMode: z.enum(["read_only", "auto"]).optional(),
+    interactionMode: z.literal("durable").optional(),
     allowedServerIds: z.array(z.string().min(1)).max(20).optional(),
     allowedTools: z.array(z.string().min(1)).max(100).optional(),
     maxToolCalls: z.number().int().min(0).max(MAX_STEPS_CEILING).optional(),
@@ -386,11 +396,15 @@ function releaseTurnSlot(key: string): void {
  * provider, or a Bedrock-shaped id. An Ollama model is still reachable — as
  * `ollama/<model>`, spelled out.
  */
-function assertUnambiguousModelId(modelId: string): void {
+function assertUnambiguousModelId(
+  modelId: string,
+  runtimeChoosesModel = false,
+): void {
   const id = modelId.trim();
-  // A RUNTIME-CHOSEN SENTINEL is unambiguous and still unrunnable HERE. This
-  // route has no harness — the runtime that would pick the model cannot be
-  // reached from it — so `cursor/auto` names nothing this surface can execute.
+  // A RUNTIME-CHOSEN SENTINEL is unambiguous, and it runs only as the model of
+  // a client whose harness picks it (`hostChoosesModel`): a Cursor CLI client's
+  // own model, which a caller gets by omitting modelId. A body's model is
+  // checked before any client is resolved, so a sentinel there is refused.
   //
   // Refused at this line, and not one line later, on purpose: everything below
   // is downstream of `claimTurnLease`, which CREATES the `chatSessions` row
@@ -403,10 +417,11 @@ function assertUnambiguousModelId(modelId: string): void {
   // point of it is that the model is unknown to MCPJam.
   const sentinelName = runtimeChosenModelSentinelName(id);
   if (isRuntimeAccountModel(id)) {
+    if (runtimeChoosesModel) return;
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      `modelId "${modelId}" (${sentinelName ?? "Cursor account"}) requires the Cursor runtime and cannot run through this API. It only has meaning on a host whose harness provides that runtime. Send a real provider-prefixed model id instead.`,
+      `modelId "${modelId}" (${sentinelName ?? "Cursor account"}) runs only as a Cursor CLI client's own model. Target that client without modelId, or send a provider-prefixed model id.`,
       { reason: "MODEL_NOT_RUNNABLE" },
     );
   }
@@ -455,6 +470,7 @@ type LeaseResult =
       leasedUntil: number;
       sessionId?: string;
     }
+  | { status: "paused"; turnId: string; sessionId?: string }
   | { status: "in_progress"; retryAfterMs: number }
   | {
       status: "completed" | "unknown" | "failed";
@@ -470,12 +486,14 @@ async function claimTurnLease(
     sessionId?: string;
     projectId?: string;
     requestFingerprint?: string;
+    interactiveApproval?: boolean;
   },
 ): Promise<LeaseResult> {
   return (await client.mutation(
     "chatSessions:claimTurnLease" as never,
     {
       idempotencyKey: args.idempotencyKey,
+      ...(args.interactiveApproval ? {interactiveApproval: true} : {}),
       ...(args.requestFingerprint
         ? { requestFingerprint: args.requestFingerprint }
         : {}),
@@ -590,21 +608,28 @@ async function computeExcludedToolNames(
     excludeAll?: true;
     onUnavailable?: (serverId: string, error: unknown) => void;
   },
-): Promise<{ excluded: string[]; advertised: number }> {
-  let tools: Array<{ name?: string; annotations?: { readOnlyHint?: unknown } }>;
+): Promise<{
+  excluded: string[];
+  advertised: number;
+  /** Each server's listing, when the servers were listed one by one. */
+  listed?: Array<{ serverId: string; tools: ListedTool[] }>;
+}> {
+  let tools: ListedTool[];
+  let listed: Array<{ serverId: string; tools: ListedTool[] }> | undefined;
   try {
-    tools = policy.onUnavailable
-      ? (await Promise.all(serverIds.map(async (id) => {
-          try {
-            return await listToolsWithinBudget(manager, [id]);
-          } catch (error) {
-            // Omit this server; the response reports its failure below.
-            if (error instanceof WebRouteError && error.code === ErrorCode.INTERNAL_ERROR) throw error;
-            policy.onUnavailable?.(id, error);
-            return [];
-          }
-        }))).flat() as typeof tools
-      : (await listToolsWithinBudget(manager, serverIds)) as typeof tools;
+    if (policy.onUnavailable) {
+      listed = await Promise.all(serverIds.map(async (serverId) => {
+        try {
+          return { serverId, tools: (await listToolsWithinBudget(manager, [serverId])) as ListedTool[] };
+        } catch (error) {
+          // Omit this server; the response reports its failure below.
+          if (error instanceof WebRouteError && error.code === ErrorCode.INTERNAL_ERROR) throw error;
+          policy.onUnavailable?.(serverId, error);
+          return { serverId, tools: [] };
+        }
+      }));
+      tools = listed.flatMap((entry) => entry.tools);
+    } else tools = (await listToolsWithinBudget(manager, serverIds)) as ListedTool[];
   } catch (error) {
     if (error instanceof WebRouteError && error.code === ErrorCode.INTERNAL_ERROR) throw error;
     // A target we cannot enumerate is a target we cannot apply a tool policy
@@ -642,8 +667,10 @@ async function computeExcludedToolNames(
     if (blockedByMode || blockedByAllowlist) excluded.push(name);
     else advertised += 1;
   }
-  return { excluded, advertised };
+  return { excluded, advertised, ...(listed ? { listed } : {}) };
 }
+
+type ListedTool = { name?: string; annotations?: { readOnlyHint?: unknown } };
 
 /**
  * Narrow a resolved target by `allowedServerIds`, keeping names paired.
@@ -789,9 +816,10 @@ function capToolCalls(tools: ToolSet, maxToolCalls: number): ToolSet {
 
 export function registerChatSessionTurnRoute(router: Hono): void {
   router.post("/chat-sessions/messages", (c) => handleTurn(c));
+  registerApiApprovals(router, handleTurn);
 }
 
-async function handleTurn(c: Context): Promise<Response> {
+async function handleTurn(c: Context, resumeApproval?: ApiApprovalResume): Promise<Response> {
   // The recorder the browser routes start with: a harness turn's first text
   // and closing event, timed from the start of the request.
   const timing = new TurnTiming({
@@ -807,7 +835,10 @@ async function handleTurn(c: Context): Promise<Response> {
     );
   }
 
-  const body = parseWithSchema(turnSchema, await readJsonObjectBody(c));
+  const body = parseWithSchema(turnSchema, resumeApproval ? JSON.parse(resumeApproval.resumeRequestJson) : await readJsonObjectBody(c));
+  const interactive = body.interactionMode === "durable";
+  if (interactive && (!body.hostId || body.browser || body.environmentId || c.get("authMethod") !== "workos_api_key"))
+    return v1Error(c, "FEATURE_NOT_SUPPORTED", "Durable tool approvals require a saved hosted client and its project API key.");
   if (!body.sessionId && body.modelId) assertUnambiguousModelId(body.modelId);
   if (
     !body.sessionId && !body.environmentId &&
@@ -845,15 +876,16 @@ async function handleTurn(c: Context): Promise<Response> {
   // the full `resumeConfig` persisted at the end does.
   let pinnedReasoningEffort: ModelReasoningEffort | undefined;
 
-  if (body.sessionId) {
+  const effectiveSessionId = resumeApproval?.sessionId ?? body.sessionId;
+  if (effectiveSessionId) {
     existing = await resolveScopedSession(
       client,
-      body.sessionId,
+      effectiveSessionId,
       body.projectId,
     );
     const configuring = existing.apiConfigState === "unconfigured";
     const sent = CONFIG_FIELDS.filter((field) => body[field] !== undefined);
-    if (sent.length > 0 && !configuring) {
+    if (sent.length > 0 && !configuring && !resumeApproval) {
       return v1Error(
         c,
         "VALIDATION_ERROR",
@@ -1089,12 +1121,15 @@ async function handleTurn(c: Context): Promise<Response> {
     // --- The lease. Before ANY model call. --------------------------------
     let lease: LeaseResult;
     try {
-      lease = await claimTurnLease(client, {
+      lease = resumeApproval ? { status: "claimed", turnId: resumeApproval.turnId, leasedUntil: 0,
+        sessionId: resumeApproval.sessionId, executionOwnerToken: resumeApproval.executionOwnerToken,
+      } : await claimTurnLease(client, {
         idempotencyKey: body.idempotencyKey,
-        ...(body.browser || existing?.apiConfigState === "unconfigured"
+        ...(interactive ? {interactiveApproval: true} : {}),
+        ...(interactive || body.browser || existing?.apiConfigState === "unconfigured"
           ? {
               requestFingerprint: createHash("sha256")
-                .update(JSON.stringify(body))
+                .update(interactive ? canonicalJson(body) : JSON.stringify(body))
                 .digest("hex"),
             }
           : {}),
@@ -1112,6 +1147,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     if (lease.status !== "claimed") await takeHistory();
+    if (lease.status === "paused") return v1Resource(c, await readApiApproval(c, lease.turnId), 202);
     if (lease.status === "in_progress") {
       return v1Error(
         c,
@@ -1161,7 +1197,11 @@ async function handleTurn(c: Context): Promise<Response> {
     // Taken once the lease is recorded, so the `finally` releases it when the
     // transcript cannot be read, as for any turn that stops before a model.
     await takeHistory();
-    if (body.browser) {
+    if (interactive && !resumeApproval) {
+      const unavailable = durableApprovalProxyError(c);
+      if (unavailable) return unavailable;
+    }
+    if (body.browser || (interactive && !resumeApproval)) {
       if (!executionOwnerToken)
         throw new SessionBrowserError(
           "BROWSER_NOT_AVAILABLE",
@@ -1251,7 +1291,7 @@ async function handleTurn(c: Context): Promise<Response> {
           "Choose a model for this session or configure one on its client.",
         );
       }
-      assertUnambiguousModelId(fallback);
+      assertUnambiguousModelId(fallback, hostChoosesModel(target.host));
       pins.modelId = fallback;
     }
     assertNativeDiscovery({ required: existing?.resumeConfig?.requireNativeToolDiscovery === true || target.resolvedEnvironment?.host.runtimeConfig.requireNativeToolDiscovery === true || target.host?.runtimeConfig.requireNativeToolDiscovery === true });
@@ -1365,12 +1405,42 @@ async function handleTurn(c: Context): Promise<Response> {
       );
     }
     const engine: ChatSessionEngine = engineDecision.engine;
+    // `toolMode`, not the host's switch, narrows what an API turn runs.
+    const frozenHostConfigId = target.resolvedEnvironment?.host.hostConfigId;
+    if (interactive && (engine.kind !== "harness" || !supportsDurableApiApprovals(getHarnessAdapter(engine.harness)) || !frozenHostConfigId ||
+        (resumeApproval && resumeApproval.hostConfigId !== frozenHostConfigId)))
+      return v1Error(c, "FEATURE_NOT_SUPPORTED", "This saved runtime or configuration cannot resume a durable approval.");
+    const requireToolApproval = interactive || appliedToolApproval(
+      "api",
+      target.host?.runtimeConfig.requireToolApproval,
+    );
     if (engineDecision.warning) {
       logger.warn("[v1 chat-session] harness model not verified", {
         harness: engine.kind === "harness" ? engine.harness : undefined,
         modelId: String(modelDefinition.id),
         reason: engineDecision.warning,
       });
+    }
+    // A runtime on the customer's own account (Cursor) takes its box for that
+    // credential, checked here as the Playground does: a turn without a ready
+    // key reserves nothing and connects nothing.
+    const boxReason: PlaygroundBoxReason =
+      engine.kind === "harness" && harnessUsesExternalAccount(engine.harness)
+        ? "credential"
+        : "conversation";
+    if (engine.kind === "harness" && boxReason === "credential") {
+      const credentialRefusal = await playgroundCredentialRefusal({
+        harnessId: engine.harness,
+        bearer: authHeader,
+        projectId,
+        modelId: pins.modelId,
+        signal: abortController.signal,
+      });
+      if (credentialRefusal) {
+        return v1Error(c, "CONFLICT", credentialRefusal, {
+          reason: "EXTERNAL_ACCOUNT_CREDENTIAL_UNAVAILABLE",
+        });
+      }
     }
 
     if (body.browser) {
@@ -1410,6 +1480,7 @@ async function handleTurn(c: Context): Promise<Response> {
         authHeader,
         projectId,
         chatSessionId: runtimeChatSessionId,
+        requireToolApproval,
         browserApprovalDelivery: {
           kind: "session-policy",
           policy: resolved.policy,
@@ -1533,7 +1604,7 @@ async function handleTurn(c: Context): Promise<Response> {
     };
     const earlyBox =
       engine.kind === "harness"
-        ? startPlaygroundBoxEarly(resources, "conversation", boxArgs, false)
+        ? startPlaygroundBoxEarly(resources, boxReason, boxArgs, false)
         : undefined;
 
     // --- Connect ----------------------------------------------------------
@@ -1593,7 +1664,7 @@ async function handleTurn(c: Context): Promise<Response> {
     // The policy read below and `prepareChatV2` share one `tools/list` per
     // server, so the policy is decided on the tools the model is handed.
     toolListing = shareToolListing(manager);
-    const { excluded } = await computeExcludedToolNames(
+    const { excluded, listed } = await computeExcludedToolNames(
       manager,
       selectedServerIds.filter((id) => !Object.hasOwn(unavailable, id)),
       {
@@ -1628,6 +1699,11 @@ async function handleTurn(c: Context): Promise<Response> {
     const activeServerIds = selectedServerIds.filter((id) => !Object.hasOwn(unavailable, id));
     const prepared = await prepareChatV2({
       mcpClientManager: manager,
+      // The engine, so the prompt holds only what that engine is handed: a
+      // harness gets the servers' instructions from its own MCP client or,
+      // on MCPJam's, from the harness turn.
+      ...(engine.kind === "harness" ? { harness: engine.harness } : {}),
+      requireToolApproval,
       ...(builtInTools ? { builtInTools } : {}),
       selectedServers: activeServerIds,
       isolatedServers: activeServerIds,
@@ -1654,7 +1730,15 @@ async function handleTurn(c: Context): Promise<Response> {
       // No progressive discovery: the caller chose this target deliberately
       // and wants to see what it advertises, not a search/load indirection.
       progressiveToolDiscovery: { enabled: false },
+    }).catch((error: unknown) => {
+      if (error instanceof HarnessToolNameCollisionError) return error;
+      throw error;
     });
+    // A harness would merge two of a server's tool names, so its calls could
+    // not be attributed. Web chat refuses the same turn the same way.
+    if (prepared instanceof HarnessToolNameCollisionError) {
+      return v1Error(c, "VALIDATION_ERROR", prepared.message);
+    }
     toolListing.end();
 
     // STEPS ARE NOT CALLS, which is why `maxToolCalls` is enforced here rather
@@ -1738,7 +1822,7 @@ async function handleTurn(c: Context): Promise<Response> {
       systemPrompt: prepared.enhancedSystemPrompt,
       temperature: prepared.resolvedTemperature,
       reasoningEffort: turnReasoningEffort,
-      requireToolApproval: false,
+      requireToolApproval,
       serverIds: selectedServerIds.filter((id) => !unavailable[id]),
       tools,
       builtInIds: Object.keys(builtInTools ?? {}),
@@ -1758,7 +1842,7 @@ async function handleTurn(c: Context): Promise<Response> {
     });
 
     const userMessage: ModelMessage = { role: "user", content: body.message };
-    const inputMessages = [...priorMessages, userMessage];
+    const inputMessages = [...priorMessages, userMessage, ...(resumeApproval ? approvalMessages(resumeApproval) : [])];
 
     let lastEngineError:
       | {
@@ -1775,11 +1859,9 @@ async function handleTurn(c: Context): Promise<Response> {
     // `projectComputers` row. Acquired before the model call so a refused box
     // spends nothing.
     if (engine.kind === "harness") {
-      // The preflight refuses every runtime on the customer's own account
-      // here, so the box is only ever the conversation's.
       const unavailable = playgroundHarnessBoxUnavailableReason(
         engine.harness,
-        "conversation",
+        boxReason,
       );
       if (unavailable) {
         return v1Error(c, "FEATURE_NOT_SUPPORTED", unavailable, {
@@ -1799,7 +1881,7 @@ async function handleTurn(c: Context): Promise<Response> {
         }
         const described = describePlaygroundBoxRefusal(
           engine.harness,
-          "conversation",
+          boxReason,
           acquired.refusal,
         );
         const rateLimited =
@@ -1836,7 +1918,7 @@ async function handleTurn(c: Context): Promise<Response> {
     }
 
     // Past this line the turn may have spent. See `modelCallStarted`.
-    if (executionOwnerToken)
+    if (executionOwnerToken && !resumeApproval)
       await new BrowserSessionService().agentRequest("begin_model", {
         bearer: authHeader,
         projectId,
@@ -1854,7 +1936,11 @@ async function handleTurn(c: Context): Promise<Response> {
       runtime: runtime.runtime as never,
       streamSink: "none",
       persistMode: "caller",
-      approvalMode: "auto-deny",
+      approvalMode: interactive ? "prompt" : engineApprovalMode("api"),
+      ...(interactive && executionOwnerToken && frozenHostConfigId ? {harnessApiApproval: {
+        turnId: leaseTurnId, executionOwnerToken, hostConfigId: frozenHostConfigId,
+        resumeRequestJson: JSON.stringify(body), resuming: Boolean(resumeApproval),
+      }} : {}),
       turnTiming: timing,
       messages: inputMessages,
       modelDefinition,
@@ -1862,6 +1948,7 @@ async function handleTurn(c: Context): Promise<Response> {
         prepared.enhancedSystemPrompt,
         browserRefusal,
       ),
+      serverInstructions: prepared.serverInstructions,
       tools,
       ...(builtInTools ? { builtInTools } : {}),
       mcpClientManager: manager,
@@ -1881,24 +1968,31 @@ async function handleTurn(c: Context): Promise<Response> {
       // authorized manager exactly as they do, and deriving a different
       // strategy is how a sandbox ends up pointed at the wrong manager.
       ...(engine.kind === "harness"
-        ? { harnessMcpProxy: resolveWebAuthorizedHarnessStrategy() }
+        ? {
+            harnessMcpProxy: resolveWebAuthorizedHarnessStrategy(),
+            // The switch as this surface applies it, so the harness reads the
+            // same policy the emulated engine's tools were built with.
+            requireToolApproval,
+            // The tools `read_only` kept from the emulated engine, refused
+            // where the harness's own calls run.
+            ...(pins.toolMode === "read_only"
+              ? { harnessToolPolicy: toolModeHarnessPolicy(selectedServerIds, listed, excluded) }
+              : {}),
+          }
         : {}),
       ...(engine.kind === "harness" && conversationBox
         ? { harnessSandboxBinding: conversationBox.binding }
         : {}),
-      // The same plan's skills, for the harness that writes them into its
-      // sandbox, with the set that carries their supporting files and pinned
-      // plugin versions. Harness-only and presence-semantic: the emulated arm
-      // ignores these fields, so gating on the engine keeps every emulated
-      // turn byte-identical rather than relying on a downstream reader to
-      // stay uninterested.
-      ...(engine.kind === "harness" && turnSkills.box
+      // The turn's skill plan, which the harness carries out in its sandbox,
+      // with the capability set that carries its plugins' versions. Harness-only:
+      // the emulated arm ignores these fields, so gating on the engine keeps
+      // every emulated turn byte-identical.
+      ...(engine.kind === "harness"
         ? {
-            runtimeSkillsOverride: turnSkills.box.skills,
-            ...(turnSkills.box.set
-              ? { effectiveCapabilities: turnSkills.box.set }
+            skillPlan: turnSkills.skills,
+            ...(turnSkills.capabilities
+              ? { effectiveCapabilities: turnSkills.capabilities }
               : {}),
-            ...(turnSkills.live ? { liveTurn: true } : {}),
             onBoxSkillsWritten: (written: BoxSkillsResult) =>
               reportBoxSkillsDelivered("api", turnSkills.skills, written),
           }
@@ -1922,6 +2016,17 @@ async function handleTurn(c: Context): Promise<Response> {
     unsettledHarnessCommit = result.harnessSessionCommit;
 
     await runtime.finalizeUsage(result);
+    if (resumeApproval) {
+      const unknown = await verifyResumedCalls(c, resumeApproval, result.turnTrace?.spans ?? []);
+      if (unknown) { leaseSettled = true; return unknown; }
+    }
+    if (interactive) {
+      const pause = await readApiApproval(c, leaseTurnId);
+      if (pause?.status === "paused") {
+        leaseSettled = true;
+        return v1Resource(c, pause, 202);
+      }
+    }
     // The record of what the turn ran with is written from its plan, so it
     // names exactly the skills the engine was handed.
     if (result.turnTrace)

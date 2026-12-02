@@ -21,6 +21,7 @@ import { loadBootstrapFeatureFlags } from "./lib/server-feature-flags";
 import { PostHogProvider } from "posthog-js/react";
 import { AuthKitProvider } from "@workos-inc/authkit-react";
 import { WorkosAuthUnavailableDialog } from "./components/auth/WorkosAuthUnavailableDialog";
+import { InAppBrowserSignInDialog } from "./components/auth/InAppBrowserSignInDialog";
 import { ConvexReactClient, ConvexProviderWithAuth } from "convex/react";
 import { installConvexAuthRecovery } from "./lib/convex-auth-recovery";
 import { AuthRecoveryBoundary } from "./components/AuthRecoveryBoundary";
@@ -82,7 +83,10 @@ import {
   updateThemePreset,
 } from "./lib/theme-utils";
 import { useEnsureDbUser } from "./hooks/useEnsureDbUser";
-import { useAppLoadStallReport } from "./lib/app-load-stall";
+import {
+  reportUserReadiness,
+  StartupStatusTracker,
+} from "./lib/startup-status";
 import { DbUserReadyProvider } from "./contexts/db-user-ready-context";
 import { LegalAcceptanceGate } from "./components/legal/LegalAcceptanceGate";
 import {
@@ -120,8 +124,11 @@ if (sandboxOriginFault) {
 }
 
 function AuthBootstrap({ children }: { children: ReactNode }) {
-  const { isEnsuringUser, isUserReady } = useEnsureDbUser();
-  useAppLoadStallReport(isUserReady);
+  const { isEnsuringUser, isUserReady, hasIdentity } = useEnsureDbUser();
+  useEffect(() => {
+    reportUserReadiness(isUserReady, hasIdentity);
+    return () => reportUserReadiness(false, false);
+  }, [isUserReady, hasIdentity]);
   useEffect(() => {
     authRefusalDiagnostics.update({ ready: isUserReady });
     return () => authRefusalDiagnostics.update({ ready: false });
@@ -248,6 +255,7 @@ if (isInIframe) {
       >
         <ServerConnectionHandoff />
         <WorkosAuthUnavailableDialog />
+        <InAppBrowserSignInDialog />
       </AuthKitProvider>
     </StrictMode>,
   );
@@ -473,6 +481,8 @@ if (isInIframe) {
       <HostedAuthEntry>
         <ConvexProviderWithAuth client={convex} useAuth={useUnifiedConvexAuth}>
           <GuestTabTransitionListener />
+          {/* Above both startup gates: the outer one blocks first. */}
+          <StartupStatusTracker />
           <SignOutBoundary>
             <AuthRecoveryBoundary>
               <AuthBootstrap>
@@ -483,6 +493,7 @@ if (isInIframe) {
         </ConvexProviderWithAuth>
       </HostedAuthEntry>
       <WorkosAuthUnavailableDialog />
+      <InAppBrowserSignInDialog />
     </AuthKitProvider>
   );
 
@@ -520,9 +531,9 @@ if (isInIframe) {
       // can't be imported in a test. Expected host-denial 403s render guidance
       // and are NOT reported (the Sentry noise this feature removed); genuine
       // failures render the generic screen AND report.
-      const { report, element } = resolveBootstrapErrorScreen(error);
+      const { report, element, extra } = resolveBootstrapErrorScreen(error);
       if (report) {
-        reportCaught(error, { source: "session_token_bootstrap" });
+        reportCaught(error, { source: "session_token_bootstrap", extra });
       }
       root.render(<StrictMode>{element}</StrictMode>);
       return;

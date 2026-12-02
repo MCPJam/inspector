@@ -1,5 +1,8 @@
 import type { ConformanceSkipReason } from "../conformance-outcome.js";
-import type { MCPReadinessWarning } from "../mcp-conformance/types.js";
+import type {
+  MCPPassedAdvice,
+  MCPReadinessWarning,
+} from "../mcp-conformance/types.js";
 import type {
   InfoLogEntry,
   HttpHistoryEntry,
@@ -78,9 +81,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_client: {
     title: "OAuth Check: Invalid Client",
     summary:
-      "Send a token request with an invalid client identifier and confirm the authorization server rejects it.",
+      "Send a token request with an unknown client ID and check for HTTP 400 or 401 with an invalid_client error.",
     teachableMoments: [
-      "Authorization servers should reject malformed or unknown clients instead of issuing tokens.",
+      "An invalid_grant error can mean the authorization code was already used, leaving client ID validation unverified.",
     ],
   },
   oauth_invalid_authorize_redirect: {
@@ -94,9 +97,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_invalid_token: {
     title: "OAuth Check: Invalid Access Token",
     summary:
-      "Send an authenticated MCP initialize request with an obviously invalid bearer token and confirm the MCP server returns HTTP 401.",
+      "Send an MCP request with an invalid bearer token and check for HTTP 401 with a WWW-Authenticate: Bearer challenge.",
     teachableMoments: [
-      "Resource servers must reject invalid bearer tokens with HTTP 401 instead of treating them as authenticated.",
+      "A protected resource must include a Bearer challenge in its WWW-Authenticate header when it rejects an invalid access token (RFC 6750 §3).",
     ],
   },
   oauth_invalid_redirect: {
@@ -187,6 +190,11 @@ export interface MCPOAuthReadinessWarning extends Omit<
   MCPReadinessWarning,
   "id"
 > {
+  id: MCPOAuthReadinessId;
+}
+
+/** Advice the run checked and the authorization server already meets. */
+export interface MCPOAuthPassedAdvice extends Omit<MCPPassedAdvice, "id"> {
   id: MCPOAuthReadinessId;
 }
 
@@ -303,6 +311,8 @@ export interface ConformanceResult {
   verification?: VerificationResult;
   /** SHOULD advice, beside the verdict. Absent when there is none. */
   readiness?: MCPOAuthReadinessWarning[];
+  /** Advice the run checked and found nothing to change. Absent when none. */
+  passedAdvice?: MCPOAuthPassedAdvice[];
 }
 
 export interface OAuthConformanceCredentials {
@@ -347,6 +357,8 @@ export type TrackedRequestFn = (
 
 export interface AuthorizationCodeResult {
   code: string;
+  /** RFC 9207 `iss` from the callback, when the authorization server sent one. */
+  iss?: string;
 }
 
 export interface ClientCredentialsResult {

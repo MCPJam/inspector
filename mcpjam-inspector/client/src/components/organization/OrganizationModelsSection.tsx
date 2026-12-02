@@ -58,7 +58,8 @@ import {
   type UpsertOrgProviderArgs,
 } from "@/hooks/use-org-model-config";
 import { OrganizationAiCards } from "./OrganizationAiCards";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { OrganizationModelRates } from "../model-rates/organization-model-rates";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { AddProviderDialog } from "./gateway/AddProviderDialog";
 import {
   ConfigureProviderSheet,
@@ -494,6 +495,11 @@ function OrganizationProviderSettings({
           )}
         </CardContent>
         <OrganizationAiCards
+          organizationId={organizationId}
+          isAdmin={isAdmin}
+          providers={providers}
+        />
+        <OrganizationModelRates
           organizationId={organizationId}
           isAdmin={isAdmin}
           providers={providers}

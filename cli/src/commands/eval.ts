@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -61,6 +61,10 @@ import {
   validateImportToolReferences,
   type ImportToolFinding,
 } from "../lib/eval-import-live-validation.js";
+import {
+  runAccountServerNames,
+  writeRunAccounts,
+} from "../lib/eval-run-accounts.js";
 import { JsonInputContext } from "../lib/json-input.js";
 import {
   type RenderedScreenshot,
@@ -109,10 +113,12 @@ import {
   type SuiteFileFailureStage,
 } from "@mcpjam/sdk";
 import {
+  EVAL_RUN_MODES,
   EVAL_SUITE_SCHEMA_VERSION,
   EVAL_SUITE_SCHEMA_VERSIONS,
   composeSuiteGateWithBaseReport,
   isEvalRunTerminalStatus,
+  type EvalRunMode,
   type EvalSuiteSchemaVersion,
 } from "@mcpjam/sdk/contract";
 import type {
@@ -131,6 +137,7 @@ import type {
   RunEvalSuiteResult,
 } from "@mcpjam/sdk/platform";
 import { writeFileAtomic } from "../lib/atomic-write.js";
+import { registerEvalInsightsCommands } from "./eval-insights.js";
 import {
   buildSuiteFileFromPlatform,
   defaultSuiteFilePath,
@@ -177,7 +184,9 @@ import {
   policyNeedsIterations,
   importEvidenceBlocksGate,
   importIneligibleReport,
+  iterationsToCountLeftRecording,
   reportForRun,
+  suiteGateLeftRecording,
   type EvalGateOptions,
 } from "../lib/eval-gate.js";
 import {
@@ -334,6 +343,14 @@ function selectorField(
   return values.length === 1
     ? { [singular]: values[0]! }
     : { [plural]: values };
+}
+
+/** `--mode`, shared by every command that starts a run. */
+function runModeOption(): Option {
+  return new Option(
+    "--mode <mode>",
+    "live (default) asks the model; frozen replays each prompt's recorded tool calls with no model"
+  ).choices(EVAL_RUN_MODES);
 }
 
 /**
@@ -796,9 +813,7 @@ function writeRunDisclosure(
  * are a contract scripts parse. A trailing prose line would break every one
  * of them, so the gate lives here at the call site.
  *
- * The route is the unflagged `/evals/suite/:suiteId/runs/:runId` — the
- * `/ci-evals` twin is behind the `evaluate-ci` flag and its redirect drops
- * the run path.
+ * Uses the current `/evaluate` run URL from the shared permalink builder.
  */
 function writeRunLink(
   format: string,
@@ -1300,7 +1315,35 @@ function buildCaseInput(
   input.suite = options.suite;
   if (opts.requireCase) input.case = options.case;
   if (options.title !== undefined) input.title = options.title;
+  if (options.inputAnswers !== undefined) {
+    input.inputAnswers = parseInputAnswersOption(options.inputAnswers);
+  }
   return input;
+}
+
+/**
+ * `--input-answers '[{"action":"accept","content":{"name":"Ada"}}]'`. A JSON
+ * array of replies, or `null` to clear them on an update. Malformed JSON is a
+ * usage error naming the flag, as for `--match-options`; the op's own schema
+ * then checks each reply.
+ */
+function parseInputAnswersOption(raw: string): unknown[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw usageError(
+      `--input-answers must be valid JSON: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+  if (parsed !== null && !Array.isArray(parsed)) {
+    throw usageError(
+      "--input-answers must be a JSON array of replies, or null to clear them."
+    );
+  }
+  return parsed;
 }
 
 /** A screenshot entry as emitted in JSON output (and after an optional save). */
@@ -1840,6 +1883,18 @@ async function runEvalGate(
           };
         }
 
+        // The report counts the iterations that left the recording from any
+        // walk it is given, whatever the policy. A legacy run has no verdict
+        // summary to count them, so it gets a walk here, and the decision
+        // summary below is assembled from that same walk.
+        if (!iterations && iterationError === undefined) {
+          iterations = await iterationsToCountLeftRecording(
+            client,
+            signal,
+            project.id,
+            run
+          );
+        }
         // Assembled from the walk this gate already paid for, through the
         // canonical assembler. The gate's own verdict is untouched: this
         // EXPLAINS the run, it does not re-decide it, and the summary's verdict
@@ -1883,11 +1938,7 @@ async function runEvalGate(
                 },
               ],
             }
-          : reportForRun(
-              run,
-              policyNeedsIterations(policy) ? iterations : undefined,
-              policy
-            );
+          : reportForRun(run, iterations, policy);
 
         // A failed fetch is never "complete", whether or not a report was
         // requested — `!needsReport` is a default for the "nobody asked"
@@ -2095,6 +2146,10 @@ async function runEvalGate(
         ]
       : report.verdicts,
   };
+  if (composedReport.leftRecording === undefined) {
+    const leftRecording = suiteGateLeftRecording(suiteGate);
+    if (leftRecording > 0) composedReport.leftRecording = leftRecording;
+  }
   const exitCode = evalGateExitCode(composedReport);
   const structured = needsReport
     ? buildEvalRunReport(
@@ -3524,6 +3579,10 @@ export function registerEvalCommands(program: Command): void {
       "Start an eval run of an existing suite, or upload a versioned suite file and run it. " +
         "The upload-and-launch has a 120s deadline overall, not per request (raise it with the global --timeout <ms>); --wait-timeout bounds the RUN instead."
     )
+    .option(
+      "--account <server-id=account-id...>",
+      "Choose a project account per MCP server for this run only"
+    )
     .option("--suite <id-or-name>", "Eval suite name or ID")
     .option(
       "--file <path>",
@@ -3585,6 +3644,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
+    .addOption(runModeOption())
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3675,6 +3735,7 @@ export function registerEvalCommands(program: Command): void {
           suite?: string;
           file?: string;
           server?: string[];
+          account?: string[];
           environment?: string[];
           client?: string[];
           host?: string[];
@@ -3688,6 +3749,7 @@ export function registerEvalCommands(program: Command): void {
           minPassRate?: number;
           matchOptions?: string;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3709,6 +3771,14 @@ export function registerEvalCommands(program: Command): void {
             "Use --iterations or --repetitions, not both — they are two spellings of one flag."
           );
         }
+        const accounts = options.account?.map((selection) => {
+          const parts = selection.split("=");
+          const [serverId, accountId] = parts.map((part) => part.trim());
+          if (parts.length !== 2 || !serverId || !accountId) {
+            throw usageError("Use --account <server-id=account-id>.");
+          }
+          return { serverId, accountId };
+        });
         // One selector from here down: `--client` is canonical under
         // `cloud eval`, `--host` is its deprecated alias, and both at once is
         // a refusal rather than a precedence rule.
@@ -3812,6 +3882,7 @@ export function registerEvalCommands(program: Command): void {
                     label: options.file === "-" ? "<stdin>" : options.file,
                     projectSelector: resolved.project ?? options.project,
                     knobs: {
+                      ...(accounts ? { accounts } : {}),
                       ...(options.server ? { server: options.server } : {}),
                       ...(options.environment
                         ? { environment: options.environment }
@@ -3846,6 +3917,7 @@ export function registerEvalCommands(program: Command): void {
                       ...(options.idempotencyKey
                         ? { idempotencyKey: options.idempotencyKey }
                         : {}),
+                      ...(options.mode ? { mode: options.mode } : {}),
                       ...(approvals ? { approvals } : {}),
                       ...composeField(options),
                     },
@@ -3857,6 +3929,7 @@ export function registerEvalCommands(program: Command): void {
                   {
                     project: resolved.project ?? options.project,
                     suite: options.suite!,
+                    ...(accounts ? { accounts } : {}),
                     ...(options.server ? { servers: options.server } : {}),
                     // ONE value maps to the singular field, several to the plural:
                     // the op rejects sending both, and the singular carries the
@@ -3898,6 +3971,7 @@ export function registerEvalCommands(program: Command): void {
                     ...(options.idempotencyKey
                       ? { idempotencyKey: options.idempotencyKey }
                       : {}),
+                    ...(options.mode ? { mode: options.mode } : {}),
                     ...composeField(options),
                   },
                   {
@@ -3969,6 +4043,7 @@ export function registerEvalCommands(program: Command): void {
           }
           throw error;
         }
+        let accountServerNames: ReadonlyMap<string, string> = new Map();
         const completion = await runPlatformCommand(
           platformOptionsOf(command),
           // The extension has to be in the OUTER budget too. That budget aborts
@@ -4018,6 +4093,13 @@ export function registerEvalCommands(program: Command): void {
             );
             const runs = waited.flatMap((entry) =>
               entry.ok ? [entry.run] : []
+            );
+            accountServerNames = await runAccountServerNames(
+              client,
+              signal,
+              result.project.id,
+              runs,
+              globalOptions.format
             );
             const waitErrors = waited.flatMap((entry) =>
               !entry.ok
@@ -4237,6 +4319,11 @@ export function registerEvalCommands(program: Command): void {
             },
             globalOptions.format
           );
+          writeRunAccounts(
+            globalOptions.format,
+            completion.runs,
+            accountServerNames
+          );
           writeRunGroupSummary(globalOptions.format, webOrigin, result);
           // Human only, and after the receipt: the receipt carries the run ids
           // and must reach stdout first whatever else happens.
@@ -4318,6 +4405,7 @@ export function registerEvalCommands(program: Command): void {
         const globalOptions = evalGlobalOptions(command);
         // Set by the operation's first step, before any use.
         let webOrigin = "";
+        let accountServerNames: ReadonlyMap<string, string> = new Map();
         let decisionSummary: EvalRunDecisionSummary | undefined;
         const resolved = resolveCloudProjectArgs(options);
         // VALIDATED, not cast. The cast this replaced asserted a shape rather
@@ -4357,6 +4445,13 @@ export function registerEvalCommands(program: Command): void {
               client: context.client,
               signal: context.signal,
             });
+            accountServerNames = await runAccountServerNames(
+              context.client,
+              context.signal,
+              result.project.id,
+              [result.run],
+              globalOptions.format
+            );
             // Any terminal run that did NOT pass — not just a failed one.
             // `inconclusive` and a run that stopped without a verdict are the
             // outcomes a reader is least able to explain on their own, and the
@@ -4395,6 +4490,7 @@ export function registerEvalCommands(program: Command): void {
               })()
             : result;
         writeResult(resultForOutput, globalOptions.format);
+        writeRunAccounts(globalOptions.format, [result.run], accountServerNames);
         writeJudgeSummary(globalOptions.format, result.run.judges);
         // Payload, then WHY, then WHERE. The `View:` line stays last on purpose:
         // it is the one thing a reader acts on after reading the rest, and a
@@ -4833,6 +4929,7 @@ export function registerEvalCommands(program: Command): void {
       const resolved = resolveCloudProjectArgs(options);
       // Set by the operation's first step, before any use.
       let webOrigin = "";
+      let accountServerNames: ReadonlyMap<string, string> = new Map();
 
       let outcome;
       try {
@@ -4886,6 +4983,13 @@ export function registerEvalCommands(program: Command): void {
                 Date.now() + waitTimeoutMs,
                 gradingExtensionMs
               );
+              accountServerNames = await runAccountServerNames(
+                client,
+                signal,
+                projectId,
+                [run],
+                format
+              );
               return { projectId, rerun, run };
             } catch (error) {
               // Not thrown from here: the receipt below is the only place the
@@ -4935,6 +5039,7 @@ export function registerEvalCommands(program: Command): void {
         { rerun, ...(run ? { run } : {}), ...(waitError ? { waitError } : {}) },
         format
       );
+      writeRunAccounts(format, run ? [run] : [], accountServerNames);
       writeRunLink(format, webOrigin, {
         projectId: outcome.projectId,
         suiteId: rerun.suiteId,
@@ -6294,6 +6399,7 @@ export function registerEvalCommands(program: Command): void {
       "--idempotency-key <key>",
       "Retry-safety key: repeating the call returns the run it already started"
     )
+    .addOption(runModeOption())
     .option(
       "--compose-client <id-or-name>",
       "Compose a stack to run this case instead of naming a saved environment: the client it runs as. Default is EPHEMERAL."
@@ -6357,6 +6463,7 @@ export function registerEvalCommands(program: Command): void {
           repetitions?: number;
           iterations?: number;
           idempotencyKey?: string;
+          mode?: EvalRunMode;
         },
         command
       ) => {
@@ -6390,6 +6497,7 @@ export function registerEvalCommands(program: Command): void {
                 ...(options.idempotencyKey
                   ? { idempotencyKey: options.idempotencyKey }
                   : {}),
+                ...(options.mode ? { mode: options.mode } : {}),
                 ...composeField(options),
               },
               options,
@@ -6407,6 +6515,10 @@ export function registerEvalCommands(program: Command): void {
     .option("--file <path>", "Case JSON body (or - for stdin)")
     .option("--json <json>", "Inline case JSON (or @file, or -)")
     .option("--title <title>", "Case title (overrides the body)")
+    .option(
+      "--input-answers <json>",
+      'What the run answers when a server asks a question: a JSON array of replies, e.g. \'[{"action":"accept","content":{"name":"Ada"}}]\''
+    )
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         createEvalCaseOperation,
@@ -6424,6 +6536,10 @@ export function registerEvalCommands(program: Command): void {
     .option("--file <path>", "Case JSON body (or - for stdin)")
     .option("--json <json>", "Inline case JSON (or @file, or -)")
     .option("--title <title>", "Rename the case")
+    .option(
+      "--input-answers <json>",
+      "Replace the replies the run gives a server's question: a JSON array of replies, or null to clear them"
+    )
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         updateEvalCaseOperation,
@@ -6642,4 +6758,6 @@ export function registerEvalCommands(program: Command): void {
         await executeOp(importEvalCasesOperation, input, options, command);
       }
     );
+
+  registerEvalInsightsCommands(evals);
 }

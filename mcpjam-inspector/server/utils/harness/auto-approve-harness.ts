@@ -4,7 +4,9 @@ import type {
   HarnessV1PromptControl,
   HarnessV1PromptTurnOptions,
 } from "@ai-sdk/harness";
+import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
 import { coerceToolInput } from "./tool-input.js";
+import type { ToolExecutionOptions } from "ai";
 
 /** The call a native request is about, as the runtime's `tool-call` named it. */
 export interface NativeRequestCall {
@@ -20,6 +22,7 @@ export type NativeRequestDecision =
   { kind: "approve" } | { kind: "deny"; reason: string } | { kind: "ask" };
 
 type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
+type ApprovalRequest = { approvalId: string; toolCallId: string };
 
 /**
  * Answer a runtime's native requests in MCPJam. `decide` sees the call each
@@ -30,7 +33,8 @@ type Answer = Exclude<NativeRequestDecision, { kind: "ask" }>;
  */
 export function withNativeRequestDecisions<T extends HarnessV1>(
   harness: T,
-  decide: (call: NativeRequestCall | undefined) => NativeRequestDecision,
+  decide: (call: NativeRequestCall | undefined, request: ApprovalRequest) =>
+    NativeRequestDecision | Promise<Answer>,
   settings: {
     pendingApprovalIds?: ReadonlySet<string>;
     onAnswer?: (approvalId: string, answer: Answer) => void;
@@ -59,7 +63,7 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
             ) => {
               const seen = new Set<string>();
               const toolCalls = new Map<string, NativeRequestCall>();
-              const queued: Array<{ approvalId: string; answer: Answer }> = [];
+              const queued: Array<{ approvalId: string; answer: Answer | Promise<Answer> }> = [];
               let control: HarnessV1PromptControl | undefined;
               let pending = Promise.resolve();
               let fail!: (error: unknown) => void;
@@ -68,8 +72,9 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
               });
               // Startup may emit before the caller can attach to done.
               void failure.catch(() => {});
-              const submit = (approvalId: string, answer: Answer) => {
+              const submit = (approvalId: string, proposed: Answer | Promise<Answer>) => {
                 pending = pending.then(async () => {
+                  const answer = await proposed;
                   if (!control?.submitToolApproval)
                     throw new Error(
                       "Runtime cannot answer its native approval request",
@@ -98,15 +103,16 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
                   options.emit(part);
                   return;
                 }
+                if (seen.has(part.approvalId)) return;
                 const decision = pendingApprovalIds.has(part.approvalId)
                   ? ({ kind: "ask" } as const)
-                  : decide(toolCalls.get(part.toolCallId));
-                if (decision.kind === "ask") {
+                  : decide(toolCalls.get(part.toolCallId), part);
+                if (!(decision instanceof Promise) && decision.kind === "ask") {
                   options.emit(part);
                   return;
                 }
-                if (seen.has(part.approvalId)) return;
                 seen.add(part.approvalId);
+                if (decision instanceof Promise) void decision.catch(fail);
                 if (control) submit(part.approvalId, decision);
                 else
                   queued.push({
@@ -140,23 +146,70 @@ export function withNativeRequestDecisions<T extends HarnessV1>(
   });
 }
 
-/** Pre-approve native requests only. Framework host-tool gates remain intact. */
-export function withAutoApprovedNativeRequests<T extends HarnessV1>(
+export const APPROVE_NATIVE_REQUEST: Answer = { kind: "approve" };
+
+/** MCPJam's answer when nobody can answer: the engine's own denial, so the
+ *  model reads the same refusal whichever engine ran the turn. */
+export const DENY_UNANSWERED: Answer = {
+  kind: "deny",
+  reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+};
+
+/**
+ * Answer native requests with one answer: approve (the person pre-approved,
+ * or a later gate decides) or deny (nobody can answer). `covers` picks the
+ * calls it answers; the rest reach the caller unchanged. Framework host-tool
+ * gates are not native requests and remain intact.
+ */
+export function withAnsweredNativeRequests<T extends HarnessV1>(
   harness: T,
-  onApproval?: (approvalId: string) => void,
-  pendingApprovalIds: ReadonlySet<string> = new Set(),
-  /** Sees the call's input too: some runtimes name the server only there. */
-  shouldApprove?: (toolName: string | undefined, input: unknown) => boolean,
+  answer: Answer,
+  settings: {
+    onAnswer?: (approvalId: string) => void;
+    pendingApprovalIds?: ReadonlySet<string>;
+    /** Sees the call's input too: some runtimes name the server only there. */
+    covers?: (toolName: string | undefined, input: unknown) => boolean;
+  } = {},
 ): T {
+  const { covers } = settings;
   return withNativeRequestDecisions(
     harness,
     (call) =>
-      !shouldApprove || shouldApprove(call?.name, call?.input)
-        ? { kind: "approve" }
-        : { kind: "ask" },
+      !covers || covers(call?.name, call?.input) ? answer : { kind: "ask" },
     {
-      pendingApprovalIds,
-      onAnswer: (approvalId) => onApproval?.(approvalId),
+      pendingApprovalIds: settings.pendingApprovalIds,
+      onAnswer: (approvalId) => settings.onAnswer?.(approvalId),
     },
   );
+}
+
+/**
+ * The host-tool half of a turn nobody can answer: each tool whose own
+ * declaration asks is refused where it runs, with {@link DENY_UNANSWERED}'s
+ * reason in place of its result, and asks nothing. A function-form
+ * declaration counts as asking, as it does for `HarnessAgent`'s map.
+ */
+export function withDeniedGatedHostTools<T extends Record<string, unknown>>(
+  tools: T,
+  authorize?: (name: string, input: unknown, options: ToolExecutionOptions<unknown>) => Promise<boolean>,
+): T {
+  const out: Record<string, unknown> = { ...tools };
+  for (const [name, tool] of Object.entries(tools)) {
+    const declared = (tool as { needsApproval?: unknown } | undefined)
+      ?.needsApproval;
+    if (declared !== true && typeof declared !== "function") continue;
+    const execute = (tool as { execute?: (input: unknown, options: ToolExecutionOptions<unknown>) => unknown }).execute;
+    out[name] = {
+      ...(tool as object),
+      needsApproval: false,
+      execute: async (input: unknown, options: ToolExecutionOptions<unknown>) => {
+        if (declared === true && execute && await authorize?.(name, input, options)) {
+          options.abortSignal?.throwIfAborted();
+          return execute(input, options);
+        }
+        return { error: SYNTHETIC_SESSION_APPROVAL_DENIAL };
+      },
+    };
+  }
+  return out as T;
 }

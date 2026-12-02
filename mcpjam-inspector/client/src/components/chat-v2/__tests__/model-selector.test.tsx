@@ -116,6 +116,7 @@ function ControlledModelSelector() {
 
   return (
     <ModelSelector
+      harnessScope="not-client-run"
       currentModel={currentModel}
       availableModels={models}
       onModelChange={(model) => {
@@ -144,6 +145,7 @@ function OpenChangeProbe({
 }) {
   return (
     <ModelSelector
+      harnessScope="not-client-run"
       currentModel={models[0]}
       availableModels={models}
       onModelChange={() => {}}
@@ -197,6 +199,7 @@ function ProviderIntentControlledModelSelector({
           if the hand-off never moved. Assert on the id instead. */}
       <span data-testid="current-model-id">{String(currentModel.id)}</span>
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={currentModel}
         availableModels={availableModels}
         onModelChange={(model, options) => {
@@ -213,9 +216,26 @@ describe("ModelSelector", () => {
   beforeEach(() => {
     useModelPickerIntentStore.setState({
       openProvidersTabNonce: 0,
+      openModelPickerNonce: 0,
       providersTabResponderCount: 0,
     });
     localStorage.clear();
+  });
+
+  it("opens in place on the choose-another-model intent and keeps the model", async () => {
+    // "Choose another model" on a chat too long for its model: the user picks
+    // the replacement, so the picker opens without switching anything.
+    render(<ProviderIntentControlledModelSelector />);
+    const before = screen.getByTestId("current-model-id").textContent ?? "";
+
+    act(() => {
+      useModelPickerIntentStore.getState().requestOpenModelPicker();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("current-model-id")).toHaveTextContent(before);
   });
 
   it("registers as a providers-tab responder only while opted in", () => {
@@ -233,6 +253,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={models[0]!}
         availableModels={models}
         onModelChange={vi.fn()}
@@ -304,6 +325,7 @@ describe("ModelSelector", () => {
 
     const { rerender } = render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={models[0]}
         availableModels={models}
         onModelChange={onModelChange}
@@ -320,6 +342,7 @@ describe("ModelSelector", () => {
 
     rerender(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={models[0]}
         availableModels={models}
         onModelChange={onModelChange}
@@ -347,6 +370,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={searchModels[0]}
         availableModels={searchModels}
         onModelChange={() => {}}
@@ -373,6 +397,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={searchModels[0]}
         availableModels={searchModels}
         onModelChange={() => {}}
@@ -397,6 +422,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={searchModels[0]}
         availableModels={searchModels}
         onModelChange={() => {}}
@@ -424,6 +450,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={weakMatchModels[0]}
         availableModels={weakMatchModels}
         onModelChange={() => {}}
@@ -451,6 +478,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={weakMatchModels[0]}
         availableModels={weakMatchModels}
         onModelChange={() => {}}
@@ -473,6 +501,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={weakMatchModels[0]}
         availableModels={weakMatchModels}
         onModelChange={() => {}}
@@ -608,6 +637,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         // Already on their own key — the reporter's state after manually
         // picking Haiku. Re-selecting here is what made the choice look
         // like it never stuck.
@@ -634,6 +664,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={byokIntentModels[1]!}
         availableModels={byokIntentModels}
         onModelChange={() => {}}
@@ -665,6 +696,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={byokIntentModels[1]!}
         availableModels={byokIntentModels}
         onModelChange={() => {}}
@@ -688,6 +720,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={freeOnly[0]!}
         availableModels={freeOnly}
         onModelChange={() => {}}
@@ -716,6 +749,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={noRunnableHarnessModel("claude-code")}
         availableModels={[]}
         onModelChange={() => {}}
@@ -743,6 +777,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={freeOnly[0]!}
         availableModels={freeOnly}
         onModelChange={() => {}}
@@ -762,6 +797,7 @@ describe("ModelSelector", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={byokIntentModels[0]!}
         availableModels={byokIntentModels}
         onModelChange={() => {}}
@@ -832,6 +868,7 @@ describe("model routing selection", () => {
       const onModelChange = vi.fn();
       render(
         <ModelSelector
+          harnessScope="not-client-run"
           currentModel={hosted}
           availableModels={[hosted, byok]}
           onModelChange={onModelChange}
@@ -888,6 +925,7 @@ describe("catalog observations", () => {
     const user = userEvent.setup();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={verified}
         availableModels={catalog}
         onModelChange={vi.fn()}
@@ -917,6 +955,7 @@ describe("catalog observations", () => {
     const onModelChange = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={verified}
         availableModels={catalog}
         onModelChange={onModelChange}
@@ -942,6 +981,7 @@ describe("catalog observations", () => {
     const onModelChange = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={verified}
         availableModels={catalog}
         onModelChange={onModelChange}
@@ -965,6 +1005,7 @@ describe("catalog observations", () => {
     const user = userEvent.setup();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={verified}
         availableModels={catalog}
         onModelChange={vi.fn()}
@@ -981,6 +1022,7 @@ describe("catalog observations", () => {
     const user = userEvent.setup();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={legacy}
         availableModels={[legacy]}
         onModelChange={vi.fn()}
@@ -1016,6 +1058,7 @@ describe("multi-select rows are keyed by source and connection", () => {
     const onSelectedModelsChange = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={orgTwin}
         availableModels={[hosted, orgTwin]}
         onModelChange={vi.fn()}
@@ -1040,6 +1083,7 @@ describe("multi-select rows are keyed by source and connection", () => {
     const onSelectedModelsChange = vi.fn();
     const { rerender } = render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={hosted}
         availableModels={[hosted]}
         onModelChange={vi.fn()}
@@ -1054,6 +1098,7 @@ describe("multi-select rows are keyed by source and connection", () => {
 
     rerender(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={hosted}
         availableModels={[hosted]}
         onModelChange={vi.fn()}
@@ -1073,6 +1118,7 @@ describe("multi-select rows are keyed by source and connection", () => {
     const onSelectedModelsChange = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={hosted}
         availableModels={[hosted]}
         onModelChange={vi.fn()}
@@ -1115,6 +1161,7 @@ describe("per-row efforts", () => {
     const onRemovePickedEntry = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={gpt}
         availableModels={models}
         onModelChange={vi.fn()}
@@ -1168,6 +1215,7 @@ describe("per-row efforts", () => {
     const onModelEffortSelect = vi.fn();
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={claude}
         availableModels={models}
         onModelChange={vi.fn()}
@@ -1221,6 +1269,7 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={placeholder}
         availableModels={[]}
         onModelChange={() => {}}
@@ -1248,6 +1297,7 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={noRunnableHarnessModel("codex", {
           requireOrgKeys: true,
         })}
@@ -1278,6 +1328,7 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={savedHosted}
         availableModels={[savedHosted]}
         onModelChange={() => {}}
@@ -1310,6 +1361,7 @@ describe("ModelSelector — organization requires its own keys", () => {
 
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={savedHosted}
         availableModels={[orgModel, savedHosted]}
         onModelChange={() => {}}
@@ -1334,6 +1386,7 @@ describe("ModelSelector — organization requires its own keys", () => {
   it("shows an allowed organization model on the trigger as usual", () => {
     render(
       <ModelSelector
+        harnessScope="not-client-run"
         currentModel={orgModel}
         availableModels={[orgModel]}
         onModelChange={() => {}}
@@ -1345,6 +1398,48 @@ describe("ModelSelector — organization requires its own keys", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("model-selector-trigger")).toHaveTextContent(
       "Claude Sonnet 4.5",
+    );
+  });
+});
+
+describe("ModelSelector harness scope", () => {
+  const harnessModels = [
+    { id: "openai/gpt-5.5", name: "GPT-5.5", provider: "openai", hosted: true },
+    {
+      id: "openai/gpt-5.6-luna",
+      name: "GPT-5.6 Luna",
+      provider: "openai",
+      hosted: true,
+    },
+  ] as ModelDefinition[];
+  const option = (name: RegExp) => screen.getByRole("option", { name });
+  const open = async (
+    harnessScope: Parameters<typeof ModelSelector>[0]["harnessScope"],
+  ) => {
+    const user = userEvent.setup();
+    render(
+      <ModelSelector
+        harnessScope={harnessScope}
+        currentModel={harnessModels[0]!}
+        availableModels={harnessModels}
+        onModelChange={() => {}}
+        onAddProvider={null}
+      />,
+    );
+    await user.click(screen.getByTestId("model-selector-trigger"));
+  };
+
+  it("disables a model the client's runtime can't run for an eval", async () => {
+    await open({ targets: [{ harnessId: "codex" }], purpose: "eval" });
+    expect(option(/gpt-5\.6 luna/i)).toHaveAttribute("aria-disabled", "true");
+    expect(option(/gpt-5\.5/i)).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("locks nothing for an emulated client", async () => {
+    await open({ targets: [null], purpose: "eval" });
+    expect(option(/gpt-5\.6 luna/i)).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
   });
 });
