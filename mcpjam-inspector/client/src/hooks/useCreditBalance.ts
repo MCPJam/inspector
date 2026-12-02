@@ -1,7 +1,8 @@
+import { useBoundaryClock } from "./use-boundary-clock";
 import { useContractExpiry } from "./use-contract-expiry";
 import { useAuth } from "@workos-inc/authkit-react";
 import { useConvexAuth } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useSoftQuery } from "@/hooks/use-soft-query";
 import { readStoredActiveOrganizationId } from "@/lib/active-organization-storage";
 import {
@@ -164,18 +165,9 @@ function useDailyReset(
   value: CreditBalanceState | undefined,
 ): CreditBalanceState | undefined {
   const resetAt = value?.billingModel === "daily" ? value.freeDailyResetAt : 0;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!resetAt) return;
-    const current = Date.now();
-    if (resetAt <= current && now < resetAt) {
-      setNow(current);
-      return;
-    }
-    const wait = nextDailyReset(resetAt, current) - current;
-    const timer = setTimeout(() => setNow(Date.now()), wait + 1);
-    return () => clearTimeout(timer);
-  }, [resetAt, now]);
+  const now = useBoundaryClock((current) =>
+    resetAt ? nextDailyReset(resetAt, current) : undefined,
+  );
   return useMemo(
     () =>
       value && resetAt > 0 && resetAt <= now
