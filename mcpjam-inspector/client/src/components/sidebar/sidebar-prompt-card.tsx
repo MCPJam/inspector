@@ -22,12 +22,12 @@ const PROMPT_COPY: Record<
   },
   pro_upgrade: {
     title: "Upgrade to Pro",
-    description: "No daily credit limit, add more credits anytime",
+    description: "Get more credits to continue testing",
     icon: Gem,
   },
   owner_request: {
     title: "Ask an owner to upgrade",
-    description: "No daily credit limit, add more credits anytime",
+    description: "Get more credits to continue testing",
     icon: Mail,
   },
 };
@@ -80,7 +80,7 @@ export function SidebarPromptCard({
         >
           <span className="grid min-w-0 flex-1 gap-0.5 text-left leading-tight group-data-[collapsible=icon]:hidden">
             <span className="truncate text-sm font-medium">{title}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-pretty text-muted-foreground">
               {description}
             </span>
           </span>
