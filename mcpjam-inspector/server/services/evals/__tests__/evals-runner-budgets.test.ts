@@ -1515,6 +1515,8 @@ describe("max concurrent cases across one launch", () => {
     maxConcurrentCases?: number;
     runTimeoutMs?: number;
     jobKey?: (target: number) => string;
+    /** Cancel one target's run this long after launch. */
+    cancel?: { target: number; afterMs: number };
   }) {
     vi.useFakeTimers();
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
@@ -1561,8 +1563,11 @@ describe("max concurrent cases across one launch", () => {
       );
     });
     const finalized: Array<Record<string, unknown>> = [];
+    const launchedAt = Date.now();
+    const rowsByRun: Array<Map<string, Record<string, any>>> = [];
     const runs = Array.from({ length: args.targets }, (_, target) => {
       const rows = new Map<string, Record<string, any>>();
+      rowsByRun.push(rows);
       const tests = Array.from({ length: args.cases }, (_, index) => ({
         title: `Target ${target + 1} case ${index + 1}`,
         query: "Open the page",
@@ -1604,7 +1609,13 @@ describe("max concurrent cases across one launch", () => {
           query: vi.fn(async (name) =>
             name === "testSuites:getTestSuiteRunDetails"
               ? { iterations: [...rows.values()] }
-              : { status: "running" },
+              : {
+                  status:
+                    args.cancel?.target === target &&
+                    Date.now() - launchedAt >= args.cancel.afterMs
+                      ? "cancelled"
+                      : "running",
+                },
           ),
           mutation: vi.fn(async () => ({})),
           action: vi.fn(async (name, update) => {
@@ -1639,7 +1650,12 @@ describe("max concurrent cases across one launch", () => {
     });
     while (!settled) await vi.advanceTimersByTimeAsync(1_000);
     await Promise.all(runs);
-    return { active, started, finalized };
+    return {
+      active,
+      started,
+      finalized,
+      startedPerRun: rowsByRun.map((rows) => rows.size),
+    };
   }
 
   it("runs one case at a time across every run of the launch", async () => {
@@ -1671,6 +1687,37 @@ describe("max concurrent cases across one launch", () => {
   it("starts every case at once without a limit", async () => {
     const { active } = await runLaunch({ targets: 2, cases: 3, holdMs: 60_000 });
     expect(active.peak).toBe(6);
+  });
+
+  it("never starts a cancelled run's queued cases, and the other run carries on", async () => {
+    // Turns go 1, 2, 1, 2...: run 2 is cancelled 90s in, while its first
+    // case runs and its other two wait in line.
+    const { finalized, startedPerRun } = await runLaunch({
+      targets: 2,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      cancel: { target: 1, afterMs: 90_000 },
+    });
+    expect(startedPerRun[1]).toBeLessThan(3);
+    expect(startedPerRun[0]).toBe(3);
+    const byRun = Object.fromEntries(
+      finalized.map((update) => [update.run, update.status]),
+    );
+    expect(byRun).toEqual({ 1: "completed", 2: "cancelled" });
+  });
+
+  it("still times a capped run out while it runs its own cases", async () => {
+    // One run, one case at a time: three 60s cases need 3 minutes of its
+    // own running time against a 2-minute limit.
+    const { finalized } = await runLaunch({
+      targets: 1,
+      cases: 3,
+      holdMs: 60_000,
+      maxConcurrentCases: 1,
+      runTimeoutMs: 2 * 60_000,
+    });
+    expect(finalized.map((update) => update.status)).toEqual(["timed_out"]);
   });
 
   it("does not count time waiting behind the other run toward a run's time limit", async () => {

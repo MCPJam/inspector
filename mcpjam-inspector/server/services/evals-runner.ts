@@ -4588,8 +4588,13 @@ export const runEvalSuiteWithAiSdk = async ({
       assertFrozenRunnable(test);
       const base = baseManager(test);
       const setup = managerSetups.get(base);
-      if (!needsReplyConnection(test, base) && setup) return runWithManager(test, base, setup);
-      return replyConnectionLimit(async () => {
+      // The launch slot is taken last, after this run's own gates, so a case
+      // blocked by its own run never holds a slot another run could use.
+      const admit = <T>(work: () => Promise<T>) =>
+        caseLane.admit(work, abortController.signal);
+      if (!needsReplyConnection(test, base) && setup)
+        return admit(() => runWithManager(test, base, setup));
+      return replyConnectionLimit(() => admit(async () => {
         abortController.signal.throwIfAborted();
         let manager: MCPClientManager | undefined;
         try {
@@ -4611,7 +4616,7 @@ export const runEvalSuiteWithAiSdk = async ({
             logger.warn("[evals] Could not close a saved-reply connection", { runId });
           });
         }
-      });
+      }));
     };
     // A web client's account runs one turn per server at a time (a second
     // is refused as turn_running), so its cases take turns. Otherwise cases
@@ -4637,30 +4642,25 @@ export const runEvalSuiteWithAiSdk = async ({
       signal: abortController.signal,
     });
     await runRunSetupOrThrow(runPhases);
-    // The launch's case limit first, then this run's own gates, so a case
-    // never holds a platform slot while it waits for its turn.
+    // `runOne` takes this launch-wide slot inside this run's own gates.
     const caseLane = joinCaseJob({
       jobKey: runId === null ? undefined : caseJobKey,
       limit: budgets.maxConcurrentCases,
     });
     const testPromises = tests.map((test) =>
-      caseLane.admit(
-        () =>
-          // Cap concurrent headless browsers for every model-free render check
-          // (legacy widget_probe OR a unified case whose turns are all pinned),
-          // not just the legacy discriminator — otherwise a monitoring suite of
-          // new pinned-only cases launches one Chromium per case at once.
-          isPinnedOnly({
-            caseType: test.caseType,
-            promptTurns: resolveEvalTestCase(test).promptTurns,
-            steps: test.steps,
-          })
-            ? renderCheckLimit(() => runOne(test))
-            : caseLimit
-              ? caseLimit(() => runOne(test))
-              : runOne(test),
-        abortController.signal,
-      ),
+      // Cap concurrent headless browsers for every model-free render check
+      // (legacy widget_probe OR a unified case whose turns are all pinned),
+      // not just the legacy discriminator — otherwise a monitoring suite of
+      // new pinned-only cases launches one Chromium per case at once.
+      isPinnedOnly({
+        caseType: test.caseType,
+        promptTurns: resolveEvalTestCase(test).promptTurns,
+        steps: test.steps,
+      })
+        ? renderCheckLimit(() => runOne(test), abortController.signal)
+        : caseLimit
+          ? caseLimit(() => runOne(test), abortController.signal)
+          : runOne(test),
     );
 
     // Poll the run status: user cancellation, or a `timed_out` status set
@@ -4825,12 +4825,15 @@ export const runEvalSuiteWithAiSdk = async ({
       }
       throw error;
     } finally {
-      // Before the heartbeat stops: the run stays alive while it cleans up.
-      await runRunCleanupOnce(runPhases, testPromises);
-      stopControls = true;
-      stopRunDeadline?.();
-      caseLane.leave();
-      void heartbeatLoop;
+      try {
+        // Before the heartbeat stops: the run stays alive while it cleans up.
+        await runRunCleanupOnce(runPhases, testPromises);
+      } finally {
+        stopControls = true;
+        stopRunDeadline?.();
+        caseLane.leave();
+        void heartbeatLoop;
+      }
     }
 
     const quickRunOutcomes: EvalIterationOutcome[] = [];

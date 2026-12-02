@@ -6,6 +6,7 @@ vi.mock("../../../utils/logger.js", () => ({
 
 import { caseJobKey, joinCaseJob, startRunDeadline } from "../case-jobs";
 import { createAdmissionLine } from "../admission-line";
+import { createConcurrencyLimiter } from "../run-concurrency";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -98,6 +99,30 @@ describe("joinCaseJob", () => {
       runCases(c, 2, counter),
     ]);
     expect(counter.peak).toBe(1);
+  });
+
+  it("lets a run blocked by its own gate leave launch slots to the others", async () => {
+    // A web-client run takes one case at a time; with the launch slot taken
+    // inside that gate, its waiting cases hold no launch slot, so the other
+    // run fills the remaining three.
+    const gateA = createConcurrencyLimiter(1);
+    const a = join({ jobKey: "launch-7", limit: 4 });
+    const b = join({ jobKey: "launch-7", limit: 4 });
+    const counterA = { active: 0, peak: 0 };
+    const counterB = { active: 0, peak: 0 };
+    const work = (counter: { active: number; peak: number }) => async () => {
+      counter.active++;
+      counter.peak = Math.max(counter.peak, counter.active);
+      await flush();
+      await flush();
+      counter.active--;
+    };
+    await Promise.all([
+      ...[0, 1, 2].map(() => gateA(() => a.admit(work(counterA)))),
+      ...[0, 1, 2].map(() => b.admit(work(counterB))),
+    ]);
+    expect(counterA.peak).toBe(1);
+    expect(counterB.peak).toBe(3);
   });
 
   it("drops the line once every run leaves", async () => {
