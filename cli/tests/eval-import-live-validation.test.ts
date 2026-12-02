@@ -1510,17 +1510,19 @@ describe("the preflight checks what the run will actually execute", () => {
       hosts: { "Claude Desktop": ["billing"], "claude desktop": ["billing"] },
     });
     try {
-      // `resolveByIdOrName` refuses an ambiguous name rather than picking one,
-      // so the launch fails here too. Checking whichever host sorted first
-      // would vouch for a host the run may never use.
+      // The preflight resolves the selector against the suite's attachments
+      // with the launch's own `resolveSuiteHostTargets`, so it refuses the
+      // ambiguous name with the launch's error, before anything is written.
+      // Checking whichever host sorted first would vouch for a host the run
+      // may never use.
       await withSuiteFile(IMPORTED_ENABLED_MISSING, async (file) => {
         const run = await captureProcessOutput(() =>
           main(runArgv(fixture.baseUrl, file, "--host", "CLAUDE DESKTOP"), {
             telemetry: telemetryDisabled,
           })
         );
-        assert.equal(run.result.exitCode, 2, run.stdout + run.stderr);
-        assert.match(run.stdout + run.stderr, /matches more than one host/);
+        assert.equal(run.result.exitCode, 1, run.stdout + run.stderr);
+        assert.match(run.stdout + run.stderr, /is ambiguous in suite/);
         assert.deepEqual(fixture.fromFileBodies, []);
       });
     } finally {

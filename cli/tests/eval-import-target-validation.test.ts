@@ -198,6 +198,27 @@ describe("eval validate --project checks the targeted servers", () => {
     }
   });
 
+  test("a missing server listed twice is one finding at its first entry", async () => {
+    const fixture = await startFixture();
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly("  servers:\n    - name: ghost\n    - name: ghost\n")
+      );
+      assert.equal(run.exitCode, 1, run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
+      assert.deepEqual(
+        envelope.projectValidation!.findings.map((found) => [
+          found.code,
+          found.pointer,
+        ]),
+        [["SERVER_UNRESOLVED", "target.servers[0]"]]
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("a disabled server a file host declares keeps its file location", async () => {
     const fixture = await startFixture({ disabledServers: ["billing"] });
     try {
@@ -293,6 +314,33 @@ describe("eval validate --project checks the targeted servers", () => {
       assert.deepEqual(envelope.projectValidation?.targets, [
         "environment prod",
       ]);
+      assert.deepEqual(envelope.projectValidation?.findings, []);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a host-config server deleted and re-added is skipped like any host default", async () => {
+    // The resolve's `selectedServerIds` still carries the deleted server's id,
+    // while its healed `servers` carry the replacement's. The eval launch
+    // connects only the plugin server.
+    const fixture = await startFixture({
+      servers: [
+        { id: "srv_plugin", name: "plugin" },
+        { id: "srv_legacy", name: "legacy" },
+      ],
+      environments: { prod: ["plugin"] },
+      environmentHostDefaults: { prod: ["legacy"] },
+      storedServerIds: { legacy: "srv_legacy_deleted" },
+      disabledServers: ["legacy"],
+    });
+    try {
+      const run = await validate(
+        fixture.baseUrl,
+        promptOnly("  environment: prod\n")
+      );
+      assert.equal(run.exitCode, 0, run.stdout + run.stderr);
+      const envelope = JSON.parse(run.stdout) as ValidateEnvelope;
       assert.deepEqual(envelope.projectValidation?.findings, []);
     } finally {
       await fixture.close();
@@ -426,4 +474,67 @@ describe("eval run --file refuses a broken target before it writes", () => {
       }
     });
   }
+});
+
+describe("eval run --file --host checks the target the launch selects", () => {
+  // Host "Claude Desktop" is reached through the suite's attached environment
+  // `prod`, so the launch runs `prod`, never the host's own config.
+  const hostThroughEnvironment = {
+    servers: [
+      { id: "srv_billing", name: "billing" },
+      { id: "srv_legacy", name: "legacy" },
+    ],
+    hosts: { "Claude Desktop": ["legacy"] },
+    environments: { prod: ["billing"] },
+    suiteEnvironments: { prod: "Claude Desktop" },
+  };
+
+  test("a disabled server on the host's own config does not refuse the run", async () => {
+    const fixture = await startFixture({
+      ...hostThroughEnvironment,
+      disabledServers: ["legacy"],
+    });
+    try {
+      await withSuiteFile(promptOnly(SERVERS_BILLING), async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--host", "Claude Desktop"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 0, run.stdout + run.stderr);
+        assert.equal(fixture.runBodies.length, 1);
+        assert.equal(
+          (fixture.runBodies[0] as { environmentId?: string }).environmentId,
+          "env_0"
+        );
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a disabled server in the selected environment refuses before any write", async () => {
+    const fixture = await startFixture({
+      ...hostThroughEnvironment,
+      disabledServers: ["billing"],
+    });
+    try {
+      await withSuiteFile(promptOnly(SERVERS_BILLING), async (file) => {
+        const run = await captureProcessOutput(() =>
+          main(runArgv(fixture.baseUrl, file, "--host", "Claude Desktop"), {
+            telemetry: telemetryDisabled,
+          })
+        );
+        assert.equal(run.result.exitCode, 2, run.stdout);
+        assert.match(
+          run.stdout + run.stderr,
+          /in environment prod is disabled/
+        );
+        assert.deepEqual(fixture.fromFileBodies, []);
+        assert.deepEqual(fixture.runBodies, []);
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
 });

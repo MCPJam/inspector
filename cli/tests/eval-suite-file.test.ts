@@ -365,6 +365,7 @@ async function startSuiteFixture(state: {
           host: { id: "h1", name: "Claude Desktop" },
           servers: [],
           selectedServerIds: [],
+          effectiveServerIds: [],
           plugins: [],
           model: null,
         })
@@ -1869,6 +1870,8 @@ async function startFileRunFixture(options?: {
             name: options?.environmentName ?? "prod",
             revision: 1,
           },
+          selectedServerIds: [],
+          effectiveServerIds: ["srv_billing"],
           servers: [{ serverId: "srv_billing", name: "billing" }],
         })
       );
