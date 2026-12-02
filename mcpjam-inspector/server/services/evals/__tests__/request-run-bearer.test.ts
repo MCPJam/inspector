@@ -184,6 +184,41 @@ describe("request-scoped eval run bearer", () => {
     bearer.stop();
   });
 
+  it("does not let one iteration's dispatch refusal poison a healthy sibling", async () => {
+    const initial = token(Date.now() + 60_000);
+    const authorizeBeforeDispatch = vi.fn(async (_authorization: string, scope: { iterationId: string }) => {
+      if (scope.iterationId === "iteration-1") throw new Error("iteration refused");
+    });
+    const bearer = await startRequestRunBearer(
+      vi.fn().mockResolvedValue(`Bearer ${initial}`),
+      Date.now,
+      authorizeBeforeDispatch,
+    );
+
+    await expect(bearer.authorizeForDispatch({ runId: "run-1", iterationId: "iteration-1" }))
+      .rejects.toThrow();
+    await expect(bearer.authorizeForDispatch({ runId: "run-1", iterationId: "iteration-2" }))
+      .resolves.toBe(initial);
+    bearer.stop();
+  });
+
+  it("uses the iteration scope for an unscoped turn authorization call", async () => {
+    const initial = token(Date.now() + 60_000);
+    const authorizeBeforeDispatch = vi.fn(async () => {});
+    const bearer = await startRequestRunBearer(
+      vi.fn().mockResolvedValue(`Bearer ${initial}`),
+      Date.now,
+      authorizeBeforeDispatch,
+    );
+    const scope = { runId: "run-1", iterationId: "iteration-2" };
+    const turnAuthorization = bearerTurnAuthorization(bearer, scope)!;
+
+    await turnAuthorization.getAuthorization();
+
+    expect(authorizeBeforeDispatch).toHaveBeenCalledWith(`Bearer ${initial}`, scope);
+    bearer.stop();
+  });
+
   it("does not let an in-flight authorization bypass a concurrently latched refusal", async () => {
     const initial = token(Date.now() + 60_000);
     const renewed = token(Date.now() + 120_000);

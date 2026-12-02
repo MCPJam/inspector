@@ -117,6 +117,7 @@ export async function startRequestRunBearer(
     authorization = initialAuthorizationFallback;
   }
   let token = tokenFromAuthorization(authorization);
+  let lastAuthorization = authorization;
   let expiresAt = expirationOf(token);
   if (expiresAt <= now()) throw new Error("Background run bearer is already expired.");
 
@@ -187,6 +188,7 @@ export async function startRequestRunBearer(
       return;
     }
 
+    lastAuthorization = authorization;
     const changed = nextToken !== token;
     token = nextToken;
     expiresAt = nextExpiration;
@@ -227,24 +229,53 @@ export async function startRequestRunBearer(
       const errorForRefusal = () => refusalCause === undefined
         ? new Error(`${BEARER_REFUSED_PREFIX}${refusal ?? "stopped"}`)
         : new Error(`${BEARER_REFUSED_PREFIX}${refusal}`, { cause: refusalCause });
-      if (stopped || refusal) throw errorForRefusal();
+      const authorizeLastCredential = async () => {
+        if (!authorizeBeforeDispatch) return;
+        if (!scope) throw new Error("Detached Suite dispatch scope is required.");
+        try {
+          await authorizeBeforeDispatch(lastAuthorization, scope);
+        } catch (error) {
+          throw new Error(errorForRefusal().message, { cause: error });
+        }
+      };
+      if (stopped) throw errorForRefusal();
+      if (refusal) {
+        if (codeOf(refusalCause) === "SESSION_REVOKED") {
+          await authorizeLastCredential();
+        }
+        throw errorForRefusal();
+      }
 
       let authorization: string;
       try {
         authorization = await getAuthorization();
-        if (authorizeBeforeDispatch) {
-          if (!scope) throw new Error("Detached Suite dispatch scope is required.");
-          await authorizeBeforeDispatch(authorization, scope);
-          if (stopped || refusal) throw errorForRefusal();
-        }
       } catch (error) {
-        if (stopped || refusal) throw errorForRefusal();
+        if (stopped) throw errorForRefusal();
+        if (refusal) {
+          if (codeOf(refusalCause) === "SESSION_REVOKED") {
+            await authorizeLastCredential();
+          }
+          throw errorForRefusal();
+        }
         refuse(refusalOf(error) ?? "dispatch_authorization_failed", error);
         if (timer) clearTimeout(timer);
         timer = undefined;
+        if (codeOf(error) === "SESSION_REVOKED") {
+          await authorizeLastCredential();
+        }
         throw errorForRefusal();
       }
       if (stopped || refusal) throw errorForRefusal();
+      if (authorizeBeforeDispatch) {
+        if (!scope) throw new Error("Detached Suite dispatch scope is required.");
+        try {
+          await authorizeBeforeDispatch(authorization, scope);
+        } catch (error) {
+          if (stopped || refusal) throw errorForRefusal();
+          throw error;
+        }
+        if (stopped || refusal) throw errorForRefusal();
+      }
 
       let nextToken: string;
       let nextExpiration: number;
@@ -264,6 +295,7 @@ export async function startRequestRunBearer(
         throw errorForRefusal();
       }
 
+      lastAuthorization = authorization;
       const changed = nextToken !== token;
       token = nextToken;
       expiresAt = nextExpiration;

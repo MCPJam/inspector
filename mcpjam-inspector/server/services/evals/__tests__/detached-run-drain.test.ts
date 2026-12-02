@@ -153,6 +153,39 @@ describe("detached eval runs and the shutdown drain", () => {
     await Promise.resolve();
   });
 
+  it("records a terminal refusal with the last credential when local revocation precedes the backend gate", async () => {
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor((Date.now() + 60_000) / 1_000) })).toString("base64url");
+    const initial = `eyJhbGciOiJub25lIn0.${payload}.signature`;
+    const getAuthorization = vi.fn()
+      .mockResolvedValueOnce(`Bearer ${initial}`)
+      .mockRejectedValueOnce({ code: "SESSION_REVOKED" });
+    const authorizeBeforeDispatch = vi.fn(async () => {});
+    const bearer = await startRequestRunBearer(getAuthorization, Date.now, authorizeBeforeDispatch);
+    const finalize = vi.fn(async () => {});
+
+    detachPreparedEvalRun({
+      prepared: {
+        suiteId: "suite",
+        runId: "run",
+        execute: async () => {
+          await bearer.authorizeForDispatch({ runId: "run", iterationId: "iteration" });
+        },
+        recorder: { finalize },
+      },
+      convexAuthToken: bearer,
+      logPrefix: "[test]",
+      logContext: {},
+    });
+
+    await vi.waitFor(() => expect(finalize).toHaveBeenCalledOnce());
+    expect(authorizeBeforeDispatch).toHaveBeenCalledWith(
+      `Bearer ${initial}`,
+      { runId: "run", iterationId: "iteration" },
+    );
+    expect(clients.tokens).toEqual([initial]);
+    await vi.waitFor(() => expect(drain.current?.counts()).toEqual({}));
+  });
+
   it("cleans up only an idempotent replay request without running or finalizing it", async () => {
     const cleanupGate = deferred();
     const cleanupStarted = deferred();
