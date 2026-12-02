@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ContentBlockSchema } from "@mcpjam/sdk/browser";
+import { ContentBlockSchema } from "@modelcontextprotocol/core";
 import type { ModelMessage, UserContent } from "ai";
 import {
   pluginResourceLink,

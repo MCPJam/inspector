@@ -149,10 +149,9 @@ try {
     throw new Error(`npm install failed with status ${install.status}`);
   }
 
-  // The Inspector composes these three browser exports into its own zod
-  // objects (shared/plugin-model-context.ts, plugin-resource-link.ts,
-  // plugin-icons.ts). Composing them from the installed tarball catches a
-  // build that drops an export or ships a non-zod validator in its place.
+  // Browser callers compose these three exports into their own zod objects.
+  // Composing them from the installed tarball catches a build that drops an
+  // export or ships a non-zod validator in its place.
   writeFileSync(
     path.join(fixtureDir, "browser-schemas.mjs"),
     `import { z } from "zod";
