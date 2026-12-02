@@ -438,7 +438,8 @@ function closingParen(code, open) {
  * nothing that runs. A file with no test call and no skip at all gets its
  * tests from a shared suite helper, and counts. A runtime skip
  * (`test.skip(condition, reason)`, `describe.skipIf`) is not detected, so only
- * a skip with a quoted title (or an `.each` table) declares a test.
+ * a skip with a quoted title, a callback second argument or an `.each` table
+ * declares a test.
  */
 export function runsTests(source) {
   const { executable } = scanSource(source);
@@ -450,7 +451,9 @@ export function runsTests(source) {
   const titled = (m) =>
     m[1] === "`" ||
     m[0].includes(".each") ||
-    /^\s*["'`]/.test(executable.slice(m.index + m[0].length));
+    /^\s*["'`]|^[^,()]*,\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/.test(
+      executable.slice(m.index + m[0].length),
+    );
   let declares =
     skipped.length > 0 || [...code.matchAll(SKIPPED_TEST)].some(titled);
   for (const match of code.matchAll(TEST_CALL)) {

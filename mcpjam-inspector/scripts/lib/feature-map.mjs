@@ -101,13 +101,16 @@ export function navigationPlaces(surfaces, sidebarItems, connectTabs) {
     const segments = destinationSegments(item.url);
     const id = segments && matchSurface(surfaces, segments);
     const where = item.section === "Footer" ? "footer" : "sidebar";
+    const flags = {
+      ...(item.featureFlag && { featureFlag: item.featureFlag }),
+      ...(item.hiddenByFlag && { hiddenByFlag: item.hiddenByFlag }),
+    };
     if (id) {
       places.get(id).push({
         where,
         path: [item.section, item.title],
         label: item.title,
-        ...(item.featureFlag && { featureFlag: item.featureFlag }),
-        ...(item.hiddenByFlag && { hiddenByFlag: item.hiddenByFlag }),
+        ...flags,
       });
     }
     for (const tab of item.matchTabs) {
@@ -116,6 +119,7 @@ export function navigationPlaces(surfaces, sidebarItems, connectTabs) {
         places.get(surface.id).push({
           where: "highlights",
           path: [item.section, item.title],
+          ...flags,
         });
       }
     }
@@ -147,16 +151,15 @@ export function primaryLabel(surface, places) {
 export function describePlace(place) {
   const path = place.path.join(" > ");
   if (place.where === "tab") return `${path} tab`;
-  if (place.where === "highlights") return `under Sidebar > ${path}`;
   const flags = [
     place.featureFlag && `flag ${place.featureFlag}`,
     place.hiddenByFlag && `hidden when ${place.hiddenByFlag} is on`,
   ].filter(Boolean);
+  const suffix = flags.length ? ` (${flags.join("; ")})` : "";
+  if (place.where === "highlights") return `under Sidebar > ${path}${suffix}`;
   const where =
     place.where === "footer" ? "Sidebar footer (signed out)" : "Sidebar";
-  return `${where} > ${place.where === "footer" ? place.label : path}${
-    flags.length ? ` (${flags.join("; ")})` : ""
-  }`;
+  return `${where} > ${place.where === "footer" ? place.label : path}${suffix}`;
 }
 
 /**

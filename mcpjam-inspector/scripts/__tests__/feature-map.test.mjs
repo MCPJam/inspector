@@ -136,7 +136,7 @@ test("navigation places: sidebar items by URL, highlights by matchTabs, tabs by 
   ]);
   // The tab value is singular, the surface id plural.
   assert.deepEqual(described("hosts"), [
-    "under Sidebar > Explore > Connect",
+    "under Sidebar > Explore > Connect (flag hosts-enabled)",
     "Connect view > Client tab",
   ]);
   assert.deepEqual(described("support"), [

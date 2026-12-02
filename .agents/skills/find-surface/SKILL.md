@@ -20,9 +20,11 @@ npm run feature-map -w @mcpjam/inspector -- find <the user's words>
 - Pass the user's phrase as written. Add `--json` to read the result in code.
 - Each result prints its id, UI label, place, route, rendering component and
   the words that matched.
-- Exit code 1 means no confident match: no id, label, alias or route word
-  matched exactly, a query word matched no surface, or another surface scored
-  close to the best one (listed as `ambiguous` in `--json`). The closest
+- Exit code 1 means no confident match: a query word matched no surface,
+  another surface scored close to the best one (listed as `ambiguous` in
+  `--json`), or no id, label, alias or route word matched exactly and no single
+  phrase of the surface other than a file name held two query words. A
+  multi-word query can therefore exit 0 on its purpose alone. The closest
   candidates are still printed; treat them as guesses.
 
 ## Confirm it

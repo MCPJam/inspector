@@ -7,9 +7,10 @@
  *   node scripts/feature-map.mjs show <surface id> [--json]
  *
  * `find` ranks surfaces by id, UI label, navigation place, alias, route,
- * component file and purpose. It exits 1 when no id, label, alias or route
- * word matches exactly, when a query word matches no surface, or when another
- * surface scores close to the best one.
+ * component file and purpose. It exits 1 when a query word matches no surface,
+ * when another surface scores close to the best one, or when no id, label,
+ * alias or route word matches exactly and no single phrase of the surface
+ * other than a file name (its purpose, say) holds two query words.
  * Aliases (words people use that the code does not) live in
  * `scripts/feature-map-aliases.json`; everything else comes from source. See
  * `scripts/lib/feature-map.mjs`.
@@ -93,10 +94,13 @@ function formatFind(result, map) {
 function main(argv) {
   const json = argv.includes("--json");
   const rootIndex = argv.indexOf("--root");
+  const rootArg = argv[rootIndex + 1];
+  if (rootIndex !== -1 && (!rootArg || rootArg.startsWith("--"))) {
+    console.error(USAGE);
+    return 2;
+  }
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  const root = resolve(
-    rootIndex === -1 ? join(scriptDir, "..") : argv[rootIndex + 1],
-  );
+  const root = resolve(rootIndex === -1 ? join(scriptDir, "..") : rootArg);
   const args = argv.filter(
     (a, i) =>
       a !== "--json" &&
