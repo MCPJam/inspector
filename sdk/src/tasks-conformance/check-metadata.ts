@@ -78,7 +78,7 @@ export const CHECK_METADATA: Record<
     category: "lifecycle",
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     id: "tasks-undeclared-capability-names-requirements",

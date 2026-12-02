@@ -24,12 +24,14 @@ async function runFlow({
   registrationStrategy = "preregistered",
   mode = "headless",
   oauthConformanceChecks = true,
+  invalidClientError = "invalid_client",
   advertiseRegistration = true,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
   mode?: "headless" | "client_credentials";
   oauthConformanceChecks?: boolean;
+  invalidClientError?: string;
   advertiseRegistration?: boolean;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
@@ -116,7 +118,7 @@ async function runFlow({
     if (url === `${authServerUrl}/token`) {
       const body = new URLSearchParams(String(init?.body));
       if (body.get("client_id") === "invalid-client-id") {
-        return jsonResponse({ error: "invalid_client" }, 401);
+        return jsonResponse({ error: invalidClientError }, 400);
       }
       if (body.get("redirect_uri")?.includes("invalid=1")) {
         return jsonResponse({ error: "invalid_redirect_uri" }, 400);
@@ -150,6 +152,20 @@ async function runFlow({
 
   return { result: await test.run(), registrationRequests };
 }
+
+it("leaves client_credentials incomplete on invalid_grant", async () => {
+  const { result } = await runFlow({
+    mode: "client_credentials",
+    invalidClientError: "invalid_grant",
+  });
+  expect(result.outcome).toBe("incomplete");
+  expect(
+    result.steps.find((step) => step.step === "oauth_invalid_client")
+  ).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+  });
+});
 
 describe.each(["headless", "client_credentials"] as const)(
   "pre-registered OAuth checks with %s authentication",

@@ -241,9 +241,30 @@ export class OfficialSdkClientAdapter implements ManagedMcpClient {
   }
   listen(
     filter: Parameters<Client["listen"]>[0],
-    options?: Parameters<Client["listen"]>[1]
+    options?: Parameters<NonNullable<ManagedMcpClient["listen"]>>[1]
   ) {
-    return this.inner.listen(filter, options);
+    const transport = this.inner.transport;
+    if (!options?.onWireId || !transport)
+      return this.inner.listen(filter, options);
+    const { onWireId, ...requestOptions } = options;
+    // The SDK sends before its first await, but its subscription handle omits
+    // the wire id. Observe this send only, before another caller can listen.
+    const send = transport.send;
+    transport.send = (message, sendOptions) => {
+      if (
+        "method" in message &&
+        message.method === "subscriptions/listen" &&
+        "id" in message
+      ) {
+        onWireId(message.id);
+      }
+      return send.call(transport, message, sendOptions);
+    };
+    try {
+      return this.inner.listen(filter, requestOptions);
+    } finally {
+      transport.send = send;
+    }
   }
   async setLoggingLevel(
     level: Parameters<Client["setLoggingLevel"]>[0],

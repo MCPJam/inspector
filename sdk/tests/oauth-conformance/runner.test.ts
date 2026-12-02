@@ -1,5 +1,6 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
 import * as operations from "../../src/operations.js";
@@ -795,145 +796,182 @@ describe("OAuthConformanceTest", () => {
     expect(result.steps.map((s) => s.step)).not.toContain("verify_list_tools");
   });
 
-  it("runs OAuth negative and token-format checks after a successful flow", async () => {
-    const serverUrl = "https://mcp.example.com/mcp";
-    const redirectUrl = "http://127.0.0.1:3333/callback";
-    const resourceMetadataUrl =
-      "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
-    const authServerUrl = "https://auth.example.com";
-    const tokenBodies: string[] = [];
+  it.each([
+    [400, { error: "invalid_client" }, "passed", "passed"],
+    [401, { error: "invalid_client" }, "passed", "passed"],
+    [400, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [400, { error: "invalid_request" }, "skipped", "incomplete"],
+    [403, { error: "invalid_grant" }, "skipped", "incomplete"],
+    [
+      400,
+      { access_token: "issued-token", error: "invalid_grant" },
+      "failed",
+      "failed",
+    ],
+    [500, { error: "invalid_client" }, "failed", "failed"],
+    [403, { error: "invalid_client" }, "failed", "failed"],
+    [401, {}, "failed", "failed"],
+    [400, "invalid_client", "failed", "failed"],
+    [400, { error: 123 }, "failed", "failed"],
+    [200, { error: "invalid_client" }, "failed", "failed"],
+    [200, { access_token: "issued-token" }, "failed", "failed"],
+    [
+      400,
+      { access_token: "issued-token", error: "invalid_client" },
+      "failed",
+      "failed",
+    ],
+  ] as const)(
+    "grades an invalid-client response of HTTP %i %j as %s",
+    async (httpStatus, responseBody, checkStatus, runOutcome) => {
+      const serverUrl = "https://mcp.example.com/mcp";
+      const redirectUrl = "http://127.0.0.1:3333/callback";
+      const resourceMetadataUrl =
+        "https://mcp.example.com/.well-known/oauth-protected-resource/mcp";
+      const authServerUrl = "https://auth.example.com";
+      const tokenBodies: string[] = [];
 
-    const fetchFn: typeof fetch = jest.fn(async (input, init) => {
-      const url = String(input);
-      const headers = new Headers(init?.headers);
+      const fetchFn: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
 
-      if (url === serverUrl && !headers.get("Authorization")) {
-        return new Response(null, {
-          status: 401,
-          headers: {
-            "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl}"`,
-          },
-        });
-      }
-
-      if (url === resourceMetadataUrl) {
-        return jsonResponse({
-          resource: serverUrl,
-          authorization_servers: [authServerUrl],
-          scopes_supported: ["openid", "mcp"],
-        });
-      }
-
-      if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
-        return jsonResponse({
-          issuer: authServerUrl,
-          authorization_endpoint: `${authServerUrl}/authorize`,
-          token_endpoint: `${authServerUrl}/token`,
-          registration_endpoint: `${authServerUrl}/register`,
-          response_types_supported: ["code"],
-          grant_types_supported: ["authorization_code", "refresh_token"],
-          code_challenge_methods_supported: ["S256"],
-          client_id_metadata_document_supported: true,
-        });
-      }
-
-      if (url === `${authServerUrl}/register`) {
-        return jsonResponse({ error: "invalid_redirect_uri" }, 400);
-      }
-
-      if (url.startsWith(`${authServerUrl}/authorize?`)) {
-        const redirectUri = new URL(url).searchParams.get("redirect_uri");
-        if (redirectUri?.includes("invalid=1")) {
-          return jsonResponse(
-            {
-              error: "invalid_request",
-              error_description: "redirect_uri mismatch",
+        if (url === serverUrl && !headers.get("Authorization")) {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl}"`,
             },
-            400
-          );
+          });
         }
-      }
 
-      if (url === DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL) {
-        return jsonResponse({
-          client_id: DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
-          client_name: "MCPJam SDK OAuth Conformance",
-          redirect_uris: [redirectUrl],
-        });
-      }
+        if (url === resourceMetadataUrl) {
+          return jsonResponse({
+            resource: serverUrl,
+            authorization_servers: [authServerUrl],
+            scopes_supported: ["openid", "mcp"],
+          });
+        }
 
-      if (url === `${authServerUrl}/token`) {
-        const body = String(init?.body ?? "");
-        tokenBodies.push(body);
+        if (url === `${authServerUrl}/.well-known/oauth-authorization-server`) {
+          return jsonResponse({
+            issuer: authServerUrl,
+            authorization_endpoint: `${authServerUrl}/authorize`,
+            token_endpoint: `${authServerUrl}/token`,
+            registration_endpoint: `${authServerUrl}/register`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            client_id_metadata_document_supported: true,
+          });
+        }
 
-        if (body.includes("client_id=invalid-client-id")) {
-          return jsonResponse({ error: "invalid_client" }, 401);
+        if (url === `${authServerUrl}/register`) {
+          return jsonResponse({ error: "invalid_redirect_uri" }, 400);
+        }
+
+        if (url.startsWith(`${authServerUrl}/authorize?`)) {
+          const redirectUri = new URL(url).searchParams.get("redirect_uri");
+          if (redirectUri?.includes("invalid=1")) {
+            return jsonResponse(
+              {
+                error: "invalid_request",
+                error_description: "redirect_uri mismatch",
+              },
+              400
+            );
+          }
+        }
+
+        if (url === DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL) {
+          return jsonResponse({
+            client_id: DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
+            client_name: "MCPJam SDK OAuth Conformance",
+            redirect_uris: [redirectUrl],
+          });
+        }
+
+        if (url === `${authServerUrl}/token`) {
+          const body = String(init?.body ?? "");
+          tokenBodies.push(body);
+
+          if (body.includes("client_id=invalid-client-id")) {
+            return jsonResponse(responseBody, httpStatus);
+          }
+
+          if (
+            body.includes(
+              "redirect_uri=http%3A%2F%2F127.0.0.1%3A3333%2Fcallback%3Finvalid%3D1"
+            )
+          ) {
+            return jsonResponse({ error: "invalid_grant" }, 400);
+          }
+
+          return jsonResponse({
+            access_token: "access-token",
+            refresh_token: "refresh-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
         }
 
         if (
-          body.includes(
-            "redirect_uri=http%3A%2F%2F127.0.0.1%3A3333%2Fcallback%3Finvalid%3D1"
-          )
+          url === serverUrl &&
+          headers.get("Authorization") === "Bearer invalid-access-token"
         ) {
-          return jsonResponse({ error: "invalid_grant" }, 400);
+          return jsonResponse({ error: "invalid_token" }, 401);
         }
 
-        return jsonResponse({
-          access_token: "access-token",
-          refresh_token: "refresh-token",
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
-      }
+        if (
+          url === serverUrl &&
+          headers.get("Authorization") === "Bearer access-token"
+        ) {
+          return createMcpInitializeResponse("2025-11-25");
+        }
 
-      if (
-        url === serverUrl &&
-        headers.get("Authorization") === "Bearer invalid-access-token"
-      ) {
-        return jsonResponse({ error: "invalid_token" }, 401);
-      }
+        return jsonResponse({ error: "not found" }, 404);
+      }) as typeof fetch;
 
-      if (
-        url === serverUrl &&
-        headers.get("Authorization") === "Bearer access-token"
-      ) {
-        return createMcpInitializeResponse("2025-11-25");
-      }
+      const test = new OAuthConformanceTest(
+        {
+          serverUrl,
+          protocolVersion: "2025-11-25",
+          registrationStrategy: "cimd",
+          auth: { mode: "headless" },
+          fetchFn,
+          redirectUrl,
+          oauthConformanceChecks: true,
+        },
+        {
+          completeHeadlessAuthorization: jest.fn(async () => ({
+            code: "auth-code",
+          })),
+        }
+      );
 
-      return jsonResponse({ error: "not found" }, 404);
-    }) as typeof fetch;
+      const result = await test.run();
+      const statuses = Object.fromEntries(
+        result.steps.map((step) => [step.step, step.status])
+      );
 
-    const test = new OAuthConformanceTest(
-      {
-        serverUrl,
-        protocolVersion: "2025-11-25",
-        registrationStrategy: "cimd",
-        auth: { mode: "headless" },
-        fetchFn,
-        redirectUrl,
-        oauthConformanceChecks: true,
-      },
-      {
-        completeHeadlessAuthorization: jest.fn(async () => ({
-          code: "auth-code",
-        })),
-      }
-    );
-
-    const result = await test.run();
-    const statuses = Object.fromEntries(
-      result.steps.map((step) => [step.step, step.status])
-    );
-
-    expect(result.passed).toBe(true);
-    expect(tokenBodies).toHaveLength(3);
-    expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
-    expect(statuses.oauth_invalid_client).toBe("passed");
-    expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
-    expect(statuses.oauth_invalid_token).toBe("passed");
-    expect(statuses.oauth_invalid_redirect).toBe("skipped");
-    expect(statuses.oauth_token_format).toBe("passed");
-  });
+      expect(result.outcome).toBe(runOutcome);
+      expect(result.passed).toBe(runOutcome === "passed");
+      const reported = toConformanceReport(result);
+      expect(reported.outcome).toBe(runOutcome);
+      const invalidClient = reported.groups[0].cases.find(
+        (entry) => entry.id === "oauth_invalid_client"
+      );
+      expect(invalidClient?.skipReason).toBe(
+        checkStatus === "skipped" ? "could-not-run" : undefined
+      );
+      expect(tokenBodies).toHaveLength(3);
+      expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
+      expect(statuses.oauth_invalid_client).toBe(checkStatus);
+      expect(statuses.oauth_invalid_authorize_redirect).toBe("passed");
+      expect(statuses.oauth_invalid_token).toBe("passed");
+      expect(statuses.oauth_invalid_redirect).toBe("skipped");
+      expect(statuses.oauth_token_format).toBe("passed");
+    }
+  );
 
   it("prefers the challenged scope from WWW-Authenticate over scopes_supported", async () => {
     const serverUrl = "https://mcp.example.com/mcp";
