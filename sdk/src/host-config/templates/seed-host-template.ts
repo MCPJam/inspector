@@ -1853,6 +1853,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
+        // No `subscriptions/listen` stream (`not-subscribed`); `refetches`
+        // stays unset because nothing was delivered.
+        toolListChanged: { listens: false },
         // From OpenAI's published Apps SDK auth docs, as on the chatgpt
         // template.
         toolResultAuthChallenge: "prompt",

@@ -968,6 +968,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "mcpProtocolVersion": "auto",
       "profileVersion": 1,
+      "toolListChanged": {
+        "listens": false,
+      },
       "toolResultAuthChallenge": "prompt",
     },
     "modelId": "openai/gpt-6-luna",
@@ -1157,6 +1160,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "mcpProtocolVersion": "auto",
       "profileVersion": 1,
+      "toolListChanged": {
+        "listens": false,
+      },
       "toolResultAuthChallenge": "prompt",
     },
     "modelId": "openai/gpt-6-luna",
