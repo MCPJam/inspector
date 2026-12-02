@@ -384,40 +384,54 @@ export function liveLoadSkillTool<TARGET>(
   );
 }
 
+/** A file tool's server skill: one the turn listed, read from the turn's live set. */
+export type LiveFileTarget = {
+  kind: "listed";
+  live: LiveServerSkills;
+  entry: CatalogEntry;
+};
+
 /**
- * The file tools' answers for a listed server skill, or `undefined` for any
- * other name, which the set's own skills answer.
- *
- * Both check the held entry first: a skill's files are read only under the
- * manifest it was loaded with, never a newer one the server has advertised
- * since. A file is then read from the server that served the skill, resolved
- * against the skill's own root and refused when its manifest does not list it.
+ * The listed server skill a file tool's name addresses, or `undefined` for
+ * any other name, which the set's own skills answer.
  */
-export function liveServerSkillFiles(live: LiveServerSkills) {
-  const listedEntry = (name: string): CatalogEntry | undefined => {
-    const target = liveServerSkillTarget(live, name, undefined);
-    return target?.kind === "listed" ? target.entry : undefined;
-  };
-  return {
-    async list(name: string, options: unknown): Promise<string | undefined> {
-      const entry = listedEntry(name);
-      if (!entry) return undefined;
-      return (
-        (await heldEntryConflict(entry, messagesOf(options))) ??
-        listLiveServerSkillFiles(entry)
-      );
-    },
-    async read(
-      name: string,
-      path: string,
-      options: unknown,
-    ): Promise<string | undefined> {
-      const entry = listedEntry(name);
-      if (!entry) return undefined;
-      return (
-        (await heldEntryConflict(entry, messagesOf(options))) ??
-        readLiveServerSkillFile(live.manager, entry, path)
-      );
-    },
-  };
+export function liveFileTarget(
+  live: LiveServerSkills,
+  name: string,
+): LiveFileTarget | undefined {
+  const target = liveServerSkillTarget(live, name, undefined);
+  return target?.kind === "listed"
+    ? { kind: "listed", live, entry: target.entry }
+    : undefined;
+}
+
+/**
+ * `listSkillFiles` for a listed server skill. Both file tools check the held
+ * entry first: a skill's files are read only under the manifest it was loaded
+ * with, never a newer one the server has advertised since.
+ */
+export async function listLiveSkillFiles(
+  target: LiveFileTarget,
+  options: unknown,
+): Promise<string> {
+  return (
+    (await heldEntryConflict(target.entry, messagesOf(options))) ??
+    listLiveServerSkillFiles(target.entry)
+  );
+}
+
+/**
+ * `readSkillFile` for a listed server skill: from the server that served it,
+ * resolved against the skill's own root and refused when its manifest does
+ * not list the file.
+ */
+export async function readLiveSkillFile(
+  target: LiveFileTarget,
+  path: string,
+  options: unknown,
+): Promise<string> {
+  return (
+    (await heldEntryConflict(target.entry, messagesOf(options))) ??
+    readLiveServerSkillFile(target.live.manager, target.entry, path)
+  );
 }

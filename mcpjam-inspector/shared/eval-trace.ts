@@ -107,7 +107,8 @@ export type EvalTraceSpan = {
    * happen".
    */
   evidenceStatus?: "complete" | "incomplete";
-} & McpCallSpanFields & ToolSkillSpanField;
+} & McpCallSpanFields &
+  ToolSkillSpanField;
 
 /**
  * Error-code names, from the MCP SDK's `ErrorCode` enum: -32700 to -32603 are

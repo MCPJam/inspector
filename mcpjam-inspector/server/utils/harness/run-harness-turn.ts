@@ -34,6 +34,7 @@ import { withHarnessTurnContext, unavailableAppToolsSpan,
 } from "./harness-turn-input.js";
 import { resolveAgentLoop, hasAccountRouting } from "./agent-loop-dispatch.js";
 import { harnessToolOrigin, type ToolOrigin } from "@/shared/tool-origin";
+import { toolSkillSpanField, type ToolSkill } from "@/shared/tool-skill";
 import {
   diskResumeState,
   sessionResumeStateFrom,
@@ -3767,7 +3768,12 @@ export async function runHarnessTurn(
         const accountByCall = new Map<string, McpConnectionAttribution>();
         const toolMeta = new Map<
           string,
-          { serverId?: string; toolName: string; toolOrigin?: ToolOrigin }
+          {
+            serverId?: string;
+            toolName: string;
+            toolOrigin?: ToolOrigin;
+            skill?: ToolSkill;
+          }
         >();
         const toolStartMs = new Map<string, number>();
         const failedToolCallIds = new Set<string>();
@@ -3970,6 +3976,8 @@ export async function runHarnessTurn(
                 hostTools: hostExecutedTools,
                 nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
               }),
+              // A server skill MCPJam's own skill tools served on this turn.
+              ...toolSkillSpanField(hostExecutedTools[rawToolName], input),
             });
             // Approval continuation can repeat a call already in saved history.
             // Keep its original input and card; only the result is new.
@@ -4248,6 +4256,9 @@ export async function runHarnessTurn(
                   ? {
                       connectionId: accountByCall.get(toolCallId)!.connectionId,
                     }
+                  : {}),
+                ...(toolMeta.get(toolCallId)?.skill
+                  ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
               });
             }
