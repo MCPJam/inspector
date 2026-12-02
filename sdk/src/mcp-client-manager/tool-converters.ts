@@ -302,13 +302,16 @@ function mcpToolResultToModelOutput(
 /** Apply the MCP result projection used by live tools outside an agent loop. */
 export function projectMcpToolResultForModel(
   result: CallToolResult,
-  _toolMeta: Parameters<typeof isMcpAppTool>[0],
+  toolMeta: Parameters<typeof isMcpAppTool>[0],
   options: McpModelVisibleToolResultPolicy & { readResource?: McpLinkedResourceReader; abortSignal?: AbortSignal } = {}
 ) {
   const visible = scrubMetaFromToolResult(result);
   const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
   if (rule) return projectToolResultByRule(visible, rule, options);
-  return mcpToolResultToModelOutput(visible, options);
+  const defaultVisible = isChatGPTAppTool(toolMeta) && !isMcpAppTool(toolMeta)
+    ? scrubStructuredContentFromToolResult(visible)
+    : visible;
+  return mcpToolResultToModelOutput(defaultVisible, options);
 }
 
 /**

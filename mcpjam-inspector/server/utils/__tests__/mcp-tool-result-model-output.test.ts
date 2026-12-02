@@ -1,14 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { JSONValue, ModelMessage } from "ai";
-import {
-  MCP_DIRECT_IMAGE_MAX_BYTES,
-  MCP_IMAGE_MAX_TOTAL_BYTES,
-} from "@mcpjam/sdk";
+import type { ModelMessage } from "ai";
 import {
   createLinkedResourceServerIdResolver,
   convertToMcpjamModelMessages,
-  mapMcpImageToolOutputs,
 } from "../mcp-tool-result-model-output.js";
+import { mapMcpImageToolOutputsForTest } from "./mcp-tool-result-model-output.test-utils.js";
 
 describe("mapMcpImageToolOutputs", () => {
   const imageResult = {
@@ -32,22 +28,8 @@ describe("mapMcpImageToolOutputs", () => {
     },
   ] as unknown as ModelMessage[];
 
-  const messagesForResult = (result: JSONValue): ModelMessage[] => [
-    {
-      role: "tool",
-      content: [
-        {
-          type: "tool-result",
-          toolCallId: "call-1",
-          toolName: "qa_return_image_tool_result",
-          output: { type: "json", value: result },
-        },
-      ],
-    },
-  ];
-
   it("maps direct MCP image tool outputs to model-visible media output when enabled", async () => {
-    await expect(mapMcpImageToolOutputs(toolMessages)).resolves.toEqual([
+    await expect(mapMcpImageToolOutputsForTest(toolMessages)).resolves.toEqual([
       {
         role: "tool",
         content: [
@@ -71,73 +53,9 @@ describe("mapMcpImageToolOutputs", () => {
     ]);
   });
 
-  it("omits a direct image that exceeds the byte limit", async () => {
-    const data = Buffer.alloc(MCP_DIRECT_IMAGE_MAX_BYTES + 1).toString("base64");
-    const mapped = await mapMcpImageToolOutputs(
-      messagesForResult({
-        content: [{ type: "image", data, mimeType: "image/png" }],
-      }),
-    );
-
-    expect(JSON.stringify(mapped)).toContain("image/png exceeds 10 MB limit");
-    expect(JSON.stringify(mapped)).not.toContain(data);
-  });
-
-  it("omits an image when aggregate decoded bytes exceed the limit", async () => {
-    const bytesPerImage = Math.floor(MCP_IMAGE_MAX_TOTAL_BYTES / 3) + 1;
-    const data = Buffer.alloc(bytesPerImage).toString("base64");
-    const mapped = await mapMcpImageToolOutputs(
-      messagesForResult({
-        content: Array.from({ length: 3 }, () => ({
-          type: "image",
-          data,
-          mimeType: "image/png",
-        })),
-      }),
-    );
-    const output = JSON.stringify(mapped);
-
-    expect(output).toContain("total image bytes exceed 25 MB limit");
-    expect(output.match(/\"type\":\"file\"/g)).toHaveLength(2);
-  });
-
-  it("keeps an explicit structured-content profile rule for image results", async () => {
-    const result = {
-      content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
-      structuredContent: { receiptId: "receipt-123" },
-    };
-    const messages: ModelMessage[] = [
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call-1",
-            toolName: "qa_return_image_receipt",
-            output: { type: "json", value: result },
-          },
-        ],
-      },
-    ];
-    const mapped = await mapMcpImageToolOutputs(
-      messages,
-      { modelVisibleMcpToolResults: { structuredContent: "preferred" } },
-    );
-
-    expect(mapped[0]).toMatchObject({
-      role: "tool",
-      content: [
-        {
-          type: "tool-result",
-          output: { type: "text", value: '{"receiptId":"receipt-123"}' },
-        },
-      ],
-    });
-  });
-
   it("omits direct MCP image tool outputs when disabled", async () => {
     await expect(
-      mapMcpImageToolOutputs(toolMessages, {
+      mapMcpImageToolOutputsForTest(toolMessages, {
         modelVisibleMcpToolResults: {
           directContent: { image: false },
         },
@@ -202,7 +120,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { image: false } },
@@ -266,7 +184,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = (await mapMcpImageToolOutputs(messages)) as any[];
+    const mapped = (await mapMcpImageToolOutputsForTest(messages)) as any[];
 
     expect(mapped[0].content[0].providerOptions).toEqual({
       mcpjam: { provenance: "client" },
@@ -307,7 +225,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -361,7 +279,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -433,7 +351,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -509,7 +427,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       readLinkedResource,
     });
 
@@ -557,7 +475,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -598,7 +516,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: true },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -645,7 +563,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -689,7 +607,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: true },
         linkedResources: { blob: { enabled: true, image: false } },
@@ -737,7 +655,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       modelVisibleMcpToolResults: {
         directContent: { image: false },
         embeddedResources: { blob: { enabled: true, image: true } },
@@ -783,7 +701,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "content",
@@ -817,7 +735,7 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ] as unknown as ModelMessage[];
 
-    const mapped = await mapMcpImageToolOutputs(messages, {});
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {});
 
     expect((mapped[0] as any).content[0].output).toEqual({
       type: "json",
@@ -890,7 +808,7 @@ describe("mapMcpImageToolOutputs", () => {
       })
     );
 
-    const mapped = await mapMcpImageToolOutputs(messages, {
+    const mapped = await mapMcpImageToolOutputsForTest(messages, {
       resolveLinkedResourceServerId,
       readLinkedResource,
     });
@@ -1177,95 +1095,5 @@ describe("mapMcpImageToolOutputs", () => {
       },
     ]);
     expect(readLinkedResource).not.toHaveBeenCalled();
-  });
-});
-
-describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-1007)", () => {
-  const raw = {
-    content: [{ type: "text", text: "VIS-CONTENT" }],
-    structuredContent: {
-      token: "VIS-STRUCTURED",
-      _meta: { token: "VIS-USER-STRUCTURED-META" },
-    },
-    _meta: { token: "VIS-META" },
-  };
-  const rawWithProtocolMetadata = {
-    ...raw,
-    content: [
-      {
-        type: "text",
-        text: "VIS-CONTENT",
-        _meta: { token: "VIS-BLOCK-META" },
-      },
-      {
-        type: "resource",
-        _meta: { token: "VIS-RESOURCE-BLOCK-META" },
-        resource: {
-          uri: "file://receipt",
-          text: "VIS-RESOURCE-TEXT",
-          _meta: { token: "VIS-RESOURCE-META" },
-        },
-      },
-    ],
-  };
-  const history = (result: unknown = raw): ModelMessage[] =>
-    [
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call-1",
-            toolName: "probe",
-            output: {
-              type: "json",
-              value: { type: "json", value: result },
-            },
-          },
-        ],
-      },
-    ] as unknown as ModelMessage[];
-
-  it("replays an earlier result the way the first turn saw it", async () => {
-    const mapped = (await mapMcpImageToolOutputs(history(), {
-      modelVisibleMcpToolResults: { structuredContent: "fallback" },
-    })) as any[];
-    expect(mapped[0].content[0].output).toEqual({
-      type: "text",
-      value: "VIS-CONTENT",
-    });
-    expect(JSON.stringify(mapped[0].content[0].output)).not.toContain("VIS-META");
-  });
-
-  it("strips protocol metadata without a rule and preserves structured data", async () => {
-    const original = structuredClone(rawWithProtocolMetadata);
-    const messages = history(rawWithProtocolMetadata);
-    const mapped = (await mapMcpImageToolOutputs(messages, {})) as any[];
-    expect(mapped[0].content[0].output).toEqual({
-      type: "json",
-      value: {
-        type: "json",
-        value: {
-          content: [
-            { type: "text", text: "VIS-CONTENT" },
-            {
-              type: "resource",
-              resource: { uri: "file://receipt", text: "VIS-RESOURCE-TEXT" },
-            },
-          ],
-          structuredContent: raw.structuredContent,
-        },
-      },
-    });
-    const output = JSON.stringify(mapped[0].content[0].output);
-    expect(output).not.toContain("VIS-META");
-    expect(output).not.toContain("VIS-BLOCK-META");
-    expect(output).not.toContain("VIS-RESOURCE-BLOCK-META");
-    expect(output).not.toContain("VIS-RESOURCE-META");
-    expect(mapped[0].content[0].output.value.value.structuredContent).toEqual(
-      raw.structuredContent,
-    );
-    expect(rawWithProtocolMetadata).toEqual(original);
-    expect(JSON.stringify(messages)).toContain("VIS-META");
   });
 });

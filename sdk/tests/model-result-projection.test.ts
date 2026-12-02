@@ -62,4 +62,70 @@ describe("shared MCP model result projection", () => {
     });
     expect(result).toEqual(rawResult);
   });
+
+  it("keeps public structured content for MCP Apps that also advertise a ChatGPT template", async () => {
+    const metadata = {
+      ui: { resourceUri: "ui://app" },
+      "openai/outputTemplate": "ui://app",
+    };
+    const result: CallToolResult = {
+      content: [{ type: "text", text: "model text" }],
+      structuredContent: { receipt: "public receipt", _meta: { app: "data" } },
+      _meta: { private: "protocol metadata" },
+    };
+    const tools = await convertMCPToolsToVercelTools(
+      {
+        tools: [
+          { name: "show", inputSchema: { type: "object" }, _meta: metadata },
+        ],
+      },
+      { callTool: async () => result },
+    );
+    const expected = {
+      type: "json",
+      value: {
+        content: [{ type: "text", text: "model text" }],
+        structuredContent: result.structuredContent,
+      },
+    };
+
+    expect(await projectMcpToolResultForModel(result, metadata)).toEqual(expected);
+    expect(
+      await tools.show.toModelOutput!({
+        toolCallId: "call",
+        input: {},
+        output: result,
+      }),
+    ).toEqual(expected);
+  });
+
+  it("keeps legacy ChatGPT App results content-only by default", async () => {
+    const metadata = { "openai/outputTemplate": "ui://legacy" };
+    const result: CallToolResult = {
+      content: [{ type: "text", text: "legacy visible text" }],
+      structuredContent: { secret: "legacy structured data" },
+      _meta: { private: "protocol metadata" },
+    };
+    const tools = await convertMCPToolsToVercelTools(
+      {
+        tools: [
+          { name: "legacy", inputSchema: { type: "object" }, _meta: metadata },
+        ],
+      },
+      { callTool: async () => result },
+    );
+    const expected = {
+      type: "json",
+      value: { content: [{ type: "text", text: "legacy visible text" }] },
+    };
+
+    expect(await projectMcpToolResultForModel(result, metadata)).toEqual(expected);
+    expect(
+      await tools.legacy.toModelOutput!({
+        toolCallId: "call",
+        input: {},
+        output: result,
+      }),
+    ).toEqual(expected);
+  });
 });

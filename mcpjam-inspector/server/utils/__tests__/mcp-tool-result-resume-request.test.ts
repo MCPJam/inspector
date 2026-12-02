@@ -3,6 +3,7 @@ import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { convertToMcpjamModelMessages } from "../mcp-tool-result-model-output.js";
+import { transcriptToUIMessages } from "../../../client/src/lib/transcript-to-ui-messages.js";
 
 describe("saved MCP tool-result resume request", () => {
   it("removes protocol metadata while preserving structured application data", async () => {
@@ -30,27 +31,86 @@ describe("saved MCP tool-result resume request", () => {
       _meta: { token: "VIS-META" },
     };
     const original = structuredClone(result);
-    const uiHistory = [
+    const applicationResult = {
+      payload: "application payload",
+      content: [
+        {
+          type: "text",
+          text: "ordinary MCP-looking content",
+          _meta: { token: "ordinary-block-meta" },
+        },
+      ],
+      _meta: { token: "application-owned metadata" },
+    };
+    const originalApplicationResult = structuredClone(applicationResult);
+    const projectedApplicationResult = {
+      receipt: "projected application receipt",
+      _meta: { token: "projected application metadata" },
+    };
+    const originalProjectedApplicationResult = structuredClone(
+      projectedApplicationResult,
+    );
+    const savedTranscript = [
       {
-        id: "user-1",
         role: "user",
-        parts: [{ type: "text", text: "Read the receipt" }],
+        content: "Read the receipt",
       },
       {
-        id: "assistant-1",
         role: "assistant",
-        parts: [
+        content: [
           {
-            type: "dynamic-tool",
+            type: "tool-call",
             toolCallId: "call-1",
             toolName: "probe",
-            state: "output-available",
-            input: {},
-            output: result,
+            args: {},
+            providerOptions: { mcpjam: { serverId: "server-1" } },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "call-2",
+            toolName: "application-tool",
+            args: {},
+          },
+          {
+            type: "tool-call",
+            toolCallId: "call-3",
+            toolName: "projected-tool",
+            args: {},
+            providerOptions: { mcpjam: { serverId: "server-2" } },
           },
         ],
       },
-    ] satisfies Parameters<typeof convertToMcpjamModelMessages>[0];
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "probe",
+            result,
+            output: { type: "json", value: result },
+            providerOptions: { mcpjam: { serverId: "server-1" } },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call-2",
+            toolName: "application-tool",
+            result: applicationResult,
+            output: { type: "json", value: applicationResult },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call-3",
+            toolName: "projected-tool",
+            result: projectedApplicationResult,
+            output: { type: "json", value: projectedApplicationResult },
+            providerOptions: { mcpjam: { serverId: "server-2" } },
+          },
+        ],
+      },
+    ];
+    const originalTranscript = structuredClone(savedTranscript);
+    const uiHistory = transcriptToUIMessages(savedTranscript);
     const resumedMessages = await convertToMcpjamModelMessages(uiHistory, {});
     const model = new MockLanguageModelV3({
       doStream: async () => {
@@ -90,6 +150,15 @@ describe("saved MCP tool-result resume request", () => {
     expect(prompt).not.toContain("VIS-RESOURCE-META");
     expect(prompt).toContain("VIS-STRUCTURED");
     expect(prompt).toContain("VIS-USER-STRUCTURED-META");
+    expect(prompt).toContain("application payload");
+    expect(prompt).toContain("application-owned metadata");
+    expect(prompt).toContain("ordinary MCP-looking content");
+    expect(prompt).toContain("ordinary-block-meta");
+    expect(prompt).toContain("projected application receipt");
+    expect(prompt).toContain("projected application metadata");
     expect(result).toEqual(original);
+    expect(applicationResult).toEqual(originalApplicationResult);
+    expect(projectedApplicationResult).toEqual(originalProjectedApplicationResult);
+    expect(savedTranscript).toEqual(originalTranscript);
   });
 });

@@ -1,5 +1,6 @@
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import {
+  mergeMcpOriginalResult,
   mergeMcpToolOriginMetadata,
   readMcpToolOriginServerId,
   type McpToolOriginProviderMetadata,
@@ -123,11 +124,15 @@ export function stampNativePresentation(
 ) {
   const original =
     readMcpOriginalResult(metadata) ??
-    (hasMcpResultPresentation(metadata) ? fallback : undefined);
+    (hasMcpResultPresentation(metadata) || readMcpToolOriginServerId(metadata)
+      ? fallback
+      : undefined);
   const signature =
     original === undefined ? null : sign(ctx, { ...call, output: original });
   if (!signature) return metadata;
-  const base = isRecord(metadata) ? metadata : {};
+  const base =
+    mergeMcpOriginalResult(metadata, original) ??
+    (isRecord(metadata) ? metadata : {});
   const mcpjam = isRecord(base.mcpjam) ? base.mcpjam : {};
   return {
     ...base,

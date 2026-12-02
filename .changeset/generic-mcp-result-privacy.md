@@ -3,4 +3,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Remove private MCP protocol metadata from model-visible tool results while preserving public content and raw traces.
+Scrub private MCP protocol metadata while preserving ordinary tool data, public MCP Apps content, and raw saved results across resumed chats.

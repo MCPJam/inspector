@@ -128,7 +128,10 @@ export function mergeMcpOriginalResult(
   result: unknown,
 ): McpToolOriginProviderMetadata | undefined {
   const base = toProviderMetadata(metadata);
-  if (!hasMcpResultPresentation(base) || result === undefined)
+  if (
+    (!hasMcpResultPresentation(base) && !readMcpToolOriginServerId(base)) ||
+    result === undefined
+  )
     return Object.keys(base).length ? base : undefined;
   return toProviderMetadata({
     ...base,
@@ -140,7 +143,7 @@ export function readMcpOriginalResult(metadata: unknown): unknown {
   if (
     !isRecord(metadata) ||
     !isRecord(metadata.mcpjam) ||
-    !hasMcpResultPresentation(metadata)
+    (!hasMcpResultPresentation(metadata) && !readMcpToolOriginServerId(metadata))
   )
     return;
   return metadata.mcpjam.originalResult;
