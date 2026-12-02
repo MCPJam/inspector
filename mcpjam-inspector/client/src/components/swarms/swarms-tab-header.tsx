@@ -14,7 +14,7 @@ export type SwarmViewOption = {
  * on the empty state, the way Evaluate renders its own description (BB-236).
  */
 const SWARM_HEADER_DESCRIPTION =
-  "Simulated users try your server in each client and show you how it performs.";
+  "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.";
 
 interface SwarmsTabHeaderProps {
   projectId: string | null;
