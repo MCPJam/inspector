@@ -60,6 +60,47 @@ describe("SuitePageHeader ownership info", () => {
     );
   });
 
+  it("keeps the header tab order after opening the explanation with Enter", async () => {
+    const user = userEvent.setup();
+    renderHeader(true);
+
+    const info = screen.getByRole("button", {
+      name: "Why can't I edit this suite?",
+    });
+    const duplicate = screen.getByTestId("suite-detail-duplicate-to-edit");
+
+    await user.tab();
+    expect(info).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      OWNERSHIP_INFO_COPY,
+    );
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    await user.tab();
+    expect(duplicate).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(info).toHaveFocus();
+  });
+
+  it("closes the explanation with Escape and restores focus", async () => {
+    const user = userEvent.setup();
+    renderHeader(true);
+
+    const info = screen.getByRole("button", {
+      name: "Why can't I edit this suite?",
+    });
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      OWNERSHIP_INFO_COPY,
+    );
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(info).toHaveFocus();
+  });
+
   it("does not show ownership information for an editable suite", () => {
     renderHeader(false);
 

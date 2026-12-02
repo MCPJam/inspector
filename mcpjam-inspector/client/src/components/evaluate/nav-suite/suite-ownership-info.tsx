@@ -40,7 +40,10 @@ export function SuiteOwnershipInfoButton() {
           {SUITE_OWNERSHIP_INFO_COPY}
         </TooltipContent>
       </Tooltip>
-      <PopoverContent className="text-left leading-relaxed">
+      <PopoverContent
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="text-left leading-relaxed"
+      >
         {SUITE_OWNERSHIP_INFO_COPY}
       </PopoverContent>
     </Popover>
