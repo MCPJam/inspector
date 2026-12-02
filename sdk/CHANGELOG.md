@@ -1,5 +1,13 @@
 # `@mcpjam/sdk` changelog
 
+## 12.1.2
+
+### Patch Changes
+
+- [#8578](https://github.com/MCPJam/inspector/pull/8578) [`de6f13e`](https://github.com/MCPJam/inspector/commit/de6f13e687fb08b571ddf560045b178e5b0428f2) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Tool Input Schemas Valid is now not applicable when the server lists no tools, and x-mcp-header Declarations Valid when no tool declares `x-mcp-header`, instead of passing with nothing checked. An empty tool list is allowed and `x-mcp-header` is optional, so there is no subject to grade; the output-schema check already reports the same case as not applicable.
+
+- [#8585](https://github.com/MCPJam/inspector/pull/8585) [`3893f6c`](https://github.com/MCPJam/inspector/commit/3893f6c594a43e726c05e4242683e004a42b8263) Thanks [@ZeHuari](https://github.com/ZeHuari)! - Wire Schema Valid (`wire-schema-valid`) now reports could not run when a result could not be matched to the request it answers (its id matched no request), instead of passing. Such a result is checked only against the generic JSON-RPC message, not its method's result, so the check had not graded it as it says it does. The unmatched results are listed in the details, also when a schema violation elsewhere fails the check.
+
 ## 12.1.1
 
 ### Patch Changes
