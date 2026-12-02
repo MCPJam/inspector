@@ -1207,7 +1207,10 @@ export function TestTemplateEditor({
     wasStopped: wasCompareRequestStopped,
   } = useCompareRunRequestOwnership();
   const compareLifecycleGenerationRef = useRef(0);
-  const comparePreparationLocksRef = useRef(new Set<string>());
+  const comparePreparationLocksRef = useRef(new Map<string, string>());
+  const comparePreparationGroupReservationsRef = useRef(
+    new Map<string, { compareRunId: string; reservationTokens: Set<string> }>(),
+  );
   const trackedCompareCompletionsRef = useRef(new Set<string>());
   const routeAnchorTransition =
     openCompareIterationId != null &&
@@ -3407,16 +3410,67 @@ export function TestTemplateEditor({
         ? `compare:${routeCompareAnchorRunId}`
         : `anchor:${routeCompareAnchorIterationId}`
       : `compare:${activeCompareRunId ?? latestHistoricalCompareRunId ?? "new"}`;
-    const preparationScope = JSON.stringify([
-      displayedGroupKey,
-      [...new Set(runModelValues)].sort(),
-    ]);
-    if (comparePreparationLocksRef.current.has(preparationScope)) {
+    const compareLifecycleGeneration = compareLifecycleGenerationRef.current;
+    const preparationScopes = [...new Set(runModelValues)].map((modelValue) =>
+      JSON.stringify([displayedGroupKey, modelValue]),
+    );
+    if (
+      preparationScopes.some((scope) =>
+        comparePreparationLocksRef.current.has(scope),
+      )
+    ) {
       return;
     }
-    comparePreparationLocksRef.current.add(preparationScope);
+    const reservationToken = crypto.randomUUID();
+    const reusableCompareRunId =
+      options?.sessionMode === "reuse"
+        ? (activeCompareRunId ?? latestHistoricalCompareRunId)
+        : null;
+    const startsNewCompareSession = reusableCompareRunId == null;
+    const existingGroupReservation = startsNewCompareSession
+      ? comparePreparationGroupReservationsRef.current.get(displayedGroupKey)
+      : undefined;
+    const compareRunId =
+      reusableCompareRunId ??
+      existingGroupReservation?.compareRunId ??
+      createCompareSessionId();
+    const compareAnchorIterationId = startsNewCompareSession
+      ? null
+      : routeCompareAnchorIterationId;
+    for (const scope of preparationScopes) {
+      comparePreparationLocksRef.current.set(scope, reservationToken);
+    }
+    if (startsNewCompareSession) {
+      const groupReservation =
+        existingGroupReservation ?? {
+          compareRunId,
+          reservationTokens: new Set<string>(),
+        };
+      groupReservation.reservationTokens.add(reservationToken);
+      comparePreparationGroupReservationsRef.current.set(
+        displayedGroupKey,
+        groupReservation,
+      );
+    }
+    let preparationReleased = false;
     const releasePreparation = () => {
-      comparePreparationLocksRef.current.delete(preparationScope);
+      if (preparationReleased) return;
+      preparationReleased = true;
+      for (const scope of preparationScopes) {
+        if (comparePreparationLocksRef.current.get(scope) === reservationToken) {
+          comparePreparationLocksRef.current.delete(scope);
+        }
+      }
+      if (startsNewCompareSession) {
+        const groupReservation =
+          comparePreparationGroupReservationsRef.current.get(displayedGroupKey);
+        if (
+          groupReservation?.reservationTokens.delete(reservationToken) &&
+          groupReservation.reservationTokens.size === 0
+        ) {
+          comparePreparationGroupReservationsRef.current.delete(displayedGroupKey);
+        }
+      }
     };
 
     if (!isEnvironmentSuite) {
@@ -3546,22 +3600,18 @@ export function TestTemplateEditor({
 
     const savePayload = buildSavePayload(editForm);
     const comparePreviewTrace = buildComparePreviewTrace(savePayload.steps);
-    const reusableCompareRunId =
-      options?.sessionMode === "reuse"
-        ? (activeCompareRunId ?? latestHistoricalCompareRunId)
-        : null;
-    const compareRunId = reusableCompareRunId ?? createCompareSessionId();
-    const compareLifecycleGeneration = compareLifecycleGenerationRef.current;
-    const startsNewCompareSession = reusableCompareRunId == null;
-    const compareAnchorIterationId = startsNewCompareSession
-      ? null
-      : routeCompareAnchorIterationId;
     const publishCompareRunGroup = () => {
+      if (
+        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
+      ) {
+        return false;
+      }
       if (startsNewCompareSession) {
         setRouteCompareAnchorIterationId(null);
       }
       activeCompareRunIdRef.current = compareRunId;
       setActiveCompareRunId(compareRunId);
+      return true;
     };
 
     if (startsNewCompareSession) {
@@ -3664,7 +3714,6 @@ export function TestTemplateEditor({
         };
       }),
     );
-    releasePreparation();
 
     for (const [index, preparedResult] of preparedResults.entries()) {
       const modelValue = runModelValues[index]!;
@@ -3688,12 +3737,9 @@ export function TestTemplateEditor({
         error: preparedResult.reason,
       });
     }
-
-    if (
-      compareLifecycleGenerationRef.current !== compareLifecycleGeneration
-    ) {
-      return;
-    }
+    const attemptIdByModel = new Map(
+      preparedRuns.map(({ modelValue }) => [modelValue, createAttemptId()]),
+    );
 
     const createPreparationFailureRecord = (
       failure: (typeof preparationFailures)[number],
@@ -3715,6 +3761,11 @@ export function TestTemplateEditor({
 
     if (preparedRuns.length === 0) {
       setCompareRunRecords((previous) => {
+        if (
+          compareLifecycleGenerationRef.current !== compareLifecycleGeneration
+        ) {
+          return previous;
+        }
         const allowed = new Set(selectedModelValues);
         const next: Record<string, CompareRunRecord> = {};
         for (const key of Object.keys(previous)) {
@@ -3727,7 +3778,9 @@ export function TestTemplateEditor({
         }
         return next;
       });
-      publishCompareRunGroup();
+      const published = publishCompareRunGroup();
+      releasePreparation();
+      if (!published) return;
       toast.error(
         getBillingErrorMessage(
           preparationFailures[0]?.error,
@@ -3748,10 +3801,20 @@ export function TestTemplateEditor({
         modelValue,
       );
     }
-    const attemptIdByModel = new Map<string, string>();
-    for (const { modelValue } of preparedRuns) {
-      attemptIdByModel.set(modelValue, createAttemptId());
-    }
+    const isCurrentDisplayAttempt = (
+      previous: Record<string, CompareRunRecord>,
+      modelValue: string,
+    ) => {
+      const existing = previous[modelValue];
+      const attemptId = attemptIdByModel.get(modelValue);
+      return (
+        compareLifecycleGenerationRef.current === compareLifecycleGeneration &&
+        attemptId != null &&
+        existing?.quickRunCompareRunId === compareRunId &&
+        existing.quickRunCompareAnchorIterationId === compareAnchorIterationId &&
+        existing.attemptId === attemptId
+      );
+    };
 
     const previewExpectedToolCalls = deriveExpectedToolCalls(savePayload.steps);
     // Step-aligned cases (a widget interact, or a DOM widget assertion) open on
@@ -3770,13 +3833,28 @@ export function TestTemplateEditor({
           )
         ? "steps"
         : "chat";
-    setRunColumnTabByModel((previous) => ({
-      ...previous,
-      ...Object.fromEntries(
-        runModelValues.map((modelValue) => [modelValue, defaultRunColumnTab]),
-      ),
-    }));
+    setRunColumnTabByModel((previous) => {
+      if (
+        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
+      ) {
+        return previous;
+      }
+      return {
+        ...previous,
+        ...Object.fromEntries(
+          runModelValues.map((modelValue) => [
+            modelValue,
+            defaultRunColumnTab,
+          ]),
+        ),
+      };
+    });
     setCompareRunRecords((previous) => {
+      if (
+        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
+      ) {
+        return previous;
+      }
       const allowed = new Set(selectedModelValues);
       const next: Record<string, CompareRunRecord> = {};
       for (const key of Object.keys(previous)) {
@@ -3834,19 +3912,22 @@ export function TestTemplateEditor({
       }
       return next;
     });
-    publishCompareRunGroup();
-    setReplayIteration(null);
-    setInspectIterationId(null);
-    setMissingAppEvidenceStepId(null);
-    if (selectedModelValues.length > 1) {
-      // Multi-model compare keeps the dedicated side-by-side grid view.
-      openRunView("run_compare");
-    } else {
-      // Single-model: stream the run into the right-pane Preview instead of
-      // switching views. Pin this run's model and surface the live conversation.
-      setLastRunModelValue(selectedModelValues[0] ?? null);
-      setShowSpecOverride(false);
-      setPreviewTab("preview");
+    const published = publishCompareRunGroup();
+    releasePreparation();
+    if (published) {
+      setReplayIteration(null);
+      setInspectIterationId(null);
+      setMissingAppEvidenceStepId(null);
+      if (selectedModelValues.length > 1) {
+        // Multi-model compare keeps the dedicated side-by-side grid view.
+        openRunView("run_compare");
+      } else {
+        // Single-model: stream the run into the right-pane Preview instead of
+        // switching views. Pin this run's model and surface the live conversation.
+        setLastRunModelValue(selectedModelValues[0] ?? null);
+        setShowSpecOverride(false);
+        setPreviewTab("preview");
+      }
     }
 
     track("compare_run_started", {
@@ -3889,35 +3970,43 @@ export function TestTemplateEditor({
                     record,
                     event.executionSummary,
                   );
-                  setCompareRunRecords((previous) => ({
-                    ...previous,
-                    [modelValue]: {
-                      ...completionRecord,
-                      quickRunCompareRunId: compareRunId,
-                      quickRunCompareAnchorIterationId:
-                        compareAnchorIterationId,
-                      attemptId: attemptIdByModel.get(modelValue),
-                      streamingTrace: previous[modelValue]?.streamingTrace,
-                      streamingDraftMessages:
-                        previous[modelValue]?.streamingDraftMessages,
-                      streamingActualToolCalls:
-                        previous[modelValue]?.streamingActualToolCalls,
-                      streamingMetrics: previous[modelValue]?.streamingMetrics,
-                      streamingStepStatus:
-                        previous[modelValue]?.streamingStepStatus,
-                      // Carried across the gap before the persisted blob loads,
-                      // so the Replay filmstrip doesn't blink out at completion.
-                      streamingLiveBrowserSteps:
-                        previous[modelValue]?.streamingLiveBrowserSteps,
-                      streamingLiveBrowserFrameSequence:
-                        previous[modelValue]?.streamingLiveBrowserFrameSequence,
-                    },
-                  }));
+                  setCompareRunRecords((previous) => {
+                    if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                      return previous;
+                    }
+                    const existing = previous[modelValue]!;
+                    return {
+                      ...previous,
+                      [modelValue]: {
+                        ...completionRecord,
+                        quickRunCompareRunId: compareRunId,
+                        quickRunCompareAnchorIterationId:
+                          compareAnchorIterationId,
+                        attemptId: attemptIdByModel.get(modelValue),
+                        streamingTrace: existing.streamingTrace,
+                        streamingDraftMessages:
+                          existing.streamingDraftMessages,
+                        streamingActualToolCalls:
+                          existing.streamingActualToolCalls,
+                        streamingMetrics: existing.streamingMetrics,
+                        streamingStepStatus: existing.streamingStepStatus,
+                        // Carried across the gap before the persisted blob loads,
+                        // so the Replay filmstrip doesn't blink out at completion.
+                        streamingLiveBrowserSteps:
+                          existing.streamingLiveBrowserSteps,
+                        streamingLiveBrowserFrameSequence:
+                          existing.streamingLiveBrowserFrameSequence,
+                      },
+                    };
+                  });
                   return;
                 }
 
                 if (event.type === "error") {
                   setCompareRunRecords((previous) => {
+                    if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                      return previous;
+                    }
                     const existing = previous[modelValue];
                     const failedRecord: CompareRunRecord = {
                       ...buildCompareRunRecord({
@@ -3958,6 +4047,9 @@ export function TestTemplateEditor({
 
                 // Reduce stream event into progressive state
                 setCompareRunRecords((previous) => {
+                  if (!isCurrentDisplayAttempt(previous, modelValue)) {
+                    return previous;
+                  }
                   const existing = previous[modelValue];
                   if (!existing) return previous;
                   const streamState = reduceEvalStreamEvent(
@@ -4026,7 +4118,10 @@ export function TestTemplateEditor({
                   // A retry starts a newer request for this model and aborts the
                   // old controller. If that old abort rejects later, it must not
                   // overwrite the newer running/completed row as cancelled.
-                  if (!isCurrentCompareRunRequest(requestKey, myGen)) {
+                  if (
+                    !isCurrentDisplayAttempt(previous, modelValue) ||
+                    !isCurrentCompareRunRequest(requestKey, myGen)
+                  ) {
                     resolve(
                       existing ??
                         buildCompareRunRecord({
@@ -4105,10 +4200,11 @@ export function TestTemplateEditor({
             };
 
             if (isCurrentCompareRunRequest(requestKey, myGen)) {
-              setCompareRunRecords((previous) => ({
-                ...previous,
-                [modelValue]: failedRecord,
-              }));
+              setCompareRunRecords((previous) =>
+                isCurrentDisplayAttempt(previous, modelValue)
+                  ? { ...previous, [modelValue]: failedRecord }
+                  : previous,
+              );
             }
 
             track("compare_model_completed", {
