@@ -1189,7 +1189,26 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
     },
     _meta: { token: "VIS-META" },
   };
-  const history = (): ModelMessage[] =>
+  const rawWithProtocolMetadata = {
+    ...raw,
+    content: [
+      {
+        type: "text",
+        text: "VIS-CONTENT",
+        _meta: { token: "VIS-BLOCK-META" },
+      },
+      {
+        type: "resource",
+        _meta: { token: "VIS-RESOURCE-BLOCK-META" },
+        resource: {
+          uri: "file://receipt",
+          text: "VIS-RESOURCE-TEXT",
+          _meta: { token: "VIS-RESOURCE-META" },
+        },
+      },
+    ],
+  };
+  const history = (result: unknown = raw): ModelMessage[] =>
     [
       {
         role: "tool",
@@ -1200,7 +1219,7 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
             toolName: "probe",
             output: {
               type: "json",
-              value: { type: "json", value: raw },
+              value: { type: "json", value: result },
             },
           },
         ],
@@ -1219,22 +1238,34 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
   });
 
   it("strips protocol metadata without a rule and preserves structured data", async () => {
-    const mapped = (await mapMcpImageToolOutputs(history(), {})) as any[];
+    const original = structuredClone(rawWithProtocolMetadata);
+    const messages = history(rawWithProtocolMetadata);
+    const mapped = (await mapMcpImageToolOutputs(messages, {})) as any[];
     expect(mapped[0].content[0].output).toEqual({
       type: "json",
       value: {
         type: "json",
         value: {
-          content: raw.content,
+          content: [
+            { type: "text", text: "VIS-CONTENT" },
+            {
+              type: "resource",
+              resource: { uri: "file://receipt", text: "VIS-RESOURCE-TEXT" },
+            },
+          ],
           structuredContent: raw.structuredContent,
         },
       },
     });
-    expect(JSON.stringify(mapped[0].content[0].output)).not.toContain(
-      "VIS-META",
-    );
+    const output = JSON.stringify(mapped[0].content[0].output);
+    expect(output).not.toContain("VIS-META");
+    expect(output).not.toContain("VIS-BLOCK-META");
+    expect(output).not.toContain("VIS-RESOURCE-BLOCK-META");
+    expect(output).not.toContain("VIS-RESOURCE-META");
     expect(mapped[0].content[0].output.value.value.structuredContent).toEqual(
       raw.structuredContent,
     );
+    expect(rawWithProtocolMetadata).toEqual(original);
+    expect(JSON.stringify(messages)).toContain("VIS-META");
   });
 });

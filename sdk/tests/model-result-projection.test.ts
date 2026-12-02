@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import {
   convertMCPToolsToVercelTools,
   projectMcpToolResultForModel,
@@ -6,11 +7,27 @@ import {
 describe("shared MCP model result projection", () => {
   it("matches the existing tool converter without changing the original App result", async () => {
     const metadata = { ui: { resourceUri: "ui://app" } };
-    const result = {
-      content: [{ type: "text" as const, text: "model text" }],
-      structuredContent: { widget: "state" },
+    const result: CallToolResult = {
+      content: [
+        {
+          type: "text",
+          text: "model text",
+          _meta: { private: "content secret" },
+        },
+        {
+          type: "resource",
+          _meta: { private: "resource block secret" },
+          resource: {
+            uri: "file://receipt",
+            text: "public resource text",
+            _meta: { private: "embedded resource secret" },
+          },
+        },
+      ],
+      structuredContent: { receipt: "public receipt", _meta: { app: "data" } },
       _meta: { private: "widget secret" },
     };
+    const rawResult = structuredClone(result);
     const tools = await convertMCPToolsToVercelTools(
       {
         tools: [
@@ -29,9 +46,20 @@ describe("shared MCP model result projection", () => {
     );
     expect(projected).toEqual({
       type: "json",
-      value: { content: result.content },
+      value: {
+        content: [
+          { type: "text", text: "model text" },
+          {
+            type: "resource",
+            resource: {
+              uri: "file://receipt",
+              text: "public resource text",
+            },
+          },
+        ],
+        structuredContent: result.structuredContent,
+      },
     });
-    expect(result.structuredContent).toEqual({ widget: "state" });
-    expect(result._meta.private).toBe("widget secret");
+    expect(result).toEqual(rawResult);
   });
 });

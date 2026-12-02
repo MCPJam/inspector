@@ -15,6 +15,7 @@ import {
   mcpCallToolResultToModelOutputWithLinkedResources,
   projectToolResultByRule,
   readModelOutputImage,
+  scrubMetaFromToolResult,
   structuredContentRuleOf,
 } from "@mcpjam/sdk";
 import {
@@ -265,70 +266,10 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function stripPrivateMcpMetadata(record: Record<string, unknown>): Record<string, unknown> {
-  if (!("_meta" in record)) return record;
-  const { _meta: _privateMeta, ...visible } = record;
-  return visible;
-}
-
-function stripPrivateMcpContentBlock(block: unknown): unknown {
-  if (!isObjectRecord(block)) return block;
-  const visible = stripPrivateMcpMetadata(block);
-  if (visible.type !== "resource" || !isObjectRecord(visible.resource)) {
-    return visible;
-  }
-  const resource = stripPrivateMcpMetadata(visible.resource);
-  return resource === visible.resource ? visible : { ...visible, resource };
-}
-
-function stripPrivateMcpToolResult(result: unknown): unknown {
-  if (!isObjectRecord(result)) return result;
-  const visible = stripPrivateMcpMetadata(result);
-  const rawContent = result.content;
-  if (!Array.isArray(rawContent)) return visible;
-  const content = rawContent.map(stripPrivateMcpContentBlock);
-  return content.some((block, index) => block !== rawContent[index])
-    ? { ...visible, content }
-    : visible;
-}
-
-function stripPrivateMcpToolOutput(output: unknown): unknown {
-  if (!isObjectRecord(output)) return output;
-  const envelopes: Record<string, unknown>[] = [];
-  let value: unknown = output;
-  while (
-    isObjectRecord(value) &&
-    value.type === "json" &&
-    "value" in value
-  ) {
-    envelopes.push(value);
-    value = value.value;
-  }
-
-  let visibleValue: unknown;
-  if (isObjectRecord(value) && value.type === "content" && Array.isArray(value.value)) {
-    const rawContent = value.value;
-    const content = rawContent.map(stripPrivateMcpContentBlock);
-    visibleValue = content.some((part, index) => part !== rawContent[index])
-      ? { ...value, value: content }
-      : value;
-  } else {
-    visibleValue = stripPrivateMcpToolResult(value);
-  }
-
-  for (let index = envelopes.length - 1; index >= 0; index -= 1) {
-    const envelope = envelopes[index]!;
-    visibleValue = visibleValue === envelope.value
-      ? envelope
-      : { ...envelope, value: visibleValue };
-  }
-  return visibleValue;
-}
-
 function stripPrivateMcpToolResultPart(part: unknown): unknown {
   if (!isObjectRecord(part) || part.type !== "tool-result") return part;
-  const result = stripPrivateMcpToolOutput(part.result);
-  const output = stripPrivateMcpToolOutput(part.output);
+  const result = scrubMetaFromToolResult(part.result);
+  const output = scrubMetaFromToolResult(part.output);
   return result === part.result && output === part.output
     ? part
     : { ...part, result, output };
@@ -379,7 +320,7 @@ export async function mapMcpImageToolOutputs(
         continue;
       }
 
-      const rawOutputValue = stripPrivateMcpToolResult(
+      const rawOutputValue = scrubMetaFromToolResult(
         rawResultValue ?? unwrapToolOutputEnvelope(part.output, 5).value,
       );
       const strippedPart = stripPrivateMcpToolResultPart(

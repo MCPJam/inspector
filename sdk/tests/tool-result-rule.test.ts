@@ -234,16 +234,25 @@ describe("projectMcpToolResultForModel — the rule replaces the App scrub when 
     ).toEqual({ type: "text", value: '{"token":"VIS-STRUCTURED"}' });
   });
 
-  it("keeps today's projection when the host sets no rule", async () => {
+  it("strips protocol metadata and preserves structured data when no rule is set", async () => {
     expect(await projectMcpToolResultForModel(distinct, undefined, {})).toEqual(
       {
         type: "json",
-        value: distinct,
+        value: {
+          content: distinct.content,
+          structuredContent: distinct.structuredContent,
+        },
       }
     );
     expect(
       await projectMcpToolResultForModel(structuredOnly, appToolMeta, {})
-    ).toEqual({ type: "json", value: { content: [] } });
+    ).toEqual({
+      type: "json",
+      value: {
+        content: [],
+        structuredContent: structuredOnly.structuredContent,
+      },
+    });
   });
 });
 

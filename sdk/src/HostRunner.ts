@@ -75,6 +75,7 @@ import type {
 import {
   ensureJsonSchemaObject,
   isAppOnlyTool,
+  scrubMetaFromToolResult,
 } from "./mcp-client-manager/tool-converters.js";
 import { mcpCallToolResultToModelOutput } from "./mcp-client-manager/model-output.js";
 import {
@@ -251,17 +252,18 @@ function convertToToolSet(
         return assertCallToolResult(result, `Tool "${tool.name}" result`);
       },
       toModelOutput: ({ output }) => {
+        const visible = scrubMetaFromToolResult(output as CallToolResult);
         const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
         if (rule) {
-          return projectToolResultByRule(output as CallToolResult, rule, {
+          return projectToolResultByRule(visible, rule, {
             modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
           });
         }
-        return (mcpCallToolResultToModelOutput(output as CallToolResult, {
+        return (mcpCallToolResultToModelOutput(visible, {
           modelVisibleMcpToolResults: options.modelVisibleMcpToolResults,
         }) ?? {
           type: "json" as const,
-          value: output as any,
+          value: visible as any,
         }) as any;
       },
     });

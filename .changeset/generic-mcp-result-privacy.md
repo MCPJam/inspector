@@ -1,4 +1,5 @@
 ---
+"@mcpjam/sdk": patch
 "@mcpjam/inspector": patch
 ---
 
