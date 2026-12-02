@@ -1,70 +1,230 @@
-import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
-import type { EvalIteration } from "./types";
+import type { CompareRunRecord, EvalIteration } from "./types";
+import {
+  applyQuickRunExecutionSummary,
+  type QuickRunExecutionSummaryEntry,
+} from "./quick-run-summary";
 
-export function reconcileQuickRunExecutionSummary(
-  summary: QuickRunExecutionSummary,
-  persistedIterations: readonly EvalIteration[],
-): QuickRunExecutionSummary {
-  const iterations = summary.iterations;
-  if (!iterations?.some((entry) => entry.status === "in_progress")) {
-    return summary;
-  }
-
-  const persistedById = new Map(
-    persistedIterations.map((iteration) => [iteration._id, iteration]),
-  );
+export function reconcileQuickRunSummaryHistoryRecords(params: {
+  selectedModelValues: string[];
+  modelLabelByValue: Record<string, string>;
+  resolveModelOptionLabel: (
+    modelValue: string,
+    modelLabelByValue: Record<string, string>,
+  ) => string;
+  nextRecords: Record<string, CompareRunRecord>;
+  existingRecords: Record<string, CompareRunRecord>;
+  preserveCompletedIterations: boolean;
+  preferredIteration: EvalIteration | null;
+  latestIterationByModel: ReadonlyMap<string, EvalIteration>;
+  persistedIterations: readonly EvalIteration[];
+  executionSummaries: QuickRunExecutionSummaryEntry[];
+  quickRunExecutionMessage?: string;
+  resolveModelValue: (
+    iteration: EvalIteration,
+    executionModelValue?: string,
+  ) => string | null;
+  buildRecord: (params: {
+    modelValue: string;
+    modelLabel: string;
+    iteration: EvalIteration | null;
+  }) => CompareRunRecord;
+}): boolean {
+  const {
+    selectedModelValues,
+    modelLabelByValue,
+    resolveModelOptionLabel,
+    nextRecords,
+    existingRecords,
+    preserveCompletedIterations,
+    preferredIteration,
+    latestIterationByModel,
+    persistedIterations,
+    executionSummaries,
+    quickRunExecutionMessage,
+    resolveModelValue,
+    buildRecord,
+  } = params;
+  const routeAnchorIterationId = preferredIteration?._id ?? null;
+  const belongsToCurrentLiveCompare = (record: CompareRunRecord | undefined) =>
+    record?.quickRunCompareRunId != null &&
+    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
+  const canRetainPreviousExecution = (record: CompareRunRecord | undefined) =>
+    record?.quickRunCompareRunId == null ||
+    record.quickRunCompareAnchorIterationId === routeAnchorIterationId;
   let changed = false;
-  const nextIterations = iterations.map((entry) => {
-    if (entry.status !== "in_progress" || !entry.iterationId) return entry;
-    const iteration = persistedById.get(entry.iterationId);
-    if (!iteration) return entry;
 
-    const status = iteration.status === "pending" || iteration.status === "running"
-      ? "in_progress"
-      : iteration.status === "completed" ||
-          iteration.status === "failed" ||
-          iteration.status === "timed_out" ||
-          iteration.status === "setup_failed" ||
-          iteration.status === "left_recording" ||
-          iteration.status === "cancelled" ||
-          iteration.status === "skipped"
-        ? iteration.status
-        : null;
-    if (!status || status === "in_progress") return entry;
+  for (const modelValue of selectedModelValues) {
+    const existing = nextRecords[modelValue] ?? existingRecords[modelValue];
+    if (
+      existing?.quickRunExecutionSummary &&
+      canRetainPreviousExecution(existing)
+    ) {
+      nextRecords[modelValue] = applyQuickRunExecutionSummary(
+        existing,
+        undefined,
+        existing.error ?? undefined,
+        persistedIterations,
+      );
+      changed = true;
+    }
 
-    changed = true;
-    return {
-      ...entry,
-      status,
-      ...(iteration.result !== undefined && iteration.result !== null
-        ? { result: iteration.result }
+    if (preserveCompletedIterations && nextRecords[modelValue]?.iteration) {
+      continue;
+    }
+
+    if (
+      nextRecords[modelValue]?.status === "running" ||
+      nextRecords[modelValue]?.status === "cancelled" ||
+      (nextRecords[modelValue]?.status === "failed" &&
+        !nextRecords[modelValue]?.iteration &&
+        belongsToCurrentLiveCompare(nextRecords[modelValue]))
+    ) {
+      continue;
+    }
+
+    const iteration = latestIterationByModel.get(modelValue);
+    if (!iteration) {
+      continue;
+    }
+
+    const record = buildRecord({
+      modelValue,
+      modelLabel: resolveModelOptionLabel(modelValue, modelLabelByValue),
+      iteration,
+    });
+    const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
+    const retainPreviousExecution = canRetainPreviousExecution(previous);
+    const recordWithExecution = {
+      ...record,
+      ...(retainPreviousExecution && previous?.quickRunExecutionSummary
+        ? { quickRunExecutionSummary: previous.quickRunExecutionSummary }
+        : {}),
+      ...(retainPreviousExecution && previous?.quickRunCompareRunId
+        ? { quickRunCompareRunId: previous.quickRunCompareRunId }
+        : {}),
+      ...(retainPreviousExecution && previous?.attemptId
+        ? { attemptId: previous.attemptId }
+        : {}),
+      ...(retainPreviousExecution &&
+      previous?.quickRunCompareAnchorIterationId !== undefined
+        ? {
+            quickRunCompareAnchorIterationId:
+              previous.quickRunCompareAnchorIterationId,
+          }
         : {}),
     };
-  });
-  if (!changed) return summary;
+    nextRecords[modelValue] =
+      retainPreviousExecution && previous?.quickRunExecutionSummary
+        ? applyQuickRunExecutionSummary(
+            recordWithExecution,
+            previous.quickRunExecutionSummary,
+            previous.error ?? undefined,
+            persistedIterations,
+          )
+        : recordWithExecution;
+    changed = true;
+  }
 
-  const counterFor = (entry: NonNullable<QuickRunExecutionSummary["iterations"]>[number]) =>
-    entry.status === "completed"
-      ? "completed"
-      : entry.status === "in_progress"
-        ? "inProgress"
-        : entry.status === "skipped"
-          ? "skipped"
-          : entry.status === "unavailable" || entry.status === "cancelled"
-            ? "unavailable"
-            : "failed";
-  const count = (rows: typeof iterations, key: string) =>
-    rows.filter((entry) => counterFor(entry) === key).length;
-  const withUnknown = (key: string, current: number) =>
-    Math.max(current - count(iterations, key), 0) + count(nextIterations, key);
+  for (const execution of executionSummaries) {
+    const iteration = persistedIterations.find(
+      (candidate) => candidate._id === execution.iterationId,
+    );
+    const modelValue = iteration
+      ? resolveModelValue(iteration, execution.modelValue)
+      : (execution.modelValue ?? null);
+    if (!modelValue || !selectedModelValues.includes(modelValue)) continue;
 
-  return {
-    ...summary,
-    completed: withUnknown("completed", summary.completed),
-    failed: withUnknown("failed", summary.failed),
-    inProgress: withUnknown("inProgress", summary.inProgress),
-    skipped: withUnknown("skipped", summary.skipped ?? 0),
-    unavailable: withUnknown("unavailable", summary.unavailable ?? 0),
-    iterations: nextIterations,
-  };
+    const modelLabel = resolveModelOptionLabel(modelValue, modelLabelByValue);
+    const previous = nextRecords[modelValue] ?? existingRecords[modelValue];
+    if (belongsToCurrentLiveCompare(previous)) continue;
+
+    const record = buildRecord({
+      modelValue,
+      modelLabel,
+      iteration: iteration ?? null,
+    });
+    const retainPreviousExecution = canRetainPreviousExecution(previous);
+    const recordWithExecution = {
+      ...record,
+      ...(retainPreviousExecution && previous?.quickRunExecutionSummary
+        ? { quickRunExecutionSummary: previous.quickRunExecutionSummary }
+        : {}),
+      ...(retainPreviousExecution && previous?.quickRunCompareRunId
+        ? { quickRunCompareRunId: previous.quickRunCompareRunId }
+        : {}),
+      ...(retainPreviousExecution && previous?.attemptId
+        ? { attemptId: previous.attemptId }
+        : {}),
+      ...(retainPreviousExecution &&
+      previous?.quickRunCompareAnchorIterationId !== undefined
+        ? {
+            quickRunCompareAnchorIterationId:
+              previous.quickRunCompareAnchorIterationId,
+          }
+        : {}),
+    };
+    nextRecords[modelValue] = applyQuickRunExecutionSummary(
+      recordWithExecution,
+      execution.summary,
+      execution.message ?? quickRunExecutionMessage ?? previous?.error ?? undefined,
+      persistedIterations,
+    );
+    changed = true;
+  }
+
+  for (const [modelValue, record] of Object.entries(nextRecords)) {
+    const summaryIterations = record.quickRunExecutionSummary?.iterations;
+    if (!summaryIterations) continue;
+
+    const representativeIteration = summaryIterations
+      .map(({ iterationId }) => {
+        if (!iterationId) return undefined;
+        return persistedIterations.find(
+          (iteration) => iteration._id === iterationId,
+        ) ?? (record.iteration?._id === iterationId ? record.iteration : undefined);
+      })
+      .find((iteration): iteration is EvalIteration => iteration !== undefined);
+    const iteration =
+      representativeIteration ??
+      (record.attemptId != null ? null : record.iteration);
+    if (iteration === record.iteration) continue;
+
+    nextRecords[modelValue] = {
+      ...record,
+      iteration,
+      metrics: buildRecord({
+        modelValue: record.modelValue,
+        modelLabel: record.modelLabel,
+        iteration,
+      }).metrics,
+    };
+    changed = true;
+  }
+
+  return changed;
+}
+
+export function quickRunSummaryHistoryKey(
+  records: Readonly<Record<string, CompareRunRecord>>,
+): string {
+  return JSON.stringify(
+    Object.entries(records)
+      .flatMap(([modelValue, record]) => {
+        const summary = record.quickRunExecutionSummary;
+        return summary
+          ? [
+              {
+                modelValue,
+                compareRunId: record.quickRunCompareRunId ?? null,
+                attemptId: record.attemptId ?? null,
+                iterationIds:
+                  summary.iterations?.map(
+                    ({ iterationId }) => iterationId ?? null,
+                  ) ?? null,
+              },
+            ]
+          : [];
+      })
+      .sort((left, right) => left.modelValue.localeCompare(right.modelValue)),
+  );
 }

@@ -5,7 +5,7 @@ import {
   type QuickRunExecutionSummary,
 } from "@/shared/eval-stream-events";
 import type { CompareRunRecord, EvalIteration } from "./types";
-import { reconcileQuickRunExecutionSummary } from "./quick-run-summary-reconciliation";
+import { reconcileQuickRunExecutionSummary } from "./quick-run-execution-reconciliation";
 
 type QuickRunSummaryStatus = Exclude<CompareRunRecord["status"], "idle">;
 

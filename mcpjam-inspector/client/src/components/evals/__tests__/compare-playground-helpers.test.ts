@@ -20,7 +20,7 @@ import {
   readQuickRunCompareState,
   summarizeQuickRunExecution,
 } from "../quick-run-summary";
-import { reconcileQuickRunExecutionSummary } from "../quick-run-summary-reconciliation";
+import { reconcileQuickRunExecutionSummary } from "../quick-run-execution-reconciliation";
 import type { CompareRunRecord } from "../types";
 
 describe("compare-playground-helpers", () => {

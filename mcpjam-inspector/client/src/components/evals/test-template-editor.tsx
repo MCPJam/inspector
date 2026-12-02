@@ -245,6 +245,7 @@ import {
   readQuickRunCompareState,
   summarizeQuickRunExecution,
 } from "./quick-run-summary";
+import { quickRunSummaryHistoryKey } from "./quick-run-summary-reconciliation";
 import { modelTarget } from "@/lib/model-target";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type {
@@ -3132,6 +3133,8 @@ export function TestTemplateEditor({
     });
   }, [routeCompareAnchorModelValue]);
 
+  const quickRunHistoryKey = quickRunSummaryHistoryKey(compareRunRecords);
+
   useEffect(() => {
     if (
       !currentTestCase ||
@@ -3159,6 +3162,7 @@ export function TestTemplateEditor({
     currentTestCase,
     compareLabelByValue,
     recentIterations,
+    quickRunHistoryKey,
     routeCompareAnchorIteration,
     routeCompareAnchorIterationId,
     routeQuickRunState,
@@ -6916,7 +6920,7 @@ function RunColumn({
           showComparisonChrome={false}
           compactCompareHeader={false}
           result={runColumnResult}
-          hideStatus={Boolean(scorecardSlot)}
+          hideStatus={Boolean(scorecardSlot) && !record.quickRunExecutionSummary}
           showToolsTab={showToolsTab}
           showScorecardTab={Boolean(scorecardSlot)}
           scorecardActive={effectiveActiveTab === "scorecard"}

@@ -32,6 +32,21 @@ function renderWithProviders(
   );
 }
 
+function rerenderWithProviders(
+  view: ReturnType<typeof renderWithProviders>,
+  ui: ReactElement,
+) {
+  view.rerender(
+    <PreferencesStoreProvider
+      themeMode="light"
+      themePreset="default"
+      hostStyle="claude"
+    >
+      {ui}
+    </PreferencesStoreProvider>,
+  );
+}
+
 function createDeferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((res) => {
@@ -468,6 +483,11 @@ describe("TestTemplateEditor run view from route", () => {
   async function runCompareWithSummaries(
     summariesByModel: Record<string, QuickRunExecutionSummary>,
     routeAnchor?: EvalIteration,
+    options: {
+      initialIterations?: EvalIteration[];
+      completionGate?: Promise<void>;
+      caseDoc?: typeof caseDoc;
+    } = {},
   ) {
     if (routeAnchor) {
       const originalQuery = useQueryMock.getMockImplementation();
@@ -525,6 +545,7 @@ describe("TestTemplateEditor run view from route", () => {
         if (!executionSummary) {
           throw new Error(`Missing execution summary for ${request.model}`);
         }
+        await options.completionGate;
         onEvent({
           type: "complete",
           iterationId: iteration._id,
@@ -533,10 +554,10 @@ describe("TestTemplateEditor run view from route", () => {
         });
       },
     );
-    activeCaseDoc = threeModelCompareCase;
+    activeCaseDoc = options.caseDoc ?? threeModelCompareCase;
     const view = renderWithProviders(
       <TestTemplateEditor
-        suiteIterations={[routeAnchor ?? baseIteration]}
+        suiteIterations={options.initialIterations ?? [routeAnchor ?? baseIteration]}
         suiteId="suite-1"
         selectedTestCaseId="case-1"
         connectedServerNames={new Set(["srv"])}
@@ -547,20 +568,32 @@ describe("TestTemplateEditor run view from route", () => {
     );
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /run compare/i }),
-      ).toBeInTheDocument();
+        screen.getAllByRole("button", {
+          name: /run compare|quick run|retry all/i,
+        }),
+      ).not.toHaveLength(0);
     });
-    await user.click(screen.getByRole("button", { name: /run compare/i }));
+    const compareButton = screen.queryByRole("button", {
+      name: /run compare|quick run/i,
+    });
+    await user.click(
+      compareButton ??
+        screen.getAllByRole("button", { name: /retry all/i })[0]!,
+    );
     await waitFor(() => {
-      expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(3);
-    });
-    await act(async () => {
-      await Promise.all(
-        streamEvalTestCaseMock.mock.results.map((result) =>
-          result.type === "return" ? result.value : undefined,
-        ),
+      expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(
+        activeCaseDoc.models?.length ?? 3,
       );
     });
+    if (!options.completionGate) {
+      await act(async () => {
+        await Promise.all(
+          streamEvalTestCaseMock.mock.results.map((result) =>
+            result.type === "return" ? result.value : undefined,
+          ),
+        );
+      });
+    }
     return view;
   }
 
@@ -4448,6 +4481,114 @@ describe("TestTemplateEditor run view from route", () => {
     expect(modelCompletions()[0]?.[1]).not.toHaveProperty("duration_ms");
     expect(modelCompletions()[0]?.[1]).not.toHaveProperty("tool_call_count");
     expect(modelCompletions()[0]?.[1]).not.toHaveProperty("mismatch_count");
+  });
+
+  it("keeps the failed live aggregate when history already contains its passing representative", async () => {
+    const savedRepresentative = {
+      ...makeCompletedIteration({
+        id: "iter-saved-sibling-before-completion",
+        provider: "openai",
+        model: "gpt-4",
+        durationMs: 900,
+        tokensUsed: 90,
+        toolCallCount: 1,
+        compareRunId: "prior-compare",
+      }),
+      createdAt: 20_000,
+      startedAt: 20_000,
+      updatedAt: 20_900,
+    };
+    let releaseCompletion!: () => void;
+    const completionGate = new Promise<void>((resolve) => {
+      releaseCompletion = resolve;
+    });
+    const gptSummary = summarizeIterations([
+      { status: "failed", result: "failed" },
+      {
+        iterationId: savedRepresentative._id,
+        status: "completed",
+        result: "passed",
+      },
+    ]);
+    const view = await runCompareWithSummaries(
+      {
+        "gpt-4": gptSummary,
+      },
+      undefined,
+      {
+        initialIterations: [savedRepresentative],
+        completionGate,
+        caseDoc: {
+          ...caseDoc,
+          models: [{ provider: "openai", model: "gpt-4" }],
+        },
+      },
+    );
+
+    const user = userEvent.setup();
+    expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      rerenderWithProviders(
+        view,
+        <TestTemplateEditor
+          simpleCaseEditor
+          suiteIterations={[savedRepresentative]}
+          suiteId="suite-1"
+          selectedTestCaseId="case-1"
+          connectedServerNames={new Set(["srv"])}
+          projectId={null}
+          availableModels={compareAvailableModels}
+        />,
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("case-run-status")).toHaveTextContent("Running");
+    });
+    await act(async () => {
+      releaseCompletion();
+      await Promise.all(
+        streamEvalTestCaseMock.mock.results.map((result) =>
+          result.type === "return" ? result.value : undefined,
+        ),
+      );
+    });
+
+    const detail = within(getCompareCard("GPT-4"));
+    await waitFor(() => {
+      expect(detail.getByLabelText("Failed")).toBeInTheDocument();
+      expect(detail.queryByLabelText("Passed")).not.toBeInTheDocument();
+      expect(screen.getByTestId("case-run-status")).toHaveTextContent("Failed");
+      expect(screen.getByTestId("case-run-status")).not.toHaveTextContent(
+        "Passed",
+      );
+    });
+    await user.click(detail.getByRole("button", { name: "Scorecard" }));
+    const scorecard = detail.getByTestId("trial-scorecard");
+    expect(scorecard).not.toHaveTextContent(/\bPassed\b/);
+    await user.click(detail.getByRole("button", { name: "Chat" }));
+    await waitFor(() => {
+      expect(detail.getByTestId("compare-run-chat-surface")).toHaveAttribute(
+        "data-iteration",
+        savedRepresentative._id,
+      );
+    });
+
+    const completionEvents = analyticsTrackMock.mock.calls.filter(
+      ([name, properties]) =>
+        name === "compare_model_completed" &&
+        properties.model === "openai/gpt-4",
+    );
+    expect(completionEvents).toHaveLength(1);
+    expect(completionEvents[0]?.[1]).toMatchObject({ result: "execution_failed" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByTestId("case-run-status")).not.toBeInTheDocument();
+    });
+    const savedRow = screen.getByTestId("case-run-row");
+    await user.click(savedRow);
+    await waitFor(() => {
+      expect(screen.getByTestId("case-run-status")).toHaveTextContent("Passed");
+    });
   });
 
   it("shows a natural setup-failure heading and the next step", async () => {
