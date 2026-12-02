@@ -732,6 +732,56 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     };
   }
 
+  it("retains the started row ID when a legacy Quick attempt times out", async () => {
+    vi.useFakeTimers();
+    try {
+      let notifyStreamStarted: () => void = () => {};
+      const streamStarted = new Promise<void>((resolve) => {
+        notifyStreamStarted = resolve;
+      });
+      const rowStatuses = new Map<string, string>();
+      const iterationId = "legacy-quick-row";
+      convexClient.action.mockImplementation(async (name: string, args: any) => {
+        if (name === "testSuites:startQuickRunIteration") {
+          rowStatuses.set(iterationId, "running");
+          return { iterationId };
+        }
+        if (name === "testSuites:updateTestIteration") {
+          rowStatuses.set(args.iterationId, args.status);
+        }
+        return undefined;
+      });
+      streamTextMock.mockImplementationOnce(() => {
+        notifyStreamStarted();
+        return {
+          consumeStream: () => new Promise(() => {}),
+          response: new Promise(() => {}),
+          responseMessages: new Promise(() => {}),
+          steps: new Promise(() => {}),
+          totalUsage: new Promise(() => {}),
+          finishReason: new Promise(() => {}),
+        };
+      });
+
+      const run = runEvalSuiteWithAiSdk({
+        ...buildQuickRunConfig(),
+        executionBudgets: {
+          ...defaultEvalExecutionBudgets(),
+          unitTimeoutMs: 1,
+        },
+      } as any);
+      await streamStarted;
+      await vi.advanceTimersByTimeAsync(31_000);
+      const result = await run;
+
+      const returnedId = result?.quickRunIterationOutcomes?.[0]?.iterationId;
+      expect(returnedId).toBe(iterationId);
+      expect(rowStatuses.get(returnedId!)).toBe("timed_out");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails a pinned local run without cloud fallback when authorization disappears", async () => {
     const config = buildQuickRunConfig();
     config.config.tests[0].model = "claude-haiku-4.5";

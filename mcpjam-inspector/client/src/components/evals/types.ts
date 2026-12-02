@@ -717,6 +717,8 @@ export type EvalIteration = {
    * an em dash rather than a currency amount.
    */
   usage?: EvalIterationUsage;
+  /** The questions, approvals and clicks the iteration took (KES-1125). */
+  effort?: import("@mcpjam/sdk/contract").IterationEffort;
   /**
    * What this iteration actually ran on (backend `lib/executionRecord.ts`):
    * resolved model, rail and connection, harness runtime, effective settings,
@@ -1103,6 +1105,12 @@ export type EvalSuiteRun = {
     scripts?: import("./code-grading/code-grading-values").SuiteScripts;
     grading?: import("./code-grading/code-grading-values").SuiteGrading;
     codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
+    /**
+     * The budgets this run froze at launch. Carried by the selected run's
+     * full snapshot (`getTestSuiteRun`), not by list rows; absent on runs
+     * launched before budgets were frozen.
+     */
+    executionBudgets?: import("@mcpjam/sdk/contract").ResolvedExecutionBudgets;
     /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
@@ -1740,4 +1748,6 @@ export type CaseRunLaunchOptions = {
   ephemeralEnvironment?: boolean;
   throwOnFailure?: boolean;
   suiteOverride?: EvalSuite;
+  /** Only `frozen` is ever sent; a live run leaves it out. */
+  mode?: "frozen";
 };

@@ -120,6 +120,1908 @@
         "type": "null"
       }
     },
+    "EvalRunReporter.add": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "result": {
+            "$ref": "#/$defs/EvalResultInput"
+          }
+        },
+        "required": [
+          "self",
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "EvalResultInput": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actualToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "number"
+                  },
+                  "output": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "caseTitle",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.addFromPrompt": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "promptResult": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "overrides": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "self",
+          "promptResult"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.addFromRun": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "test": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/RunToEvalResultsOptions"
+          }
+        },
+        "required": [
+          "self",
+          "test",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RunToEvalResultsOptions": {
+            "type": "object",
+            "properties": {
+              "casePrefix": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "promptSelector": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "casePrefix"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.addFromSuiteRun": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "suite": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/SuiteRunToEvalResultsOptions"
+          }
+        },
+        "required": [
+          "self",
+          "suite",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "SuiteRunToEvalResultsOptions": {
+            "type": "object",
+            "properties": {
+              "casePrefix": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "promptSelector": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "expectedToolCallsByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "caseIdByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "intentByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "casePrefix"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.finalize": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.flush": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.getAddedCount": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.getBufferedCount": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          }
+        },
+        "required": [
+          "self"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.new": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/EvalRunReporterInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "EvalRunReporterInput": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EvalResultInput"
+                }
+              },
+              "queueLimits": {
+                "type": "object",
+                "properties": {
+                  "maxCount": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "agent": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "executor": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "mcpClientManager": {
+                "$ref": "#/$defs/HandleRef"
+              }
+            },
+            "required": [
+              "suiteName"
+            ],
+            "additionalProperties": false
+          },
+          "EvalResultInput": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actualToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "number"
+                  },
+                  "output": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "caseTitle",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "EvalRunReporter.record": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "result": {
+            "$ref": "#/$defs/EvalResultInput"
+          }
+        },
+        "required": [
+          "self",
+          "result"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "EvalResultInput": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actualToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "number"
+                  },
+                  "output": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "caseTitle",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.recordFromPrompt": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "promptResult": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "overrides": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "self",
+          "promptResult"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.recordFromRun": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "test": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/RunToEvalResultsOptions"
+          }
+        },
+        "required": [
+          "self",
+          "test",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "RunToEvalResultsOptions": {
+            "type": "object",
+            "properties": {
+              "casePrefix": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "promptSelector": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "casePrefix"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.recordFromSuiteRun": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "suite": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "options": {
+            "$ref": "#/$defs/SuiteRunToEvalResultsOptions"
+          }
+        },
+        "required": [
+          "self",
+          "suite",
+          "options"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          },
+          "SuiteRunToEvalResultsOptions": {
+            "type": "object",
+            "properties": {
+              "casePrefix": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "promptSelector": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "last"
+                ]
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "expectedToolCallsByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "toolName"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "caseIdByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "intentByTest": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "casePrefix"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "EvalRunReporter.setExpectedIterations": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "self": {
+            "$ref": "#/$defs/HandleRef"
+          },
+          "count": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "self",
+          "count"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "EvalSuite.accuracy": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -353,6 +2255,9 @@
               },
               "matchOptions": {
                 "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "mcpjam": {
+                "$ref": "#/$defs/MCPJamReportingConfig"
               }
             },
             "additionalProperties": false
@@ -561,6 +2466,165 @@
               }
             },
             "additionalProperties": false
+          },
+          "MCPJamReportingConfig": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
@@ -746,6 +2810,9 @@
               },
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
+              },
+              "mcpjam": {
+                "$ref": "#/$defs/MCPJamReportingConfig"
               }
             },
             "additionalProperties": false
@@ -760,6 +2827,165 @@
             "required": [
               "$callback"
             ],
+            "additionalProperties": false
+          },
+          "MCPJamReportingConfig": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              }
+            },
             "additionalProperties": false
           }
         }
@@ -1707,6 +3933,9 @@
               },
               "onFailure": {
                 "$ref": "#/$defs/CallbackRef"
+              },
+              "mcpjam": {
+                "$ref": "#/$defs/MCPJamReportingConfig"
               }
             },
             "required": [
@@ -1724,6 +3953,165 @@
             "required": [
               "$callback"
             ],
+            "additionalProperties": false
+          },
+          "MCPJamReportingConfig": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              }
+            },
             "additionalProperties": false
           }
         }
@@ -2029,6 +4417,832 @@
         "type": "null"
       }
     },
+    "functions.reportEvalResults": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/ReportEvalResultsInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ReportEvalResultsInput": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EvalResultInput"
+                }
+              },
+              "agent": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "executor": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "mcpClientManager": {
+                "$ref": "#/$defs/HandleRef"
+              }
+            },
+            "required": [
+              "suiteName",
+              "results"
+            ],
+            "additionalProperties": false
+          },
+          "EvalResultInput": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actualToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "number"
+                  },
+                  "output": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "caseTitle",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    "functions.reportEvalResultsSafely": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/ReportEvalResultsInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ReportEvalResultsInput": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EvalResultInput"
+                }
+              },
+              "agent": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "executor": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "mcpClientManager": {
+                "$ref": "#/$defs/HandleRef"
+              }
+            },
+            "required": [
+              "suiteName",
+              "results"
+            ],
+            "additionalProperties": false
+          },
+          "EvalResultInput": {
+            "type": "object",
+            "properties": {
+              "caseTitle": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "query": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "expectedToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actualToolCalls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "toolName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tokens": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "number"
+                  },
+                  "output": {
+                    "type": "number"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "error": {
+                "type": "string"
+              },
+              "errorDetails": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "externalIterationId": {
+                "type": "string"
+              },
+              "externalCaseId": {
+                "type": "string"
+              },
+              "caseId": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "failed",
+                  "cancelled",
+                  "timed_out",
+                  "setup_failed",
+                  "skipped",
+                  "left_recording"
+                ]
+              },
+              "metadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "isNegativeTest": {
+                "type": "boolean"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "advancedConfig": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "widgetSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "matchOptions": {
+                "$ref": "#/$defs/EvalMatchOptions"
+              },
+              "billingPaymentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "caseTitle",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
+          "EvalMatchOptions": {
+            "type": "object",
+            "properties": {
+              "toolCallOrder": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "strict",
+                  "superset"
+                ]
+              },
+              "maxExtraToolCalls": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "allowExtraToolCalls": {
+                "type": "boolean"
+              },
+              "argumentMatching": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "partial",
+                  "ignore"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
     "functions.resolveMatchOptions": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2164,6 +5378,249 @@
             "max"
           ]
         }
+      }
+    },
+    "functions.uploadEvalArtifact": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/UploadEvalArtifactInput"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "UploadEvalArtifactInput": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "transport": {
+                "type": "object",
+                "properties": {
+                  "timeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "operationTimeoutMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxRequestBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "maxArtifactBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "serverNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "serverReplayConfigs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "serverId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "serverId",
+                    "url"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "suiteName": {
+                "type": "string"
+              },
+              "suiteDescription": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "passCriteria": {
+                "type": "object",
+                "properties": {
+                  "minimumPassRate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "minimumPassRate"
+                ],
+                "additionalProperties": false
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "failOnToolError": {
+                "type": "boolean"
+              },
+              "externalRunId": {
+                "type": "string"
+              },
+              "runGroupId": {
+                "type": "string"
+              },
+              "framework": {
+                "type": "string"
+              },
+              "ci": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "expectedIterations": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runName": {
+                "type": "string"
+              },
+              "runTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "runMetadata": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              },
+              "terminalStatus": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "timed_out"
+                ]
+              },
+              "artifact": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                ]
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "junit-xml",
+                  "jest-json",
+                  "vitest-json",
+                  "custom"
+                ]
+              },
+              "customParser": {
+                "$ref": "#/$defs/CallbackRef"
+              },
+              "agent": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "executor": {
+                "$ref": "#/$defs/HandleRef"
+              },
+              "mcpClientManager": {
+                "$ref": "#/$defs/HandleRef"
+              }
+            },
+            "required": [
+              "suiteName",
+              "artifact",
+              "format"
+            ],
+            "additionalProperties": false
+          },
+          "CallbackRef": {
+            "type": "object",
+            "properties": {
+              "$callback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$callback"
+            ],
+            "additionalProperties": false
+          },
+          "HandleRef": {
+            "type": "object",
+            "properties": {
+              "$handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "$handle"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       }
     },
     "HostExecutor.run": {

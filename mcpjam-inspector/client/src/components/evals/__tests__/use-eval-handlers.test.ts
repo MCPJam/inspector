@@ -800,6 +800,24 @@ describe("useEvalHandlers", () => {
       });
     });
 
+    it("sends a frozen run's mode, and none for a live one", async () => {
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      const run = (id: string, mode?: "frozen") =>
+        act(async () => {
+          await result.current.handleRerun(
+            { _id: id, name: "Suite", environment: { servers: ["server-1"] } } as any,
+            mode ? { mode } : {},
+          );
+        });
+
+      await run("suite-frozen", "frozen");
+      await run("suite-live");
+
+      const bodies = mockAuthFetch.mock.calls.map((call) => JSON.parse(call[1].body));
+      expect(bodies[0].mode).toBe("frozen");
+      expect(bodies[1]).not.toHaveProperty("mode");
+    });
+
     it("forwards matchOptionsOverride without iterationOverride", async () => {
       const { result } = renderHook(() => useEvalHandlers(defaultProps));
 

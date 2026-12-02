@@ -798,6 +798,8 @@ export function useEvalHandlers({
          * launch still navigates and may still replay.
          */
         throwOnFailure?: boolean;
+        /** Replays recorded tool calls with no model; a live run sends no mode. */
+        mode?: "frozen";
       },
     ) => {
       const fail = (message: string) => {
@@ -1131,6 +1133,7 @@ export function useEvalHandlers({
                     }
                   : {}),
                 ...(runGroupId ? { runGroupId } : {}),
+                ...(options?.mode === "frozen" ? { mode: "frozen" as const } : {}),
               }),
             ).then((response) => {
               const runId = response?.runId;
