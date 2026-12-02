@@ -40,6 +40,10 @@ function EditGoal({
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string>();
+  // The goal text the editor opened with. Save compares against this, not the
+  // live `journey.goal`: a teammate's rename while the editor is open must not
+  // make the untouched draft look like an edit and write the old text back.
+  const [opened, setOpened] = useState("");
   const [saving, setSaving] = useState(false);
   const restoreFocus = useRef(false);
   const close = () => {
@@ -58,7 +62,10 @@ function EditGoal({
           }
         }}
         aria-label={`Edit goal: ${journey.goal}`}
-        onClick={() => setDraft(journey.goal)}
+        onClick={() => {
+          setOpened(journey.goal);
+          setDraft(journey.goal);
+        }}
       >
         <span className="min-w-0 [overflow-wrap:anywhere]">{journey.goal}</span>
         <Pencil className="text-muted-foreground" />
@@ -72,7 +79,7 @@ function EditGoal({
       className="space-y-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (saving || !goal || goal === journey.goal) return;
+        if (saving || !goal || goal === opened) return;
         setSaving(true);
         try {
           await onSave(journey._id, goal);
@@ -102,7 +109,7 @@ function EditGoal({
         <Button
           type="submit"
           size="sm"
-          disabled={saving || !goal || goal === journey.goal}
+          disabled={saving || !goal || goal === opened}
         >
           {saving ? "Saving…" : "Save changes"}
         </Button>
