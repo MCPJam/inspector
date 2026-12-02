@@ -11,6 +11,7 @@ import { useCreditEstimateEnabled } from "@/hooks/useCreditEstimateEnabled";
 import {
   formatCredits,
   formatRunCostEstimate,
+  useJourneyRunCostEstimate,
   useQuickCaseRunCostEstimate,
   useSuiteRunCostEstimate,
   type QuickCaseEstimateModel,
@@ -269,6 +270,63 @@ function SuiteEstimateFetcher({
     ...(iterationOverride !== undefined ? { iterationOverride } : {}),
     ...(planCount !== undefined ? { planCount } : {}),
     ...(environmentIds && environmentIds.length > 0 ? { environmentIds } : {}),
+  });
+  return (
+    <RunCostEstimateHint
+      state={state}
+      label={label}
+      className={className}
+      side={side}
+      align={align}
+    />
+  );
+}
+
+/**
+ * Swarm journey-card variant. The gate-then-mount split matters most here: the
+ * Journeys list renders one card per journey, so a flagged-off list must not
+ * spin up N estimate state machines.
+ */
+export function JourneyRunCostEstimateHint({
+  journeyId,
+  configKey,
+  label = "Estimated credit cost of the next run",
+  className,
+  side = "top",
+  align = "center",
+}: {
+  journeyId: string | null | undefined;
+  /** See `useJourneyRunCostEstimate` — re-fetches an open tooltip on a config edit. */
+  configKey?: string;
+} & HintChromeProps) {
+  const flagEnabled = useCreditEstimateEnabled();
+  if (!flagEnabled || !journeyId) {
+    return null;
+  }
+  return (
+    <JourneyEstimateFetcher
+      journeyId={journeyId}
+      configKey={configKey}
+      label={label}
+      className={className}
+      side={side}
+      align={align}
+    />
+  );
+}
+
+function JourneyEstimateFetcher({
+  journeyId,
+  configKey,
+  label,
+  className,
+  side,
+  align,
+}: { journeyId: string; configKey?: string } & HintChromeProps) {
+  const state = useJourneyRunCostEstimate({
+    enabled: true,
+    journeyId,
+    configKey,
   });
   return (
     <RunCostEstimateHint

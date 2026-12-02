@@ -969,25 +969,29 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     mockThreadState.runAttemptStatus = "succeeded";
     const user = userEvent.setup();
     const header = document.createElement("header");
-    render(
-      <ShareUsageThreadDetail
-        threadId="thread-1"
-        sessionLink="https://app.test/swarms?session=thread-1"
-        promote={PROMOTE}
-        hideHeader
-        actionMenuContainer={header}
-      />,
-      { container: document.body.appendChild(header) },
-    );
+    document.body.appendChild(header);
+    try {
+      render(
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          sessionLink="https://app.test/swarms?session=thread-1"
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />,
+      );
 
-    const actions = await within(header).findByRole("button", { name: "Session actions" });
-    expect(screen.queryByTestId("share-usage-promote-to-test-case")).not.toBeInTheDocument();
-    await user.click(actions);
-    await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
-    expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
-    await user.click(actions);
-    await user.click(await screen.findByRole("menuitem", { name: "Save as test case" }));
-    await waitFor(() => expect(screen.getByTestId("promote-dialog")).toHaveAttribute("data-open", "true"));
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      expect(screen.queryByTestId("share-usage-promote-to-test-case")).not.toBeInTheDocument();
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Save as test case" }));
+      await waitFor(() => expect(screen.getByTestId("promote-dialog")).toHaveAttribute("data-open", "true"));
+    } finally {
+      header.remove();
+    }
   });
 
   it("is absent for a project guest", async () => {

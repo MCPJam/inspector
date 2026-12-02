@@ -14,11 +14,13 @@ import type {
   JourneyHostSummary,
   JourneySnapshotTarget,
 } from "@/lib/swarm-api";
+import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import type { SwarmSessionTargetIdentity } from "@/shared/swarm-session-id";
 import { swarmAttemptChatSessionId } from "@/shared/swarm-session-id";
 import {
   compactModelIdTail,
   disambiguateLabels,
+  environmentLabel,
   trimOrUndefined,
 } from "@/lib/environment-label";
 import { comparisonKey } from "@mcpjam/sdk/browser";
@@ -203,6 +205,48 @@ export function buildSwarmRunTargets(args: {
         ? { ...column, label: `${column.label} · ${column.model}` }
         : column,
     ),
+  );
+}
+
+/**
+ * Journey-list columns for a journey that has NOT run yet (no summaries to key
+ * off): env-based journeys get one column per environment in `environmentIds`
+ * order (joined to the live environments list); legacy journeys one per host.
+ */
+export function buildUnrunJourneyTargets(args: {
+  hostIds: string[];
+  environmentIds?: string[] | null;
+  environments?: ProjectEnvironmentView[];
+  hostName: (hostId: string) => string;
+}): SwarmTargetColumn[] {
+  const { hostIds, environmentIds, environments, hostName } = args;
+  if (environmentIds && environmentIds.length > 0) {
+    const columns = environmentIds.map((environmentId) => {
+      const env = environments?.find((e) => e.environmentId === environmentId);
+      const hostId = env?.hostId ?? "";
+      return {
+        key: `environment:${environmentId}`,
+        hostId,
+        targetId: `environment:${environmentId}`,
+        environmentId,
+        // `slice(0, 8)` is for a row missing from the live list ENTIRELY (a
+        // deleted/archived id) — a different failure from a row that simply has
+        // no name, which `environmentLabel` covers with the client name.
+        label: env
+          ? environmentLabel(env, { hostName })
+          : environmentId.slice(0, 8),
+        identity: { hostId, environmentId },
+      } satisfies SwarmTargetColumn;
+    });
+    return disambiguateLabels(columns);
+  }
+  return disambiguateLabels(
+    hostIds.map((hostId) => ({
+      key: hostId,
+      hostId,
+      label: hostName(hostId),
+      identity: { hostId },
+    }))
   );
 }
 
