@@ -1369,6 +1369,7 @@ browser:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable JavaScript runtime entry p
 browser:CONFORMANCE_SUITE_KINDS	not-applicable JavaScript runtime entry point
 browser:CORE_REVISIONS	not-applicable JavaScript runtime entry point
 browser:COVERAGE_KEYS	not-applicable JavaScript runtime entry point
+browser:ContentBlockSchema	not-applicable JavaScript runtime entry point
 browser:DEFAULT_CONFORMANCE_SUITES	not-applicable JavaScript runtime entry point
 browser:DEFAULT_IDENTITY_ASSERTION_FORMAT	not-applicable JavaScript runtime entry point
 browser:DEFAULT_LOCAL_WEBHOOK_TTL_MS	not-applicable JavaScript runtime entry point
@@ -1425,6 +1426,7 @@ browser:IDENTITY_ASSERTION_FORMATS	not-applicable JavaScript runtime entry point
 browser:ID_JAG_GRANT_PROFILE	not-applicable JavaScript runtime entry point
 browser:ID_JAG_TOKEN_TYPE	not-applicable JavaScript runtime entry point
 browser:ID_TOKEN_TOKEN_TYPE	not-applicable JavaScript runtime entry point
+browser:IconSchema	not-applicable JavaScript runtime entry point
 browser:JWT_BEARER_GRANT	not-applicable JavaScript runtime entry point
 browser:LAZY_AUTH_PROBE_LIMITS	not-applicable JavaScript runtime entry point
 browser:MAX_EXECUTION_ATTEMPTS	not-applicable JavaScript runtime entry point
@@ -1534,6 +1536,7 @@ browser:RENAMED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry poin
 browser:RESOURCE_METADATA_NOT_IMPLEMENTED	not-applicable JavaScript runtime entry point
 browser:RETRYABLE_NODE_ERROR_CODES	not-applicable JavaScript runtime entry point
 browser:RUNTIME_EVENT_DELIVERY_MODES	not-applicable JavaScript runtime entry point
+browser:ResourceLinkSchema	not-applicable JavaScript runtime entry point
 browser:SAML2_TOKEN_TYPE	not-applicable JavaScript runtime entry point
 browser:SERVER_FEATURE_CATALOG	not-applicable JavaScript runtime entry point
 browser:SERVER_FEATURE_SNAPSHOT_VERSION	not-applicable JavaScript runtime entry point
