@@ -24,7 +24,6 @@ import { WebApiError } from "@/lib/apis/web/base";
 import { SIGN_IN_REQUIRED_CODE } from "@/lib/sign-in-required";
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { isNormalizedError } from "@mcpjam/sdk/browser";
-import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import type { SwarmStreamEvent } from "@/shared/swarm-stream-events";
 import {
@@ -303,7 +302,6 @@ export interface JourneyRun {
    */
   snapshot?: {
     hosts?: JourneySnapshotTarget[];
-    judgeConfig?: GoalJudgeConfig;
     /**
      * Sessions the run fans out PER EXECUTION TARGET. Optional: rows written
      * before the field was renamed from `sessionsPerHost` carry the old name

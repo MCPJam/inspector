@@ -184,12 +184,3 @@ export type GoalJudgeRunOverride = {
  */
 export const MANAGED_DEFAULT_JUDGE_MODEL = GOAL_COMPLETION_DEFAULTS.judgeModel;
 export const DEFAULT_JUDGE_THRESHOLD = GOAL_COMPLETION_DEFAULTS.threshold;
-
-export function isGoalCompletionAutomatic(
-  config?: GoalCompletionJudgeSlot,
-): boolean {
-  return (
-    (config?.enabled ?? GOAL_COMPLETION_DEFAULTS.enabled) &&
-    (config?.autoRun ?? GOAL_COMPLETION_DEFAULTS.autoRun)
-  );
-}

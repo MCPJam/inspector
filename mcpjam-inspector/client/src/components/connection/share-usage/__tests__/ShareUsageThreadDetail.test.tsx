@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -13,9 +14,11 @@ const {
   mockMessageView,
   mockAdaptTraceToUiMessages,
   mockRequestJudge,
+  mockRequestAutomaticJudge,
   mockNavigateApp,
   mockUseQuery,
-  mockJourneyRunState,
+  mockConvexQuery,
+  mockConvexClient,
   mockThreadState,
   mockBrowserArtifactsState,
   mockHydrateTurnTraceSpans,
@@ -24,59 +27,54 @@ const {
   mockHostConfigState,
   mockCopyToClipboard,
   mockScoreState,
-} = vi.hoisted(() => ({
-  mockJourneyRunState: { run: undefined as unknown },
-  mockScoreState: { error: false },
-  mockMessageView: vi.fn(),
-  mockAdaptTraceToUiMessages: vi.fn(),
-  mockRequestJudge: vi.fn().mockResolvedValue(null),
-  mockNavigateApp: vi.fn(),
-  mockUseQuery: vi.fn((queryName: unknown) => {
-    const queryPath =
-      typeof queryName === "string"
-        ? queryName
-        : queryName && typeof queryName === "object"
-          ? Reflect.get(queryName, Symbol.for("functionName"))
-          : undefined;
-    return queryPath === "journeyRuns:getJourneyRun"
-      ? mockJourneyRunState.run
-      : undefined;
-  }),
-  mockThreadState: {
-    sourceType: "scenario",
-    synthetic: false as boolean,
-    readiness: undefined as unknown,
-    goalScore: undefined as unknown,
-    runAttemptStatus: undefined as unknown,
-    runAttemptErrorCode: undefined as unknown,
-    runAttemptErrorMessage: undefined as unknown,
-    journeyRunId: undefined as string | undefined,
-    messageCount: 2,
-    messagesBlobUrl: "https://storage.example.com/thread.json",
-    analysisPhase: undefined as string | undefined,
-  },
-  mockBrowserArtifactsState: {
-    artifacts: undefined as unknown,
-  },
-  mockHydrateTurnTraceSpans: vi.fn(
-    async (..._args: unknown[]) => [] as unknown[],
-  ),
-  mockTraceViewer: vi.fn(),
-  mockTurnTracesState: {
-    traces: [] as unknown[],
-  },
-  // The session's pinned historical host config — what the header's
-  // client/model chip reads the CLIENT from. `null` is the ordinary answer for
-  // a session written before the pin existed.
-  mockCopyToClipboard: vi.fn().mockResolvedValue(true),
-  mockHostConfigState: {
-    config: null as {
-      hostStyle?: string;
-      currentHostName?: string | null;
-      modelId?: string;
-    } | null | undefined,
-  },
-}));
+} = vi.hoisted(() => {
+  const query = vi.fn().mockResolvedValue({
+    eligible: true,
+    automaticPolicy: "enabled",
+  });
+  return {
+    mockScoreState: { error: false },
+    mockMessageView: vi.fn(),
+    mockAdaptTraceToUiMessages: vi.fn(),
+    mockRequestJudge: vi.fn().mockResolvedValue(null),
+    mockRequestAutomaticJudge: vi.fn().mockResolvedValue({ ok: true }),
+    mockNavigateApp: vi.fn(),
+    mockUseQuery: vi.fn(() => undefined),
+    mockConvexQuery: query,
+    mockConvexClient: { query },
+    mockThreadState: {
+      sourceType: "scenario",
+      synthetic: false as boolean,
+      readiness: undefined as unknown,
+      goalScore: undefined as unknown,
+      runAttemptStatus: undefined as unknown,
+      runAttemptErrorCode: undefined as unknown,
+      runAttemptErrorMessage: undefined as unknown,
+      journeyRunId: undefined as string | undefined,
+      messageCount: 2,
+      messagesBlobUrl: "https://storage.example.com/thread.json",
+      analysisPhase: undefined as string | undefined,
+    },
+    mockBrowserArtifactsState: {
+      artifacts: undefined as unknown,
+    },
+    mockHydrateTurnTraceSpans: vi.fn(
+      async (..._args: unknown[]) => [] as unknown[],
+    ),
+    mockTraceViewer: vi.fn(),
+    mockTurnTracesState: {
+      traces: [] as unknown[],
+    },
+    mockCopyToClipboard: vi.fn().mockResolvedValue(true),
+    mockHostConfigState: {
+      config: null as {
+        hostStyle?: string;
+        currentHostName?: string | null;
+        modelId?: string;
+      } | null | undefined,
+    },
+  };
+});
 
 // `useQuery` is here for SessionChecksSection, which subscribes to
 // `chatSessionChecks:getCheckRunsForSession`. Undefined = still loading, which
@@ -85,9 +83,18 @@ const {
 // are captured so the id WIRING can be asserted here — that is the one thing
 // the panel's own suite cannot check, since it is handed the id directly.
 vi.mock("convex/react", () => ({
-  useAction: () => mockRequestJudge,
+  useAction: (action: unknown) => {
+    const actionPath =
+      action && typeof action === "object"
+        ? Reflect.get(action, Symbol.for("functionName"))
+        : undefined;
+    return actionPath === "swarmJudge:requestSwarmSessionAutomaticJudge"
+      ? mockRequestAutomaticJudge
+      : mockRequestJudge;
+  },
   useMutation: () => vi.fn().mockResolvedValue({ queued: true }),
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
+  useConvex: () => mockConvexClient,
 }));
 
 // Analyze now is offered to members only; the check is a Convex query.
@@ -262,15 +269,40 @@ vi.mock("@/lib/app-navigation", () => ({
     `/evaluate/${route.type}/${route.suiteId}/${route.testId}`,
 }));
 
+async function expectTranscriptContentRendered() {
+  expect(await screen.findByTestId("trace-viewer")).toBeInTheDocument();
+  expect(mockTraceViewer).toHaveBeenCalledWith(
+    expect.objectContaining({
+      adaptedTrace: expect.objectContaining({
+        messages: expect.arrayContaining([
+          expect.objectContaining({
+            id: "assistant-1",
+            parts: expect.arrayContaining([
+              expect.objectContaining({
+                text: "Collapsed in share usage traces",
+              }),
+            ]),
+          }),
+        ]),
+      }),
+    }),
+  );
+}
+
 describe("ShareUsageThreadDetail", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequestJudge.mockReset().mockResolvedValue(null);
+    mockRequestAutomaticJudge.mockReset().mockResolvedValue({ ok: true });
+    mockConvexQuery.mockReset().mockResolvedValue({
+      eligible: true,
+      automaticPolicy: "enabled",
+    });
     mockScoreState.error = false;
     mockThreadState.sourceType = "scenario";
     mockThreadState.journeyRunId = undefined;
-    mockJourneyRunState.run = undefined;
     mockTurnTracesState.traces = [];
     mockHydrateTurnTraceSpans.mockResolvedValue([]);
     mockThreadState.synthetic = false;
@@ -623,80 +655,115 @@ describe("ShareUsageThreadDetail", () => {
     });
   });
 
-  it("auto-runs the judge when the saved run policy enables it", async () => {
+  it("auto-runs through the automatic action when the backend enables grading", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = {
-      _id: "run-1",
-      snapshot: {
-        judgeConfig: { goalCompletion: { enabled: true, autoRun: true } },
-      },
-    };
+    mockConvexQuery.mockResolvedValue({
+      eligible: true,
+      automaticPolicy: "enabled",
+    });
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
     await waitFor(() => {
-      expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
+      expect(mockRequestAutomaticJudge).toHaveBeenCalledWith({
+        sessionId: "thread-1",
+      });
     });
-    expect(mockUseQuery).toHaveBeenCalledWith(
-      expect.anything(),
-      { runId: "run-1" },
-    );
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+    expect(mockConvexQuery).toHaveBeenCalledWith(expect.anything(), {
+      sessionId: "thread-1",
+    });
   });
 
-  it("preserves the current automatic default for a run without saved judge config", async () => {
+  it("treats automatic already_running as idempotent while the reactive score completes", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = { _id: "run-1", snapshot: {} };
+    mockRequestAutomaticJudge.mockResolvedValueOnce({
+      ok: false,
+      reason: "already_running",
+    });
+    const { rerender } = render(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    await waitFor(() => {
+      expect(mockRequestAutomaticJudge).toHaveBeenCalledWith({
+        sessionId: "thread-1",
+      });
+    });
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+
+    mockThreadState.goalScore = {
+      status: "running",
+      generationId: "sched:attempt-1",
+      requestedAt: 1,
+    };
+    rerender(<ShareUsageThreadDetail threadId="thread-1" />);
+    expect(
+      screen.getByText(/Judging against the journey goal/),
+    ).toBeInTheDocument();
+
+    mockThreadState.goalScore = {
+      status: "completed",
+      generationId: "sched:attempt-1",
+      requestedAt: 1,
+      score: 0.82,
+      passed: true,
+      reason: "Completed after the other reader claimed it",
+    };
+    rerender(<ShareUsageThreadDetail threadId="thread-1" />);
+
+    expect(screen.getByText("82%")).toBeInTheDocument();
+    expect(screen.queryByText(/already running/i)).not.toBeInTheDocument();
+    expect(mockRequestJudge).not.toHaveBeenCalled();
+  });
+
+  it("uses the backend-resolved default for a present snapshot without optional judge config", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    mockConvexQuery.mockResolvedValue({
+      eligible: true,
+      automaticPolicy: "enabled",
+    });
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
     await waitFor(() => {
-      expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
+      expect(mockRequestAutomaticJudge).toHaveBeenCalledWith({
+        sessionId: "thread-1",
+      });
     });
   });
 
-  it.each([
-    { enabled: true, autoRun: false },
-    { enabled: false, autoRun: true },
-  ])("does not auto-run unless both saved flags are enabled: $enabled/$autoRun", async (policy) => {
+  it("does not auto-run when the backend reports disabled policy", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = {
-      _id: "run-1",
-      snapshot: { judgeConfig: { goalCompletion: policy } },
-    };
+    mockConvexQuery.mockResolvedValue({
+      eligible: true,
+      automaticPolicy: "disabled",
+    });
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
+    expect(mockRequestAutomaticJudge).not.toHaveBeenCalled();
     expect(mockRequestJudge).not.toHaveBeenCalled();
     expect(
       await screen.findByRole("button", { name: /^grade$/i }),
     ).toBeInTheDocument();
   });
 
-  it("waits for saved run metadata before automatically grading", async () => {
+  it("keeps the transcript available and does not auto-run when policy is unknown", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = undefined;
-    const { rerender } = render(
-      <ShareUsageThreadDetail threadId="thread-1" />,
-    );
-
-    expect(mockRequestJudge).not.toHaveBeenCalled();
-    expect(mockUseQuery).toHaveBeenCalledWith(expect.anything(), {
-      runId: "run-1",
+    mockConvexQuery.mockResolvedValue({
+      eligible: false,
+      automaticPolicy: "unknown",
     });
 
-    mockJourneyRunState.run = {
-      _id: "run-1",
-      snapshot: {
-        judgeConfig: { goalCompletion: { enabled: false, autoRun: false } },
-      },
-    };
-    rerender(<ShareUsageThreadDetail threadId="thread-1" />);
+    render(<ShareUsageThreadDetail threadId="thread-1" />);
 
+    expect(mockRequestAutomaticJudge).not.toHaveBeenCalled();
     expect(mockRequestJudge).not.toHaveBeenCalled();
+    await expectTranscriptContentRendered();
     expect(
       await screen.findByRole("button", { name: /^grade$/i }),
     ).toBeInTheDocument();
@@ -705,48 +772,62 @@ describe("ShareUsageThreadDetail", () => {
   it("does not automatically grade a swarm session without run metadata", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = undefined;
-    mockJourneyRunState.run = undefined;
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
+    expect(mockConvexQuery).not.toHaveBeenCalled();
+    expect(mockRequestAutomaticJudge).not.toHaveBeenCalled();
     expect(mockRequestJudge).not.toHaveBeenCalled();
     expect(
       await screen.findByRole("button", { name: /^grade$/i }),
     ).toBeInTheDocument();
   });
 
-  it("does not automatically grade when the linked run query has no result", async () => {
+  it("keeps the transcript readable and suppresses auto-run when policy read fails", async () => {
     mockThreadState.sourceType = "swarm";
     mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = null;
+    mockConvexQuery.mockRejectedValueOnce(new Error("private error detail"));
 
     render(<ShareUsageThreadDetail threadId="thread-1" />);
 
+    await expectTranscriptContentRendered();
+    expect(screen.queryByText("private error detail")).not.toBeInTheDocument();
+    expect(mockRequestAutomaticJudge).not.toHaveBeenCalled();
     expect(mockRequestJudge).not.toHaveBeenCalled();
-    expect(mockUseQuery).toHaveBeenCalledWith(expect.anything(), {
-      runId: "run-1",
+    expect(
+      await screen.findByRole("button", { name: /^grade$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not apply an old policy read after switching sessions", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.journeyRunId = "run-1";
+    let resolveOldRead: ((value: unknown) => void) | undefined;
+    mockConvexQuery.mockImplementation(
+      (_query: unknown, args: { sessionId: string }) =>
+        args.sessionId === "thread-1"
+          ? new Promise((resolve) => {
+              resolveOldRead = resolve;
+            })
+          : Promise.resolve({ eligible: true, automaticPolicy: "disabled" }),
+    );
+
+    const view = render(<ShareUsageThreadDetail threadId="thread-1" />);
+    view.rerender(<ShareUsageThreadDetail threadId="thread-2" />);
+    await waitFor(() => {
+      expect(mockConvexQuery).toHaveBeenCalledWith(expect.anything(), {
+        sessionId: "thread-2",
+      });
     });
+    await act(async () => {
+      resolveOldRead?.({ eligible: true, automaticPolicy: "enabled" });
+    });
+
+    expect(mockRequestAutomaticJudge).not.toHaveBeenCalled();
+    expect(mockRequestJudge).not.toHaveBeenCalled();
     expect(
       await screen.findByRole("button", { name: /^grade$/i }),
     ).toBeInTheDocument();
-  });
-
-  it("does not auto-run the judge when the saved run policy disables it", async () => {
-    const user = userEvent.setup();
-    mockThreadState.sourceType = "swarm";
-    mockThreadState.journeyRunId = "run-1";
-    mockJourneyRunState.run = {
-      _id: "run-1",
-      snapshot: {
-        judgeConfig: { goalCompletion: { enabled: false, autoRun: false } },
-      },
-    };
-
-    render(<ShareUsageThreadDetail threadId="thread-1" />);
-
-    expect(mockRequestJudge).not.toHaveBeenCalled();
-    await user.click(await screen.findByRole("button", { name: /^grade$/i }));
-    expect(mockRequestJudge).toHaveBeenCalledWith({ sessionId: "thread-1" });
   });
 
   it("hides the Replay tab when the session has no browser artifacts", async () => {

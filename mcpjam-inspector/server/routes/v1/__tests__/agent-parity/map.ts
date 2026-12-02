@@ -99,6 +99,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "swarmJudge:requestSwarmSessionAutomaticJudge":
+    "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
+  "swarmJudge:getSwarmSessionJudgeEligibility":
+    "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
 
 /**
