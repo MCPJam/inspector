@@ -22,6 +22,11 @@ import {
   type MCPCheckResult,
 } from "../../src/mcp-conformance/index.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
+import {
+  PROTOCOL_CHECK_INTRUSIVENESS,
+  isBackgroundSafeCheck,
+} from "../../src/server-features/check-intrusiveness.js";
+import { checkRef } from "../../src/server-features/check-map/index.js";
 
 const ID: MCPCheckId = "modern-result-type-present";
 const OUTPUT_SCHEMA: MCPCheckId = "modern-tool-output-schema-conformant";
@@ -184,5 +189,40 @@ describe("check 23 and tool results", () => {
     expect(check.details?.resultTypes).toMatchObject({
       "tools/call": '{"toString":null}',
     });
+  });
+});
+
+/**
+ * The server canvas runs only passive and read-only checks in the
+ * background. Check 23 calls the operator's tool fixtures, so it is
+ * side-effecting, and a background selection must send no tool call even
+ * when fixtures are configured.
+ */
+describe("a background-safe selection with tool fixtures", () => {
+  it("sends no tools/call", async () => {
+    const handler = createFixtureHandler();
+    const methods: string[] = [];
+    const backgroundSafe = (
+      Object.keys(PROTOCOL_CHECK_INTRUSIVENESS) as MCPCheckId[]
+    ).filter((id) => isBackgroundSafeCheck(checkRef("protocol", id)));
+    expect(backgroundSafe).not.toContain(ID);
+
+    await new MCPConformanceTest({
+      serverUrl: "http://localhost/mcp",
+      protocolVersion: "2026-07-28",
+      checkIds: backgroundSafe,
+      readinessIds: [],
+      fixtures: {
+        toolCalls: [{ toolName: "echo", arguments: { message: "hi" } }],
+      },
+      fetchFn: async (input, init) => {
+        const request = new Request(input, init);
+        methods.push(request.headers.get("Mcp-Method") ?? request.method);
+        return handler.fetch(request);
+      },
+    }).run();
+
+    expect(methods.length).toBeGreaterThan(0);
+    expect(methods).not.toContain("tools/call");
   });
 });
