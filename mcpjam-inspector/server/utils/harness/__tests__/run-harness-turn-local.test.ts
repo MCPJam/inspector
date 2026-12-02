@@ -745,13 +745,16 @@ describe("runHarnessTurn local continuity", () => {
     harnessState.holdStream = new Promise<void>((resolve) => { release = resolve; });
     const onConversationComplete = vi.fn(async () => ({ outcome: "saved" as const }));
     const onEngineError = vi.fn();
+    const dispatchScope = { runId: "run-1", iterationId: "iteration-2" };
     const result = await runHarnessTurn(baseOptions({ authHeader: `Bearer ${original}`,
       onConversationComplete, onEngineError,
       turnAuthorization: {
+        dispatchScope,
         start: (turnId: string, writer: { write(chunk: UIMessageChunk): void }) => { lease = store.create({ subject: "actor", sessionId: "session", organizationId: "org" }, {
           projectId: "project-1", chatSessionId: "chat-1", turnId, requestId: "f56e90a1-dc58-443e-85b0-14677744b9b3",
         }, original); writer.write({ type: "data-turn-authorization", transient: true, data: lease.data }); },
-        getAuthorization: () => {
+        getAuthorization: (scope) => {
+          expect(scope).toEqual(dispatchScope);
           const reading = lease!.getAuthorization();
           authorizationReads.push(reading);
           return reading;

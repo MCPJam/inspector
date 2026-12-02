@@ -999,10 +999,13 @@ export async function runHarnessTurn(
     : undefined;
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
-  const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
-    if (!authHeader) throw new Error("Harness authorization is unavailable");
-    return authHeader;
-  });
+  const turnAuthorization = options.turnAuthorization;
+  const currentAuthorization = turnAuthorization
+    ? () => turnAuthorization.getAuthorization(turnAuthorization.dispatchScope)
+    : async () => {
+        if (!authHeader) throw new Error("Harness authorization is unavailable");
+        return authHeader;
+      };
   const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
   // history like runChatEngineLoop's getPromptIndex. Hardcoding 0 collapses a

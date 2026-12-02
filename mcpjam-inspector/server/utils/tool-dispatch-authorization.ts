@@ -1,4 +1,19 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ToolSet } from "ai";
+import type { TurnDispatchScope } from "../services/turn-authorization.js";
+
+const dispatchScopeStorage = new AsyncLocalStorage<TurnDispatchScope>();
+
+export function currentToolDispatchScope(): TurnDispatchScope | undefined {
+  return dispatchScopeStorage.getStore();
+}
+
+export function withToolDispatchScope<T>(
+  scope: TurnDispatchScope | undefined,
+  dispatch: () => T,
+): T {
+  return scope ? dispatchScopeStorage.run(scope, dispatch) : dispatch();
+}
 
 export interface ToolDispatchGate {
   run<T>(dispatch: () => T | PromiseLike<T>): Promise<T>;
@@ -6,6 +21,7 @@ export interface ToolDispatchGate {
 
 export function createToolDispatchGate(
   authorize: (() => Promise<unknown>) | undefined,
+  scope?: TurnDispatchScope,
 ): ToolDispatchGate | undefined {
   if (!authorize) return undefined;
 
@@ -24,7 +40,7 @@ export function createToolDispatchGate(
           throw error;
         }
         if (refused) throw refusal;
-        return dispatch();
+        return withToolDispatchScope(scope, dispatch);
       })();
     },
   };

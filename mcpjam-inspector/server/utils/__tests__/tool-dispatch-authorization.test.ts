@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createToolDispatchGate } from "../tool-dispatch-authorization.js";
+import {
+  createToolDispatchGate,
+  currentToolDispatchScope,
+} from "../tool-dispatch-authorization.js";
 
 describe("tool dispatch authorization gate", () => {
   it("allows independent authorized tools to overlap", async () => {
@@ -59,5 +62,16 @@ describe("tool dispatch authorization gate", () => {
     await expect(gate.run(secondDispatch)).rejects.toThrow("revoked");
     expect(firstDispatch).toHaveBeenCalledOnce();
     expect(secondDispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the exact scope through an asynchronous tool dispatch", async () => {
+    const scope = { runId: "run-1", iterationId: "iteration-2" };
+    const gate = createToolDispatchGate(async () => {}, scope)!;
+    const observed = await gate.run(async () => {
+      await Promise.resolve();
+      return currentToolDispatchScope();
+    });
+
+    expect(observed).toEqual(scope);
   });
 });

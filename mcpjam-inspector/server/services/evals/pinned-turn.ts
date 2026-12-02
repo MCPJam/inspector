@@ -24,6 +24,8 @@ import {
   classifyToolAuthChallenge,
 } from "./run-setup-signals";
 import type { BrowserSessionContext } from "../browser-session-context";
+import type { TurnDispatchScope } from "../turn-authorization.js";
+import { withToolDispatchScope } from "../../utils/tool-dispatch-authorization.js";
 import {
   TOOL_POLICY_BLOCK_MARKER,
   toolAnnotationsKey,
@@ -66,6 +68,8 @@ export interface RunPinnedTurnParams {
   promptIndex: number;
   /** Revalidate the original caller immediately before manager dispatch. */
   authorizeBeforeExecute?: (serverId: string) => Promise<unknown>;
+  dispatchScope?: Pick<TurnDispatchScope, "runId" | "iterationId">;
+  abortSignal?: AbortSignal;
   toolPolicyGate?: ToolPolicyGate | null;
   expectedQuestions?: number;
 }
@@ -251,21 +255,33 @@ export async function runPinnedTurn(
     }
   }
   await params.authorizeBeforeExecute?.(resolvedServerKey);
+  params.abortSignal?.throwIfAborted();
   const questionReplies: Array<number | undefined> = [];
   try {
-    rawResult = await withToolCallScope(
-      {
-        tool: pinned.toolName,
-        serverId: resolvedServerKey,
-        raw: true,
-        ...(expectedQuestions !== undefined
-          ? { orderedAnswers: true, record: (exchange) => {
-              if (exchange.kind === "question")
-                questionReplies.push(exchange.mode === "form" ? exchange.replyIndex : undefined);
-            } }
-          : {}),
-      },
-      () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
+    rawResult = await withToolDispatchScope(
+      params.dispatchScope
+        ? { ...params.dispatchScope, serverId: resolvedServerKey }
+        : undefined,
+      () =>
+        withToolCallScope(
+          {
+            tool: pinned.toolName,
+            serverId: resolvedServerKey,
+            raw: true,
+            ...(expectedQuestions !== undefined
+              ? {
+                  orderedAnswers: true,
+                  record: (exchange) => {
+                    if (exchange.kind === "question")
+                      questionReplies.push(
+                        exchange.mode === "form" ? exchange.replyIndex : undefined,
+                      );
+                  },
+                }
+              : {}),
+          },
+          () => mcpClientManager.executeTool(resolvedServerKey, pinned.toolName, args),
+        ),
     );
     const isError =
       !!rawResult &&

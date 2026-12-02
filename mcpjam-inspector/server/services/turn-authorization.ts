@@ -25,6 +25,7 @@ export type TurnDispatchScope = {
   serverId?: string;
 };
 export interface TurnAuthorization {
+  dispatchScope?: TurnDispatchScope;
   start(turnId: string, writer: { write(chunk: UIMessageChunk): void }): void;
   getAuthorization(scope?: TurnDispatchScope): Promise<string>;
   /** Terminal cleanup may verify the last token after active renewal was revoked. */

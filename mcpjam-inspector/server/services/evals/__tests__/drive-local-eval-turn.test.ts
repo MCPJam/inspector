@@ -316,6 +316,40 @@ describe("driveLocalEvalTurn through the unified turn", () => {
     ).toEqual([]);
   });
 
+  it("keeps personal-key price evidence when beforeModelCall only authorizes dispatch", async () => {
+    streamTextMock.mockImplementationOnce((options: any) =>
+      streamResult({
+        async *[Symbol.asyncIterator]() {
+          await options.prepareStep({ stepNumber: 0, messages: [] });
+          await options.onStepFinish({
+            usage: { inputTokens: 4, outputTokens: 6, totalTokens: 10 },
+            providerMetadata: { openrouter: { usage: { cost: 0.0123 } } },
+            response: { messages: [] },
+            finishReason: "stop",
+            toolCalls: [],
+          });
+        },
+      }),
+    );
+    const turnParams = params();
+    turnParams.test = {
+      model: "anthropic/claude-sonnet-4.5",
+      provider: "openrouter",
+    };
+    turnParams.beforeModelCall = async () => turnParams.llmModel!;
+
+    await driveLocalEvalTurn(turnParams);
+
+    expect(
+      turnParams.acc.capturedSpans.find((span) => span.category === "llm")?.cost,
+    ).toMatchObject({
+      completeness: "complete",
+      amountUsd: 0.0123,
+      source: "provider_reported",
+      funding: "customer",
+    });
+  });
+
   it("puts each call's writeback id on its llm span when the writeback fails", async () => {
     streamTextMock.mockImplementationOnce((options: any) =>
       streamResult({

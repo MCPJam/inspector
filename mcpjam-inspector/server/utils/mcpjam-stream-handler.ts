@@ -5400,8 +5400,12 @@ export async function runChatEngineLoop(
     discoveryState,
   } = options;
   const turnAuthorization = options.turnAuthorization;
+  const dispatchScope = turnAuthorization?.dispatchScope;
   const toolDispatchGate = turnAuthorization
-    ? createToolDispatchGate(() => turnAuthorization.getAuthorization())
+    ? createToolDispatchGate(
+        () => turnAuthorization.getAuthorization(dispatchScope),
+        dispatchScope,
+      )
     : undefined;
   // Typed settings and origin are authoritative on every step.
   const extraBodyFields = {
@@ -5870,7 +5874,11 @@ export async function runChatEngineLoop(
             toolDispatchGate,
             progressivePlan,
             discoveryState,
-            authHeader: options.turnAuthorization ? await options.turnAuthorization.getAuthorization() : authHeader,
+            authHeader: options.turnAuthorization
+              ? await options.turnAuthorization.getAuthorization(
+                  options.turnAuthorization.dispatchScope,
+                )
+              : authHeader,
             scenarioId,
             accessVersion,
             projectId,

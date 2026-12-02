@@ -5154,7 +5154,6 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
-  const turnAuthorization = bearerTurnAuthorization(convexAuthToken);
   const detachedDispatch = requiresDetachedDispatchScope(convexAuthToken);
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
@@ -5372,6 +5371,12 @@ const runLocalIteration = async ({
           ...iterationParamsBase,
           testCaseSnapshot,
         });
+  const turnAuthorization = bearerTurnAuthorization(
+    convexAuthToken,
+    runId && iterationId
+      ? { runId: String(runId), iterationId: String(iterationId) }
+      : undefined,
+  );
   if (iterationId) onIterationStarted?.(iterationId);
 
   // PR2: shared per-iteration accumulator (mirrors the batch runner). The
@@ -5938,8 +5943,11 @@ const runLocalIteration = async ({
                 String(modelDefinition.id),
               );
             },
+          }
+        : {}),
+      ...(orgLocalUsage
+        ? {
             onModelCallSettled: (event: LocalModelCallSettled) => {
-              if (!orgLocalUsage) return;
               return postEvalOrgLocalUsage({
                 context: orgLocalUsage,
                 event,
@@ -7506,7 +7514,12 @@ const runHostedIterationWithBrowser = async (
     // releases the box and records the setup failure. `runAssistantTurn`
     // sends `token` on each per-step Convex fetch, or reads
     // `turnAuthorization` on each step when the bearer renews.
-    const turnAuthorization = bearerTurnAuthorization(convexAuthToken);
+    const turnAuthorization = bearerTurnAuthorization(
+      convexAuthToken,
+      runId && iterationId
+        ? { runId: String(runId), iterationId: String(iterationId) }
+        : undefined,
+    );
     evalAuthContext = {
       kind: "user_bearer",
       token: `Bearer ${bearerNow(convexAuthToken)}`,

@@ -156,11 +156,14 @@ export function followBearer(
  */
 export function bearerTurnAuthorization(
   bearer: RunBearer,
+  dispatchScope?: TurnDispatchScope,
 ): TurnAuthorization | undefined {
   if (typeof bearer === "string") return undefined;
   return {
+    dispatchScope,
     start: () => {},
-    getAuthorization: async (scope) => `Bearer ${await bearerForDispatch(bearer, scope)}`,
+    getAuthorization: async (scope) =>
+      `Bearer ${await bearerForDispatch(bearer, scope ?? dispatchScope)}`,
     getCleanupAuthorization: async () => `Bearer ${bearer.last()}`,
     dispose: () => {},
   };

@@ -413,7 +413,7 @@ export async function driveLocalEvalTurn(
       ...(providerOptions ? { providerOptions } : {}),
       // A personal key is priced here. A local org call is not: the org's
       // rates live in the backend, which prices it on usage writeback.
-      ...(params.beforeModelCall
+      ...(params.onModelCallSettled
         ? {}
         : {
             priceStepCall: createDirectCallPricer({

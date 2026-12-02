@@ -399,7 +399,7 @@ export function buildHostedStepHandlers(
       const turnAuthorization = ctx.evalAuthContext?.turnAuthorization;
       const authorizeBeforeExecute = ctx.authorizeBeforeExecute ??
         (turnAuthorization
-          ? () => turnAuthorization.getAuthorization()
+          ? () => turnAuthorization.getAuthorization(turnAuthorization.dispatchScope)
           : undefined);
       const result = await runPinnedTurn({
         pinned,
@@ -408,6 +408,10 @@ export function buildHostedStepHandlers(
         browser: ctx.browser,
         promptIndex: turnOrdinal,
         ...(authorizeBeforeExecute ? { authorizeBeforeExecute } : {}),
+        ...(turnAuthorization?.dispatchScope
+          ? { dispatchScope: turnAuthorization.dispatchScope }
+          : {}),
+        ...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
         toolPolicyGate: ctx.toolPolicyGate,
         expectedQuestions: step.expectedQuestions,
       });

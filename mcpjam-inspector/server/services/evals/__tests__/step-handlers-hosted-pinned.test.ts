@@ -157,6 +157,39 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
     expect(order).toEqual(["authorize:srv-1", "execute"]);
   });
 
+  it("does not dispatch when authorization resolves after the iteration aborts", async () => {
+    const acc = makeAcc();
+    const browser = makeBrowser();
+    const controller = new AbortController();
+    let startAuthorization!: () => void;
+    let finishAuthorization!: () => void;
+    const authorizationStarted = new Promise<void>((resolve) => {
+      startAuthorization = resolve;
+    });
+    const authorizeBeforeExecute = vi.fn(() => new Promise<void>((resolve) => {
+      finishAuthorization = resolve;
+      startAuthorization();
+    }));
+    const ctx = makeCtx(acc, browser, {
+      abortSignal: controller.signal,
+      authorizeBeforeExecute,
+    });
+    const executeTool = ctx.mcpClientManager.executeTool;
+    const handlers = buildHostedStepHandlers(ctx);
+    const pending = handlers.onToolCall({
+      step: PINNED_STEP,
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    await authorizationStarted;
+    controller.abort(new Error("iteration timed out"));
+    finishAuthorization();
+    await pending;
+
+    expect(executeTool).not.toHaveBeenCalled();
+  });
+
   it("rechecks authority after mint and blocks the regular manager dispatch when revoked", async () => {
     const acc = makeAcc();
     const browser = makeBrowser();
