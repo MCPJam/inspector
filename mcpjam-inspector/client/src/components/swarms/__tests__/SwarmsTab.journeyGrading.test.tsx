@@ -10,6 +10,7 @@ import { toast } from "@/lib/toast";
  * "graded against nothing".
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Predicate } from "@/shared/eval-matching";
 
@@ -66,6 +67,7 @@ vi.mock("convex/react", () => ({
             personaRefId: "persona-1",
             goal: "Do the thing",
             hostIds: ["host-1"],
+            environmentIds: ["env-1"],
             config: { sessionsPerTarget: 1, maxTurns: 6 },
             rubric: journeyRubric,
           },
@@ -158,6 +160,18 @@ function openGradingEditor() {
 }
 
 describe("SwarmsTab — journey grading editor", () => {
+  it.each(["Goal environments", "Goal grading"])("returns focus to %s after Escape", async (label) => {
+    const user = userEvent.setup();
+    openGoalEditor();
+    const trigger = screen.getByRole("button", { name: label });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "Edit goal" })).toBeVisible();
+  });
+
   it("asks the owner to upgrade instead of linking a Free collaborator to plans", () => {
     viewerId = "collaborator";
     openGradingEditor();

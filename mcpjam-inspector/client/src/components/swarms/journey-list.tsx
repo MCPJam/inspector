@@ -629,9 +629,11 @@ function JourneyBlock({
 export function JourneyGradingEditor({
   journey,
   projectId,
+  restoreFocus,
 }: {
   journey: JourneyListJourney;
   projectId: string;
+  restoreFocus?: boolean;
 }) {
   const updateJourney = useMutation("journeys:updateJourney" as any);
   const {
@@ -709,7 +711,7 @@ export function JourneyGradingEditor({
         className="w-96 p-3"
         align="start"
         sideOffset={4}
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={restoreFocus ? undefined : (event) => event.preventDefault()}
       >
         <SharedSettingsGate
           projectId={projectId}
@@ -768,10 +770,12 @@ export function JourneyEnvironmentsEditor({
   projectId,
   journey,
   environments,
+  restoreFocus,
 }: {
   journey: JourneyListJourney;
   environments: ProjectEnvironmentView[];
   projectId: string;
+  restoreFocus?: boolean;
 }) {
   const updateJourney = useMutation("journeys:updateJourney" as any);
   const [open, setOpen] = useState(false);
@@ -903,7 +907,7 @@ export function JourneyEnvironmentsEditor({
         className="w-72 p-2"
         align="start"
         sideOffset={4}
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={restoreFocus ? undefined : (event) => event.preventDefault()}
       >
         <SharedSettingsGate
           projectId={projectId}

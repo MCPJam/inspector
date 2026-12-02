@@ -38,18 +38,15 @@ export function SwarmPersonaGoals({
   return (
     <ul className="divide-y divide-border/40 border-y border-border/40">
       {journeys.map((journey) => (
-        <li
-          key={journey._id}
-          className="flex items-center gap-2 py-2"
-        >
+        <li key={journey._id} className="flex items-center gap-2 py-2">
           <p className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
             {journey.goal}
           </p>
           <EditGoal journey={journey} onSave={onSave}>
             {environmentsEnabled && Boolean(journey.environmentIds?.length) && (
-              <JourneyEnvironmentsEditor {...{ projectId, journey, environments }} />
+              <JourneyEnvironmentsEditor restoreFocus {...{ projectId, journey, environments }} />
             )}
-            <JourneyGradingEditor {...{ journey, projectId }} />
+            <JourneyGradingEditor restoreFocus {...{ journey, projectId }} />
           </EditGoal>
         </li>
       ))}
