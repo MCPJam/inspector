@@ -950,9 +950,9 @@ describe("setup and cleanup scripts and grading settings", () => {
       }),
     ).toEqual({
       key: "scripts",
-      label: "Setup and cleanup",
+      label: "Setup and cleanup scripts",
       before: "None",
-      after: "After each iteration",
+      after: "Clean up each iteration",
     });
     expect(
       describeChange("grading", BASE, { ...BASE, grading: { network: "web" } }),
@@ -983,6 +983,77 @@ describe("code evaluators", () => {
       codeEvaluators: [totals, report],
     });
     draft = edit(draft, "codeEvaluators", []);
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: null,
+    });
+  });
+
+  test("adding the first evaluator carries the existing v2 policy pair", () => {
+    const defaults = { repetitions: 1, passThreshold: 1 };
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: defaults,
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
+      verdictPolicyVersion: 2,
+      verdictPolicyDefaults: defaults,
+    });
+  });
+
+  test("partially removing evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals, report],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
+    });
+  });
+
+  test("empty evaluator settings do not initialize v2 policy on other saves", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "name",
+      "Renamed",
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      name: "Renamed",
+    });
+  });
+
+  test("clearing all evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [],
+    );
+
     expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
       suiteId: SUITE_ID,
       codeEvaluators: null,

@@ -891,6 +891,52 @@ describe("pushBoundedDiagnostic", () => {
 describe.skipIf(!CHROMIUM_AVAILABLE)(
   "McpAppBrowserHarness — scripted interaction steps",
   () => {
+    it("keeps two Apps in separate origins and restores the first App's state", async () => {
+      const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
+      const first = { toolCallId: "first", toolName: "first_form", serverId: "first-server", html: scriptedHtml, keepMounted: true };
+      const second = { ...first, toolCallId: "second", toolName: "second_form", serverId: "second-server" };
+      expect(await h.renderWidget(first)).toMatchObject({ status: "rendered" });
+      expect(await h.runScriptedStep({ toolCallId: "first", step: { kind: "type", target: { testId: "name" }, text: "Ada" } })).toMatchObject({ ok: true });
+      expect(await h.renderWidget(second)).toMatchObject({ status: "rendered" });
+      expect(h.getMountedWidgetId()).toBe("second");
+      const page = h["page"]!;
+      const frames = page.frames();
+      const origins = frames.map((frame) => new URL(frame.url()).origin);
+      expect(origins).toHaveLength(3);
+      expect(new Set(origins).size).toBe(3);
+      await expect(frames[1].evaluate(() => window.parent.document.body.textContent)).rejects.toThrow(/cross-origin/);
+      await page.getByRole("tab", { name: "first_form" }).click();
+      await expect.poll(() => h.getMountedWidgetId()).toBe("first");
+      expect(await h.runScriptedStep({
+        toolCallId: "first",
+        step: { kind: "assert", assertion: { type: "inputValue", target: { testId: "name" }, equals: "Ada" } },
+      })).toMatchObject({ ok: true });
+      expect(h.getMountedWidgetId()).toBe("first");
+      await page.getByRole("button", { name: "Close first_form" }).click();
+      await expect.poll(() => h.getMountedWidgetId()).toBe("second");
+      expect(h.isWidgetMounted("first")).toBe(false);
+    }, 20_000);
+
+    it("renders a saved approval in the same workspace as the retained App", async () => {
+      const h = makeHarness({ getWorkspacePresentation: () => ({ sharedWorkspace: { id: "workspace" } }) });
+      expect(await h.renderWidget({
+        toolCallId: "app", toolName: "Shipping form", serverId: "shipping", html: scriptedHtml, keepMounted: true,
+      })).toMatchObject({ status: "rendered" });
+      const page = h["page"]!;
+      const frame = page.frames()[1];
+      const input = frame.getByTestId("name");
+      await input.fill("Lima");
+      await h.performClientAction({
+        control: { kind: "approval", requestId: "different-request", toolName: "Save quote", input: {} },
+        expected: false,
+      });
+      expect(await page.getByRole("region", { name: "Pending client action" }).count()).toBe(1);
+      expect(page.frames()[1]).toBe(frame);
+      expect(await input.inputValue()).toBe("Lima");
+      expect(await page.getByRole("tab", { name: "Shipping form" }).isVisible()).toBe(true);
+      expect(h.calls).toHaveLength(0);
+    }, 20_000);
+
     it("types by testId, clicks by role+name, and asserts widget state", async () => {
       const h = makeHarness();
       const render = await h.renderWidget({

@@ -338,10 +338,10 @@ describe("pack release boundaries", () => {
 
   it("reports moved fingerprints on a PR instead of failing it", () => {
     // Merging is what publishes the pack a moved fingerprint describes; the
-    // release gate is where a stale record blocks.
-    const steps = workflow("lint").jobs.build.steps.filter((step: any) =>
-      /check-local-harness-inputs\.mjs/.test(step.run ?? ""),
-    );
+    // release gate is where a stale record blocks. Any job in the workflow.
+    const steps = Object.values(workflow("lint").jobs)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step: any) => /check-local-harness-inputs\.mjs/.test(step.run ?? ""));
     expect(steps.map((step: any) => step.run.trim())).toEqual([
       "node mcpjam-inspector/scripts/check-local-harness-inputs.mjs --advisory",
     ]);

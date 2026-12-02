@@ -101,6 +101,29 @@ describe("goal-run client actions", () => {
     ]);
   });
 
+  it("declines if the turn expires while a decision is being presented", async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const presentation = Promise.withResolvers<void>();
+    const driver = createPersonaClientDriver({
+      choose: async () => '{"action":"accept","content":{"size":"small"}}',
+      turnSignal: () => controller.signal,
+      present: async () => {
+        started.resolve();
+        return presentation.promise;
+      },
+    });
+    const pending = driver.elicitationCallback(question);
+    await started.promise;
+    try {
+      controller.abort();
+      await expect(pending).resolves.toEqual({ action: "decline" });
+      expect(driver.takeReceipts()).toMatchObject([{ outcome: "expired" }]);
+    } finally {
+      presentation.resolve();
+    }
+  });
+
   it("executes an approved scoped MCP call once, blocks denial, and preserves other gates", async () => {
     const execute = vi.fn(async () => ({
       content: [{ type: "text", text: "done" }],

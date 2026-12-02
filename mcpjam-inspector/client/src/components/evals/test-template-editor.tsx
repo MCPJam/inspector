@@ -1142,9 +1142,8 @@ export function TestTemplateEditor({
     string | null
   >(null);
   // A past iteration selected from the Runs tab to replay in the Preview pane.
-  const [replayIteration, setReplayIteration] = useState<EvalIteration | null>(
-    null,
-  );
+  const [selectedReplayIteration, setReplayIteration] =
+    useState<EvalIteration | null>(null);
   // What a click inside a live widget does: "record" appends an interaction step;
   // "assert" captures the clicked element's locator and opens the assert chooser
   // instead. The ref mirror lets the stable `handleRecorderStep` callback read
@@ -1262,6 +1261,14 @@ export function TestTemplateEditor({
       .filter((iteration) => iteration.testCaseId === selectedTestCaseId)
       .slice(0, 200);
   }, [suiteIterations, selectedTestCaseId]);
+  const replayIteration = useMemo(() => {
+    if (!selectedReplayIteration) return null;
+    return (
+      recentIterations.find(
+        (iteration) => iteration._id === selectedReplayIteration._id,
+      ) ?? selectedReplayIteration
+    );
+  }, [recentIterations, selectedReplayIteration]);
 
   const tracedRunId = [
     replayIteration,
@@ -1310,9 +1317,8 @@ export function TestTemplateEditor({
     launchReview?.disabledReason ?? evalRunsDisabledReasonProp;
 
   /**
-   * Suite-level hostConfig (v2). The same query SuiteExecutionConfigEditor
-   * uses — single source of truth for model / system / temperature /
-   * hostContext / capabilities / style at the suite level.
+   * Suite-level hostConfig (v2) is the source of truth for model / system /
+   * temperature / hostContext / capabilities / style at the suite level.
    */
   const suiteHostConfigDto = useQuery(
     "hostConfigsV2:getSuiteConfig" as any,
@@ -1323,7 +1329,7 @@ export function TestTemplateEditor({
    * Editable shape derived from the suite DTO. When the suite has no v2 row
    * yet, seed from the legacy `suite.defaultConfig.{modelId,systemPrompt,
    * temperature}` mirror so the header isn't blank on suites that pre-date
-   * the v2 schema. Mirrors `SuiteExecutionConfigEditor` line 97-107.
+   * the v2 schema.
    */
   const hostConfigBaseline = useMemo<HostConfigInputV2 | null>(() => {
     if (suiteHostConfigDto === undefined) return null; // still loading
@@ -2594,6 +2600,7 @@ export function TestTemplateEditor({
             promptIndex: turnIndex,
             toolName: event.toolName,
             locator: step.target,
+            elementText: event.elementText,
           });
         }
         return;
@@ -2670,8 +2677,8 @@ export function TestTemplateEditor({
   // First Save of a prompt draft: insert into Convex (instead of updating a
   // record that does not exist yet), then hand the new id to the parent so it
   // can swap the `draft:<kind>` route for the real one.
-  const handleCreateFromDraft = async () => {
-    if (!editForm || isSavingDraft) return;
+  const handleCreateFromDraft = async (quiet = false): Promise<boolean> => {
+    if (!editForm || isSavingDraft) return false;
     if (hasInvalidFieldDraft) {
       toast.error("Complete the highlighted fields before saving.");
       return false;
@@ -2701,6 +2708,7 @@ export function TestTemplateEditor({
         // validates. It lands in `declaredCaseId`; the row's storage `caseKey`
         // stays the platform's own random `ui_*` value and is untouched.
         caseId: mintCaseId(),
+        requireUniqueTitle: true,
         ...savePayload,
       });
       track("eval_test_case_created", {
@@ -2710,7 +2718,7 @@ export function TestTemplateEditor({
         num_models: currentTestCase?.models?.length ?? 0,
         num_steps: editForm.steps?.length ?? 0,
       });
-      toast.success("Test case created");
+      if (!quiet) toast.success("Test case created");
       if (simpleCaseEditorEnabled && projectId) {
         promoteEvalDraftChat(
           {
@@ -2723,10 +2731,13 @@ export function TestTemplateEditor({
         );
       }
       onDraftSaved?.(newTestCaseId);
+      return true;
     } catch (error) {
       console.error("Failed to create test case:", error);
-      toast.error(getBillingErrorMessage(error, "Failed to create test case"));
-      throw error;
+      return refuseCaseSave(
+        getBillingErrorMessage(error, "Failed to create test case"),
+        quiet,
+      );
     } finally {
       setIsSavingDraft(false);
     }
@@ -2748,10 +2759,7 @@ export function TestTemplateEditor({
         quiet,
       );
     if (readOnly) return false;
-    if (isDraft) {
-      await handleCreateFromDraft();
-      return true;
-    }
+    if (isDraft) return handleCreateFromDraft(quiet);
     if (!editForm || !currentTestCase) return false;
 
     if (simpleToolsBlock) {
