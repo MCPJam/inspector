@@ -1,5 +1,11 @@
 # `@mcpjam/sdk` changelog
 
+## 12.1.1
+
+### Patch Changes
+
+- [#8601](https://github.com/MCPJam/inspector/pull/8601) [`3722695`](https://github.com/MCPJam/inspector/commit/3722695e6a1dd8c56df692371e0f5bc078fc30e5) Thanks [@chelojimenez](https://github.com/chelojimenez)! - Scrub private MCP protocol metadata while preserving ordinary tool data, public MCP Apps content, and raw saved results across resumed chats.
+
 ## 12.1.0
 
 ### Minor Changes

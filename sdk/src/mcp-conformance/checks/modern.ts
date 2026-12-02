@@ -3071,6 +3071,16 @@ async function runXMcpHeaderDeclarationsCheck(
     );
   }
 
+  // `x-mcp-header` is optional, so a listing with no declaration has nothing
+  // to grade: a pass would certify nothing (catalog 8.S2).
+  if (declaringTools === 0) {
+    return notApplicableResult(
+      meta,
+      `No tool declares x-mcp-header (${toolCount} tool(s) listed), so there is no declaration to check`,
+      { toolCount, declaringTools }
+    );
+  }
+
   return passedResult(meta, Date.now() - startedAt, {
     toolCount,
     declaringTools,
