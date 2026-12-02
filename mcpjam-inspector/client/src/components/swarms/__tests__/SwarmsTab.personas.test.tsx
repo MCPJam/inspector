@@ -300,6 +300,7 @@ describe("SwarmsTab — persona create/edit", () => {
     sessionRows.current = [
       { id: "thread-1", startedAt: 1, status: "active", conversation: { goal: "First goal", clientName: "Client A", serverNames: ["Saved server"] } },
       { id: "thread-2", startedAt: 2, status: "completed", conversation: { goal: "Second goal", clientName: "Client B", modelId: "openai/gpt-4o-mini" } },
+      { id: "thread-3", startedAt: 3, verdict: { lifecycle: "ran" }, conversation: { goal: "Third goal", clientName: "Client A" } },
     ];
     renderPersonasTab();
 
@@ -308,7 +309,14 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(screen.getByRole("columnheader", { name: "Client" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Model" })).toBeVisible();
     expect(screen.getByText("Saved server")).toBeVisible();
-    expect(screen.getByText("completed")).toHaveClass("uppercase");
+    expect(screen.getAllByText("Completed")).toHaveLength(2);
+    await user.click(screen.getByRole("combobox", { name: "Status filter" }));
+    await user.click(await screen.findByRole("option", { name: "Completed" }));
+    expect(screen.getByRole("button", { name: "Second goal" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Third goal" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "First goal" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Status filter" }));
+    await user.click(await screen.findByRole("option", { name: "Any status" }));
     await user.click(screen.getByRole("tab", { name: "Configuration" }));
     await user.click(screen.getByRole("button", { name: "New goal" }));
     await user.click(screen.getByRole("tab", { name: "Conversations" }));

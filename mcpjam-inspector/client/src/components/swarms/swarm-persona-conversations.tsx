@@ -91,6 +91,8 @@ export function SwarmPersonaConversations({
   const rows = results.map((row) => {
     const host = hostById.get(row.hostId);
     const lifecycle = row.verdict?.lifecycle;
+    const status = lifecycle === "ran" ? "Completed" : lifecycle === "broke" ? "Failed"
+      : lifecycle ? lifecycleChip(lifecycle).label : (row.status ?? unknown).replaceAll("_", " ");
     return {
       row,
       goal: row.conversation?.goal || goalNames.get(row.journeyRefId ?? "") || "Swarm conversation",
@@ -98,8 +100,7 @@ export function SwarmPersonaConversations({
       hostStyle: row.conversation?.hostStyle ?? host?.hostStyle,
       server: row.conversation?.serverNames?.join(", ") || "—",
       model: modelLabelForSession(row.modelId ?? row.conversation?.modelId) ?? "—",
-      status: lifecycle === "ran" ? "Completed" : lifecycle === "broke" ? "Failed"
-        : lifecycle ? lifecycleChip(lifecycle).label : (row.status ?? unknown).replaceAll("_", " "),
+      status: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase(),
       date: dateFormat.format(row.startedAt),
     };
   });
