@@ -70,6 +70,10 @@ import {
   useAppToolsRegistryApi,
 } from "./app-tools-registry";
 import { readToolResultMeta } from "./tool-result-utils";
+import {
+  resolveWidgetDeviceCapabilities,
+  resolveWidgetSafeAreaInsets,
+} from "./host-context-device-fields";
 import { usePersistentWidgetSurfaceHost } from "./widget-surface-context";
 import {
   useWidgetSurfaceStoreApi,
@@ -1233,24 +1237,21 @@ export function MCPAppsRendererSurface({
           touch?: boolean;
         })
       : undefined;
-  const deviceCapabilities = useMemo(() => {
-    if (configuredCapabilities) {
-      return {
-        hover: configuredCapabilities.hover ?? true,
-        touch: configuredCapabilities.touch ?? false,
-      };
-    }
-
-    return isPlaygroundActive
-      ? playgroundCapabilities
-      : { hover: true, touch: false };
-  }, [
-    configuredCapabilities?.hover,
-    configuredCapabilities?.touch,
-    isPlaygroundActive,
-    playgroundCapabilities?.hover,
-    playgroundCapabilities?.touch,
-  ]);
+  const deviceCapabilities = useMemo(
+    () =>
+      resolveWidgetDeviceCapabilities({
+        configured: configuredCapabilities,
+        playground: isPlaygroundActive ? playgroundCapabilities : undefined,
+      }),
+    [
+      configuredCapabilities !== undefined,
+      configuredCapabilities?.hover,
+      configuredCapabilities?.touch,
+      isPlaygroundActive,
+      playgroundCapabilities?.hover,
+      playgroundCapabilities?.touch,
+    ]
+  );
 
   // Get safe area insets from playground store (SEP-1865)
   const playgroundSafeAreaInsets = environment.playgroundSafeAreaInsets;
@@ -1265,30 +1266,31 @@ export function MCPAppsRendererSurface({
           left?: number;
         })
       : undefined;
-  const safeAreaInsets = useMemo(() => {
-    if (configuredSafeAreaInsets) {
-      return {
-        top: configuredSafeAreaInsets.top ?? 0,
-        right: configuredSafeAreaInsets.right ?? 0,
-        bottom: configuredSafeAreaInsets.bottom ?? 0,
-        left: configuredSafeAreaInsets.left ?? 0,
-      };
-    }
-
-    return isPlaygroundActive
-      ? playgroundSafeAreaInsets
-      : { top: 0, right: 0, bottom: 0, left: 0 };
-  }, [
-    configuredSafeAreaInsets?.top,
-    configuredSafeAreaInsets?.right,
-    configuredSafeAreaInsets?.bottom,
-    configuredSafeAreaInsets?.left,
-    isPlaygroundActive,
-    playgroundSafeAreaInsets?.top,
-    playgroundSafeAreaInsets?.right,
-    playgroundSafeAreaInsets?.bottom,
-    playgroundSafeAreaInsets?.left,
-  ]);
+  const hostSendsSafeAreaInsets =
+    earlyEffectiveMcpAppsCapabilities.safeAreaInsets !== false;
+  const playgroundSafeAreaOverride = environment.playgroundSafeAreaOverride;
+  const safeAreaInsets = useMemo(
+    () =>
+      resolveWidgetSafeAreaInsets({
+        configured: configuredSafeAreaInsets,
+        playground: isPlaygroundActive ? playgroundSafeAreaInsets : undefined,
+        hostSendsInsets: hostSendsSafeAreaInsets,
+        playgroundOverride: playgroundSafeAreaOverride,
+      }),
+    [
+      configuredSafeAreaInsets?.top,
+      configuredSafeAreaInsets?.right,
+      configuredSafeAreaInsets?.bottom,
+      configuredSafeAreaInsets?.left,
+      isPlaygroundActive,
+      playgroundSafeAreaInsets?.top,
+      playgroundSafeAreaInsets?.right,
+      playgroundSafeAreaInsets?.bottom,
+      playgroundSafeAreaInsets?.left,
+      hostSendsSafeAreaInsets,
+      playgroundSafeAreaOverride,
+    ]
+  );
 
   // Get device type from playground store for platform derivation (SEP-1865)
   const playgroundDeviceType = environment.playgroundDeviceType;
@@ -2717,10 +2719,16 @@ export function MCPAppsRendererSurface({
     // Strip toolInfo from the spread source so the matrix gate is
     // authoritative — if the matrix says off, no upstream value
     // (drafts, playground state) can reintroduce it via inheritance.
-    const { toolInfo: _toolInfoFromBase, ...baseWithoutToolInfo } =
-      baseHostContext as McpUiHostContext & { toolInfo?: unknown };
+    // Same for the device fields: they are resolved above, and a host that
+    // omits them must not get the draft's copy back through the spread.
+    const {
+      toolInfo: _toolInfoFromBase,
+      deviceCapabilities: _deviceCapabilitiesFromBase,
+      safeAreaInsets: _safeAreaInsetsFromBase,
+      ...inheritedHostContext
+    } = baseHostContext as McpUiHostContext & { toolInfo?: unknown };
     const base: McpUiHostContext = {
-      ...baseWithoutToolInfo,
+      ...inheritedHostContext,
       theme: resolvedTheme,
       displayMode: effectiveDisplayMode,
       // Publish the (host ∩ app) intersection here so the view sees the
@@ -2738,8 +2746,8 @@ export function MCPAppsRendererSurface({
       userAgent: typeof baseHostContext.userAgent === "string" && baseHostContext.userAgent.length > 0
         ? baseHostContext.userAgent
         : navigator.userAgent,
-      deviceCapabilities,
-      safeAreaInsets,
+      ...(deviceCapabilities ? { deviceCapabilities } : {}),
+      ...(safeAreaInsets ? { safeAreaInsets } : {}),
       styles: mergedStyles,
     };
     if (effectiveMcpAppsCapabilities.toolInfo) {

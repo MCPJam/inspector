@@ -166,6 +166,8 @@ export type ResolvedMcpAppsCapabilities = {
   resourcePrefersBorder: boolean;
   downloadFile: boolean;
   requestTeardown: boolean;
+  /** `false` when the host omits `hostContext.safeAreaInsets` entirely. */
+  safeAreaInsets?: boolean;
   widgetDisplayModeRequests: "accept" | "user-initiated-only" | "decline";
 };
 
@@ -649,6 +651,12 @@ export interface WidgetHostEnvironmentInputs {
   playgroundDisplayMode: DisplayMode;
   playgroundCapabilities: DeviceCapabilities;
   playgroundSafeAreaInsets: SafeAreaInsets;
+  /**
+   * The user picked a device preset or typed custom insets in the playground.
+   * That simulates a phone, so the insets reach the widget even on a host
+   * that never sends `safeAreaInsets`.
+   */
+  playgroundSafeAreaOverride: boolean;
   playgroundDeviceType: DeviceType;
 }
 

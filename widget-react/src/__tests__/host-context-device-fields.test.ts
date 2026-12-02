@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import {
+  resolveWidgetDeviceCapabilities,
+  resolveWidgetSafeAreaInsets,
+} from "../host-context-device-fields";
+
+const desktop = { hover: true, touch: false };
+const notch = { top: 44, bottom: 34, left: 0, right: 0 };
+
+describe("resolveWidgetDeviceCapabilities", () => {
+  it("omits the key when the host config declares none and the toggles sit on the desktop default", () => {
+    expect(
+      resolveWidgetDeviceCapabilities({
+        configured: undefined,
+        playground: desktop,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveWidgetDeviceCapabilities({
+        configured: undefined,
+        playground: undefined,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("sends changed playground toggles", () => {
+    expect(
+      resolveWidgetDeviceCapabilities({
+        configured: undefined,
+        playground: { hover: false, touch: true },
+      }),
+    ).toEqual({ hover: false, touch: true });
+  });
+
+  it("sends the host config's declared value, filling missing fields", () => {
+    expect(
+      resolveWidgetDeviceCapabilities({
+        configured: { touch: true },
+        playground: undefined,
+      }),
+    ).toEqual({ hover: true, touch: true });
+  });
+});
+
+describe("resolveWidgetSafeAreaInsets", () => {
+  it("omits the key when the host does not send insets and no preset is picked", () => {
+    expect(
+      resolveWidgetSafeAreaInsets({
+        configured: { top: 0, right: 0, bottom: 0, left: 0 },
+        playground: { top: 0, right: 0, bottom: 0, left: 0 },
+        hostSendsInsets: false,
+        playgroundOverride: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("sends a picked preset on a host that does not send insets", () => {
+    expect(
+      resolveWidgetSafeAreaInsets({
+        configured: undefined,
+        playground: notch,
+        hostSendsInsets: false,
+        playgroundOverride: true,
+      }),
+    ).toEqual(notch);
+  });
+
+  it("keeps zero insets for a host that sends them but declares no value", () => {
+    expect(
+      resolveWidgetSafeAreaInsets({
+        configured: undefined,
+        playground: undefined,
+        hostSendsInsets: true,
+        playgroundOverride: false,
+      }),
+    ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  });
+});

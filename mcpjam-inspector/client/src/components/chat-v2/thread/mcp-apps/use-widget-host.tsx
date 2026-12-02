@@ -280,6 +280,9 @@ export function useWidgetHost(): WidgetHostImpl {
   const playgroundSafeAreaInsets = useUIPlaygroundStore(
     (s) => s.safeAreaInsets,
   );
+  const playgroundSafeAreaPreset = useUIPlaygroundStore(
+    (s) => s.safeAreaPreset,
+  );
   const sharedDeviceType = useUIPlaygroundStore((s) => s.deviceType);
   const playgroundDeviceType = paneDisplay?.deviceType ?? sharedDeviceType;
 
@@ -302,6 +305,8 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode: savedClient ? extractHostDisplayMode(draftHostContext) ?? "inline" : playgroundDisplayMode,
       playgroundCapabilities: savedClient ? extractHostDeviceCapabilities(draftHostContext) : playgroundCapabilities,
       playgroundSafeAreaInsets: savedClient ? extractHostSafeAreaInsets(draftHostContext) : playgroundSafeAreaInsets,
+      playgroundSafeAreaOverride:
+        !savedClient && playgroundSafeAreaPreset !== "none",
       playgroundDeviceType,
     }),
     [
@@ -319,6 +324,7 @@ export function useWidgetHost(): WidgetHostImpl {
       playgroundDisplayMode,
       playgroundCapabilities,
       playgroundSafeAreaInsets,
+      playgroundSafeAreaPreset,
       playgroundDeviceType,
     ],
   );
