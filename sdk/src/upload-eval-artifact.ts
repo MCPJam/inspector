@@ -103,9 +103,8 @@ export async function uploadEvalArtifact(
         "Eval artifact exceeds the configured byte limit; split the artifact before parsing"
       );
     const results = await parseArtifactResults(input);
-    // Everything but the artifact's own fields is reporting configuration, so
-    // pass it all on: a field named here by hand is one a caller can set and
-    // silently lose (`project` filed to the default project).
+    // All but the artifact's own fields are reporting options: pass them on,
+    // since a field named by hand is one a caller can set and silently lose.
     const {
       artifact: _artifact,
       format: _format,

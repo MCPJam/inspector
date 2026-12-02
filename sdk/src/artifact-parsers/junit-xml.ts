@@ -17,10 +17,9 @@ function sanitizeId(value: string): string {
 
 export function parseJUnitXmlArtifact(xml: string): EvalResultInput[] {
   const results: EvalResultInput[] = [];
-  // An opening tag's attributes run to the first `>` outside quotes: a quoted
-  // value may hold one (`name="renders <Foo />"`). The self-closing form comes
-  // first: tried second, the paired form would take the `/` of `<testcase .../>`
-  // and run on to the next `</testcase>`, swallowing the case after it.
+  // Attributes run to the first `>` outside quotes (`name="a /> b"` is one
+  // name). The self-closing form goes first: tried second, the paired form
+  // would take its `/` and run on to the next `</testcase>`.
   const attrs = String.raw`(?:[^>"']|"[^"]*"|'[^']*')`;
   const testcaseRegex = new RegExp(
     `<testcase\\b(${attrs}*?)/>|<testcase\\b(${attrs}*)>([\\s\\S]*?)</testcase>`,
