@@ -126,7 +126,12 @@ export function NetworkAccessError() {
         <img
           src="/mcp_jam.svg"
           alt="MCPJam Logo"
-          style={{ width: "96px", height: "auto", marginBottom: "1.5rem" }}
+          style={{
+            width: "96px",
+            height: "auto",
+            display: "block",
+            margin: "0 auto 1.5rem",
+          }}
         />
         <h1 style={{ fontSize: "1.375rem", marginBottom: "0.5rem" }}>
           Network access needs configuration
