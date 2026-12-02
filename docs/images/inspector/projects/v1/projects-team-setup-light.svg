@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" width="760" height="500" role="img" aria-label="Example enterprise organization with three projects, suggested team assignments, access settings, and roles">
-<title>Enterprise project setup example</title>
-<desc>Two private team projects and one organization-wide project. Organization Owners and Admins have access across projects. Each project contains servers, sessions, and eval suites.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" width="760" height="520" role="img" aria-label="Example projects grouped by team ownership and environment">
+<title>Plan projects by team and environment</title>
+<desc>Payments Development and Staging projects separate different endpoints and test work; Support Development separates a different team and server set. Example member roles are shown. Organization Owners and Admins can access all projects.</desc>
 <style>text{fill:#1f1e1d;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:17px}
 .sm{font-size:16px}
 .sub{font-size:14px;fill:#5e5d59}
@@ -8,49 +8,40 @@
 .b{fill:#faf9f5;stroke:#1f1e1d;stroke-width:1.4}
 .s{fill:#efede6;stroke:#1f1e1d;stroke-width:1.2}
 .dash{stroke-dasharray:5 4}
-.rule{stroke:#5e5d59;stroke-width:1.2}
-.person{fill:none;stroke:#1f1e1d;stroke-width:1.7;stroke-linecap:round}
-.head{fill:#1f1e1d}</style>
-<rect width="760" height="500" fill="#faf9f5"/>
-<rect x="10" y="10" width="740" height="480" rx="8" class="b dash"/>
-<text x="28" y="39" class="h" font-size="20">Acme organization · example</text>
-<text x="28" y="62" class="sm sub">Example project split; team assignments are suggestions</text>
-<circle cx="540" cy="31" r="7" class="head"/>
-<path d="M528 53c1-9 23-9 24 0" class="person"/>
-<text x="560" y="34" class="h sm">Org Owners/Admins</text>
-<text x="560" y="50" class="sub">Admin access across</text>
-<text x="560" y="67" class="sub">all projects</text>
+.rule{stroke:#5e5d59;stroke-width:1.2}</style>
+<rect width="760" height="520" fill="#faf9f5"/>
+<rect x="10" y="10" width="740" height="500" rx="8" class="b dash"/>
+<text x="28" y="39" class="h" font-size="20">Example project layout</text>
+<text x="28" y="62" class="sm sub">Separate by ownership or environment setup when it matters</text>
+<rect x="505" y="18" width="228" height="48" rx="6" class="s"/>
+<text x="518" y="37" class="h sm">Org Owners/Admins</text>
+<text x="518" y="55" class="sub">Can access all projects</text>
 <line x1="26" y1="76" x2="734" y2="76" class="rule"/>
-<rect x="22" y="89" width="716" height="111" rx="7" class="b"/>
-<text x="36" y="116" class="h" font-size="20">Payments</text>
-<rect x="36" y="127" width="190" height="25" rx="5" class="s"/>
-<text x="48" y="145" class="h sm">Private to members</text>
-<line x1="241" y1="100" x2="241" y2="189" class="rule"/>
-<circle cx="260" cy="113" r="4.5" class="head"/><path d="M253 126c1-6 13-6 14 0" class="person"/>
-<text x="278" y="120" class="h sm">Admin:</text><text x="343" y="120" class="sm">Payments lead</text>
-<circle cx="260" cy="143" r="4.5" class="head"/><path d="M253 156c1-6 13-6 14 0" class="person"/>
-<text x="278" y="150" class="h sm">Editor:</text><text x="343" y="150" class="sm">Payments team</text>
-<text x="260" y="181" class="sub">Servers · sessions · eval suites</text>
-<rect x="22" y="210" width="716" height="111" rx="7" class="b"/>
-<text x="36" y="237" class="h" font-size="20">Support</text>
-<rect x="36" y="248" width="190" height="25" rx="5" class="s"/>
-<text x="48" y="266" class="h sm">Private to members</text>
-<line x1="241" y1="221" x2="241" y2="310" class="rule"/>
-<circle cx="260" cy="234" r="4.5" class="head"/><path d="M253 247c1-6 13-6 14 0" class="person"/>
-<text x="278" y="241" class="h sm">Admin:</text><text x="343" y="241" class="sm">Support lead</text>
-<circle cx="260" cy="264" r="4.5" class="head"/><path d="M253 277c1-6 13-6 14 0" class="person"/>
-<text x="278" y="271" class="h sm">Editor:</text><text x="343" y="271" class="sm">Support team</text>
-<text x="260" y="302" class="sub">Servers · sessions · eval suites</text>
-<rect x="22" y="331" width="716" height="111" rx="7" class="b"/>
-<text x="36" y="358" class="h" font-size="20">Shared Platform</text>
-<rect x="36" y="369" width="190" height="25" rx="5" class="s"/>
-<text x="48" y="387" class="h sm">Organization-wide</text>
-<line x1="241" y1="342" x2="241" y2="431" class="rule"/>
-<circle cx="260" cy="355" r="4.5" class="head"/><path d="M253 368c1-6 13-6 14 0" class="person"/>
-<text x="278" y="362" class="h sm">Admins:</text><text x="343" y="362" class="sm">Org Owners/Admins</text>
-<circle cx="260" cy="385" r="4.5" class="head"/><path d="M253 398c1-6 13-6 14 0" class="person"/>
-<text x="278" y="392" class="h sm">Editors:</text><text x="343" y="392" class="sm">Organization members</text>
-<text x="260" y="423" class="sub">Servers · sessions · eval suites</text>
-<line x1="26" y1="455" x2="734" y2="455" class="rule"/>
-<text x="28" y="479" class="sm sub">Admin manages members/settings · Editor edits servers · Guests need a project grant</text>
+<rect x="22" y="88" width="716" height="112" rx="7" class="b"/>
+<text x="36" y="114" class="h" font-size="20">Payments—Development</text>
+<line x1="425" y1="99" x2="425" y2="189" class="rule"/>
+<text x="36" y="139" class="sm"><tspan class="h">Team:</tspan> Payments · <tspan class="h">Environment:</tspan> Development</text>
+<text x="36" y="169" class="sub"><tspan class="h">Why:</tspan> Dev endpoints and evals stay separate.</text>
+<text x="445" y="114" class="h sm">Example members</text>
+<text x="445" y="141" class="sm">Admin · Payments lead</text>
+<text x="445" y="168" class="sm">Editors · Payments team</text>
+<rect x="22" y="210" width="716" height="112" rx="7" class="b"/>
+<text x="36" y="236" class="h" font-size="20">Payments—Staging</text>
+<line x1="425" y1="221" x2="425" y2="311" class="rule"/>
+<text x="36" y="261" class="sm"><tspan class="h">Team:</tspan> Payments · <tspan class="h">Environment:</tspan> Staging</text>
+<text x="36" y="291" class="sub"><tspan class="h">Why:</tspan> Staging endpoints and tests stay separate.</text>
+<text x="445" y="236" class="h sm">Example members</text>
+<text x="445" y="263" class="sm">Admin · Payments lead</text>
+<text x="445" y="290" class="sm">Editors · Payments team</text>
+<rect x="22" y="332" width="716" height="112" rx="7" class="b"/>
+<text x="36" y="358" class="h" font-size="20">Support—Development</text>
+<line x1="425" y1="343" x2="425" y2="433" class="rule"/>
+<text x="36" y="383" class="sm"><tspan class="h">Team:</tspan> Support · <tspan class="h">Environment:</tspan> Development</text>
+<text x="36" y="413" class="sub"><tspan class="h">Why:</tspan> Different owners and server/eval set.</text>
+<text x="445" y="358" class="h sm">Example members</text>
+<text x="445" y="385" class="sm">Admin · Support lead</text>
+<text x="445" y="412" class="sm">Editors · Support team</text>
+<line x1="26" y1="458" x2="734" y2="458" class="rule"/>
+<text x="28" y="479" class="sm sub">Add a shared project only for a useful shared server/eval setup.</text>
+<text x="28" y="498" class="sm sub">Member roles are examples; see the access note below for product rules.</text>
 </svg>

@@ -4,7 +4,7 @@ description: "Create, switch, share, and manage Inspector projects."
 icon: "folder"
 ---
 
-A project keeps its MCP servers, evals, and sessions separate. Use different projects for setups you want to keep distinct.
+A project groups a team's MCP servers, eval suites, and sessions in one place. Start with one shared project when the same team uses the same setup; split when ownership or environment configuration differs—for example, Payments—Development, Payments—Staging, and Support—Development. See [Plan your project structure](#plan-your-project-structure) for a quick guide.
 
 ## Create a project
 
@@ -63,19 +63,27 @@ Invitees sign in with the email address you invited. Once signed in, the project
 
 </Accordion>
 
-## Best practices for teams
+## Plan your project structure
 
-Use a project for a team or workstream that shares servers, sessions, and evals. Split projects when their collaborators or lifecycle differ.
+- **Start shared.** Keep one project's servers, evals, and sessions together when the same team owns the same setup.
+- **Split by team when ownership differs.** Separate projects when teams manage different server sets, evals, or membership.
+- **Split by environment when configuration differs.** Separate development, staging, or production when endpoints, credentials, or test work differ; avoid empty projects for every possibility.
+- **Example.** `Payments—Development` and `Payments—Staging` separate endpoint and test work for the same team. `Support—Development` separates Support's owners and server/eval set. Add a shared project only when both teams need the same useful server/eval setup.
 
-- **Keep Admins few.** Project Admins can manage members and settings; use Editor for collaborators who need to edit servers.
-- **Choose access deliberately.** Use organization-wide access for broad collaboration; use **Private to members** when non-admins should need an explicit project grant.
-
-<Frame caption="Example project names and team assignments are recommendations; access settings and organization Owner/Admin access reflect Inspector behavior.">
-  <img className="block dark:hidden" src="/images/inspector/projects/v1/projects-team-setup-light.svg" alt="Example Acme organization with Payments and Support projects set to Private to members, a Shared Platform project set to Organization-wide, suggested Admin and Editor assignments, and organization Owners and Admins shown with access across projects." width="760" />
-  <img className="hidden dark:block" src="/images/inspector/projects/v1/projects-team-setup-dark.svg" alt="Example Acme organization with Payments and Support projects set to Private to members, a Shared Platform project set to Organization-wide, suggested Admin and Editor assignments, and organization Owners and Admins shown with access across projects." width="760" />
+<Frame caption="Example project boundaries follow team ownership and environment setup. Member roles are suggestions; the access note below describes Inspector behavior.">
+  <img className="block dark:hidden" src="/images/inspector/projects/v1/projects-team-setup-light.svg" alt="Example project structure: Payments Development and Staging are separate because endpoints and test work differ; Support Development is separate because ownership and server/eval sets differ. Example members are assigned Admin and Editor roles." width="760" />
+  <img className="hidden dark:block" src="/images/inspector/projects/v1/projects-team-setup-dark.svg" alt="Example project structure: Payments Development and Staging are separate because endpoints and test work differ; Support Development is separate because ownership and server/eval sets differ. Example members are assigned Admin and Editor roles." width="760" />
 </Frame>
 
-In Inspector, organization Owners and Admins can access every project. Other organization members can access projects shared with the organization; non-admin members need an explicit project grant for **Private to members**, and guests need one for either setting. Project names alone do not restrict access.
+<Accordion title="Project access in Inspector">
+
+- **Organization Owners/Admins** can access every project.
+- **Organization members** can access organization-wide projects; non-admin members need an explicit grant for private projects.
+- **Guests** need an explicit grant for either visibility setting.
+- **Project Admins** can manage members and settings; Editors can edit servers.
+- Project names alone do not restrict access.
+
+</Accordion>
 
 ## Update or delete a project
 
