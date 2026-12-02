@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
 import {
+  MCP_DIRECT_IMAGE_MAX_BYTES,
+  MCP_IMAGE_MAX_TOTAL_BYTES,
+} from "@mcpjam/sdk";
+import {
   createLinkedResourceServerIdResolver,
   convertToMcpjamModelMessages,
   mapMcpImageToolOutputs,
@@ -28,6 +32,21 @@ describe("mapMcpImageToolOutputs", () => {
     },
   ] as unknown as ModelMessage[];
 
+  const messagesForResult = (result: unknown) =>
+    [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "qa_return_image_tool_result",
+            output: { type: "json", value: result },
+          },
+        ],
+      },
+    ] as unknown as ModelMessage[];
+
   it("maps direct MCP image tool outputs to model-visible media output when enabled", async () => {
     await expect(mapMcpImageToolOutputs(toolMessages)).resolves.toEqual([
       {
@@ -51,6 +70,70 @@ describe("mapMcpImageToolOutputs", () => {
         ],
       },
     ]);
+  });
+
+  it("omits a direct image that exceeds the byte limit", async () => {
+    const data = Buffer.alloc(MCP_DIRECT_IMAGE_MAX_BYTES + 1).toString("base64");
+    const mapped = await mapMcpImageToolOutputs(
+      messagesForResult({
+        content: [{ type: "image", data, mimeType: "image/png" }],
+      }),
+    );
+
+    expect(JSON.stringify(mapped)).toContain("image/png exceeds 10 MB limit");
+    expect(JSON.stringify(mapped)).not.toContain(data);
+  });
+
+  it("omits an image when aggregate decoded bytes exceed the limit", async () => {
+    const bytesPerImage = Math.floor(MCP_IMAGE_MAX_TOTAL_BYTES / 3) + 1;
+    const data = Buffer.alloc(bytesPerImage).toString("base64");
+    const mapped = await mapMcpImageToolOutputs(
+      messagesForResult({
+        content: Array.from({ length: 3 }, () => ({
+          type: "image",
+          data,
+          mimeType: "image/png",
+        })),
+      }),
+    );
+    const output = JSON.stringify(mapped);
+
+    expect(output).toContain("total image bytes exceed 25 MB limit");
+    expect(output.match(/\"type\":\"file\"/g)).toHaveLength(2);
+  });
+
+  it("keeps an explicit structured-content profile rule for image results", async () => {
+    const result = {
+      content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      structuredContent: { receiptId: "receipt-123" },
+    };
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "qa_return_image_receipt",
+            output: { type: "json", value: result },
+          },
+        ],
+      },
+    ];
+    const mapped = await mapMcpImageToolOutputs(
+      messages,
+      { modelVisibleMcpToolResults: { structuredContent: "preferred" } },
+    );
+
+    expect(mapped[0]).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          output: { type: "text", value: '{"receiptId":"receipt-123"}' },
+        },
+      ],
+    });
   });
 
   it("omits direct MCP image tool outputs when disabled", async () => {
@@ -1101,7 +1184,10 @@ describe("mapMcpImageToolOutputs", () => {
 describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-1007)", () => {
   const raw = {
     content: [{ type: "text", text: "VIS-CONTENT" }],
-    structuredContent: { token: "VIS-STRUCTURED" },
+    structuredContent: {
+      token: "VIS-STRUCTURED",
+      _meta: { token: "VIS-USER-STRUCTURED-META" },
+    },
     _meta: { token: "VIS-META" },
   };
   const history = (): ModelMessage[] =>
@@ -1113,8 +1199,10 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
             type: "tool-result",
             toolCallId: "call-1",
             toolName: "probe",
-            output: { type: "json", value: raw },
-            result: raw,
+            output: {
+              type: "json",
+              value: { type: "json", value: raw },
+            },
           },
         ],
       },
@@ -1131,8 +1219,23 @@ describe("mapMcpImageToolOutputs — replay under the host's client rule (KES-10
     expect(JSON.stringify(mapped[0].content[0].output)).not.toContain("VIS-META");
   });
 
-  it("leaves an earlier result as it was without a rule", async () => {
+  it("strips protocol metadata without a rule and preserves structured data", async () => {
     const mapped = (await mapMcpImageToolOutputs(history(), {})) as any[];
-    expect(mapped[0].content[0].output).toEqual({ type: "json", value: raw });
+    expect(mapped[0].content[0].output).toEqual({
+      type: "json",
+      value: {
+        type: "json",
+        value: {
+          content: raw.content,
+          structuredContent: raw.structuredContent,
+        },
+      },
+    });
+    expect(JSON.stringify(mapped[0].content[0].output)).not.toContain(
+      "VIS-META",
+    );
+    expect(mapped[0].content[0].output.value.value.structuredContent).toEqual(
+      raw.structuredContent,
+    );
   });
 });
