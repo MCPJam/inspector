@@ -40,6 +40,7 @@ import {
   createCapturingFetch,
   type RawExchange,
   type RawSseEvent,
+  type DecodedBody,
 } from "./raw-capture.js";
 import {
   pollingOutcome,
@@ -212,6 +213,8 @@ export interface RawHttpRequestOptions {
   rawBody?: string;
   /** Per-request timeout. Defaults to the run's `checkTimeout`. */
   timeoutMs?: number;
+  /** Observe SSE incrementally through the deadline, keeping frames already read. */
+  observeSse?: boolean;
   /**
    * Decoding policy for the response body.
    *   - `"auto"` (default): parse JSON when the payload is a single JSON
@@ -255,6 +258,8 @@ export interface RawHttpResult {
    * request while separately reporting that the stream broke.
    */
   bodyError?: string;
+  /** The probe reached its own deadline while observing the SSE body. */
+  bodyTimedOut?: boolean;
   /** Parsed body under the `"auto"` decoding policy, else undefined. */
   json?: unknown;
   /** Parsed SSE frames under the `"auto"` policy for an event-stream body. */
@@ -475,7 +480,8 @@ export async function rawRequest(
   );
 
   const capture = createCapturingFetch(
-    withAbortSignalFetch(ctx.fetchFn, ctx.config.signal)
+    withAbortSignalFetch(ctx.fetchFn, ctx.config.signal),
+    { consumeSseBody: options.observeSse }
   );
   try {
     await capture.fetch(options.url ?? ctx.serverUrl, {
@@ -504,12 +510,18 @@ export async function rawRequest(
   }
 
   const { response } = exchange;
+  const bodyTimedOut =
+    options.observeSse &&
+    response.sse !== undefined &&
+    response.bodyError !== undefined &&
+    controller.signal.aborted;
   return {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,
     bodyText: response.bodyText,
     bodyError: response.bodyError,
+    ...(bodyTimedOut ? { bodyTimedOut } : {}),
     json: options.decode === "text" ? undefined : response.json,
     sse: options.decode === "text" ? undefined : response.sse,
     exchange,
@@ -558,6 +570,9 @@ export async function rawHeadersProbe(
     response.headers.forEach((value, key) => {
       captured[key.toLowerCase()] = value;
     });
+    if (!options.url || options.url === ctx.serverUrl) {
+      ctx.recorder?.recordResponseHeaders(options.method ?? "GET", captured);
+    }
     // The verdict is in hand, so release the stream instead of reading it: an
     // accepted SSE stream never ends, and a probe that walks away without
     // closing leaves the server under test writing into a socket nobody
@@ -576,7 +591,7 @@ export async function rawHeadersProbe(
 }
 
 /** Every JSON-RPC message on the response, whether it arrived as JSON or SSE. */
-export function jsonRpcMessages(result: RawHttpResult): unknown[] {
+export function jsonRpcMessages(result: DecodedBody): unknown[] {
   if (result.sse) {
     return result.sse
       .map((event) => event.json)
@@ -598,7 +613,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * two independent facts.
  */
 export function jsonRpcError(
-  result: RawHttpResult
+  result: DecodedBody
 ): JsonRpcErrorShape | undefined {
   for (const message of jsonRpcMessages(result)) {
     const error = asRecord(asRecord(message)?.error);
@@ -617,9 +632,35 @@ export function jsonRpcError(
   return undefined;
 }
 
+/**
+ * A non-2xx with no recognizable JSON-RPC reply, at a status the rule under test does not
+ * name: a login wall, a gateway or a rate limiter in front of the server
+ * answered, so the MCP layer was never observed. When the status IS the one
+ * the rule names, the server refused the request itself and only left out the
+ * error object, which stays the server's to answer for.
+ */
+export function answeredInFrontOfServer(
+  result: RawHttpResult,
+  ruleStatus?: number
+): boolean {
+  return (
+    (result.status < 200 || result.status >= 300) &&
+    result.status !== ruleStatus &&
+    !jsonRpcMessages(result).some((message) => asRecord(message)?.jsonrpc === "2.0")
+  );
+}
+
+/** Why a check graded nothing: the answer came from in front of the server. */
+export function inFrontOfServerMessage(
+  request: string,
+  result: RawHttpResult
+): string {
+  return `${request} returned HTTP ${result.status} with no JSON-RPC error body, so something in front of the server answered and no MCP-layer response was observed to judge`;
+}
+
 /** The in-band JSON-RPC `result` payload, if the response carried one. */
 export function jsonRpcResult(
-  result: RawHttpResult
+  result: DecodedBody
 ): Record<string, unknown> | undefined {
   for (const message of jsonRpcMessages(result)) {
     const payload = asRecord(asRecord(message)?.result);

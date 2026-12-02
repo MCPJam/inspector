@@ -389,6 +389,7 @@ export type {
   AuthorizationServerMetadataKind,
 } from "./oauth/metadata-candidates.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -794,6 +795,7 @@ export {
   DIRECTORY_DIAL_CLIENT_INFO,
   DIRECTORY_DIAL_DEFAULTS,
   DIRECTORY_DIAL_PROTOCOL_VERSION,
+  callJsonRpc as callDirectoryJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,
@@ -855,6 +857,9 @@ export { probeDirectoryClientSignatures } from "./directory-readiness/reviewer/c
 // What a submission's reader resumes from, and the pack its team receives.
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+export { inspectPublishingPlugin } from "./directory-readiness/publishing-pack/manifest.js";
+export { buildPublishingArtifacts, type PublishingPackAssets } from "./directory-readiness/publishing-pack/artifacts.js";
 
 // Claude directory readiness. Pure data and data reasoning only — the runner
 // and the dialing checks are deliberately not re-exported here, so importing
@@ -1423,6 +1428,8 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -1501,6 +1508,8 @@ export type {
 } from "./mcp-conformance/index.js";
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -1508,6 +1517,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
   canRunConformance,
   isHttpServerConfig,
@@ -1564,6 +1574,7 @@ export type {
 export {
   MCP_APPS_CHECK_CATEGORIES,
   MCP_APPS_CHECK_IDS,
+  MCP_APPS_SELECTABLE_CHECK_IDS,
   MCP_APPS_READINESS_IDS,
 } from "./apps-conformance/index.js";
 
@@ -1587,6 +1598,8 @@ export {
   MCP_TASKS_CHECK_CATEGORIES,
   MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
+  REMOVED_MCP_TASKS_CHECK_CATEGORIES,
+  REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
   resolveProbeTool,
 } from "./tasks-conformance/index.js";
@@ -2110,14 +2123,11 @@ export type {
 export {
   MCPJAM_EVENTS_EXTENSION_ID,
   EVENT_DELIVERY_MODES,
-  HOST_STYLE_EVENT_DELIVERY_MODES,
   RUNTIME_EVENT_DELIVERY_MODES,
   isEventDeliveryMode,
   readEventsHostSetting,
-  hostStyleEventDeliveryModes,
   resolveHostEventDeliveryModes,
   setEventsHostSetting,
-  clearEventsHostSetting,
   subscribableModes,
   describeModeRefusal,
   describeNoSubscribableMode,

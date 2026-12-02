@@ -3,20 +3,6 @@ export const CHECK_METADATA: Record<
   MCPTasksCheckId,
   Pick<MCPTasksCheckResult, "id" | "category" | "title" | "description">
 > = {
-  "tasks-wire-resolvable": {
-    id: "tasks-wire-resolvable",
-    category: "dispatch",
-    title: "Tasks Wire Resolvable",
-    description:
-      "The negotiated protocol version and advertised capabilities resolve to exactly one tasks wire.",
-  },
-  "tasks-declaration-hygiene": {
-    id: "tasks-declaration-hygiene",
-    category: "dispatch",
-    title: "Per-Version Declaration Hygiene",
-    description:
-      "Outgoing requests carry `params.task` only on the legacy wire and the tasks extension declaration only on the extension wire; a connection with no tasks wire sends neither.",
-  },
   "tasks-result-type-discipline": {
     id: "tasks-result-type-discipline",
     category: "creation",
@@ -43,7 +29,7 @@ export const CHECK_METADATA: Record<
     category: "lifecycle",
     title: "TTL And Poll Interval Shapes",
     description:
-      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl` / `pollInterval` on the legacy wire.",
+      "Task TTL and poll interval use the era-native shapes: `ttlMs: number|null` / `pollIntervalMs` on the extension, `ttl: number|null` / `pollInterval` on the legacy wire.",
   },
   "tasks-inline-result": {
     id: "tasks-inline-result",
@@ -64,7 +50,7 @@ export const CHECK_METADATA: Record<
     category: "lifecycle",
     title: "Invalid Task Id Rejected",
     description:
-      "tasks/get for a task id the server never issued is rejected with -32602 (Invalid params); the same rejection on tasks/update and tasks/cancel is a SHOULD and is reported as advice.",
+      "A task id the server never issued is rejected with -32602 (Invalid params). On 2025-11-25 that is required on tasks/get, tasks/result and tasks/cancel. On the extension it is required on tasks/get, and on tasks/update and tasks/cancel it is a SHOULD, reported as advice.",
   },
   "tasks-status-payload-shape": {
     id: "tasks-status-payload-shape",
@@ -92,7 +78,7 @@ export const CHECK_METADATA: Record<
     category: "lifecycle",
     title: "TTL And Poll Interval Are Integers",
     description:
-      "ttlMs and pollIntervalMs are integer milliseconds, as the extension's Task interface states.",
+      "The task's TTL and poll interval are integer milliseconds, as each wire's schema types them: ttl and pollInterval on 2025-11-25, ttlMs and pollIntervalMs on the extension.",
   },
   "tasks-undeclared-capability-names-requirements": {
     id: "tasks-undeclared-capability-names-requirements",

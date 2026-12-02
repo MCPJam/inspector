@@ -4,6 +4,9 @@ import type {
   RawHttpCheckContext,
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
+import { jsonRpcResult } from "../raw-http.js";
+import { concurrentProbe, PING_ANSWERED_AS_JSON } from "./concurrent-probe.js";
+import { inspectSseStreamMessages } from "./sse-stream-messages.js";
 import {
   blockedResult,
   errorMessage,
@@ -38,12 +41,6 @@ export const TRANSPORT_CHECK_METADATA = {
     title: "SSE Polling Session",
     description: "Server provides a streamable HTTP session id.",
   },
-  "server-accepts-multiple-post-streams": {
-    id: "server-accepts-multiple-post-streams",
-    category: "transport",
-    title: "Multiple POST Streams",
-    description: "The server accepts multiple concurrent POST requests.",
-  },
   "server-sse-streams-functional": {
     id: "server-sse-streams-functional",
     category: "transport",
@@ -55,7 +52,7 @@ export const TRANSPORT_CHECK_METADATA = {
     category: "transport",
     title: "Notification POST Accepted",
     description:
-      "A POST carrying only a JSON-RPC notification is answered with HTTP 202 Accepted and no body.",
+      "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
   "get-stream-or-405": {
     id: "get-stream-or-405",
@@ -82,7 +79,6 @@ export const TRANSPORT_CHECK_METADATA = {
   Extract<
     MCPCheckId,
     | "server-sse-polling-session"
-    | "server-accepts-multiple-post-streams"
     | "server-sse-streams-functional"
     | "notification-post-accepted"
     | "get-stream-or-405"
@@ -147,7 +143,6 @@ function invalidSessionIdCharacters(sessionId: string): string[] {
 
 /** The checks that send more requests on the session the handshake opened. */
 const SESSION_PROBE_CHECKS = [
-  "server-accepts-multiple-post-streams",
   "server-sse-streams-functional",
   "notification-post-accepted",
   "get-stream-or-405",
@@ -162,6 +157,8 @@ async function initializeSession(
     status: number;
     body: unknown;
     contentType: string;
+    /** The capabilities the `initialize` answer declared, as sent. */
+    capabilities: unknown;
     isMcpLayerResponse: boolean;
   }
 > {
@@ -173,6 +170,7 @@ async function initializeSession(
     status: result.status,
     body: result.json ?? (result.bodyText || undefined),
     contentType: result.headers["content-type"] ?? "",
+    capabilities: jsonRpcResult(result)?.capabilities,
     // Whether the server answered at the MCP layer at all. A non-2xx carrying
     // a JSON-RPC error IS the server's own response, so response-framing MUSTs
     // still bind to it; a non-2xx without one came from something in front of
@@ -247,7 +245,7 @@ async function modernPostResponseContentTypeCheck(
   }
 }
 
-async function terminateSession(
+export async function terminateSession(
   ctx: RawHttpCheckContext,
   sessionId: string | undefined,
   negotiatedVersion: string | undefined,
@@ -348,7 +346,6 @@ export async function runTransportChecks(
       }
 
       for (const id of [
-        "server-accepts-multiple-post-streams",
         "server-sse-streams-functional",
         "notification-post-accepted",
         "get-stream-or-405",
@@ -528,15 +525,18 @@ export async function runTransportChecks(
     }
     const { initialized } = session;
 
-    const needsMultiStreamChecks =
-      selectedCheckIds.has("server-accepts-multiple-post-streams") ||
-      selectedCheckIds.has("server-sse-streams-functional");
-
-    if (needsMultiStreamChecks) {
+    // Three requests at once, each answered on a stream of its own: "The
+    // client MAY remain connected to multiple SSE streams simultaneously."
+    // That sentence permits the client to do this. It asks nothing of the
+    // server, so accepting all three is not graded; what is graded is the
+    // streams that come back.
+    if (selectedCheckIds.has("server-sse-streams-functional")) {
       const activeSessionId = sessionId;
       const streamVersion =
         ctx.config.protocolVersion ?? DEFAULT_LEGACY_PROTOCOL_VERSION;
       const multiStreamStartedAt = Date.now();
+      const probe = concurrentProbe(session.capabilities);
+      const firstRequestId = 1000;
       const settledResponses = await Promise.allSettled(
         Array.from({ length: 3 }).map((_, index) =>
           rawRequest(ctx, {
@@ -547,18 +547,17 @@ export async function runTransportChecks(
               }),
               Accept: "text/event-stream, application/json",
             },
-            body: {
-              jsonrpc: "2.0",
-              id: 1000 + index,
-              method: "tools/list",
-              params: {},
-            },
+            body: probe.body(firstRequestId + index),
+            observeSse: true,
           }).then((response) =>
-            // A polled answer needs a call-back; the three wait at once.
-            resumePolledStream(ctx, response, {
-              sessionId: activeSessionId,
-              protocolVersion: streamVersion,
-            }),
+            // A local deadline is not a server handoff to polling.
+            response.bodyTimedOut
+              ? response
+              : resumePolledStream(ctx, response, {
+                  sessionId: activeSessionId,
+                  protocolVersion: streamVersion,
+                  inspectAllMessages: true,
+                }),
           ),
         ),
       );
@@ -576,173 +575,154 @@ export async function runTransportChecks(
       const contentTypes = responses.map(
         (response) => response?.headers["content-type"] ?? "",
       );
-      const allAccepted =
-        requestErrors.every((error) => error === undefined) &&
-        responses.every((response) => response !== undefined && isOk(response));
-      const responseFailures = responses.some(
-        (response) => response !== undefined && !isOk(response),
+      // What the server accepted. Refusals and request errors are reported in
+      // the details, never graded: a server may turn a concurrent POST away.
+      const answered = responses.filter(
+        (response) => response !== undefined && isOk(response),
+      ).length;
+      const anyRequestError = requestErrors.some(
+        (error) => error !== undefined,
       );
-      const requestOutcomeSummary = statuses.map(
-        (status, index) => status ?? `error:${requestErrors[index] ?? "unknown"}`,
-      );
+      // Every verdict names the probe: it follows the declared capabilities,
+      // so it can be any of the three listings or a ping.
+      const acceptance = {
+        probeMethod: probe.method,
+        statuses,
+        ...(anyRequestError ? { requestErrors } : {}),
+      };
+      const sseResponses = responses
+        .map((response, index) => ({ response, index }))
+        .filter(
+          (
+            candidate,
+          ): candidate is { response: RawHttpResult; index: number } =>
+            candidate.response !== undefined &&
+            isOk(candidate.response) &&
+            (candidate.response.headers["content-type"] ?? "").includes(
+              "text/event-stream",
+            ),
+        );
 
-      if (selectedCheckIds.has("server-accepts-multiple-post-streams")) {
+      const inspection = inspectSseStreamMessages(
+        sseResponses,
+        streamVersion,
+        firstRequestId,
+      );
+      const polling = pollingOutcome(sseResponses);
+      if ("violation" in inspection) {
+        const { message, ...evidence } = inspection.violation;
         results.push(
-          allAccepted
-            ? passedResult(
-                TRANSPORT_CHECK_METADATA["server-accepts-multiple-post-streams"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  statuses,
-                  contentTypes,
-                },
+          failedResult(
+            TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+            Date.now() - multiStreamStartedAt,
+            message,
+            { ...acceptance, ...evidence },
+          ),
+        );
+      } else if (sseResponses.length === 0) {
+        results.push(
+          answered === 0 && !anyRequestError
+            ? // Every request was turned down with an HTTP status. A server may
+              // refuse concurrent requests, so there is no stream to grade, and
+              // that must not hold the run at "incomplete" either.
+              notApplicableResult(
+                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                `The server turned down all three concurrent requests (HTTP ${statuses.join(", ")}), so there was no stream to check. A server does not have to accept concurrent requests.`,
+                { ...acceptance, contentTypes },
               )
-            : failedResult(
-                TRANSPORT_CHECK_METADATA["server-accepts-multiple-post-streams"],
+            : answered === 0
+            ? // A request that never got an HTTP answer might have streamed:
+              // unknown, so this was not tested rather than not applicable.
+              couldNotRunResult(
+                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
+                { ...acceptance, contentTypes },
+              )
+            : probe.capability === undefined
+            ? notApplicableResult(
+                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+                PING_ANSWERED_AS_JSON,
+                { probeMethod: probe.method, contentTypes },
+              )
+            : passedResult(
+                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
                 Date.now() - multiStreamStartedAt,
-                `Expected all concurrent POST requests to return 2xx, got ${requestOutcomeSummary.join(", ")}`,
                 {
-                  statuses,
+                  message:
+                    "Concurrent requests returned JSON responses instead of SSE streams",
                   contentTypes,
-                  requestErrors,
+                  ...acceptance,
                 },
               ),
         );
-      }
-
-      if (selectedCheckIds.has("server-sse-streams-functional")) {
-        const sseResponses = responses
-          .map((response, index) => ({ response, index }))
-          .filter(
-            (
-              candidate,
-            ): candidate is { response: RawHttpResult; index: number } =>
-              candidate.response !== undefined &&
-              isOk(candidate.response) &&
-              (candidate.response.headers["content-type"] ?? "").includes(
-                "text/event-stream",
-              ),
-          );
-
-        const polling = pollingOutcome(sseResponses);
-        if (sseResponses.length === 0) {
-          results.push(
-            requestErrors.some((error) => error !== undefined) || responseFailures
-              ? failedResult(
-                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                  Date.now() - multiStreamStartedAt,
-                  "One or more concurrent POST requests failed before any SSE stream could be validated",
-                  {
-                    statuses,
-                    contentTypes,
-                    requestErrors,
-                  },
-                )
-              : passedResult(
-                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                  Date.now() - multiStreamStartedAt,
-                  {
-                    message:
-                      "Concurrent requests returned JSON responses instead of SSE streams",
-                    contentTypes,
-                  },
-                ),
-          );
-        } else if (polling.unreadMessage !== undefined) {
-          // A polled stream that was never read cannot be judged readable.
-          results.push(
-            couldNotRunResult(
-              TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-              polling.unreadMessage,
-              { unreadStreams: polling.unreadStreams },
-            ),
-          );
-        } else {
-          // The frames were already parsed off each capture by the shared
-          // harness, so "readable" is now a property of the recorded exchange
-          // rather than a second pass over the live stream. Only DELIMITED
-          // frames count: a stream cut mid-frame leaves an unterminated tail,
-          // which is not a delivered event.
-          const eventCounts = sseResponses.map(
-            ({ response }) =>
-              response.sse?.filter((event) => event.terminated).length ?? 0,
-          );
-          const readErrors = sseResponses.map(
-            ({ response }) => response.bodyError,
-          );
-          const allStreamsReadable =
-            requestErrors.every((error) => error === undefined) &&
-            !responseFailures &&
-            readErrors.every((error) => error === undefined) &&
-            eventCounts.every((count) => count > 0);
-
-          results.push(
-            allStreamsReadable
-              ? passedResult(
-                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                  Date.now() - multiStreamStartedAt,
-                  {
-                    eventCounts,
-                    sseStreamCount: sseResponses.length,
-                    ...polling.resumedDetail,
-                  },
-                )
-              : failedResult(
-                  TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                  Date.now() - multiStreamStartedAt,
-                  "One or more concurrent SSE streams produced no readable events",
-                  {
-                    statuses,
-                    contentTypes,
-                    requestErrors,
-                    eventCounts,
-                    readErrors,
-                    sseStreamCount: sseResponses.length,
-                    sseResponseIndexes: sseResponses.map(({ index }) => index),
-                    ...polling.resumedDetail,
-                  },
-                ),
-          );
-        }
+      } else if (polling.unreadMessage !== undefined) {
+        // A polled stream that was never read cannot be judged readable.
+        results.push(
+          couldNotRunResult(
+            TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
+            polling.unreadMessage,
+            {
+              probeMethod: probe.method,
+              unreadStreams: polling.unreadStreams,
+            },
+          ),
+        );
+      } else {
+        const { incompleteMessage, ...evidence } = inspection;
+        const check = TRANSPORT_CHECK_METADATA["server-sse-streams-functional"];
+        const details = {
+          ...acceptance,
+          ...evidence,
+          ...polling.resumedDetail,
+          contentTypes,
+          sseStreamCount: sseResponses.length,
+          sseResponseIndexes: sseResponses.map(({ index }) => index),
+        };
+        results.push(
+          incompleteMessage
+            ? couldNotRunResult(check, incompleteMessage, details)
+            : passedResult(check, Date.now() - multiStreamStartedAt, details),
+        );
       }
     }
     if (selectedCheckIds.has("notification-post-accepted")) {
-      // The notification under test is the one the handshake already sent.
-      // `notifications/initialized` is the one notification every client
-      // sends, so "cannot accept" has no legitimate reading here, and a second
-      // copy would be a notification no conforming client sends.
+      const check = TRANSPORT_CHECK_METADATA["notification-post-accepted"];
       const { response, durationMs } = initialized;
-      const hasBody = response.bodyText !== "";
-      results.push(
-        // A body that could not be read to completion leaves the "no body"
-        // half of the requirement unestablished. Certifying a pass off a
-        // broken read would claim a fact the run never observed, and failing
-        // would blame the server for our own truncated read.
-        response.bodyError !== undefined
-          ? couldNotRunResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              `Response body could not be read to completion (${response.bodyError}), so "202 Accepted with no body" could not be confirmed`,
-              { status: response.status },
-            )
-          : response.status === 202 && !hasBody
-          ? passedResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              durationMs,
-              { status: response.status },
-            )
-          : failedResult(
-              TRANSPORT_CHECK_METADATA["notification-post-accepted"],
-              durationMs,
-              response.status === 202
-                ? "Server answered a notification-only POST with HTTP 202 but included a body; the requirement is 202 Accepted with no body"
-                : `Expected HTTP 202 Accepted with no body for a notification-only POST, got HTTP ${response.status}`,
-              {
-                status: response.status,
-                contentType: response.headers["content-type"] ?? "",
-                bodyPreview: response.bodyText.slice(0, 200),
-              },
-            ),
-      );
+      const { status, bodyText, bodyError } = response;
+      if (status >= 400 && status < 600) {
+        results.push(
+          couldNotRunResult(
+            check,
+            `The notification POST got HTTP ${status}. The spec allows an HTTP error when the server cannot accept the notification, so this run could not verify the empty 202 response.`,
+            { status },
+          ),
+        );
+      } else if (bodyError !== undefined) {
+        results.push(
+          couldNotRunResult(
+            check,
+            `Response body could not be read to completion (${bodyError}), so "202 Accepted with no body" could not be confirmed`,
+            { status },
+          ),
+        );
+      } else if (status === 202 && bodyText === "") {
+        results.push(passedResult(check, durationMs, { status }));
+      } else {
+        results.push(
+          failedResult(
+            check,
+            durationMs,
+            status === 202
+              ? "Server answered a notification-only POST with HTTP 202 but included a body. An accepted notification requires 202 Accepted with no body."
+              : `Expected HTTP 202 Accepted with no body or an HTTP error for a notification-only POST, got HTTP ${status}`,
+            {
+              status,
+              contentType: response.headers["content-type"] ?? "",
+              bodyPreview: bodyText.slice(0, 200),
+            },
+          ),
+        );
+      }
     }
 
     if (selectedCheckIds.has("get-stream-or-405")) {

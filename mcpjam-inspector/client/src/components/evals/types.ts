@@ -1,4 +1,4 @@
-import type { JudgeRubric } from "@mcpjam/sdk/contract";
+import type { InputAnswer, JudgeRubric, ToolApproval } from "@mcpjam/sdk/contract";
 import type {
   ModelCostRollup,
   RequestedModelSelection,
@@ -268,6 +268,7 @@ export type EvalSuiteEnvironmentTarget = {
 
 export type EvalSuite = {
   _id: string;
+  accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
   projectId?: string;
   name: string;
@@ -382,6 +383,16 @@ export type EvalSuite = {
    * Absent on a backend that predates B2.
    */
   gatePolicy?: SuiteGatePolicyV1;
+  /** EFTW-90: scripts around runs and iterations, and the grading box. */
+  scripts?: import("./code-grading/code-grading-values").SuiteScripts;
+  grading?: import("./code-grading/code-grading-values").SuiteGrading;
+  codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
+  /**
+   * The grading mode runs start from: `off`, `shadow`, `dual_write` or
+   * `enforce`, read as `off` when absent. Code evaluators need `dual_write`,
+   * and a Required one `enforce`.
+   */
+  gradingEngine?: { mode?: string };
   _creationTime?: number; // Convex auto field
   tags?: string[];
   defaultConfig?: {
@@ -474,6 +485,7 @@ export type EvalServerAttachment = {
 
 export type EvalCase = {
   _id: string;
+  accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   testSuiteId: string;
   createdBy: string;
   projectId?: string;
@@ -527,6 +539,10 @@ export type EvalCase = {
    * threshold (see backend `convex/lib/judgeConfig.ts` for rationale).
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
+  /** What the run answers when a server asks, at whichever step it asks. */
+  inputAnswers?: InputAnswer[];
+  /** How the run decides a tool call that needs approval. */
+  toolApprovals?: ToolApproval[];
   /** Case kind; absent ⇒ prompt case. */
   caseType?: import("@/shared/probe-config").TestCaseType;
   /** Pinned tool call for widget_probe cases. */
@@ -666,7 +682,9 @@ export type EvalIteration = {
    * LIFECYCLE, not verdict: how far the trial got, never how it graded. A
    * trial that ran and graded badly is `completed` with `result: "failed"`.
    * `setup_failed` (the environment never came up) and `skipped` (deliberately
-   * not run) are the two an older deployment cannot emit.
+   * not run) are the two an older deployment cannot emit. `left_recording`
+   * failed after the run met a question or approval its recording didn't
+   * cover; like `setup_failed`, no pass rate counts it.
    */
   status:
     | "pending"
@@ -676,7 +694,8 @@ export type EvalIteration = {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "left_recording";
   result: "pending" | "passed" | "failed" | "cancelled" | "timed_out";
   actualToolCalls: Array<{
     toolName: string;
@@ -773,6 +792,7 @@ export type CompareRunRecord = {
     | "timed_out"
     | "setup_failed"
     | "skipped"
+    | "left_recording"
     | null;
   metrics: {
     durationMs: number | null;
@@ -882,6 +902,8 @@ export type EvalRunMetrics = {
     unscored: number;
     /** OUR infrastructure failed the trial; counted in no verdict bucket. */
     infraError?: number;
+    /** Failed after leaving its recorded script; counted in no verdict bucket. */
+    leftRecording?: number;
   };
   completedCount: number;
   latencyP50Ms?: number;
@@ -929,6 +951,10 @@ export type EvalSuiteRunSummary = {
  */
 export type EvalRunAccount = {
   serverId: string;
+  cases?: Array<{
+    testCaseId: string;
+    source: "case" | "run" | "suite" | "default";
+  }>;
   /** A person's own account, a shared server's project account, or an XAA identity. */
   kind: "account" | "shared" | "xaa";
   connectionId?: string;
@@ -1066,6 +1092,10 @@ export type EvalSuiteRun = {
      */
     executionEngine?: string;
     executionVenue?: "hosted" | "local";
+    /** EFTW-90 fields as the run froze them; a replay runs these. */
+    scripts?: import("./code-grading/code-grading-values").SuiteScripts;
+    grading?: import("./code-grading/code-grading-values").SuiteGrading;
+    codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
     /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
@@ -1101,6 +1131,8 @@ export type EvalSuiteRun = {
     | "cancelled"
     | "timed_out";
   summary?: EvalSuiteRunSummary;
+  /** Run setup and cleanup outcomes, recorded by the runner (EFTW-90). */
+  scriptResults?: import("./code-grading/script-failures").RunScriptResults;
   /**
    * Server-stored per-run rollup (tokens, latency, cost, models, result
    * counts), written when the run goes terminal. Absent on runs that finished
@@ -1695,6 +1727,7 @@ export type EvalSuiteRunListItem = Pick<
 /** One-case suite launch, with the same transient setup as the suite sheet. */
 export type CaseRunLaunchOptions = {
   caseLaunchId?: string;
+  runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   iterationOverride?: number;
   skipJudge?: boolean;
   ephemeralEnvironment?: boolean;
