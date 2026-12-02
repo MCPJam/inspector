@@ -57,3 +57,16 @@ export function resumeRefusalError(error: unknown): WebRouteError | null {
     { reason: code },
   );
 }
+
+/**
+ * The non-disclosing answer for a resume whose source run the caller cannot
+ * read: missing, in another project or suite, or not theirs. The backend's own
+ * check for that case throws an untyped error, so the routes read the source
+ * first and answer with this.
+ */
+export function resumeSourceNotFoundError(): WebRouteError {
+  const entry = RESUME_REFUSALS.RESUME_SOURCE_NOT_FOUND!;
+  return new WebRouteError(entry.status, entry.code, entry.fallback, {
+    reason: "RESUME_SOURCE_NOT_FOUND",
+  });
+}

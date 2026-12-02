@@ -158,6 +158,7 @@ import type {
 import { checkEvalHarnessStaticAdmission } from "../../services/evals/harness-admission.js";
 import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
+import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
 import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
@@ -1658,6 +1659,28 @@ async function readSourceRun(
 }
 
 /**
+ * The run a resume names, read like any source run but answered with the
+ * backend's non-disclosing `RESUME_SOURCE_NOT_FOUND` when it is missing, not
+ * the caller's, or from another suite.
+ */
+async function readResumeSourceRun(
+  convexAuthToken: string,
+  projectId: string,
+  suiteId: string,
+  runId: string,
+): Promise<RunDoc> {
+  const sourceRun = await readSourceRun(convexAuthToken, projectId, runId).catch(
+    (error: unknown) => {
+      throw error instanceof WebRouteError && error.status === 404
+        ? resumeSourceNotFoundError()
+        : error;
+    },
+  );
+  if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
+  return sourceRun;
+}
+
+/**
  * The target a resume that names none runs on, picked the way the backend's
  * `resumeTargetOf` picks it: the source run's environment, launched like an
  * ephemeral one when the suite no longer lists it, or the source run's host
@@ -1680,13 +1703,26 @@ function resumeTargetFor(
       : { environmentId: String(environmentId), ephemeralEnvironment: true };
   }
   const hostId = sourceRun.namedHostId;
-  if (!hostId) return {};
+  const environmentIds = suiteEnvironmentIds(suite);
+  if (!hostId) {
+    // A legacy or default-host run. Ordinary selection would pick an
+    // environment attached since the stop, the same move the host branch
+    // below refuses.
+    if (environmentIds.length > 0) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Run ${sourceRun._id} ran on the suite's default host, and this suite now runs on its environments. Detach the suite's environments to resume there, or name environmentId or namedHostId to resume on another target.`,
+        { reason: "RESUME_HOST_UNAVAILABLE", environmentIds },
+      );
+    }
+    return {};
+  }
   const hostIds: string[] = Array.isArray(suite.hostAttachments)
     ? suite.hostAttachments.map((host: { namedHostId: unknown }) =>
         String(host.namedHostId),
       )
     : [];
-  const environmentIds = suiteEnvironmentIds(suite);
   // With its host detached, or an environment attached since the stop, the
   // fallback below would launch on another host's or environment's servers.
   // Refuse before anything is prepared rather than continue the run elsewhere.
@@ -1865,6 +1901,12 @@ function toRunJudgesDto(run: RunDoc) {
   };
 }
 
+/** The validated `creditRecovery` field for a run DTO, or nothing. */
+function creditRecoveryProjection(value: unknown) {
+  const recovery = parseCreditRecovery(value);
+  return recovery ? { creditRecovery: recovery } : {};
+}
+
 /**
  * NO RUN-LEVEL `cost` BLOCK HERE, deliberately.
  *
@@ -1882,12 +1924,6 @@ function toRunJudgesDto(run: RunDoc) {
  * a detail read, or a run-level rollup stamped by the backend — either is a
  * real decision, not a spare argument.
  */
-/** The validated `creditRecovery` field for a run DTO, or nothing. */
-function creditRecoveryProjection(value: unknown) {
-  const recovery = parseCreditRecovery(value);
-  return recovery ? { creditRecovery: recovery } : {};
-}
-
 function toRunDto(run: RunDoc) {
   return {
     id: String(run._id),
@@ -4845,7 +4881,12 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
           body.suiteId,
           "preflight",
         ),
-        await readSourceRun(convexAuthToken, projectId, body.resumeFromRunId),
+        await readResumeSourceRun(
+          convexAuthToken,
+          projectId,
+          body.suiteId,
+          body.resumeFromRunId,
+        ),
       ),
     );
   }
