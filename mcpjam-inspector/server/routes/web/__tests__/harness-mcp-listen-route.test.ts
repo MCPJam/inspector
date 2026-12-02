@@ -75,7 +75,7 @@ const postAs = (proxyToken: string, body: unknown) =>
   });
 const post = (body: unknown) => postAs(token(), body);
 
-/** An upstream of its own: one listen handle, closed when the relay ends it. */
+/** A dedicated upstream with one listen handle and no wire-ID callback. */
 function ownUpstream() {
   let settle: (cause: "local" | "graceful" | "remote") => void = () => {};
   const handle = {
