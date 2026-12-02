@@ -2932,6 +2932,7 @@ describe("useEvalHandlers", () => {
         runResponse = await result.current.handleRunTestCase(
           quickRunSuite,
           twoModelCase,
+          { iterationOverride: 3 },
         );
       });
 
@@ -2942,8 +2943,13 @@ describe("useEvalHandlers", () => {
             modelValue: "openai/gpt-4o",
             success: false,
             iteration: null,
+            message: "HTTP 502",
             executionSummary: {
-              iterations: [{ status: "failed", result: "failed" }],
+              total: 0,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              iterations: [],
             },
           },
           {
@@ -2953,6 +2959,63 @@ describe("useEvalHandlers", () => {
         ],
       });
       expect(mockAuthFetch).toHaveBeenCalledTimes(2);
+      expect(prepareSingleTestCaseRunMock).toHaveBeenCalledWith(
+        expect.objectContaining({ testCaseOverrides: { runs: 3 } }),
+      );
+    });
+
+    it("keeps a lost Quick response unavailable without completion analytics", async () => {
+      const twoModelCase = {
+        ...quickRunCase,
+        models: quickRunCase.models.slice(0, 2),
+      };
+      mockAuthFetch
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockRejectedValueOnce(new Error("HTTP 502"));
+
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      let runResponse: Awaited<ReturnType<typeof result.current.handleRunTestCase>> = null;
+      await act(async () => {
+        runResponse = await result.current.handleRunTestCase(
+          quickRunSuite,
+          twoModelCase,
+          { iterationOverride: 3 },
+        );
+      });
+
+      expect(runResponse).toMatchObject({
+        iteration: null,
+        runs: [
+          {
+            modelValue: "openai/gpt-4o",
+            success: false,
+            iteration: null,
+            executionSummary: {
+              total: 0,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              iterations: [],
+            },
+          },
+          {
+            modelValue: "anthropic/claude-3-5-sonnet",
+            success: false,
+            iteration: null,
+            executionSummary: {
+              total: 0,
+              completed: 0,
+              failed: 0,
+              inProgress: 0,
+              iterations: [],
+            },
+          },
+        ],
+      });
+      expect(mockAuthFetch).toHaveBeenCalledTimes(2);
+      expect(mockTrack.mock.calls.filter(
+        ([eventName]) => eventName === "eval_test_case_run_completed",
+      )).toHaveLength(0);
     });
 
     it("reports buffered timeouts as execution failures", async () => {

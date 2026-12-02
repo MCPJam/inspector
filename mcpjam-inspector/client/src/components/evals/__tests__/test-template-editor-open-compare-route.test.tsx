@@ -2807,6 +2807,13 @@ describe("TestTemplateEditor run view from route", () => {
     );
     expect(new Set(initialCompareRunIds).size).toBe(1);
     expect(initialCompareRunIds[0]).toMatch(/^cmp_/);
+    const openAiCompletions = () =>
+      analyticsTrackMock.mock.calls.filter(
+        ([name, properties]) =>
+          name === "compare_model_completed" &&
+          properties.model === "openai/gpt-4",
+      );
+    await waitFor(() => expect(openAiCompletions()).toHaveLength(1));
 
     await user.click(screen.getAllByRole("button", { name: /^retry$/i })[0]!);
 
@@ -2823,6 +2830,10 @@ describe("TestTemplateEditor run view from route", () => {
     expect(retryRequest.compareRunId).toBe(initialCompareRunIds[0]);
     expect(retryRequest.provider).toBe("openai");
     expect(retryRequest.model).toBe("gpt-4");
+    await waitFor(() => expect(openAiCompletions()).toHaveLength(2));
+    expect(
+      openAiCompletions().map(([, properties]) => properties.compare_run_id),
+    ).toEqual([initialCompareRunIds[0], initialCompareRunIds[0]]);
   });
 
   it("persists unsaved test case draft fields before starting a compare run", async () => {

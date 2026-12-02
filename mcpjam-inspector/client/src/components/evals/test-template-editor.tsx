@@ -3188,7 +3188,7 @@ export function TestTemplateEditor({
       const aggregate = summarizeQuickRunExecution(summary);
       if (!aggregate.settled) continue;
 
-      const completionKey = `${suiteId}:${currentTestCase._id}:${compareRunId}:${record.modelValue}`;
+      const completionKey = `${suiteId}:${currentTestCase._id}:${compareRunId}:${record.modelValue}:${record.attemptId ?? "legacy"}`;
       if (trackedCompareCompletionsRef.current.has(completionKey)) continue;
       trackedCompareCompletionsRef.current.add(completionKey);
 
@@ -3596,6 +3596,10 @@ export function TestTemplateEditor({
       compareRequestGenByModelRef.current[modelValue] = nextGen;
       modelRequestGen[modelValue] = nextGen;
     }
+    const attemptIdByModel = new Map<string, string>();
+    for (const { modelValue } of preparedRuns) {
+      attemptIdByModel.set(modelValue, createAttemptId());
+    }
 
     compareHandlesInFlightRef.current += 1;
     setIsRunningCompare(true);
@@ -3671,7 +3675,7 @@ export function TestTemplateEditor({
           error: null,
           previewTrace: comparePreviewTrace,
           previewExpectedToolCalls,
-          attemptId: createAttemptId(),
+          attemptId: attemptIdByModel.get(modelValue),
           launchSnapshot: { ...launchSnapshot, modelValue },
         };
       }
@@ -3751,11 +3755,12 @@ export function TestTemplateEditor({
                   setCompareRunRecords((previous) => ({
                     ...previous,
                     [modelValue]: {
-                    ...completionRecord,
-                    quickRunCompareRunId: compareRunId,
-                    quickRunCompareAnchorIterationId:
-                      compareAnchorIterationId,
-                    streamingTrace: previous[modelValue]?.streamingTrace,
+                      ...completionRecord,
+                      quickRunCompareRunId: compareRunId,
+                      quickRunCompareAnchorIterationId:
+                        compareAnchorIterationId,
+                      attemptId: attemptIdByModel.get(modelValue),
+                      streamingTrace: previous[modelValue]?.streamingTrace,
                       streamingDraftMessages:
                         previous[modelValue]?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -3791,6 +3796,8 @@ export function TestTemplateEditor({
                       quickRunCompareRunId: compareRunId,
                       quickRunCompareAnchorIterationId:
                         compareAnchorIterationId,
+                      attemptId:
+                        existing?.attemptId ?? attemptIdByModel.get(modelValue),
                       streamingTrace: existing?.streamingTrace,
                       streamingDraftMessages: existing?.streamingDraftMessages,
                       streamingActualToolCalls:
@@ -3935,6 +3942,8 @@ export function TestTemplateEditor({
                       toolCallCount,
                       tokensUsed,
                     },
+                    attemptId:
+                      existing?.attemptId ?? attemptIdByModel.get(modelValue),
                   };
                   resolve(cancelledRecord);
                   return { ...previous, [modelValue]: cancelledRecord };
@@ -3957,6 +3966,7 @@ export function TestTemplateEditor({
               error: message,
               quickRunCompareRunId: compareRunId,
               quickRunCompareAnchorIterationId: compareAnchorIterationId,
+              attemptId: attemptIdByModel.get(modelValue),
             };
 
             if (compareRequestGenByModelRef.current[modelValue] === myGen) {

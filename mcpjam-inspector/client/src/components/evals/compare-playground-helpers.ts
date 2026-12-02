@@ -310,6 +310,7 @@ function areCompareRunRecordsEquivalent(
       existing.quickRunCompareRunId !== next.quickRunCompareRunId ||
       existing.quickRunCompareAnchorIterationId !==
         next.quickRunCompareAnchorIterationId ||
+      existing.attemptId !== next.attemptId ||
       existing.startedAt !== next.startedAt ||
       existing.completedAt !== next.completedAt ||
       existing.result !== next.result ||
@@ -648,6 +649,11 @@ export function buildHistoricalCompareRunRecords(params: {
       : quickRunIterations.length > 0
         ? quickRunIterations
         : sortedIterations;
+  const persistedIterations =
+    preferredIteration &&
+    !sortedIterations.some((iteration) => iteration._id === preferredIteration._id)
+      ? [preferredIteration, ...sortedIterations]
+      : sortedIterations;
 
   const executionSummaries = quickRunExecutionSummaries ??
     (preferredIteration && quickRunExecutionSummary
@@ -685,7 +691,7 @@ export function buildHistoricalCompareRunRecords(params: {
         existing,
         undefined,
         existing.error ?? undefined,
-        sourceIterations,
+        persistedIterations,
       );
       changed = true;
     }
@@ -694,11 +700,13 @@ export function buildHistoricalCompareRunRecords(params: {
       continue;
     }
 
-    // In-flight or user-stopped compare rows have no `iteration` yet; do not
-    // backfill from `recentIterations` or we show the wrong run's trace/latency.
+    // Keep live failures ahead of history instead of showing an older pass.
     if (
       nextRecords[modelValue]?.status === "running" ||
-      nextRecords[modelValue]?.status === "cancelled"
+      nextRecords[modelValue]?.status === "cancelled" ||
+      (nextRecords[modelValue]?.status === "failed" &&
+        !nextRecords[modelValue]?.iteration &&
+        belongsToCurrentLiveCompare(nextRecords[modelValue]))
     ) {
       continue;
     }
@@ -723,6 +731,9 @@ export function buildHistoricalCompareRunRecords(params: {
       ...(retainPreviousExecution && previous?.quickRunCompareRunId
         ? { quickRunCompareRunId: previous.quickRunCompareRunId }
         : {}),
+      ...(retainPreviousExecution && previous?.attemptId
+        ? { attemptId: previous.attemptId }
+        : {}),
       ...(retainPreviousExecution &&
       previous?.quickRunCompareAnchorIterationId !== undefined
         ? {
@@ -737,14 +748,14 @@ export function buildHistoricalCompareRunRecords(params: {
           recordWithExecution,
           previous.quickRunExecutionSummary,
           previous.error ?? undefined,
-          sourceIterations,
+          persistedIterations,
         )
       : recordWithExecution;
     changed = true;
   }
 
   for (const execution of executionSummaries) {
-    const iteration = sourceIterations.find(
+    const iteration = persistedIterations.find(
       (candidate) => candidate._id === execution.iterationId,
     );
     const modelValue = resolveQuickRunIterationModelValue(
@@ -770,6 +781,9 @@ export function buildHistoricalCompareRunRecords(params: {
       ...(retainPreviousExecution && previous?.quickRunCompareRunId
         ? { quickRunCompareRunId: previous.quickRunCompareRunId }
         : {}),
+      ...(retainPreviousExecution && previous?.attemptId
+        ? { attemptId: previous.attemptId }
+        : {}),
       ...(retainPreviousExecution &&
       previous?.quickRunCompareAnchorIterationId !== undefined
         ? {
@@ -782,7 +796,7 @@ export function buildHistoricalCompareRunRecords(params: {
       recordWithExecution,
       execution.summary,
       execution.message ?? quickRunExecutionMessage ?? previous?.error ?? undefined,
-      sourceIterations,
+      persistedIterations,
     );
     changed = true;
   }

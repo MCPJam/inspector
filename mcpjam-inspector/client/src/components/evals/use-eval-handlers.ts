@@ -1728,13 +1728,16 @@ export function useEvalHandlers({
           modelValue,
           success: false,
           iteration: null,
-          message: getBillingErrorMessage(error, "Failed to run test case"),
+          message: getBillingErrorMessage(
+            error,
+            "Couldn't run the test case. Try again.",
+          ),
           executionSummary: {
-            total: 1,
+            total: 0,
             completed: 0,
-            failed: 1,
+            failed: 0,
             inProgress: 0,
-            iterations: [{ status: "failed" as const, result: "failed" }],
+            iterations: [],
           },
         }));
         const totalModelsRequested = modelValuesToRun.length;
