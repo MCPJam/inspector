@@ -385,7 +385,7 @@ export function ModelsPill({
         data-testid={testId}
         aria-label="Models"
         title={disallowedNotice}
-        className="h-auto min-h-8 justify-start gap-1.5 px-2 text-left font-normal whitespace-normal"
+        className="h-auto min-h-9 w-full justify-start gap-1.5 px-3 py-1.5 text-left font-normal whitespace-normal"
       >
         {disallowedNotice ? (
           <TriangleAlert

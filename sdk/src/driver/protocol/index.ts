@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { evalMethods } from "./evals.js";
 import { functionMethods } from "./functions.js";
+import { reportingMethods } from "./reporting.js";
 import { hostRunnerMethods } from "./host-runner.js";
 import { mcpClientManagerMethods } from "./mcp-client-manager.js";
 
@@ -42,6 +43,7 @@ export const protocolMethods = {
   ...hostRunnerMethods,
   ...evalMethods,
   ...functionMethods,
+  ...reportingMethods,
 } as const;
 
 export type ProtocolMethod = keyof typeof protocolMethods;

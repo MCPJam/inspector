@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal
 
 from .._api import EvalExecutionContext as AsyncEvalExecutionContext
+from ..reporting import EvalRunReporter as AsyncEvalRunReporter
 from .._api import EvalSuite as AsyncEvalSuite
 from .._api import EvalTest as AsyncEvalTest
 from .._api import HostExecutor as AsyncHostExecutor
@@ -17,6 +18,10 @@ from .._api import ServerConfig
 from .._generated.protocol import (
     CustomProviderInput,
     EvalMatchOptions,
+    EvalResultInput,
+    EvalRunReporterAddFromPromptOverrides,
+    EvalRunReporterInput,
+    EvalRunReporterRecordFromPromptOverrides,
     EvalSuiteConfig,
     EvalSuiteRunOptions,
     EvalTestConfig,
@@ -33,18 +38,25 @@ from .._generated.protocol import (
     MCPClientManagerReadResourceParams,
     PromptOptions,
     PromptResultData,
+    ReportEvalResultsInput,
     RequestOptions,
+    RunToEvalResultsOptions,
+    SuiteRunToEvalResultsOptions,
     SupportedReasoningEffortsInput,
     TokenUsage,
     ToolCall,
+    UploadEvalArtifactInput,
 )
 from .._generated.protocol import create_custom_provider as _async_create_custom_provider
 from .._generated.protocol import evaluate_tool_calls as _async_evaluate_tool_calls
 from .._generated.protocol import parse_llm_string as _async_parse_llm_string
 from .._generated.protocol import reasoning_effort_provider_options as _async_reasoning_effort_provider_options
 from .._generated.protocol import release_mcpjam_model_leases as _async_release_mcpjam_model_leases
+from .._generated.protocol import report_eval_results as _async_report_eval_results
+from .._generated.protocol import report_eval_results_safely as _async_report_eval_results_safely
 from .._generated.protocol import resolve_match_options as _async_resolve_match_options
 from .._generated.protocol import supported_reasoning_efforts as _async_supported_reasoning_efforts
+from ..reporting import upload_eval_artifact as _async_upload_eval_artifact
 from .._runtime.remote import default_driver_sync
 from .._sync import SyncObject
 
@@ -55,6 +67,82 @@ class EvalExecutionContext(SyncObject[AsyncEvalExecutionContext]):
     def report(self, id: str, value: bool | float) -> Any:
         """Calls ``EvalExecutionContext.report`` on the driver."""
         return self._run(self._mcpjam_async.report(id, value))
+
+
+class EvalRunReporter(SyncObject[AsyncEvalRunReporter]):
+    """Buffers results and uploads them as one MCPJam run. Mirrors ``EvalRunReporter``.
+
+    ``add_from_run`` and ``add_from_suite_run`` take the ``EvalTest`` or
+    ``EvalSuite`` whose last run to convert; a run result reaches Python as
+    data, so the engine converts it where it ran."""
+
+    def __init__(self, input: EvalRunReporterInput | Mapping[str, Any]) -> None:
+        driver = default_driver_sync()
+        super().__init__(AsyncEvalRunReporter(input, driver=driver), driver)
+
+    def add(self, result: EvalResultInput | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.add`` on the driver."""
+        return self._run(self._mcpjam_async.add(result))
+
+    def add_from_prompt(
+        self,
+        prompt_result: SyncObject[Any],
+        overrides: EvalRunReporterAddFromPromptOverrides | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``EvalRunReporter.addFromPrompt`` on the driver."""
+        return self._run(self._mcpjam_async.add_from_prompt(self._remote(prompt_result), overrides))
+
+    def add_from_run(self, test: SyncObject[Any], options: RunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.addFromRun`` on the driver."""
+        return self._run(self._mcpjam_async.add_from_run(self._remote(test), options))
+
+    def add_from_suite_run(
+        self, suite: SyncObject[Any], options: SuiteRunToEvalResultsOptions | Mapping[str, Any]
+    ) -> Any:
+        """Calls ``EvalRunReporter.addFromSuiteRun`` on the driver."""
+        return self._run(self._mcpjam_async.add_from_suite_run(self._remote(suite), options))
+
+    def finalize(self) -> Any:
+        """Calls ``EvalRunReporter.finalize`` on the driver."""
+        return self._run(self._mcpjam_async.finalize())
+
+    def flush(self) -> Any:
+        """Calls ``EvalRunReporter.flush`` on the driver."""
+        return self._run(self._mcpjam_async.flush())
+
+    def get_added_count(self) -> Any:
+        """Calls ``EvalRunReporter.getAddedCount`` on the driver."""
+        return self._run(self._mcpjam_async.get_added_count())
+
+    def get_buffered_count(self) -> Any:
+        """Calls ``EvalRunReporter.getBufferedCount`` on the driver."""
+        return self._run(self._mcpjam_async.get_buffered_count())
+
+    def record(self, result: EvalResultInput | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.record`` on the driver."""
+        return self._run(self._mcpjam_async.record(result))
+
+    def record_from_prompt(
+        self,
+        prompt_result: SyncObject[Any],
+        overrides: EvalRunReporterRecordFromPromptOverrides | Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Calls ``EvalRunReporter.recordFromPrompt`` on the driver."""
+        return self._run(self._mcpjam_async.record_from_prompt(self._remote(prompt_result), overrides))
+
+    def record_from_run(self, test: SyncObject[Any], options: RunToEvalResultsOptions | Mapping[str, Any]) -> Any:
+        """Calls ``EvalRunReporter.recordFromRun`` on the driver."""
+        return self._run(self._mcpjam_async.record_from_run(self._remote(test), options))
+
+    def record_from_suite_run(
+        self, suite: SyncObject[Any], options: SuiteRunToEvalResultsOptions | Mapping[str, Any]
+    ) -> Any:
+        """Calls ``EvalRunReporter.recordFromSuiteRun`` on the driver."""
+        return self._run(self._mcpjam_async.record_from_suite_run(self._remote(suite), options))
+
+    def set_expected_iterations(self, count: int) -> Any:
+        """Calls ``EvalRunReporter.setExpectedIterations`` on the driver."""
+        return self._run(self._mcpjam_async.set_expected_iterations(count))
 
 
 class EvalSuite(SyncObject[AsyncEvalSuite]):
@@ -472,6 +560,16 @@ def release_mcpjam_model_leases() -> Any:
     return default_driver_sync().block_on(_async_release_mcpjam_model_leases())
 
 
+def report_eval_results(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.reportEvalResults`` on the driver."""
+    return default_driver_sync().block_on(_async_report_eval_results(input))
+
+
+def report_eval_results_safely(input: ReportEvalResultsInput | Mapping[str, Any]) -> Any:
+    """Calls ``functions.reportEvalResultsSafely`` on the driver."""
+    return default_driver_sync().block_on(_async_report_eval_results_safely(input))
+
+
 def resolve_match_options(
     suite: EvalMatchOptions | Mapping[str, Any] | None = None,
     test_case: EvalMatchOptions | Mapping[str, Any] | None = None,
@@ -486,8 +584,17 @@ def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[
     return default_driver_sync().block_on(_async_supported_reasoning_efforts(input))
 
 
+def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any]) -> Any:
+    """Parses a JUnit XML, Jest JSON or Vitest JSON artifact and reports it.
+
+    For ``format="custom"``, ``custom_parser`` turns the artifact into results;
+    it may be ``async def``."""
+    return default_driver_sync().block_on(_async_upload_eval_artifact(input))
+
+
 __all__ = [
     "EvalExecutionContext",
+    "EvalRunReporter",
     "EvalSuite",
     "EvalTest",
     "HostExecutor",
@@ -500,6 +607,9 @@ __all__ = [
     "parse_llm_string",
     "reasoning_effort_provider_options",
     "release_mcpjam_model_leases",
+    "report_eval_results",
+    "report_eval_results_safely",
     "resolve_match_options",
     "supported_reasoning_efforts",
+    "upload_eval_artifact",
 ]

@@ -13,6 +13,7 @@ import {
   type PassesThrough,
 } from "./common.js";
 import { matchOptions } from "./functions.js";
+import { reportingConfig } from "./reporting.js";
 
 /** What a custom evaluator declares about itself, as the engine records it. */
 const evaluatorDefinition = z
@@ -169,6 +170,8 @@ const runOptionShape = {
   onProgress: callbackRef.optional(),
   /** Called with the failure report when an iteration fails. */
   onFailure: callbackRef.optional(),
+  /** Saves the run's results to MCPJam. */
+  mcpjam: reportingConfig.optional(),
 };
 
 export const evalTestRunOptions = z
@@ -176,12 +179,8 @@ export const evalTestRunOptions = z
   .strict()
   .meta({ id: "EvalTestRunOptions" });
 
-/**
- * Not carried yet: reporting config (plan step 10). The rest are internal or
- * can't cross a process boundary.
- */
+/** Internal, or can't cross a process boundary. */
 type RunOptionsOmitted =
-  | "mcpjam"
   | "signal"
   | "mcpjamAuth"
   | "surface"
@@ -215,13 +214,13 @@ export const evalSuiteConfig = z
       .strict()
       .optional(),
     matchOptions: matchOptions.optional(),
+    mcpjam: reportingConfig.optional(),
   })
   .strict()
   .meta({ id: "EvalSuiteConfig" });
 
-/** Reporting config arrives with plan step 10. */
 type _SuiteKeys = Expect<
-  KeysCovered<z.infer<typeof evalSuiteConfig>, EvalSuiteConfig, "mcpjam">
+  KeysCovered<z.infer<typeof evalSuiteConfig>, EvalSuiteConfig, never>
 >;
 
 const selfOnly = z.object({ self: handleRef }).strict();
