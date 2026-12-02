@@ -359,6 +359,17 @@ describe("ClientContextHeader", () => {
     expect(mockPreferencesState.setThemeMode).not.toHaveBeenCalled();
   });
 
+  it("writes only the toggled touch flag when the host declares no touch/hover", () => {
+    delete mockHostContextState.draftHostContext.deviceCapabilities;
+    render(<ClientContextHeader activeProjectId="project-1" protocol={null} />);
+
+    fireEvent.click(screen.getByTestId("icon-hand").closest("button")!);
+
+    expect(mockPatchHostContext).toHaveBeenCalledWith({
+      deviceCapabilities: { touch: true },
+    });
+  });
+
   it("does not render the client style picker in the playground toolbar", () => {
     render(<ClientContextHeader activeProjectId="project-1" protocol={null} />);
 

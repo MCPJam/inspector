@@ -247,9 +247,14 @@ export function ClientContextHeader({
 
   const handleCapabilityToggle = useCallback(
     (key: "hover" | "touch") => {
+      // Write only what the host context already declares plus the toggled
+      // key, so turning touch on does not also send a `hover` nobody set.
+      const declared = draftHostContext?.deviceCapabilities;
       const nextCapabilities = {
-        hover: key === "hover" ? !capabilities.hover : capabilities.hover,
-        touch: key === "touch" ? !capabilities.touch : capabilities.touch,
+        ...(declared && typeof declared === "object" && !Array.isArray(declared)
+          ? declared
+          : {}),
+        [key]: !capabilities[key],
       };
       captureToolbar("host_toolbar_capability_toggled", {
         capability: key,
@@ -257,7 +262,7 @@ export function ClientContextHeader({
       });
       patchHostContext({ deviceCapabilities: nextCapabilities });
     },
-    [capabilities, patchHostContext, captureToolbar]
+    [capabilities, draftHostContext, patchHostContext, captureToolbar]
   );
 
   const handleThemeChange = useCallback(() => {
