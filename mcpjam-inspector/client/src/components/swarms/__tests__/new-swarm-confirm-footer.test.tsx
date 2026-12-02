@@ -38,12 +38,23 @@ describe("NewSwarmConfirmFooter", () => {
     expect(screen.getByTestId("new-swarm-launch")).not.toBeDisabled();
   });
 
-  it("shows the count covered by MCPJam beside the total", () => {
-    render(<NewSwarmConfirmFooter {...base} sponsoredConversations={2} />);
+  it("shows MCPJam coverage beside the conversation and persona totals", () => {
+    render(
+      <NewSwarmConfirmFooter
+        {...base}
+        personaTotal={2}
+        sponsoredConversations={2}
+      />,
+    );
     const coverage = screen.getByTestId("new-swarm-sponsored-coverage");
+    const personas = screen.getByTestId("new-swarm-conversation-personas");
     expect(coverage).toBeVisible();
     expect(coverage).toHaveTextContent(/^2 Covered by MCPJam$/);
-    expect(coverage.previousElementSibling).toHaveTextContent(/^3 Conversations$/);
+    expect(personas).toHaveTextContent(/^Across 2 personas$/);
+    expect(personas.previousElementSibling).toHaveTextContent(
+      /^3 Conversations$/,
+    );
+    expect(coverage.previousElementSibling).toBe(personas.parentElement);
   });
 
   it("hides funding prompts for an unlimited-credit organization", () => {

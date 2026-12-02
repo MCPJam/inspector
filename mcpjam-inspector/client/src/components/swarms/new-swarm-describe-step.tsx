@@ -13,9 +13,7 @@ import {
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 
 const SOURCE_BUTTON_CLASS =
-  "h-auto min-h-15 justify-start gap-3 whitespace-normal px-3 py-2.5 text-left text-card-foreground shadow-none dark:border-border dark:bg-muted/40 [&_svg:not([class*='size-'])]:size-5";
-const SELECTED_SOURCE_CLASS =
-  "border-primary/60 bg-primary/5 dark:border-primary/60 dark:bg-primary/10";
+  "h-auto min-h-15 justify-start gap-3 whitespace-normal border-border bg-card px-3 py-2.5 text-left text-base text-card-foreground shadow-none dark:border-border dark:bg-card [&_svg:not([class*='size-'])]:size-5";
 
 export function NewSwarmDescribeStep({
   header,
@@ -48,6 +46,8 @@ export function NewSwarmDescribeStep({
   const attachInput = useRef<HTMLInputElement>(null);
   const [draggingFile, setDraggingFile] = useState(false);
   const [personaPickerOpen, setPersonaPickerOpen] = useState(false);
+  const emphasizeDescription =
+    Boolean(description.trim()) || selectedPersonas.length === 0;
 
   return (
     <div
@@ -82,12 +82,17 @@ export function NewSwarmDescribeStep({
               variant="outline"
               className={cn(
                 SOURCE_BUTTON_CLASS,
-                (description.trim() || selectedPersonas.length === 0) &&
-                  SELECTED_SOURCE_CLASS,
+                emphasizeDescription &&
+                  "border-primary/60 bg-primary/5 dark:border-primary/60 dark:bg-primary/10",
               )}
               onClick={() => descriptionInput.current?.focus()}
             >
-              <SquarePen aria-hidden className="text-primary" />
+              <SquarePen
+                aria-hidden
+                className={
+                  emphasizeDescription ? "text-primary" : "text-foreground"
+                }
+              />
               <span className="grid gap-0.5">
                 <span className="font-medium">Write a description</span>
                 <span className="text-sm font-normal text-foreground">
@@ -103,11 +108,8 @@ export function NewSwarmDescribeStep({
               triggerLabel="Use saved personas"
               triggerDescription="Pick from this project"
               triggerVariant="outline"
-              triggerIcon={<Users aria-hidden className="text-muted-foreground" />}
-              triggerClassName={cn(
-                SOURCE_BUTTON_CLASS,
-                selectedPersonas.length > 0 && SELECTED_SOURCE_CLASS,
-              )}
+              triggerIcon={<Users aria-hidden className="text-foreground" />}
+              triggerClassName={SOURCE_BUTTON_CLASS}
               triggerTestId="new-swarm-add-existing-personas"
               listTestId="new-swarm-existing-personas"
               mode={{
@@ -119,8 +121,9 @@ export function NewSwarmDescribeStep({
           </div>
           <div
             className={cn(
-              "overflow-hidden rounded-md border border-input bg-muted/30 shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
-              descriptionTooLong && "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
+              "overflow-hidden rounded-md border border-input bg-card focus-within:border-foreground/50 focus-within:ring-2 focus-within:ring-foreground/15",
+              descriptionTooLong &&
+                "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
               draggingFile && "border-dashed border-primary bg-primary/5",
             )}
           >

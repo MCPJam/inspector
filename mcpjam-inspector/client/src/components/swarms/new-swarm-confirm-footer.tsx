@@ -40,40 +40,37 @@ export function NewSwarmConfirmFooter({
         className="grid rounded-lg border border-border bg-card sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
         data-testid="new-swarm-conversation-total"
       >
-        <div className="flex flex-col justify-center gap-1 px-4 py-3">
-          <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="flex items-stretch gap-3 px-4 py-3 sm:gap-4">
+          <div className="min-w-0">
             <p>
               <span className="block text-2xl font-medium leading-none tabular-nums">
                 {conversationCount.toLocaleString()}
               </span>{" "}
-              <span className="mt-1 block text-xs text-muted-foreground">
+              <span className="mt-1 block text-xs text-foreground">
                 {conversationCount === 1 ? "Conversation" : "Conversations"}
               </span>
             </p>
-            {!unlimitedCredits && sponsoredConversations > 0 ? (
-              <p
-                className="border-s border-border ps-3"
-                data-testid="new-swarm-sponsored-coverage"
-              >
-                <span className="block text-2xl font-medium leading-none tabular-nums text-[color:color-mix(in_oklch,var(--success)_51%,var(--card-foreground))] dark:text-[color:color-mix(in_oklch,var(--success)_71%,var(--card-foreground))]">
-                  {sponsoredConversations.toLocaleString()}
-                </span>{" "}
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Covered by MCPJam
-                </span>
-              </p>
-            ) : null}
+            <p
+              className="mt-1 text-sm text-foreground"
+              data-testid="new-swarm-conversation-personas"
+            >
+              Across {personaTotal.toLocaleString()}{" "}
+              {personaTotal === 1 ? "persona" : "personas"}
+            </p>
           </div>
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="new-swarm-conversation-personas"
-          >
-            Across{" "}
-            <strong className="font-semibold tabular-nums text-foreground">
-              {personaTotal}
-            </strong>{" "}
-            {personaTotal === 1 ? "persona" : "personas"}
-          </p>
+          {!unlimitedCredits && sponsoredConversations > 0 ? (
+            <p
+              className="min-w-0 border-s border-border ps-3 sm:ps-4"
+              data-testid="new-swarm-sponsored-coverage"
+            >
+              <span className="block text-2xl font-medium leading-none tabular-nums text-[color:color-mix(in_oklch,var(--success)_51%,var(--card-foreground))] dark:text-[color:color-mix(in_oklch,var(--success)_71%,var(--card-foreground))]">
+                {sponsoredConversations.toLocaleString()}
+              </span>{" "}
+              <span className="mt-1 block text-xs text-foreground">
+                Covered by MCPJam
+              </span>
+            </p>
+          ) : null}
         </div>
         <div className="flex min-w-0 items-center border-t border-border sm:border-l sm:border-t-0">
           {judge}
