@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./staging-test";
 import {
   declineStagingAnalytics,
@@ -36,37 +37,8 @@ test("staging synthetic user logs in and refreshes through the same-origin proxy
       authentication,
       page.getByRole("button", { name: "Sign in", exact: true }).click(),
     ]);
-    phase = "complete synthetic profile if needed";
-    const roleGate = page.getByRole("heading", {
-      name: "What is your role?",
-      exact: true,
-    });
-    const project = page.getByText("Visual Pilot v1", { exact: true }).first();
-    await expect(roleGate.or(project).first()).toBeVisible();
-    if (await roleGate.isVisible()) {
-      await page
-        .getByRole("textbox", { name: "Role", exact: true })
-        .fill(SYNTHETIC_ROLE);
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-    }
-    phase = "pass the company step if shown";
-    // The guard withholds the step's writes, so it rarely shows. When it does,
-    // leave it without asking to join anyone.
-    const companyStep = page.getByRole("heading", {
-      name: /^(Join .+ on MCPJam\?|You’re now the owner of .+)$/,
-    });
-    await expect(companyStep.or(project).first()).toBeVisible();
-    if (await companyStep.isVisible()) {
-      await page
-        .getByRole("button", {
-          name: /^(Continue in Personal|Continue to .+)$/,
-        })
-        .click();
-    }
-    phase = "verify synthetic project";
-    await expect(
-      page.getByText("Visual Pilot v1", { exact: true }).first(),
-    ).toBeVisible();
+    phase = "complete synthetic profile and company step if shown";
+    await reachProject(page);
     phase = "reload and refresh session";
     const refresh = page.waitForResponse(
       (response) =>
@@ -75,9 +47,8 @@ test("staging synthetic user logs in and refreshes through the same-origin proxy
         response.ok(),
     );
     await Promise.all([refresh, page.reload()]);
-    await expect(
-      page.getByText("Visual Pilot v1", { exact: true }).first(),
-    ).toBeVisible();
+    // The guard withheld the step's writes, so it can show again on reload.
+    await reachProject(page);
     // The guard already aborted these, so staging was not written to. They are
     // background writes the app makes on load, not a failed sign-in.
     if (rejected.length > 0)
@@ -102,6 +73,37 @@ test("staging synthetic user logs in and refreshes through the same-origin proxy
     );
   }
 });
+
+/**
+ * Gets past the role question and the company step to the synthetic project.
+ * The guard withholds both steps' writes, so either can show on any load: a
+ * role is filled in, and the company step is left without asking to join
+ * anyone.
+ */
+async function reachProject(page: Page) {
+  const roleGate = page.getByRole("heading", {
+    name: "What is your role?",
+    exact: true,
+  });
+  const companyStep = page.getByRole("heading", {
+    name: /^(Join .+ on MCPJam\?|You’re now the owner of .+)$/,
+  });
+  const project = page.getByText("Visual Pilot v1", { exact: true }).first();
+  await expect(roleGate.or(companyStep).or(project).first()).toBeVisible();
+  if (await roleGate.isVisible()) {
+    await page
+      .getByRole("textbox", { name: "Role", exact: true })
+      .fill(SYNTHETIC_ROLE);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(companyStep.or(project).first()).toBeVisible();
+  }
+  if (await companyStep.isVisible()) {
+    await page
+      .getByRole("button", { name: /^(Continue in Personal|Continue to .+)$/ })
+      .click();
+  }
+  await expect(project).toBeVisible();
+}
 
 const CREDENTIAL_PHASES = new Set([
   "enter synthetic email",
