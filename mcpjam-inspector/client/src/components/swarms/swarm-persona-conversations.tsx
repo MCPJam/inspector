@@ -231,7 +231,7 @@ export function SwarmPersonaConversations({
               else listHeading.current?.focus();
             }}
           >
-            <SheetHeader className="border-b border-border/40 pr-12">
+            <SheetHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-border/40 pr-12">
               <SheetTitle className="[overflow-wrap:anywhere]">{selected.goal}</SheetTitle>
               <SheetDescription>
                 {personaName} · {selected.client} · {selected.date}
