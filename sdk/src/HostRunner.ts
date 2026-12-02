@@ -870,9 +870,12 @@ export class HostRunner implements HostExecutor {
         const rawTool = isToolArray(this.rawTools)
           ? this.rawTools.find((candidate) => candidate.name === name)
           : undefined;
-        // Neither is data: a recorded context is cloned and serialized.
-        const { execute: _execute, _mcpCallFacts: _facts, ...metadata } =
-          rawTool ?? {};
+        // Functions stay out: the recorded context is cloned and serialized.
+        const {
+          execute: _execute,
+          _mcpCallFacts: _facts,
+          ...metadata
+        } = rawTool ?? {};
         return {
           ...metadata,
           name,
