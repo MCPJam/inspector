@@ -330,6 +330,7 @@ import {
   type SetupPhase,
   type SetupFailureDetail,
 } from "./evals/run-setup-signals.js";
+import { setupSpanFields } from "./evals/tool-span-fields.js";
 import { connectionChallengeFor } from "./connection-failure-context.js";
 import {
   dispatchEvalIterationFinalize,
@@ -4260,6 +4261,7 @@ export const runEvalSuiteWithAiSdk = async ({
     context: (serverId) => ({
       serverLabel: getServerLabelForEvalError(serverId, config.environment),
     }),
+    spanFields: (serverId, seen) => setupSpanFields(mcpClientManager, serverId, seen),
   });
   try {
     // Inside the setup `try`: reading a job token whose renewal was refused
@@ -4413,6 +4415,7 @@ export const runEvalSuiteWithAiSdk = async ({
         context: (serverId) => ({
           serverLabel: getServerLabelForEvalError(serverId, config.environment),
         }),
+        spanFields: (serverId, seen) => setupSpanFields(manager, serverId, seen),
       }),
     );
     const managerSetups = new Map<MCPClientManager, Awaited<ReturnType<typeof prepareManager>>>();
