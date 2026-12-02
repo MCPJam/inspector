@@ -62,3 +62,27 @@ it("explains the enterprise cancellation window", () => {
     screen.queryByRole("button", { name: /Permanently/ }),
   ).not.toBeInTheDocument();
 });
+
+it("describes the organization with its kind but confirms on the plain name", () => {
+  render(
+    <DeleteOrganizationDialog
+      open
+      name="Acme"
+      displayName="Acme (Work)"
+      pending={false}
+      onOpenChange={vi.fn()}
+      onConfirm={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/Deleting “Acme \(Work\)” removes/)).toBeVisible();
+  expect(screen.getByText("Type “Acme” to confirm")).toBeVisible();
+  fireEvent.change(screen.getByPlaceholderText("Organization name"), {
+    target: { value: "Acme" },
+  });
+  screen
+    .getAllByRole("checkbox")
+    .forEach((checkbox) => fireEvent.click(checkbox));
+  expect(
+    screen.getByRole("button", { name: "Permanently delete organization" }),
+  ).toBeEnabled();
+});

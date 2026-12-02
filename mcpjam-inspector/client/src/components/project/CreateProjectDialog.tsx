@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@mcpjam/design-system/select";
 import type { Organization } from "@/hooks/useOrganizations";
+import { organizationDisplayName } from "@/lib/organization-name";
 
 interface CreateProjectDialogProps {
   open: boolean;
@@ -141,7 +142,7 @@ export function CreateProjectDialog({
                 <SelectContent>
                   {organizations.map((organization) => (
                     <SelectItem key={organization._id} value={organization._id}>
-                      {organization.name}
+                      {organizationDisplayName(organization)}
                     </SelectItem>
                   ))}
                 </SelectContent>

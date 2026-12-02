@@ -649,6 +649,41 @@ describe("OrganizationsTab member management", () => {
     expect(document.getElementById("settings-content")).toBeInTheDocument();
   });
 
+  it("names a Work organization in the leave dialog", () => {
+    currentUserEmail = "member@example.com";
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [
+        { ...organization, kind: "work", myRole: "member" },
+      ],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Leave organization" }));
+
+    expect(
+      screen.getByText(/You will lose access to "Acme Org \(Work\)"\./),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the plain name in the name field and the delete confirmation", () => {
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [{ ...organization, kind: "work" }],
+      isLoading: false,
+    });
+
+    render(<OrganizationsTab organizationId="org-1" />);
+    expect(screen.getByLabelText("Organization name")).toHaveValue("Acme Org");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Organization" }),
+    );
+
+    expect(
+      screen.getByText(/Deleting “Acme Org \(Work\)”/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Type “Acme Org” to confirm")).toBeInTheDocument();
+  });
+
   it("lets a non-admin member leave from the access restricted screen", async () => {
     currentUserEmail = "member@example.com";
     mockUseOrganizationQueries.mockReturnValue({

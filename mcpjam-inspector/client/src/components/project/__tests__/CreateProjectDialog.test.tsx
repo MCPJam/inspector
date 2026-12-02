@@ -241,4 +241,23 @@ describe("CreateProjectDialog", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("Project 9");
     expect(screen.getByLabelText("Organization")).toHaveTextContent("Nimbus");
   });
+
+  it("names organizations with their kind", async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      organizations: [
+        { ...makeOrg("org_a", "Acme"), kind: "work" },
+        makeOrg("org_b", "Nimbus"),
+      ],
+    });
+
+    expect(screen.getByLabelText("Organization")).toHaveTextContent(
+      "Acme (Work)",
+    );
+    await user.click(screen.getByLabelText("Organization"));
+    expect(
+      await screen.findByRole("option", { name: "Acme (Work)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Nimbus" })).toBeInTheDocument();
+  });
 });

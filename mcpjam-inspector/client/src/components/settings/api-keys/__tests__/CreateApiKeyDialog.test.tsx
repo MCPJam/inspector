@@ -191,3 +191,19 @@ describe("CreateApiKeyDialog organization setting for who creates keys", () => {
     expect(screen.getByRole("button", { name: "Create key" })).toBeEnabled();
   });
 });
+
+describe("CreateApiKeyDialog organizations", () => {
+  it("names organizations with their kind", async () => {
+    const user = userEvent.setup();
+    renderDialog([
+      { _id: "org-a", name: "Acme", kind: "work" },
+      { _id: "org-b", name: "Nimbus" },
+    ]);
+
+    await user.click(screen.getByRole("combobox", { name: "Organization" }));
+    expect(
+      await screen.findByRole("option", { name: "Acme (Work)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Nimbus" })).toBeInTheDocument();
+  });
+});

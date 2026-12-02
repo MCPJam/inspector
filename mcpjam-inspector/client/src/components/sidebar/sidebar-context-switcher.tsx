@@ -1,5 +1,5 @@
 import { useAppNavigate, buildOrganizationPath } from "@/lib/app-navigation";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import {
   Check,
@@ -36,7 +36,15 @@ import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { SidebarItemHoverCard } from "./sidebar-item-hover-card";
 import { cn, getInitials } from "@/lib/utils";
 import { useProjectMembers } from "@/hooks/useProjects";
-import { useOrganizationQueries } from "@/hooks/useOrganizations";
+import {
+  useOrganizationQueries,
+  type Organization,
+} from "@/hooks/useOrganizations";
+import {
+  groupOrganizationsByKind,
+  hasOrganizationKinds,
+  organizationDisplayName,
+} from "@/lib/organization-name";
 import { useConvexAuth } from "convex/react";
 import type { Project } from "@/state/app-types";
 import { OrgIconBadge, ProjectIconBadge } from "./context-icon-badges";
@@ -139,7 +147,12 @@ export function SidebarContextSwitcher({
   }
 
   const projectName = activeProject?.name || "No Project";
-  const organizationName = activeOrg?.name ?? "No organization";
+  const organizationName = activeOrg
+    ? organizationDisplayName(activeOrg)
+    : "No organization";
+  // Labeled sections only once the server sends a kind; everyone else keeps
+  // today's switcher.
+  const showKinds = hasOrganizationKinds(sortedOrganizations);
 
   const projectsList = Object.values(projects);
   const activeOrgProjects = projectsList
@@ -229,7 +242,7 @@ export function SidebarContextSwitcher({
   ) : null;
 
   const contextName = activeOrg
-    ? `${activeOrg.name} / ${projectName}`
+    ? `${organizationName} / ${projectName}`
     : projectName;
 
   const triggerButton = (
@@ -300,9 +313,19 @@ export function SidebarContextSwitcher({
       </button>
     );
 
+  const labeledHeader = showKinds && !showSignInChip;
+  const projectsLabel = activeOrg
+    ? `Projects in ${organizationName}`
+    : "Projects";
   const projectsView = (
     <>
-      <div className="flex items-center gap-1 px-1.5 pt-1.5 pb-1">
+      <div
+        className={cn(
+          "px-1.5 pt-1.5 pb-1",
+          !labeledHeader && "flex items-center gap-1",
+        )}
+      >
+        {labeledHeader ? <SectionLabel>Organization</SectionLabel> : null}
         {showSignInChip ? (
           <button
             type="button"
@@ -331,17 +354,27 @@ export function SidebarContextSwitcher({
             data-testid="org-header-button"
             aria-label={`Switch organization. Current: ${organizationName}`}
             onClick={() => setView("organizations")}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent transition-colors"
+            className={cn(
+              "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-accent transition-colors",
+              labeledHeader && "border border-border/70 bg-background",
+            )}
           >
             <OrgIconBadge org={activeOrg} size={6} />
             <span className="flex-1 min-w-0">
               <span className="block truncate text-[13px] font-medium">
                 {organizationName}
               </span>
-              <span className="block truncate text-[11px] text-muted-foreground">
-                Organization
-              </span>
+              {labeledHeader ? null : (
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  Organization
+                </span>
+              )}
             </span>
+            {labeledHeader ? (
+              <span className="shrink-0 text-xs text-muted-foreground">
+                Switch
+              </span>
+            ) : null}
             <ChevronRight
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground"
@@ -354,7 +387,12 @@ export function SidebarContextSwitcher({
       <div className="mx-3 h-px bg-border/70" />
 
       <div className="px-1.5 pt-1 pb-1.5">
-        <div className="max-h-64 overflow-y-auto">
+        {showKinds ? <SectionLabel>{projectsLabel}</SectionLabel> : null}
+        <div
+          role={showKinds ? "group" : undefined}
+          aria-label={showKinds ? projectsLabel : undefined}
+          className="max-h-64 overflow-y-auto"
+        >
           {activeOrgProjects.length === 0 ? (
             <div className="px-2 py-3 text-xs text-muted-foreground">
               No projects in this organization
@@ -366,6 +404,7 @@ export function SidebarContextSwitcher({
                 project={project}
                 isActive={project.id === activeProjectId}
                 isAuthenticated={isAuthenticated}
+                folder={showKinds}
                 onClick={() => {
                   onSwitchProject(project.id);
                   setMenuOpen(false);
@@ -391,6 +430,76 @@ export function SidebarContextSwitcher({
     </>
   );
 
+  const renderOrganizationRow = (org: Organization) => {
+    // Paid-seat invite that hasn't linked yet: the backend denies every
+    // query for this org, so the row is shown but not openable.
+    const isSeatPending = org.seatPending === true;
+    const isActive = org._id === activeOrganizationId;
+    const name = organizationDisplayName(org);
+    const row = (
+      <div
+        key={org._id}
+        role="menuitem"
+        tabIndex={isSeatPending ? -1 : 0}
+        aria-disabled={isSeatPending || undefined}
+        // The check is decorative, so without this a screen reader
+        // reads every row identically and the active one is invisible.
+        aria-current={isActive ? "true" : undefined}
+        data-testid={`org-row-${org._id}`}
+        onClick={() => {
+          if (isSeatPending) return;
+          switchOrganization(org._id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (isSeatPending) return;
+            switchOrganization(org._id);
+          }
+        }}
+        className={cn(
+          "group/org flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px]",
+          isSeatPending ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+          isActive ? "bg-accent" : !isSeatPending && "hover:bg-accent/60",
+        )}
+      >
+        <OrgIconBadge org={org} size={5} />
+        <span className="flex-1 truncate font-medium">{name}</span>
+        {isActive ? (
+          <Check
+            aria-hidden="true"
+            data-testid={`org-active-check-${org._id}`}
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        ) : null}
+        {!isSeatPending && (
+          <button
+            type="button"
+            aria-label={`Open ${name} settings`}
+            title="Organization general settings"
+            className="invisible group-hover/org:visible group-focus-within/org:visible [@media(hover:none)]:visible shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground hover:bg-muted transition-colors"
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMenuOpen(false);
+              navigate(buildOrganizationPath(org._id, "overview"));
+            }}
+          >
+            <Settings aria-hidden="true" className="size-3.5" />
+          </button>
+        )}
+      </div>
+    );
+
+    if (!isSeatPending) return row;
+    return (
+      <Tooltip key={org._id}>
+        <TooltipTrigger asChild>{row}</TooltipTrigger>
+        <TooltipContent side="right">Seat not paid yet</TooltipContent>
+      </Tooltip>
+    );
+  };
+
   const organizationsView = (
     <>
       <div className="flex items-center gap-1 px-1.5 pt-1.5 pb-1">
@@ -415,78 +524,18 @@ export function SidebarContextSwitcher({
 
       <div data-testid="org-switch-list" className="px-1.5 pt-1 pb-1.5">
         <div className="max-h-64 overflow-y-auto">
-          {sortedOrganizations.map((org) => {
-            // Paid-seat invite that hasn't linked yet: the backend denies every
-            // query for this org, so the row is shown but not openable.
-            const isSeatPending = org.seatPending === true;
-            const isActive = org._id === activeOrganizationId;
-            const row = (
-              <div
-                key={org._id}
-                role="menuitem"
-                tabIndex={isSeatPending ? -1 : 0}
-                aria-disabled={isSeatPending || undefined}
-                // The check is decorative, so without this a screen reader
-                // reads every row identically and the active one is invisible.
-                aria-current={isActive ? "true" : undefined}
-                data-testid={`org-row-${org._id}`}
-                onClick={() => {
-                  if (isSeatPending) return;
-                  switchOrganization(org._id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (isSeatPending) return;
-                    switchOrganization(org._id);
-                  }
-                }}
-                className={cn(
-                  "group/org flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px]",
-                  isSeatPending
-                    ? "cursor-not-allowed opacity-50"
-                    : "cursor-pointer",
-                  isActive
-                    ? "bg-accent"
-                    : !isSeatPending && "hover:bg-accent/60",
-                )}
-              >
-                <OrgIconBadge org={org} size={5} />
-                <span className="flex-1 truncate font-medium">{org.name}</span>
-                {isActive ? (
-                  <Check
-                    aria-hidden="true"
-                    data-testid={`org-active-check-${org._id}`}
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                ) : null}
-                {!isSeatPending && (
-                  <button
-                    type="button"
-                    aria-label={`Open ${org.name} settings`}
-                    title="Organization general settings"
-                    className="invisible group-hover/org:visible group-focus-within/org:visible [@media(hover:none)]:visible shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground hover:bg-muted transition-colors"
-                    onKeyDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setMenuOpen(false);
-                      navigate(buildOrganizationPath(org._id, "overview"));
-                    }}
-                  >
-                    <Settings aria-hidden="true" className="size-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-
-            if (!isSeatPending) return row;
-            return (
-              <Tooltip key={org._id}>
-                <TooltipTrigger asChild>{row}</TooltipTrigger>
-                <TooltipContent side="right">Seat not paid yet</TooltipContent>
-              </Tooltip>
-            );
-          })}
+          {showKinds
+            ? groupOrganizationsByKind(sortedOrganizations).map((section) => (
+                <div
+                  key={section.group}
+                  role="group"
+                  aria-label={section.label}
+                >
+                  <SectionLabel>{section.label}</SectionLabel>
+                  {section.organizations.map(renderOrganizationRow)}
+                </div>
+              ))
+            : sortedOrganizations.map(renderOrganizationRow)}
         </div>
         {newOrganizationRow ? (
           <div className="mt-0.5">{newOrganizationRow}</div>
@@ -539,16 +588,31 @@ export function SidebarContextSwitcher({
   );
 }
 
+/** A section heading inside the menu: read as text, never focused. */
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="presentation"
+      className="truncate px-2 pt-1.5 pb-0.5 text-[11px] leading-4 text-muted-foreground"
+    >
+      {children}
+    </div>
+  );
+}
+
 function ProjectRow({
   project,
   isActive,
   isAuthenticated,
+  folder,
   onClick,
   onOpenSettings,
 }: {
   project: Project;
   isActive: boolean;
   isAuthenticated: boolean;
+  /** C23: a folder tile, so projects don't read as organizations. */
+  folder: boolean;
   onClick: () => void;
   onOpenSettings?: () => void;
 }) {
@@ -574,6 +638,7 @@ function ProjectRow({
       <ProjectIconBadge
         icon={project.icon}
         fallback={project.name.charAt(0).toUpperCase()}
+        folder={folder}
       />
       <span className="flex-1 truncate font-medium">{project.name}</span>
       {isActive ? (

@@ -6,13 +6,14 @@ import type {
   CompanyStepActions,
   ShownCompanyStep,
 } from "@/hooks/useWorkOrganizations";
+import { displayNameFor } from "@/lib/organization-name";
 
 export function workLabel(name: string): string {
-  return `${name} (Work)`;
+  return displayNameFor(name, "work");
 }
 
 export function personalLabel(name: string | null): string {
-  return name ? `${name} (Personal)` : "your Personal organization";
+  return name ? displayNameFor(name, "personal") : "your Personal organization";
 }
 
 type Choice = keyof CompanyStepActions;
