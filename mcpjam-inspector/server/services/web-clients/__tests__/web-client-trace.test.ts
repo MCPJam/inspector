@@ -69,7 +69,63 @@ describe("webTurnSpans", () => {
   });
 });
 
+describe("a client tool's span", () => {
+  it("is a point at the time the vendor saved for it, not a bar across the turn", () => {
+    const calls = matchWebToolCalls({
+      wire: [],
+      conversation: [{ toolName: "ToolSearch", toolUseId: "toolu_01", clientTool: true, at: "2026-11-20T08:00:01.500Z" }],
+      serverOfConnector: () => undefined,
+    });
+    expect(calls[0]).toMatchObject({ match: "client-tool", at: "2026-11-20T08:00:01.500Z" });
+    const [span] = turn(calls).filter((each) => each.category === "tool");
+    expect(span).toMatchObject({ toolName: "ToolSearch", startMs: 1_500, endMs: 1_500 });
+  });
+
+  it("sits at the turn's start when the vendor saved no time, and never past its end", () => {
+    const untimed = turn([{ toolName: "ToolSearch", match: "client-tool" }]).find((each) => each.category === "tool");
+    expect(untimed).toMatchObject({ startMs: 0, endMs: 0 });
+    const late = turn([{ toolName: "ToolSearch", match: "client-tool", at: "2026-11-20T08:01:00.000Z" }]).find(
+      (each) => each.category === "tool",
+    );
+    expect(late).toMatchObject({ startMs: 5_000, endMs: 5_000 });
+  });
+});
+
 describe("matchWebToolCalls", () => {
+  it("labels the client's own tools and never pairs one with a call MCPJam forwarded", () => {
+    const calls = matchWebToolCalls({
+      wire: [
+        {
+          id: "entry-1",
+          connectorId: "conn-1",
+          jsonrpcId: 3,
+          toolName: "ToolSearch",
+          argsHash: "h",
+          state: "result",
+          forwardedAt: "2026-11-30T08:00:02.000Z",
+        },
+      ],
+      conversation: [
+        { toolName: "ToolSearch", toolUseId: "toolu_01", clientTool: true },
+        { toolName: "ToolSearch" },
+      ],
+      serverOfConnector: () => "excalidraw",
+    });
+    expect(calls.map((found) => [found.toolName, found.match, found.ledgerEntryId])).toEqual([
+      ["ToolSearch", "time-only", "entry-1"],
+      ["ToolSearch", "client-tool", undefined],
+    ]);
+    const spans = turn(calls).filter((span) => span.category === "tool");
+    expect(spans.map((span) => [span.toolOrigin, span.wireCorroborated])).toEqual([
+      ["mcp", true],
+      ["native", false],
+    ]);
+    const parts = webTurnMessages(saved, calls, "turn-1")[0]!.content as Array<{
+      providerOptions?: { mcpjam?: { webClientMatch?: string } };
+    }>;
+    expect(parts[1]?.providerOptions?.mcpjam?.webClientMatch).toBe("client-tool");
+  });
+
   it("gives a refused call that carries no id the id its refusal was recorded under", () => {
     const calls = matchWebToolCalls({
       wire: [],

@@ -66,6 +66,18 @@ export const MCPJAM_CONNECTOR_PREFIX = "MCPJam";
 const MCPJAM_NAME = `${MCPJAM_CONNECTOR_PREFIX} (?:.+ )?[0-9a-f]{8}`;
 const isMcpjamName = (name: string) => new RegExp(`^${MCPJAM_NAME}$`).test(name);
 
+/**
+ * claude.ai saves a connector's tool use as `mcp__<connector name, spaces as
+ * underscores>__<tool>`, and its own tools (`ToolSearch`) by their bare name.
+ */
+const MCPJAM_TOOL_USE = /^mcp__MCPJam_(?:.+?_)?[0-9a-f]{8}__(.+)$/;
+
+/** The server's own tool name for one of MCPJam's connectors; any other is the client's. */
+function toolOfUse(name: string): Pick<ConversationToolCall, "toolName" | "clientTool"> {
+  const own = MCPJAM_TOOL_USE.exec(name)?.[1];
+  return own ? { toolName: own } : { toolName: name, clientTool: true };
+}
+
 /** Playwright's own role engine, not CSS: scope one with `>>`, never a space. */
 const role = (kind: string, name: string) =>
   `role=${kind}[name="${cssString(name)}"]`;
@@ -450,7 +462,7 @@ export const claudeWebPageModule: RealUiPageModule = {
         .map(record)
         .filter((part) => part.type === "tool_use")
         .map((part) => ({
-          toolName: text(part.name) ?? "unknown",
+          ...toolOfUse(text(part.name) ?? "unknown"),
           ...(text(part.id) ? { toolUseId: text(part.id) } : {}),
           ...(text(part.start_timestamp) ?? text(message.created_at)
             ? { at: text(part.start_timestamp) ?? text(message.created_at) }
