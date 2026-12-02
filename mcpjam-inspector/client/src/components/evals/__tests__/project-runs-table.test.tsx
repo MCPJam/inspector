@@ -292,7 +292,10 @@ describe("ProjectRunsTable", () => {
       } else {
         expect(screen.queryByRole("dialog")).toBeNull();
       }
-      await user.click(deleteButton);
+      await user.click(
+        screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+      );
+      await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
       expect(await screen.findByRole("dialog")).toBeVisible();
       expect(mocks.query).toHaveBeenCalledTimes(2);
       expect(onDeleteRun).not.toHaveBeenCalled();

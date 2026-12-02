@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectShareUrl } from "../project-share-link";
 
 const hosted = {
-  projectId: "project-source",
+  projectId: "projectsource1234",
   path: "/home",
   origin: "https://preview.mcpjam.com",
   hosted: true,
@@ -13,9 +13,9 @@ const hosted = {
 describe("buildProjectShareUrl", () => {
   it("keeps the hosted origin and prefixes the source project", () => {
     expect(buildProjectShareUrl(hosted)).toBe(
-      "https://preview.mcpjam.com/p/project-source/home",
+      "https://preview.mcpjam.com/p/projectsource1234/home",
     );
-    const path = "/p/project-source/swarms/wave?tab=sessions&session=session";
+    const path = "/p/projectsource1234/swarms/wave?tab=sessions&session=session";
     expect(buildProjectShareUrl({ ...hosted, path })).toBe(
       hosted.origin + path,
     );
@@ -25,7 +25,7 @@ describe("buildProjectShareUrl", () => {
     const path =
       "/evaluate/suite/suite/runs/run/cases/case/iterations/iteration?target=sibling%7Ehost&tab=trace";
     expect(buildProjectShareUrl({ ...hosted, path })).toBe(
-      hosted.origin + "/p/project-source" + path,
+      hosted.origin + "/p/projectsource1234" + path,
     );
   });
 
@@ -37,7 +37,7 @@ describe("buildProjectShareUrl", () => {
         hosted: false,
         electron: true,
       }),
-    ).toBe("https://app.mcpjam.com/p/project-source/home");
+    ).toBe("https://app.mcpjam.com/p/projectsource1234/home");
   });
 
   it("rejects local projects, local web, signed-out desktop, and external paths", () => {

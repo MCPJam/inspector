@@ -18,6 +18,7 @@ import { useAppRouteContext } from "@/lib/app-route-context";
 import { copyToClipboard } from "@/lib/clipboard";
 import { HOSTED_MODE } from "@/lib/config";
 import { buildProjectShareUrl } from "@/lib/project-share-link";
+import { isProjectIdShape } from "@/lib/project-route";
 
 export interface ProjectLinkTarget {
   projectId: string | null | undefined;
@@ -25,26 +26,40 @@ export interface ProjectLinkTarget {
   path: string;
 }
 
-function useProjectLink({ projectId, path, resourceName }: ProjectLinkTarget) {
+function useShareableProject(projectId: ProjectLinkTarget["projectId"]) {
   const context = useAppRouteContext();
   const project = context?.activeProject;
   const projectName: unknown = project?.name;
+  const electron = window.isElectron === true;
   if (
+    !context?.isAuthenticated ||
+    !context.workOsUser ||
+    (!HOSTED_MODE && !electron) ||
+    !isProjectIdShape(projectId) ||
     project?.sharedProjectId !== projectId ||
     typeof projectName !== "string"
   ) {
     return null;
   }
+  return { projectName, electron };
+}
 
+export function useCanShareProject(projectId: ProjectLinkTarget["projectId"]) {
+  return useShareableProject(projectId) !== null;
+}
+
+function useProjectLink({ projectId, path, resourceName }: ProjectLinkTarget) {
+  const project = useShareableProject(projectId);
+  if (!project) return null;
   const url = buildProjectShareUrl({
     projectId,
     path,
     origin: window.location.origin,
     hosted: HOSTED_MODE,
-    electron: window.isElectron === true,
-    signedIn: Boolean(context.isAuthenticated && context.workOsUser),
+    electron: project.electron,
+    signedIn: true,
   });
-  return url ? { url, resourceName, projectName } : null;
+  return url ? { url, resourceName, projectName: project.projectName } : null;
 }
 
 type ProjectLink = NonNullable<ReturnType<typeof useProjectLink>>;

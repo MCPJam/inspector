@@ -99,7 +99,10 @@ import type { ProjectRunHistoryDetail } from "../evals/use-project-run-history";
 import { SuiteRunHistorySnapshot } from "./suite-run-history-snapshot";
 import { SUITE_COLUMN_HINTS } from "./nav-suite/suite-page-hints";
 import { SuitePageHeader } from "./nav-suite/suite-page-header";
-import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import {
+  ProjectLinkShareButton,
+  useCanShareProject,
+} from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
 import { SuiteNoRunsEmpty } from "./nav-suite/suite-runs-health";
 import { SuitePageTabs, type SuitePageTab } from "./nav-suite/suite-page-tabs";
@@ -306,7 +309,8 @@ export function SuiteDetailOverview({
   const [modelFilter, setModelFilter] = useState(ALL_EVAL_FILTER_VALUES);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const showDeleteColumn = onDeleteRun != null;
-  const showActions = showDeleteColumn || Boolean(projectId);
+  const canShare = useCanShareProject(projectId);
+  const showActions = showDeleteColumn || canShare;
   const share = (
     <ProjectLinkShareButton
       target={{

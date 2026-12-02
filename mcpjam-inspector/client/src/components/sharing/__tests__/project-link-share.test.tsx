@@ -12,7 +12,7 @@ vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 
 const target = {
-  projectId: "project-source",
+  projectId: "projectsource1234",
   resourceName: "Checkout · Run #12",
   path: "/evaluate/suite/checkout/runs/run-12",
 };
@@ -51,7 +51,7 @@ describe("project sharing", () => {
     }
 
     await openShare();
-    const url = window.location.origin + "/p/project-source" + target.path;
+    const url = window.location.origin + "/p/projectsource1234" + target.path;
     expect(screen.getByRole("textbox", { name: "Link to share" })).toHaveValue(
       url,
     );
@@ -87,7 +87,7 @@ describe("project sharing", () => {
   });
 
   it("withholds the action when the resource and loaded project differ", () => {
-    renderShare({ projectId: "another-project" });
+    renderShare({ projectId: "anotherproject1234" });
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
   });
 });

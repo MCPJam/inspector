@@ -1212,7 +1212,6 @@ function RunDetailPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <RunSessionsView
-          personaRefId={journey.personaRefId}
           runId={run._id}
           goalScoreSummary={run.goalScoreSummary}
         />
@@ -1222,11 +1221,9 @@ function RunDetailPanel({
 }
 
 function RunSessionsView({
-  personaRefId,
   runId: scorecardRunId,
   goalScoreSummary,
 }: {
-  personaRefId: string;
   runId: string;
   goalScoreSummary?: GoalScoreRollup;
 }) {
