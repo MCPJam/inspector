@@ -162,7 +162,7 @@
 .:EXTENSION_INACTIVE_REFUSAL	app-internal
 .:EXTENSION_SCHEMA_REVISIONS	not-applicable undocumented
 .:EXTENSION_WIRE_SCHEMAS	not-applicable undocumented
-.:EvalReportingError	deferred PS-1
+.:EvalReportingError	python
 .:EvalRunStartError	not-applicable undocumented
 .:EvalSuite	python
 .:EvalTest	python
@@ -404,7 +404,7 @@
 .:SkillsExtListMethod	not-applicable undocumented
 .:SubscriptionCoordinator	app-internal
 .:SubscriptionsAcknowledgedNotificationMethod	not-applicable undocumented
-.:SuiteFileRunError	deferred PS-1
+.:SuiteFileRunError	python
 .:TASKS_CHECK_INTRUSIVENESS	not-applicable undocumented
 .:TASKS_CHECK_SOURCES	not-applicable undocumented
 .:TASKS_DECLARATION_REQUIRED_ERROR_CODE	not-applicable undocumented
@@ -449,8 +449,8 @@
 .:aiCatalogCardEntries	not-applicable undocumented
 .:aiRefusalClass	app-internal
 .:aiRequestHeaders	app-internal
-.:allGatingEvaluatorsPassed	not-applicable undocumented
-.:allGatingScorersPassed	deferred PS-1
+.:allGatingEvaluatorsPassed	python
+.:allGatingScorersPassed	not-applicable legacy scorer spelling; Python exposes allGatingEvaluatorsPassed
 .:annotatedToolNames	not-applicable undocumented
 .:anthropicNativeModelId	not-applicable undocumented
 .:applyGateWaiver	app-internal
@@ -583,7 +583,7 @@
 .:createDerivedConfidentialCimdProviderFactory	app-internal
 .:createDirectoryPluginFileSource	app-internal
 .:createDiscoveryState	app-internal
-.:createEvalRunReporter	deferred PS-1
+.:createEvalRunReporter	python
 .:createInProcessXaaExecutor	not-applicable undocumented
 .:createInteractiveAuthorizationSession	app-internal
 .:createModelFromString	deferred PS-1
@@ -626,6 +626,7 @@
 .:describeExecutionSettings	not-applicable undocumented
 .:describeInvalidTasksPolicy	not-applicable undocumented
 .:describeMaxOutputTokens	not-applicable undocumented
+.:describeMcpCall	app-internal
 .:describeModeRefusal	app-internal
 .:describeNoSubscribableMode	not-applicable undocumented
 .:detectCiMetadata	app-internal
@@ -734,7 +735,7 @@
 .:formatGateReport	app-internal
 .:formatGateWaiverLine	app-internal
 .:formatJWTTimestamp	not-applicable undocumented
-.:formatLocalEvalRunSummary	deferred PS-1
+.:formatLocalEvalRunSummary	python
 .:formatMuseClassificationSheet	deferred PS-1
 .:formatOAuthConformanceHuman	app-internal
 .:formatOAuthConformanceSuiteHuman	app-internal
@@ -807,7 +808,7 @@
 .:isAuthorizationRequiredCheck	not-applicable undocumented
 .:isBackgroundSafeCheck	app-internal
 .:isCallToolResult	python
-.:isCallToolResultError	deferred PS-1
+.:isCallToolResultError	python
 .:isChatGPTAppTool	app-internal
 .:isConformanceCheckRef	app-internal
 .:isConformanceReportingConfigured	app-internal
@@ -1058,13 +1059,13 @@
 .:renderConformanceReportJson	deferred PS-1
 .:renderConformanceRunJUnitXml	not-applicable undocumented
 .:renderDirectoryExportMarkdown	app-internal
-.:renderStructuredRunHtml	deferred PS-1
-.:renderStructuredRunJUnitXml	deferred PS-1
-.:renderStructuredRunJson	deferred PS-1
+.:renderStructuredRunHtml	python
+.:renderStructuredRunJUnitXml	python
+.:renderStructuredRunJson	python
 .:reportConformanceRun	app-internal
 .:reportConformanceRunSafely	app-internal
-.:reportEvalResults	deferred PS-1
-.:reportEvalResultsSafely	deferred PS-1
+.:reportEvalResults	python
+.:reportEvalResultsSafely	python
 .:reportEvalResultsWithReceipt	not-applicable undocumented
 .:requestContextOf	not-applicable undocumented
 .:resetXAAIdpKeyPairForTests	app-internal
@@ -1139,7 +1140,7 @@
 .:runOpenAISubmissionChecks	not-applicable undocumented
 .:runScorers	not-applicable undocumented
 .:runServerDoctor	app-internal
-.:runSuiteFile	deferred PS-1
+.:runSuiteFile	python
 .:runToolTaskSeam	app-internal
 .:runVariants	app-internal
 .:runXaaFlow	app-internal
@@ -1233,14 +1234,14 @@
 .:totalInputTokens	not-applicable undocumented
 .:traceConnectorRedirects	not-applicable undocumented
 .:traceIndicatesToolExecutionFailure	deferred PS-1
-.:traceMessagePartIndicatesToolFailure	deferred PS-1
+.:traceMessagePartIndicatesToolFailure	python
 .:traceOpenAIEndpoint	not-applicable undocumented
 .:unconfirmedDeclarations	not-applicable undocumented
 .:unreachableTargetFailure	app-internal
 .:unscoredCheckIds	not-applicable undocumented
 .:unwrapEraNegotiationCause	app-internal
 .:uploadConformanceSuiteReport	not-applicable undocumented
-.:uploadEvalArtifact	deferred PS-1
+.:uploadEvalArtifact	python
 .:usdPerTokenToPerMillion	not-applicable undocumented
 .:validateClientIdMetadataUrl	not-applicable undocumented
 .:validateDeferredToolInputs	app-internal
@@ -2195,7 +2196,7 @@ contract:STAGE_REASON_REMEDIES	app-internal
 contract:STAGE_STATES	app-internal
 contract:STAGE_STATE_LABELS	app-internal
 contract:STAGE_TALLIES_PER_SLICE	not-applicable undocumented
-contract:STANDARD_CHECKS	deferred PS-1
+contract:STANDARD_CHECKS	python
 contract:STANDARD_CHECK_ASSERTION_KINDS	not-applicable undocumented
 contract:STANDARD_CHECK_NAME_BY_KIND	app-internal
 contract:SUITE_FILE_DEFAULT_COVERAGE	not-applicable undocumented
@@ -2526,7 +2527,7 @@ contract:meanValueOf	not-applicable undocumented
 contract:measuredPassRate	app-internal
 contract:measurementCoverageRate	app-internal
 contract:measurementUnitLabel	app-internal
-contract:mintCaseId	deferred PS-1
+contract:mintCaseId	python
 contract:mintSuiteId	not-applicable undocumented
 contract:mismatchFacts	not-applicable undocumented
 contract:normalizeFrictionResult	not-applicable undocumented
