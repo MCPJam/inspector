@@ -126,6 +126,27 @@ export function NewSwarmDescribeStep({
                 "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
               draggingFile && "border-dashed border-primary bg-primary/5",
             )}
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              // An unclaimed file drop opens the file in place of the app.
+              event.preventDefault();
+              if (!attachDisabled) setDraggingFile(true);
+            }}
+            onDragLeave={(event) => {
+              const next = event.relatedTarget;
+              if (
+                !(next instanceof Node) ||
+                !event.currentTarget.contains(next)
+              ) {
+                setDraggingFile(false);
+              }
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              setDraggingFile(false);
+              if (!attachDisabled) void onAttach(event.dataTransfer.files);
+            }}
           >
             <Textarea
               ref={descriptionInput}
@@ -138,19 +159,6 @@ export function NewSwarmDescribeStep({
               rows={3}
               placeholder="e.g. Finance ops reconciling payouts, and devs wiring up subscription billing."
               onChange={(event) => onDescriptionChange(event.target.value)}
-              onDragOver={(event) => {
-                if (!event.dataTransfer.types.includes("Files")) return;
-                // An unclaimed file drop opens the file in place of the app.
-                event.preventDefault();
-                if (!attachDisabled) setDraggingFile(true);
-              }}
-              onDragLeave={() => setDraggingFile(false)}
-              onDrop={(event) => {
-                if (!event.dataTransfer.types.includes("Files")) return;
-                event.preventDefault();
-                setDraggingFile(false);
-                if (!attachDisabled) void onAttach(event.dataTransfer.files);
-              }}
               className="min-h-21 resize-y rounded-none border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1.5">
