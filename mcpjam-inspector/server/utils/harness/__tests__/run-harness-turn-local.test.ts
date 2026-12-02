@@ -734,6 +734,7 @@ describe("runHarnessTurn local continuity", () => {
     const original = await sign();
     const store = new TurnAuthorizationRegistry((value) => verify(value));
     const authorizationReads: Promise<string>[] = [];
+    const authorizationScopes: unknown[] = [];
     const advanceMinute = async (settleReads = false) => {
       await vi.advanceTimersByTimeAsync(60_000);
       await cache.scan();
@@ -754,7 +755,7 @@ describe("runHarnessTurn local continuity", () => {
           projectId: "project-1", chatSessionId: "chat-1", turnId, requestId: "f56e90a1-dc58-443e-85b0-14677744b9b3",
         }, original); writer.write({ type: "data-turn-authorization", transient: true, data: lease.data }); },
         getAuthorization: (scope) => {
-          expect(scope).toEqual(dispatchScope);
+          authorizationScopes.push(scope);
           const reading = lease!.getAuthorization();
           authorizationReads.push(reading);
           return reading;
@@ -770,6 +771,8 @@ describe("runHarnessTurn local continuity", () => {
       const fresh = await sign();
       await store.renew(lease!.data, { subject: "actor", sessionId: "session", organizationId: "org" }, fresh);
       await Promise.all(authorizationReads);
+      expect(authorizationScopes).not.toHaveLength(0);
+      expect(authorizationScopes).toEqual(authorizationScopes.map(() => dispatchScope));
       for (let minute = 0; minute < 2; minute++) await advanceMinute(true);
       await expect(verify(original)).rejects.toThrow();
       expect(vi.mocked(heartbeatHarnessSessionState).mock.lastCall?.[0].bearer).toBe(`Bearer ${fresh}`);
