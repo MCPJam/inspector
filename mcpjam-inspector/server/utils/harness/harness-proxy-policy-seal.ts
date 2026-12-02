@@ -75,6 +75,7 @@ interface SealedPolicyEnvelope {
    *  `d` says so: an instance that predates it would neither strip that key
    *  nor bind the call to its approval, so it refuses the envelope. */
   v: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  scopeTurn?: string;
   ck?: string;
   d?: "bridge";
   he?: HarnessEvidenceDecision;
@@ -95,6 +96,7 @@ interface SealedPolicyEnvelope {
 }
 
 export interface SealedHarnessProxyPolicy {
+  scopeTurn?: string;
   turn?: HarnessProxyTurn;
   /** The inner token is a lane's session handle, not a per-turn token. */
   session?: true;
@@ -173,6 +175,7 @@ export function isSealedHarnessProxyToken(value: string | undefined): boolean {
  * a bare token.
  */
 export function sealHarnessProxyToken(args: {
+  scopeTurn?: string;
   turn?: HarnessProxyTurn;
   token: string;
   serverId: string;
@@ -190,6 +193,7 @@ export function sealHarnessProxyToken(args: {
   const envelope: SealedPolicyEnvelope = {
     v: args.turn ? 3 : args.profile ? 2 : 1,
     ...(args.turn ? { turn: args.turn } : {}),
+    ...(args.scopeTurn ? { scopeTurn: args.scopeTurn } : {}),
     ...sealedProfile(args.profile),
     t: args.token,
     s: args.serverId,
@@ -398,6 +402,7 @@ export function unsealHarnessProxyToken(
 
   return {
     token: envelope.t,
+    ...(envelope.v <= 3 && typeof envelope.scopeTurn === "string" ? { scopeTurn: envelope.scopeTurn } : {}),
     ...(envelope.v === 3 ? { turn: envelope.turn } : {}),
     ...(envelope.v >= 4 ? { session: true as const } : {}),
     ...(bridged ? { delivery: "bridge" as const } : {}),

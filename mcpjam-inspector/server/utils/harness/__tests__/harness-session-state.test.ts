@@ -5,6 +5,7 @@ import {
   getHarnessResumeEligibility,
   heartbeatHarnessSessionState,
   bindHarnessSessionTurn,
+  sessionClaimConflictMessage,
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "../harness-session-state";
@@ -131,16 +132,26 @@ describe("claimHarnessSessionState", () => {
     expect(body.scenarioId).toBe("cb_1");
   });
 
-  it("surfaces a 409 (turn in progress) as ok:false with status", async () => {
-    mockFetch(
-      () =>
-        new Response(
-          JSON.stringify({
-            ok: false,
-            error: "A turn is already running for this chat.",
-          }),
-          { status: 409 },
-        ),
+  it.each([
+    [
+      "harness_turn_in_progress",
+      "This turn is still running. Wait for it to finish before sending another message.",
+    ],
+    [
+      "harness_turn_result_unknown",
+      "Couldn't confirm whether the previous turn's action completed. Start a new chat before trying it again.",
+    ],
+    [
+      "harness_approval_expired",
+      "This approval has ended. Send a new message to request the action again.",
+    ],
+  ])(
+    "parses the %s HTTP 409 reason into distinct recovery copy",
+    async (reason, copy) => {
+    mockFetch(() =>
+      new Response(JSON.stringify({ ok: false, error: reason }), {
+        status: 409,
+      }),
     );
     const res = await claimHarnessSessionState({
       owner: OWNER,
@@ -150,8 +161,41 @@ describe("claimHarnessSessionState", () => {
       leaseTtlMs: 300000,
       bearer: "t",
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.status).toBe(409);
+    expect(res).toEqual({ ok: false, status: 409, error: reason });
+      expect(sessionClaimConflictMessage(res.ok ? undefined : res.error)).toBe(copy);
+    },
+  );
+
+  it("sends duplicate approval claims through the mocked backend fence", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let claimCount = 0;
+    mockFetch((_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      claimCount += 1;
+      return claimCount === 1
+        ? Response.json({ ok: true, state: null, stateVersion: 2 })
+        : new Response(JSON.stringify({ ok: false, error: "harness_approval_pending" }), {
+            status: 409,
+          });
+    });
+    const claim = (leaseId: string) =>
+      claimHarnessSessionState({
+        owner: OWNER,
+        approvalCalls: [{ approvalId: "test-approval", toolCallId: "test-call" }],
+        runtimeFingerprint: "fp",
+        leaseId,
+        leasedBy: "test-instance",
+        leaseTtlMs: 300000,
+        bearer: "tok",
+      });
+
+    const results = await Promise.all([claim("lease-a"), claim("lease-b")]);
+    expect(results.map((result) => result.ok)).toEqual([true, false]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((body) => body.approvalCalls)).toEqual([
+      [{ approvalId: "test-approval", toolCallId: "test-call" }],
+      [{ approvalId: "test-approval", toolCallId: "test-call" }],
+    ]);
   });
 });
 

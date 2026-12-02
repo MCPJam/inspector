@@ -4,6 +4,7 @@ import type { TurnTiming } from "./turn-timing.js";
 import { takeEarly, type EarlyStart } from "./early-start.js";
 import { HOSTED_MODE } from "../config.js";
 import { assertNativeDiscovery } from "./harness/native-discovery.js";
+import { scopeStepUpVisibleHistory } from "./harness/scope-step-up-handoff.js";
 import { buildLocalScopeStepUpResume, buildLocalScopeStepUpCancellation, readProtectedResourceUrl } from "../services/chat-turn/local-interactions.js";
 import { createLocalScopeStepUpContinuation } from "./scope-step-up-continuation.js";
 import { prepareDirectProvider, type DirectProviderInput } from "../services/chat-turn/direct-provider.js";
@@ -1431,7 +1432,8 @@ export async function streamChatTurn(
       // Surfaces with synthetic server ids (mcpjam-agent) opt out via
       // `persist.captureToolSnapshot === false`.
       let toolSnapshot: unknown;
-      if (persist.captureToolSnapshot !== false) {
+      const interrupted = turnTrace.finishReason === "interrupted";
+      if (!interrupted && persist.captureToolSnapshot !== false) {
         try {
           const knownIds =
             typeof manager.hasServer === "function"
@@ -1456,9 +1458,10 @@ export async function streamChatTurn(
       let authHeader: string | undefined;
       let authorizationFailure: { status?: number } | undefined;
       try {
-        authHeader = persist.getAuthorization
-          ? await persist.getAuthorization()
-          : runtime.authHeader;
+        const getAuthorization = interrupted
+          ? runtime.turnAuthorization?.getCleanupAuthorization ?? persist.getAuthorization
+          : persist.getAuthorization;
+        authHeader = getAuthorization ? await getAuthorization() : runtime.authHeader;
       } catch (error) {
         const status =
           error instanceof WebRouteError ? error.status : undefined;
@@ -2130,6 +2133,10 @@ export async function streamChatTurn(
     ...(persist.harness && createScopeStepUpContinuation
       ? {
           createHarnessScopeStepUpContinuation: createScopeStepUpContinuation,
+          // The managed chat operation owns its retry after authorization.
+          ...(runtime.scopeStepUp && !runtime.localScopeStepUp && persist.chatSessionId && !persist.agentLoop
+            ? { managedScopeStepUpHistory: (callId: string) => scopeStepUpVisibleHistory(uiMessagesForTurn, callId) }
+            : {}),
         }
       : {}),
     // Forwarded SEPARATELY (also merged into `tools` for the emulated engine)
@@ -2144,7 +2151,19 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
-    onStreamComplete: async () => {
+    onStreamComplete: async (turnResult) => {
+      if (turnResult?.state === "awaiting") {
+        logger.info("[chat] harness turn parked", {
+          reason: turnResult.reason,
+          resumable: turnResult.resumable,
+          dispatch: turnResult.dispatch,
+        });
+      } else if (turnResult && turnResult.state !== "finished") {
+        logger.warn("[chat] harness turn did not finish", {
+          state: turnResult.state,
+          dispatch: turnResult.dispatch,
+        });
+      }
       stopHarnessRpcLogBridge?.();
       stopHarnessRpcLogBridge = undefined;
       stopCrossInstanceRpcLogPoll?.();
