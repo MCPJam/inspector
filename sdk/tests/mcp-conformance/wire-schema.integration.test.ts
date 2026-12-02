@@ -105,12 +105,19 @@ describe("wire-schema-valid against production-shaped defects", { timeout: 20_00
     }
   });
 
-  it("still fails a violation when another result was unmatched", async () => {
+  it("still fails a violation when another result was unmatched, and lists it", async () => {
     const { check } = await runAgainst({
       wrongIdFor: "server/discover",
       omitResultType: true,
     });
     expect(check.status).toBe("failed");
+    // The unmatched results are in the failed details too, so a reader sees
+    // that some answers were not graded against their method.
+    expect(check.details?.unmatchedResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ origin: "POST server/discover" }),
+      ]),
+    );
   });
 
   it("fails results missing resultType", async () => {
