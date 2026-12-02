@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { toast } from "@/lib/toast";
 import { SwarmPersonaGoals } from "../swarm-persona-goals";
 
 describe("SwarmPersonaGoals", () => {
@@ -28,5 +29,50 @@ describe("SwarmPersonaGoals", () => {
     expect(save).toBeEnabled();
     await user.click(save);
     expect(onSave).toHaveBeenCalledWith("journey-1", "Reconcile payouts now");
+  });
+
+  it("keeps the draft open on a failed save and retries cleanly", async () => {
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(undefined);
+    try {
+      render(
+        <SwarmPersonaGoals
+          journeys={[{ _id: "journey-1", goal: "Reconcile payouts" }]}
+          onSave={onSave}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /edit goal/i }));
+      const form = screen.getByRole("form", { name: "Edit goal" });
+      const input = within(form).getByRole("textbox", { name: "Goal" });
+      await user.clear(input);
+      await user.type(input, "Reconcile failed payouts");
+
+      const save = within(form).getByRole("button", { name: "Save changes" });
+      await user.click(save);
+
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Couldn’t save goal changes. Try again.",
+        ),
+      );
+      expect(input).toHaveValue("Reconcile failed payouts");
+      expect(save).toBeEnabled();
+
+      await user.click(save);
+      await waitFor(() =>
+        expect(screen.queryByRole("form", { name: "Edit goal" })).not.toBeInTheDocument(),
+      );
+      expect(onSave).toHaveBeenNthCalledWith(
+        2,
+        "journey-1",
+        "Reconcile failed payouts",
+      );
+    } finally {
+      toastError.mockRestore();
+    }
   });
 });

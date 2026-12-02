@@ -215,9 +215,12 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     }
 
     // The fixture's tools declare no `x-mcp-header` at all, so the SEP-2243
-    // declaration check passes vacuously — which is the correct verdict.
+    // declaration check has nothing to grade: not applicable (catalog 8.S2).
     for (const id of MODERN_ONLY_UNPREFIXED) {
-      expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
+      expect([id, byId(result.checks, id).skipReason]).toEqual([
+        id,
+        "not-applicable",
+      ]);
     }
 
     // §15.3: the conforming modern fixture passes the modern MUST set.

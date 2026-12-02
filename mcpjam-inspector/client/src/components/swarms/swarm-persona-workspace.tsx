@@ -201,6 +201,7 @@ export function SwarmPersonaWorkspace({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 max-w-full items-center gap-3">
           <PersonaAvatarLookPicker
+            key={persona._id}
             seed={persona._id}
             avatarShape={persona.avatarShape}
             avatarPalette={persona.avatarPalette}
