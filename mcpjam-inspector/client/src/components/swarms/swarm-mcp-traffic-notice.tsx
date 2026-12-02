@@ -4,6 +4,7 @@ import {
   AlertTitle,
 } from "@mcpjam/design-system/alert";
 import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
+import { useSwarmClock } from "./use-swarm-clock";
 
 export function SwarmMcpTrafficNotice({
   servers,
@@ -12,7 +13,13 @@ export function SwarmMcpTrafficNotice({
   servers?: SwarmMcpTrafficServer[];
   active: boolean;
 }) {
-  const now = Date.now();
+  const lastResumeAt = active
+    ? (servers ?? []).reduce(
+        (latest, server) => Math.max(latest, server.resumeAt),
+        0,
+      )
+    : 0;
+  const now = Math.max(useSwarmClock(lastResumeAt), Date.now());
   const waiting = active
     ? (servers ?? []).filter((server) => server.resumeAt > now)
     : [];

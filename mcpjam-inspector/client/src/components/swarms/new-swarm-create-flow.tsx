@@ -53,6 +53,7 @@ import {
   type ReusedPersona,
 } from "@/components/swarms/new-swarm-confirm-step";
 import type { SwarmMcpTrafficDraft } from "./swarm-mcp-traffic-settings";
+import { useSwarmClock } from "./use-swarm-clock";
 import {
   NewSwarmRunningStep,
   type SwarmLaunchedRun,
@@ -216,19 +217,6 @@ export function generationProgressLine(args: {
       ? " Still generating. Nothing is saved until you launch."
       : "";
   return `${what}${elapsed}.${patience}`;
-}
-
-/** Whole seconds since `since`, ticking while it is set. */
-function useElapsedSeconds(since: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [since]);
-  if (since === null) return 0;
-  return Math.max(0, Math.floor((now - since) / 1000));
 }
 
 export type CreateSwarmDraft = {
@@ -558,7 +546,11 @@ export function NewSwarmCreateFlow({
   const [generating, setGenerating] = useState(false);
   /** When the in-flight generation started — drives the progress line. */
   const [generatingSince, setGeneratingSince] = useState<number | null>(null);
-  const generationElapsedSeconds = useElapsedSeconds(generatingSince);
+  const generationNow = useSwarmClock(generatingSince === null ? 0 : Infinity);
+  const generationElapsedSeconds =
+    generatingSince === null
+      ? 0
+      : Math.max(0, Math.floor((generationNow - generatingSince) / 1000));
   const [launching, setLaunching] = useState(false);
   // One row per planned goal from Start swarm on. Once the server replies,
   // each row reads its goal from the launch (`withLaunchProgress` below).

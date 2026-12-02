@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { SwarmMcpTrafficNotice } from "../swarm-mcp-traffic-notice";
 import {
   SwarmMcpTrafficSettings,
@@ -64,6 +64,37 @@ describe("Swarm MCP request limits", () => {
     expect(
       screen.queryByText("A rate-limited requests"),
     ).not.toBeInTheDocument();
+    expect(screen.getByText("B returned HTTP 402")).toBeInTheDocument();
+  });
+
+  it("expires server cooldowns without a run update and keeps the upstream 402 visible", () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    render(
+      <SwarmMcpTrafficNotice
+        active
+        servers={[
+          {
+            serverId: "one",
+            serverName: "A",
+            resumeAt: now + 1000,
+            paymentRequired: false,
+          },
+          {
+            serverId: "two",
+            serverName: "B",
+            resumeAt: now + 2000,
+            paymentRequired: true,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("A rate-limited requests")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByText("A rate-limited requests")).not.toBeInTheDocument();
+    expect(screen.getByText("B rate-limited requests")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByText("B rate-limited requests")).not.toBeInTheDocument();
     expect(screen.getByText("B returned HTTP 402")).toBeInTheDocument();
   });
 });
