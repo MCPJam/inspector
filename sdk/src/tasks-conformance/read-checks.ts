@@ -144,6 +144,17 @@ export async function runReadChecks(context: TaskCheckContext) {
           resultCall
         )
       );
+    } else if (wire === "extension" && graded.status === "cancelled") {
+      // tasks.md:331: a cancelled task comes back with its status and nothing
+      // else. The result and error rules are for completed and failed tasks
+      // (:330, :332), so there is no payload to grade (catalog T7.S1).
+      checks.push(
+        notApplicable(
+          "tasks-inline-result",
+          "the task ended cancelled, which carries no result or error to check",
+          { status: graded.status }
+        )
+      );
     } else if (wire === "extension") {
       // The inline result is the tools/call result, and the error a JSON-RPC
       // error: each is graded against the schema, not just for presence.
@@ -498,18 +509,9 @@ export async function runReadChecks(context: TaskCheckContext) {
         integerTaskId = rawCreation.taskId;
       }
     }
-    if (wire !== "extension") {
-      // "integer milliseconds" is the EXTENSION's `Task` interface
-      // talking. The legacy wire's `ttl`/`pollInterval` carry no such
-      // statement, so grading them here would fail a legacy server
-      // against a requirement its revision never made.
-      checks.push(
-        notApplicable(
-          "tasks-ttl-integer-shape",
-          "the integer-milliseconds statement belongs to the tasks extension; the legacy wire states no such bound"
-        )
-      );
-    } else if (!integerTaskId) {
+    // Both wires. 2025-11-25 schema.json types `Task.ttl` as integer or null
+    // and `Task.pollInterval` as integer, as the extension types its fields.
+    if (!integerTaskId) {
       checks.push(noTask("tasks-ttl-integer-shape"));
     } else {
       // EVERY task payload the server sent, not just the last. The
@@ -522,20 +524,28 @@ export async function runReadChecks(context: TaskCheckContext) {
       // or when the client could not decode the creation as a task at
       // all (the raw frame still names its `taskId`). The decoded final
       // task is the fallback when no raw frame was captured.
-      const creationPayload = findRawCreationTask(
-        received,
-        integerTaskId,
-        sentRequestIds(sent, "tools/call")
-      );
+      // On 2025-11-25 the creation's `Task` sits under `result.task`, which
+      // the raw lookup (a flat extension task) does not read.
+      const creationPayload =
+        wire === "legacy"
+          ? context.legacyCreatedTask
+          : findRawCreationTask(
+              received,
+              integerTaskId,
+              sentRequestIds(sent, "tools/call")
+            );
       const rawStates = findRawTaskStates(
         received,
         integerTaskId,
         sentRequestIds(sent, "tasks/get")
       );
       const payloads: Array<{ source: string; task: unknown }> = [
-        // Only a task-shaped creation is a `Task`; an ordinary tool
-        // result may carry a `taskId` and other extra fields.
-        ...(creationPayload && isRawTaskShaped(creationPayload)
+        // A flat extension creation is a `Task` only when task-shaped; an
+        // ordinary tool result may carry a `taskId` and other extra fields.
+        // A 2025-11-25 `CreateTaskResult.task` is the `Task` by position, so
+        // it is graded as it is, extra fields and all.
+        ...(creationPayload &&
+        (wire === "legacy" || isRawTaskShaped(creationPayload))
           ? [{ source: "tools/call", task: creationPayload }]
           : []),
         ...rawStates.map((state) => ({

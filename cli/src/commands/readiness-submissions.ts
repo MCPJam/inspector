@@ -47,6 +47,7 @@ import {
 import { resolveCloudProjectArgs } from "../lib/cloud-scope.js";
 import { getGlobalOptions, parsePositiveInteger } from "../lib/server-config.js";
 import { collectRepeated } from "./readiness-lazy-auth.js";
+import { registerPublishingPackCommands } from "./readiness-publishing-pack.js";
 import { registerSubmissionHandoffCommands } from "./readiness-submission-handoff.js";
 import { registerSubmissionEvalCommands } from "./readiness-submission-evals.js";
 import { registerTestPlanCommands } from "./readiness-test-plans.js";
@@ -490,6 +491,7 @@ export function registerDirectorySubmissionCommands(readiness: Command): void {
     reportGate(saved.submission.checkGate, command);
   });
 
+  registerPublishingPackCommands(submission);
   registerSubmissionHandoffCommands(submission);
 
   registerTestPlanCommands(submission);

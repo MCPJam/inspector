@@ -42,7 +42,6 @@ export const MCP_CHECK_IDS = [
   "resources-list",
   "protocol-invalid-method-error",
   "localhost-host-rebinding-rejected",
-  "localhost-host-valid-accepted",
   "server-sse-polling-session",
   "server-sse-streams-functional",
   // Streamable HTTP transport MUSTs stated verbatim by the 2025 revisions:
@@ -181,11 +180,9 @@ export const MCP_PROTOCOL_VERSION_ERA_IDS = Object.keys(
  *     `x-mcp-header` has no meaning before 2026-07-28, so asserting it on a
  *     2025 run would invent a requirement the revision never stated.
  *
- * The two `localhost-host-*` security checks are deliberately legacy-only for
- * now: their raw modern host-header probe could not be validated against the
- * dual-era fixture (which leaves DNS-rebinding protection disabled), so per
- * the Phase 3 safety valve they are downgraded to a safe skip on a modern run
- * rather than shipped as a fragile probe.
+ * `localhost-host-rebinding-rejected` runs on BOTH eras: 2026-07-28 states the
+ * Origin MUST and its 403 in the same words as 2025-11-25. On a modern run its
+ * probe is a stateless `server/discover` instead of `initialize`.
  *
  * Phase 7 additions:
  *   - The `modern-*` checks are modern-only. On a legacy run they era-skip, so
@@ -222,8 +219,8 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
   "post-response-content-type": ["legacy", "modern"],
-  "localhost-host-rebinding-rejected": ["legacy"],
-  "localhost-host-valid-accepted": ["legacy"],
+  // Every revision, 2026-07-28 included, says servers MUST validate Origin.
+  "localhost-host-rebinding-rejected": ["legacy", "modern"],
   "tools-list": ["legacy", "modern"],
   "tools-input-schemas-valid": ["legacy", "modern"],
   "tools-x-mcp-header-declarations-valid": ["modern"],
@@ -568,6 +565,8 @@ export type RetiredMCPCheckId = keyof typeof RETIRED_MCP_CHECK_IDS;
  * streams that come back.
  */
 export const REMOVED_MCP_CHECK_IDS = {
+  "localhost-host-valid-accepted":
+    "MCP requires Origin validation and leaves the allowed origins to the server.",
   "server-accepts-multiple-post-streams":
     "It graded a rule that binds the client, not the server: the 2025 revisions only say the client MAY remain connected to multiple SSE streams.",
 } as const satisfies Record<string, string>;
@@ -735,6 +734,8 @@ export interface MCPClientCheckContext {
   listingErrors?: ReadonlyMap<SurfaceListing, unknown>;
   availableTools: string[];
   availablePrompts: string[];
+  /** Argument names each listed prompt declares, keyed by prompt name. */
+  promptArguments?: Readonly<Record<string, string[]>>;
   availableResources: string[];
   availableResourceTemplates: string[];
   /** Listings that failed, so their emptiness proves nothing. */
@@ -775,5 +776,11 @@ export interface MCPClientCheckDefinition {
   >;
   title: string;
   description: string;
+  /**
+   * The capability the check lists. When the server's capabilities are known
+   * and leave it out, the runner reports the check not applicable before it
+   * runs: the client sends no list for an undeclared capability.
+   */
+  capability?: "tools" | "prompts" | "resources";
   run: (ctx: MCPClientCheckContext) => Promise<MCPCheckResult>;
 }

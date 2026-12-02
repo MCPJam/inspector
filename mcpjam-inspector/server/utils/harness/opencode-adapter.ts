@@ -13,6 +13,7 @@
 import type { HarnessV1 } from "@ai-sdk/harness";
 import { createOpenCode } from "@ai-sdk/harness-opencode";
 import type { HarnessCreateArgs } from "./registry.js";
+import { withOpenCodePluginConfig } from "./opencode-bootstrap/plugin-config.js";
 import { toOpenCodeNativeModel } from "./runtime-model-ids.js";
 
 // Host-tool MCP requests stay open across a human approval. The runtime's
@@ -53,7 +54,14 @@ export function createOpenCodeHarness(
         : {}),
     },
   });
-  return withOwnSkillsOnly(harness);
+  const getBootstrap = harness.getBootstrap?.bind(harness);
+  if (!getBootstrap) throw new Error("The pinned OpenCode runtime has no bootstrap recipe.");
+  return withOwnSkillsOnly({
+    ...harness,
+    async getBootstrap() {
+      return withOpenCodePluginConfig(await getBootstrap());
+    },
+  });
 }
 
 /** Every process the adapter spawns starts with {@link OWN_SKILLS_ONLY}: the

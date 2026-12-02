@@ -293,6 +293,8 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
     "commands/readiness-submission-handoff.ts",
     // `evals export` prints the file's bytes, so it runs its own operation.
     "commands/readiness-submission-evals.ts",
+    // Pack downloads print a file receipt after writing the archive.
+    "commands/readiness-publishing-pack.ts",
   ];
   const hits: string[] = [];
   const walk = (directory: string) => {

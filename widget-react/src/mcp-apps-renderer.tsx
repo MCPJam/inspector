@@ -70,6 +70,11 @@ import {
   useAppToolsRegistryApi,
 } from "./app-tools-registry";
 import { readToolResultMeta } from "./tool-result-utils";
+import {
+  resolveWidgetDeviceCapabilities,
+  resolveWidgetSafeAreaInsets,
+  withClearedDeviceFields,
+} from "./host-context-device-fields";
 import { usePersistentWidgetSurfaceHost } from "./widget-surface-context";
 import {
   useWidgetSurfaceStoreApi,
@@ -373,13 +378,14 @@ export interface MCPAppsRendererProps {
   /**
    * Tier 2 recorder. When `recordMode` is on, the sandbox proxy injects a
    * recorder shim into the guest; `onRecorderStep` fires for each captured
-   * click/type (the raw `{ kind, target, ... }` step), and `onRecorderReady`
+   * click/type (the raw `{ kind, target, ... }` step, and for a click the
+   * clicked element's text when it has any), and `onRecorderReady`
    * fires once when the shim installs (so the host can detect a strict-CSP
    * guest that silently blocked it). Default off — only the eval authoring
    * preview sets these.
    */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /**
    * Replay (inverse of recording): published when the guest shim is record-capable
@@ -1232,24 +1238,21 @@ export function MCPAppsRendererSurface({
           touch?: boolean;
         })
       : undefined;
-  const deviceCapabilities = useMemo(() => {
-    if (configuredCapabilities) {
-      return {
-        hover: configuredCapabilities.hover ?? true,
-        touch: configuredCapabilities.touch ?? false,
-      };
-    }
-
-    return isPlaygroundActive
-      ? playgroundCapabilities
-      : { hover: true, touch: false };
-  }, [
-    configuredCapabilities?.hover,
-    configuredCapabilities?.touch,
-    isPlaygroundActive,
-    playgroundCapabilities?.hover,
-    playgroundCapabilities?.touch,
-  ]);
+  const deviceCapabilities = useMemo(
+    () =>
+      resolveWidgetDeviceCapabilities({
+        configured: configuredCapabilities,
+        playground: isPlaygroundActive ? playgroundCapabilities : undefined,
+      }),
+    [
+      configuredCapabilities !== undefined,
+      configuredCapabilities?.hover,
+      configuredCapabilities?.touch,
+      isPlaygroundActive,
+      playgroundCapabilities?.hover,
+      playgroundCapabilities?.touch,
+    ]
+  );
 
   // Get safe area insets from playground store (SEP-1865)
   const playgroundSafeAreaInsets = environment.playgroundSafeAreaInsets;
@@ -1264,30 +1267,32 @@ export function MCPAppsRendererSurface({
           left?: number;
         })
       : undefined;
-  const safeAreaInsets = useMemo(() => {
-    if (configuredSafeAreaInsets) {
-      return {
-        top: configuredSafeAreaInsets.top ?? 0,
-        right: configuredSafeAreaInsets.right ?? 0,
-        bottom: configuredSafeAreaInsets.bottom ?? 0,
-        left: configuredSafeAreaInsets.left ?? 0,
-      };
-    }
-
-    return isPlaygroundActive
-      ? playgroundSafeAreaInsets
-      : { top: 0, right: 0, bottom: 0, left: 0 };
-  }, [
-    configuredSafeAreaInsets?.top,
-    configuredSafeAreaInsets?.right,
-    configuredSafeAreaInsets?.bottom,
-    configuredSafeAreaInsets?.left,
-    isPlaygroundActive,
-    playgroundSafeAreaInsets?.top,
-    playgroundSafeAreaInsets?.right,
-    playgroundSafeAreaInsets?.bottom,
-    playgroundSafeAreaInsets?.left,
-  ]);
+  const hostSendsSafeAreaInsets =
+    earlyEffectiveMcpAppsCapabilities.safeAreaInsets !== false;
+  const playgroundSafeAreaOverride = environment.playgroundSafeAreaOverride;
+  const safeAreaInsets = useMemo(
+    () =>
+      resolveWidgetSafeAreaInsets({
+        configured: configuredSafeAreaInsets,
+        playground: isPlaygroundActive ? playgroundSafeAreaInsets : undefined,
+        hostSendsInsets: hostSendsSafeAreaInsets,
+        playgroundOverride: playgroundSafeAreaOverride,
+      }),
+    [
+      configuredSafeAreaInsets !== undefined,
+      configuredSafeAreaInsets?.top,
+      configuredSafeAreaInsets?.right,
+      configuredSafeAreaInsets?.bottom,
+      configuredSafeAreaInsets?.left,
+      isPlaygroundActive,
+      playgroundSafeAreaInsets?.top,
+      playgroundSafeAreaInsets?.right,
+      playgroundSafeAreaInsets?.bottom,
+      playgroundSafeAreaInsets?.left,
+      hostSendsSafeAreaInsets,
+      playgroundSafeAreaOverride,
+    ]
+  );
 
   // Get device type from playground store for platform derivation (SEP-1865)
   const playgroundDeviceType = environment.playgroundDeviceType;
@@ -1726,6 +1731,9 @@ export function MCPAppsRendererSurface({
 
   const bridgeRef = useRef<AppBridge | null>(null);
   const hostContextRef = useRef<McpUiHostContext | null>(null);
+  // What the live bridge last held, so a device field that disappears can be
+  // cleared in the view rather than left at its old value.
+  const bridgeHostContextRef = useRef<McpUiHostContext | null>(null);
   const isReadyRef = useRef(false);
   const lastInlineHeightRef = useRef<string>("400px");
   // Sticky flag set when the user explicitly returned to inline (X
@@ -2716,10 +2724,16 @@ export function MCPAppsRendererSurface({
     // Strip toolInfo from the spread source so the matrix gate is
     // authoritative — if the matrix says off, no upstream value
     // (drafts, playground state) can reintroduce it via inheritance.
-    const { toolInfo: _toolInfoFromBase, ...baseWithoutToolInfo } =
-      baseHostContext as McpUiHostContext & { toolInfo?: unknown };
+    // Same for the device fields: they are resolved above, and a host that
+    // omits them must not get the draft's copy back through the spread.
+    const {
+      toolInfo: _toolInfoFromBase,
+      deviceCapabilities: _deviceCapabilitiesFromBase,
+      safeAreaInsets: _safeAreaInsetsFromBase,
+      ...inheritedHostContext
+    } = baseHostContext as McpUiHostContext & { toolInfo?: unknown };
     const base: McpUiHostContext = {
-      ...baseWithoutToolInfo,
+      ...inheritedHostContext,
       theme: resolvedTheme,
       displayMode: effectiveDisplayMode,
       // Publish the (host ∩ app) intersection here so the view sees the
@@ -2737,8 +2751,8 @@ export function MCPAppsRendererSurface({
       userAgent: typeof baseHostContext.userAgent === "string" && baseHostContext.userAgent.length > 0
         ? baseHostContext.userAgent
         : navigator.userAgent,
-      deviceCapabilities,
-      safeAreaInsets,
+      ...(deviceCapabilities ? { deviceCapabilities } : {}),
+      ...(safeAreaInsets ? { safeAreaInsets } : {}),
       styles: mergedStyles,
     };
     if (effectiveMcpAppsCapabilities.toolInfo) {
@@ -3950,6 +3964,7 @@ export function MCPAppsRendererSurface({
       },
       hostContext: hostContextRef.current ?? {},
     });
+    bridgeHostContextRef.current = hostContextRef.current;
 
     registerBridgeHandlers(bridge);
     const releaseExtensions = host.services.configureAppBridge?.(
@@ -4123,7 +4138,13 @@ export function MCPAppsRendererSurface({
     // notification, we'll split this gate.)
     const matrix = mcpAppsCapabilitiesRef.current;
     if (matrix !== null && matrix.hostContextChanged === false) return;
-    bridge.setHostContext(hostContext);
+    bridge.setHostContext(
+      withClearedDeviceFields(
+        hostContext,
+        bridgeHostContextRef.current ?? undefined,
+      )
+    );
+    bridgeHostContextRef.current = hostContext;
   }, [hostContext, isReady]);
 
   const handleCspViolation = useCallback(
@@ -4286,7 +4307,10 @@ export function MCPAppsRendererSurface({
         toolCallId,
         recordMode: !!recordMode,
       });
-      onRecorderStep?.(data.step);
+      onRecorderStep?.(
+        data.step,
+        typeof data.elementText === "string" ? data.elementText : undefined,
+      );
       return;
     }
     if (data.type === "recorder:ready") {
