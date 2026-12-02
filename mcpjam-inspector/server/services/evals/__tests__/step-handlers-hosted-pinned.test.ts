@@ -4,6 +4,7 @@
 // is mocked — a pinned turn must never reach it; the follow-up test asserts
 // the executor drains widget `ui/message` follow-ups into it afterwards.
 import { describe, it, expect, vi } from "vitest";
+import type { UIMessage } from "ai";
 import { buildHostedStepHandlers } from "../step-handlers";
 import { convertToMcpjamModelMessages } from "../../../utils/mcp-tool-result-model-output";
 import {
@@ -234,22 +235,22 @@ describe("buildHostedStepHandlers — pinned toolCall", () => {
       await handlers.onToolCall({ step: PINNED_STEP, stepIndex: 0, turnOrdinal: 0 });
 
       const pinnedResult = acc.pendingNativeToolResults?.[0];
-      const expected = await convertToMcpjamModelMessages(
-        [
+      const expectedMessage = {
+        id: `pinned-result-${pinnedResult.callId}`,
+        role: "assistant",
+        parts: [
           {
-            role: "assistant",
-            parts: [
-              {
-                type: "dynamic-tool",
-                toolCallId: pinnedResult.callId,
-                toolName: "show_map",
-                state: "output-available",
-                input: { city: "SF" },
-                output: result,
-              },
-            ],
+            type: "dynamic-tool",
+            toolCallId: pinnedResult.callId,
+            toolName: "show_map",
+            state: "output-available",
+            input: { city: "SF" },
+            output: result,
           },
-        ] as any,
+        ],
+      } satisfies UIMessage;
+      const expected = await convertToMcpjamModelMessages(
+        [expectedMessage],
         { modelVisibleMcpToolResults },
       );
       expect(pinnedResult.output).toEqual(expected);
