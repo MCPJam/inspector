@@ -2752,9 +2752,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           },
         },
         mcpProtocolVersion: "auto",
-        toolListChanged: {
-          listens: false,
-        },
         toolResultAuthChallenge: "prompt",
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
@@ -3978,9 +3975,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "firstPageOnly",
-        toolListChanged: {
-          listens: false,
-        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           clientInfo: {
@@ -4297,7 +4291,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
-          refetches: true,
         },
         apps: {
           mcpAppsOverrides: {
@@ -4912,7 +4905,6 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,
-          refetches: false,
         },
         mcpProtocolVersion: "2025-06-18",
         initialize: {

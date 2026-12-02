@@ -1853,9 +1853,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
-        // No `subscriptions/listen` stream (`not-subscribed`); `refetches`
-        // stays unset because nothing was delivered.
-        toolListChanged: { listens: false },
         // From OpenAI's published Apps SDK auth docs, as on the chatgpt
         // template.
         toolResultAuthChallenge: "prompt",
@@ -2415,10 +2412,6 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         // it fetched page one and stopped without following `nextCursor`.
         // Earlier runs saw none at all, which is why this was unwritten.
         paginationTraversal: "firstPageOnly",
-        // Slack 4.53.292: the server advertised `tools.listChanged` and Slack
-        // opened no `subscriptions/listen` stream (`not-subscribed`). Nothing
-        // was delivered, so `refetches` stays unmeasured.
-        toolListChanged: { listens: false },
         initialize: {
           supportedProtocolVersions: ["2025-03-26", "2025-06-18", "2025-11-25"],
           // "Slackbot" is the product name this catalog uses throughout. The
@@ -2877,10 +2870,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       base.mcpProfile = {
         profileVersion: 1,
         // It followed `nextCursor` to page two of tools/list, and opened the
-        // standalone GET SSE stream. On 0.172.0 list_changed arrived on the
-        // tools/call response stream and no tools/list followed.
+        // standalone GET SSE stream.
         paginationTraversal: "full",
-        toolListChanged: { listens: true, refetches: false },
+        toolListChanged: { listens: true },
         // Pinned to the one revision it connected on. It sent `initialize`
         // and never tried `server/discover`, which Auto would probe first.
         mcpProtocolVersion: "2025-06-18",
@@ -2936,10 +2928,8 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         initialize: { clientInfo: { name: "copilot-cli", version: "1.0.92" } },
         // Probed: it followed `nextCursor` and fetched page two of tools/list.
         paginationTraversal: "full",
-        // Same probe: it opened the `subscriptions/listen` channel. On 1.0.118
-        // list_changed arrived there and `tools/list` followed 6.4 s later;
-        // the session listed tools only twice, so it was not routine.
-        toolListChanged: { listens: true, refetches: true },
+        // It opened the `subscriptions/listen` channel.
+        toolListChanged: { listens: true },
         apps: { mcpAppsOverrides: MCP_APPS_NO_CLAIMS },
       },
     }),
