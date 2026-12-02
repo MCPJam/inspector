@@ -11,12 +11,11 @@
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
-import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { ChevronLeft, Loader2 } from "lucide-react";
 import { NewSwarmDescribeStep } from "./new-swarm-describe-step";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import {
   appendToDraft,
@@ -60,7 +59,10 @@ import {
 import {
   buildEnvironmentSelectionKey,
   clearNewSwarmFlowDraft,
+  readLastSwarmDescribeSetup,
   readNewSwarmFlowDraft,
+  restoreLastSwarmTarget,
+  saveLastSwarmDescribeSetup,
   saveNewSwarmFlowDraft,
 } from "@/components/swarms/new-swarm-flow-draft";
 import {
@@ -71,7 +73,6 @@ import {
   SWARM_INTENSITY_PRESETS,
 } from "@/components/swarms/swarm-intensity";
 import {
-  SWARM_QUERIES,
   LaunchJourneyRunError,
   SwarmGenerateError,
   generateSwarmPersonaBatch,
@@ -271,44 +272,6 @@ export type CreateJourneyDraft = {
 
 type FlowPersona = ReusedPersona;
 
-/**
- * Tool-count hint for the grounding line, isolated so an older backend without
- * the query (or an unresolvable environment) can't break the form — the parent
- * wraps this in an ErrorBoundary and simply renders no hint.
- */
-function EnvironmentGroundingHint({
-  projectId,
-  environmentId,
-}: {
-  projectId: string;
-  environmentId: string;
-}) {
-  const inventory = useQuery(
-    SWARM_QUERIES.getEnvironmentToolInventory as any,
-    { projectId, environmentId } as any,
-  ) as
-    | {
-        environmentName: string;
-        serverCount: number;
-        toolCount: number;
-        capturedAt: number | null;
-      }
-    | null
-    | undefined;
-
-  // Absent, unresolvable, or nothing captured: say nothing. A "0 tools" line
-  // reads as a failure the user has to act on, when the real answer is that
-  // generation will fall back to describing the surface by name.
-  if (!inventory || inventory.toolCount === 0) return null;
-  return (
-    <p className="text-sm leading-relaxed text-muted-foreground">
-      Grounded on {inventory.toolCount}{" "}
-      {inventory.toolCount === 1 ? "tool" : "tools"} from{" "}
-      {inventory.environmentName}.
-    </p>
-  );
-}
-
 function errorMessageOf(err: unknown, fallback: string): string {
   // The org's AI key policy refused it: name every dependency that can't run
   // on the organization's providers, not only the first. A refusal with no
@@ -425,6 +388,7 @@ export function NewSwarmCreateFlow({
     allowEmptyServerSelection: false,
   });
   const { user: workOsUser } = useAuth();
+  const userId = workOsUser?.id;
   const { isAuthenticated } = useConvexAuth();
   const isUserReady = useDbUserReady();
   const { isEnsuringUser } = useDbUserBootstrapStatus();
@@ -451,11 +415,16 @@ export function NewSwarmCreateFlow({
    * membership query re-resolve — and a remount used to throw away a whole
    * generated slate. See `new-swarm-flow-draft.ts`.
    */
-  const [restoredDraft] = useState(() => readNewSwarmFlowDraft(projectId));
+  const [restoredDraft] = useState(() => readNewSwarmFlowDraft(projectId, userId));
+  const [lastSetup] = useState(() =>
+    readLastSwarmDescribeSetup(projectId, userId),
+  );
   const [step, setStep] = useState<"describe" | "confirm" | "running">(
     restoredDraft?.step ?? "describe",
   );
-  const [draft, setDraft] = useState(restoredDraft?.description ?? "");
+  const [draft, setDraft] = useState(
+    restoredDraft?.description ?? lastSetup?.description ?? "",
+  );
   // A file whose read a remount cut short. Kept, and re-persisted, until a
   // file is attached successfully: its text is still missing from the draft
   // however many remounts later. It does not hold Continue — only a live read
@@ -515,8 +484,13 @@ export function NewSwarmCreateFlow({
   const [targetState, setTargetState] = useState<EnvironmentComposerState>(
     () => restoredDraft?.targetState ?? emptyComposerState(),
   );
-  /** One-shot auto-seed — never overwrite after the user clears or edits. */
-  const targetSeededRef = useRef(false);
+  const targetSeed = useRef<"pending" | "fallback" | "ready">(
+    restoredDraft?.targetInitialized ? "ready" : "pending",
+  );
+  const handleTargetChange = (next: EnvironmentComposerState) => {
+    targetSeed.current = "ready";
+    setTargetState(next);
+  };
   /** Env ids after materialize (compose path). Cleared when the composer changes. */
   const [resolvedEnvironmentIds, setResolvedEnvironmentIds] = useState<
     string[] | null
@@ -567,7 +541,7 @@ export function NewSwarmCreateFlow({
     [],
   );
   const [reusedIds, setReusedIds] = useState<string[]>(
-    restoredDraft?.reusedIds ?? [],
+    restoredDraft?.reusedIds ?? lastSetup?.reusedIds ?? [],
   );
   const [proposed, setProposed] = useState<ProposedPersona[]>(
     restoredDraft?.proposed ?? [],
@@ -723,7 +697,8 @@ export function NewSwarmCreateFlow({
   const envList = useMemo(() => environments ?? [], [environments]);
 
   useEffect(() => {
-    if (targetSeededRef.current) return;
+    if (targetSeed.current === "ready") return;
+    if (targetSeed.current === "fallback" && !environmentsEnabled) return;
     // Wait until the queries that feed the seed have settled — but only when
     // those queries are actually enabled. A skipped host/attachment query
     // reports loading forever (`undefined`), which used to block seeding for
@@ -739,35 +714,49 @@ export function NewSwarmCreateFlow({
     // Any non-empty stack or customized flag means the user already touched
     // the composer; do not overwrite a slot-only edit that landed before seed.
     if (
-      targetState.customized ||
-      targetState.environmentIds.length > 0 ||
-      targetState.stack.hostIds.length > 0 ||
-      targetState.stack.serverAttachmentId != null ||
-      targetState.stack.skillSelection != null ||
-      targetState.stack.computerEnvironmentId != null
+      targetSeed.current === "pending" &&
+      (targetState.customized ||
+        targetState.environmentIds.length > 0 ||
+        targetState.stack.hostIds.length > 0 ||
+        targetState.stack.serverAttachmentId != null ||
+        targetState.stack.skillSelection != null ||
+        targetState.stack.computerEnvironmentId != null)
     ) {
-      targetSeededRef.current = true;
+      targetSeed.current = "ready";
       return;
     }
-    // If flag toggles off, don't carry forward stale environments from the prior state.
     const effectiveEnvList = environmentsEnabled ? envList : [];
-    const next = defaultComposerState({
-      environments: effectiveEnvList,
-      hosts,
-      preferredHostId: previewedHostId,
-      preferredEnvironmentId: previewedEnvironmentId,
-      serverAttachments: serverAttachments.filter(
-        (group) => group.serverIds.length > 0,
-      ),
-      environmentsEnabled,
-    });
+    const offerableAttachments = serverAttachments.filter(
+      (group) => group.serverIds.length > 0,
+    );
+    const next =
+      lastSetup
+        ? restoreLastSwarmTarget(
+            lastSetup.targetState,
+            effectiveEnvList,
+            hosts,
+            offerableAttachments,
+          )
+        : defaultComposerState({
+            environments: effectiveEnvList,
+            hosts,
+            preferredHostId: previewedHostId,
+            preferredEnvironmentId: previewedEnvironmentId,
+            serverAttachments: offerableAttachments,
+            environmentsEnabled,
+          });
     // Latch only once something was actually seeded. Latching first meant a
     // mount where hosts and environments were both momentarily empty — `next`
     // is null then — latched forever and never re-seeded when the queries
     // landed, leaving the composer blank for the rest of the flow.
     // `use-swarm-default-target.ts` has always done it in this order.
     if (!next) return;
-    targetSeededRef.current = true;
+    // Keep the editable stack usable while named Environments are unavailable.
+    // If the flag arrives later, replace the automatic fallback exactly once.
+    targetSeed.current =
+      !environmentsEnabled && lastSetup?.targetState.environmentIds.length
+        ? "fallback"
+        : "ready";
     setTargetState(next);
   }, [
     attachmentsLoading,
@@ -780,6 +769,7 @@ export function NewSwarmCreateFlow({
     hostsQueryEnabled,
     isAuthenticated,
     isUserReady,
+    lastSetup,
     previewedEnvironmentId,
     previewedHostId,
     projectId,
@@ -945,9 +935,9 @@ export function NewSwarmCreateFlow({
       ? false
       : wantsGenerate
       ? canGenerate
-      : reusedIds.length > 0;
+      : reusedPersonas.length > 0;
 
-  /** Why the primary button is disabled, or a short summary when it isn't. */
+  /** Why Continue is disabled, or the count when using only saved personas. */
   const continueHint = (() => {
     if (generating || materializing) return null;
     if (!canContinue) {
@@ -969,35 +959,21 @@ export function NewSwarmCreateFlow({
             ? "Finishing account setup…"
             : "Account setup did not finish — refresh and try again.";
         }
-        return environmentsEnabled
-          ? "Pick an environment or clients to generate against."
-          : "Pick clients to generate against.";
+        return "Pick clients to generate against.";
       }
       if (personaList.length > 0) {
         return "Describe your users, or pick a persona you already have.";
       }
       return "Describe your users to continue.";
     }
-    const reused = reusedIds.length;
-    const fresh = preset.personaCount;
-    if (wantsGenerate && reused > 0) {
-      return `${reused} existing · ${fresh} new on next step`;
-    }
-    if (wantsGenerate) {
-      return `${fresh} new ${
-        fresh === 1 ? "persona" : "personas"
-      } on next step`;
-    }
+    if (wantsGenerate) return null;
+    const reused = reusedPersonas.length;
     return `${reused} ${reused === 1 ? "persona" : "personas"} selected`;
   })();
 
   const materializeArgs = useCallback(
     () => ({
       projectId,
-      // The same source `SwarmTargetComposer` gets as `draftNameHint`. Built
-      // from the description, one setup landed under two different names
-      // depending on whether the user saved a draft or let launch materialize
-      // it — and a prose paragraph is a poor environment name either way.
       stackName: swarmName.trim() || draft.trim() || "Swarm setup",
       legos: targetState.stack,
       hostName: hostNameById,
@@ -1148,6 +1124,15 @@ export function NewSwarmCreateFlow({
     targetState,
   ]);
 
+  const continueToConfirm = useCallback(() => {
+    saveLastSwarmDescribeSetup(projectId, userId, {
+      description: draft,
+      targetState,
+      reusedIds: reusedPersonas.map((persona) => persona._id),
+    });
+    setStep("confirm");
+  }, [draft, projectId, reusedPersonas, targetState, userId]);
+
   const handleGenerate = useCallback(async () => {
     if (!canGenerate || inFlightRef.current) return;
     inFlightRef.current = true;
@@ -1162,7 +1147,7 @@ export function NewSwarmCreateFlow({
       location: "swarms",
       intensity: pushIntensity,
       personaCount: preset.personaCount,
-      reusedPersonas: reusedIds.length,
+      reusedPersonas: reusedPersonas.length,
     });
     try {
       setMaterializing(true);
@@ -1228,7 +1213,7 @@ export function NewSwarmCreateFlow({
         personasRequested: preset.personaCount,
         personasReturned: result.personas.length,
       });
-      setStep("confirm");
+      continueToConfirm();
     } catch (err) {
       setMaterializing(false);
       // A model limit is owned by its dialog, which carries the same sentence
@@ -1264,12 +1249,12 @@ export function NewSwarmCreateFlow({
   }, [
     canGenerate,
     composeMode,
+    continueToConfirm,
     draft,
     preset,
     projectId,
     pushIntensity,
     resolveTargets,
-    reusedIds.length,
     reusedPersonas,
   ]);
 
@@ -1326,11 +1311,12 @@ export function NewSwarmCreateFlow({
     persistedSwarmIdRef.current = null;
     flowIdRef.current = null;
     setProposed([]);
-    setStep("confirm");
-  }, [resolveTargets]);
+    continueToConfirm();
+  }, [continueToConfirm, resolveTargets]);
 
   const handleContinue = useCallback(() => {
     if (!canContinue) return;
+    targetSeed.current = "ready";
     if (wantsGenerate) {
       void handleGenerate();
       return;
@@ -1802,21 +1788,23 @@ export function NewSwarmCreateFlow({
     ],
   );
 
-  /**
-   * Nothing resumable yet: an untouched Describe step must not leave a draft
-   * behind, and must clear a previous one — otherwise the next remount would
-   * resurrect a flow the user has since abandoned in place.
-   */
+  const hasModifiedUserInput =
+    draft.trim() !== (lastSetup?.description.trim() ?? "") ||
+    personaList.some(
+      (persona) =>
+        reusedIds.includes(persona._id) !==
+        (lastSetup?.reusedIds.includes(persona._id) ?? false),
+    );
   const hasResumableWork =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null ||
     attachingFile !== null ||
     interruptedFile !== null ||
+    targetSeed.current === "ready" ||
     targetState.environmentIds.length > 0 ||
     targetState.stack.hostIds.length > 0;
 
@@ -1830,8 +1818,7 @@ export function NewSwarmCreateFlow({
   const hasUserDraft =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null;
@@ -1851,13 +1838,15 @@ export function NewSwarmCreateFlow({
       clearNewSwarmFlowDraft();
       return;
     }
-    saveNewSwarmFlowDraft(projectId, {
+    const nextDraft = {
       // Until the server answers there is no swarm run to come back to.
       step: launching && !serverLaunch ? "confirm" : step,
       name: swarmName,
       nameEdited,
       description: draft,
-      targetState,
+      targetState:
+        targetSeed.current === "fallback" ? emptyComposerState() : targetState,
+      targetInitialized: targetSeed.current === "ready",
       resolvedEnvironmentIds,
       resolvedEnvironments,
       createdEnvOverlay,
@@ -1878,7 +1867,8 @@ export function NewSwarmCreateFlow({
         targets: persistedTargetsRef.current,
         environmentKey: persistedEnvironmentKeyRef.current,
       },
-    });
+    };
+    saveNewSwarmFlowDraft(projectId, nextDraft, userId);
   }, [
     attachingFile,
     interruptedFile,
@@ -1902,6 +1892,7 @@ export function NewSwarmCreateFlow({
     step,
     swarmName,
     targetState,
+    userId,
   ]);
 
   /** Leaving the flow ends it — the draft is for remounts, not for history. */
@@ -2084,9 +2075,6 @@ export function NewSwarmCreateFlow({
     return out;
   }, [allEnvironments, envListForPayload, hostNameById]);
 
-  const groundingEnvironmentId =
-    environmentIds[0] ?? targetState.environmentIds[0] ?? null;
-
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2206,28 +2194,17 @@ export function NewSwarmCreateFlow({
             attachDisabled={attachDisabled}
             attachError={attachError}
             onAttach={attachFile}
-            targets={
-              <>
-                <SwarmTargetComposer
-                  projectId={projectId}
-                  environments={envList}
-                  environmentsLoading={environments === undefined}
-                  value={targetState}
-                  onChange={setTargetState}
-                  draftNameHint={swarmName.trim() || undefined}
-                  disabled={generating || materializing}
-                  serverBlock={serverBlock}
-                  required
-                />
-                {groundingEnvironmentId ? (
-                  <ErrorBoundary fallback={null}>
-                    <EnvironmentGroundingHint
-                      projectId={projectId}
-                      environmentId={groundingEnvironmentId}
-                    />
-                  </ErrorBoundary>
-                ) : null}
-              </>
+            environment={
+              <SwarmTargetComposer
+                projectId={projectId}
+                environments={envList}
+                environmentsLoading={environments === undefined}
+                value={targetState}
+                onChange={handleTargetChange}
+                disabled={generating || materializing}
+                serverBlock={serverBlock}
+                required
+              />
             }
           >
             {/* `errorMessage` is a bare string from a dozen call sites, most of
@@ -2256,7 +2233,7 @@ export function NewSwarmCreateFlow({
               </Button>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {generating || materializing ? (
                 <p
                   id="new-swarm-generate-progress"

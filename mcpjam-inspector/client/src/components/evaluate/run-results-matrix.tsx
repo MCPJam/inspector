@@ -81,11 +81,14 @@ function CellResults({ items }: { items: EvalIteration[] }) {
       ? "Running"
       : result === "failed"
         ? "Fail"
-        : result === "cancelled"
+        : result === "left_recording"
+          ? "Left the recording"
+          : result === "cancelled"
           ? "Cancelled"
           : "Pass";
   const statusTone = outcomeTextTone(result ?? "passed");
-  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} in progress, ${counts.cancelled} cancelled`;
+  const left = counts.leftRecording ? `, ${counts.leftRecording} left the recording` : "";
+  const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} in progress, ${counts.cancelled} cancelled${left}`;
   return (
     <span className="w-full space-y-2">
       <span className="flex items-center justify-between gap-3 tabular-nums">
@@ -116,7 +119,7 @@ function CellResults({ items }: { items: EvalIteration[] }) {
         title={breakdown}
         className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
       >
-        {(["passed", "failed", "pending", "cancelled"] as const).map(
+        {(["passed", "failed", "leftRecording", "pending", "cancelled"] as const).map(
           (outcome) =>
             counts[outcome] > 0 && (
               <span
@@ -129,7 +132,9 @@ function CellResults({ items }: { items: EvalIteration[] }) {
                       ? "bg-destructive"
                       : outcome === "pending"
                         ? "bg-pending"
-                        : "bg-muted-foreground/40",
+                        : outcome === "leftRecording"
+                          ? "bg-warning"
+                          : "bg-muted-foreground/40",
                 )}
                 style={{
                   width: `${(counts[outcome] / items.length) * 100}%`,
