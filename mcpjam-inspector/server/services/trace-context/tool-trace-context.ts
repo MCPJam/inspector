@@ -13,7 +13,12 @@
  * passes no plan sends nothing.
  */
 
-import { toolCallMetadataOf, withToolCallMetadata } from "@mcpjam/sdk";
+import {
+  resolveHostTraceContext,
+  toolCallMetadataOf,
+  withToolCallMetadata,
+  type TraceContextHost,
+} from "@mcpjam/sdk";
 import { isValidTraceparent } from "@mcpjam/sdk/browser";
 import type { ToolOrigin } from "@/shared/tool-origin";
 import {
@@ -22,6 +27,7 @@ import {
   type TraceIdSeed,
 } from "@/shared/trace-identity";
 import { logger } from "../../utils/logger.js";
+import { evalIterationChatSessionId } from "../../utils/snapshot-upload-target.js";
 
 /** A turn that may send trace context. Absent: the turn sends none. */
 export interface ToolTraceContextPlan {
@@ -39,6 +45,30 @@ export function planToolTraceContext(input: {
   savedAs: ToolTraceContextPlan | undefined;
 }): ToolTraceContextPlan | undefined {
   return input.enabled && input.hostSends === true ? input.savedAs : undefined;
+}
+
+/**
+ * An eval iteration's plan. Its rows export under `eval_{iterationId}` by
+ * position, so each call's value uses the span's own prompt index, as the
+ * eval writer buckets spans into rows. An iteration without an id is saved
+ * nowhere, so it sends nothing.
+ */
+export function planEvalToolTraceContext(input: {
+  enabled: boolean;
+  /** The suite's client; none is MCPJam's own, which sends. */
+  host: TraceContextHost | null | undefined;
+  iterationId: string | undefined;
+}): ToolTraceContextPlan | undefined {
+  return planToolTraceContext({
+    enabled: input.enabled,
+    hostSends: resolveHostTraceContext(input.host).toolCalls,
+    savedAs: input.iterationId
+      ? {
+          chatSessionId: evalIterationChatSessionId(input.iterationId),
+          scheme: "position",
+        }
+      : undefined,
+  });
 }
 
 /** One call's tool span, as the trace wrapper will store it. */

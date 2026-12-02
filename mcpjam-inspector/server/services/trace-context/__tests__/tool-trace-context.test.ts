@@ -3,6 +3,7 @@ import { toolCallMetadataOf, withToolCallMetadata } from "@mcpjam/sdk";
 import {
   attachToolTraceContext,
   bindToolTraceContext,
+  planEvalToolTraceContext,
   planToolTraceContext,
 } from "../tool-trace-context";
 import { logger } from "../../../utils/logger.js";
@@ -121,5 +122,39 @@ describe("attachToolTraceContext", () => {
     });
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
+  });
+});
+
+describe("planEvalToolTraceContext", () => {
+  it("plans an iteration's rows under eval_{iterationId}, by position", () => {
+    expect(
+      planEvalToolTraceContext({
+        enabled: true,
+        host: null,
+        iterationId: "it_1",
+      }),
+    ).toEqual({ chatSessionId: "eval_it_1", scheme: "position" });
+  });
+
+  it.each([
+    [
+      "the iteration has no id",
+      { enabled: true, host: null, iterationId: undefined },
+    ],
+    ["the switch is off", { enabled: false, host: null, iterationId: "it_1" }],
+    [
+      "the suite's client is a harness",
+      { enabled: true, host: { harness: "claude-code" }, iterationId: "it_1" },
+    ],
+    [
+      "the suite's client saves no setting",
+      {
+        enabled: true,
+        host: { mcpProfile: { profileVersion: 1 } },
+        iterationId: "it_1",
+      },
+    ],
+  ])("plans nothing when %s", (_label, input) => {
+    expect(planEvalToolTraceContext(input)).toBeUndefined();
   });
 });
