@@ -42,11 +42,11 @@ const { swarmRunViewRef } = vi.hoisted(() => ({
 
 /** Swarms and environments have separate flags; test both combinations. */
 const { environmentsFlagRef } = vi.hoisted(() => ({
-  environmentsFlagRef: { current: true },
+  environmentsFlagRef: { current: true as boolean | undefined },
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
-  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current,
+  useProjectEnvironmentsEnabled: () => environmentsFlagRef.current === true,
 }));
 
 vi.mock("@/hooks/useSkillsEnabled", () => ({
@@ -315,31 +315,6 @@ vi.mock("@/lib/toast", () => ({
   },
 }));
 
-vi.mock("@/components/project-environments/environment-picker", () => ({
-  EnvironmentPicker: ({
-    value,
-    onChange,
-    triggerTestId,
-  }: {
-    value: string[];
-    onChange: (next: string[]) => void;
-    triggerTestId?: string;
-  }) => (
-    <button
-      type="button"
-      data-testid={triggerTestId ?? "environments-picker"}
-      onClick={() => {
-        // Cycle [] → [env-1] → [env-1, env-2] → [] so multi-env launch is testable.
-        if (value.length === 0) onChange(["env-1"]);
-        else if (value.length === 1) onChange(["env-1", "env-2"]);
-        else onChange([]);
-      }}
-    >
-      {value.length ? `${value.length} env` : "pick env"}
-    </button>
-  ),
-}));
-
 const createSwarmMock = vi.fn();
 // The launch preflight (`projectEnvironments:resolveEnvironmentForLaunch`)
 // goes through `useConvex().query`; resolves a runnable target by default.
@@ -350,6 +325,11 @@ const updateJourneyMock = vi.fn();
 const updatePersonaMock = vi.fn();
 
 import { SwarmsTab } from "../SwarmsTab";
+import {
+  readNewSwarmFlowDraft,
+  saveLastSwarmDescribeSetup,
+} from "../new-swarm-flow-draft";
+import { emptyComposerState } from "@/components/environment-composer/environment-stack";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 
 /**
@@ -462,12 +442,17 @@ function fillDescribe(text = "Support agents answering refunds") {
   fireEvent.change(screen.getByTestId("new-swarm-describe-input"), {
     target: { value: text },
   });
-  // Auto-seed usually already picked the first named environment; only click
-  // when the picker is still empty (e.g. compose-only fixtures).
-  const picker = screen.getByTestId("new-swarm-environments-picker");
-  if (picker.textContent === "pick env") {
-    fireEvent.click(picker);
-  }
+}
+
+function seedLastUsedEnvironments() {
+  saveLastSwarmDescribeSetup("proj-1", "user-1", {
+    description: "",
+    reusedIds: [],
+    targetState: {
+      ...emptyComposerState(),
+      environmentIds: environmentsRef.current.map((row) => row.environmentId),
+    },
+  });
 }
 
 beforeEach(() => {
@@ -481,6 +466,7 @@ beforeEach(() => {
   // The flow now mirrors its resumable state into sessionStorage, so a leftover
   // draft would otherwise resume the previous case's slate.
   sessionStorage.clear();
+  localStorage.clear();
   hostsRef.current = [
     { hostId: "host-1", name: "Claude" },
     { hostId: "host-2", name: "Cursor" },
@@ -644,7 +630,9 @@ describe("SwarmsTab — New swarm create flow", () => {
     });
     expect(submit).not.toBeDisabled();
     expect(submit).toHaveTextContent("Continue");
-    expect(screen.getByText(/3 new personas on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
   it("counts the description against its cap and blocks Continue past it", () => {
@@ -750,15 +738,74 @@ describe("SwarmsTab — New swarm create flow", () => {
 
   it("auto-seeds the first named environment on open", () => {
     openDescribe();
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("1 env");
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
     expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
       /claude/i,
     );
     expect(
       screen.getByText(/grounded on 7 tools from prod-like/i),
     ).toBeVisible();
+  });
+
+  it("prefills the last Describe submission and resumes later edits from the draft", async () => {
+    existingPersonas = [
+      { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
+    ];
+    environmentsRef.current.reverse();
+    openDescribe();
+    fillDescribe("Shoppers checking their order status");
+    pickExistingPersona(/include ana/i);
+    fireEvent.click(screen.getByTestId("new-swarm-continue"));
+    await screen.findByTestId("new-swarm-confirm-step");
+
+    rendered.unmount();
+    sessionStorage.clear();
+    environmentsRef.current.reverse();
+    environmentsFlagRef.current = undefined;
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
+    expect(screen.getByTestId("new-swarm-attached-personas")).toHaveTextContent(
+      "Ana",
+    );
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+    expect(screen.queryByTestId("new-swarm-environments-picker")).toBeNull();
+    expect(screen.getByTestId("new-swarm-continue")).toBeEnabled();
+    environmentsFlagRef.current = true;
+    rendered.rerender(createFlowTab());
+    expect(
+      readNewSwarmFlowDraft("proj-1", "user-1")?.targetState.environmentIds,
+    ).toEqual(["env-2"]);
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /cursor/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ana" }));
+    fillDescribe("");
+    const picker = screen.getByTestId("new-swarm-clients-picker");
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^cursor$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "",
+    );
+    expect(
+      screen.queryByTestId("new-swarm-attached-personas"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("new-swarm-clients-picker")).toHaveTextContent(
+      /no clients/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    rendered.unmount();
+    openDescribe();
+    expect(screen.getByRole("textbox", { name: "User description" })).toHaveValue(
+      "Shoppers checking their order status",
+    );
   });
 
   // The two sources used to be labelled "Optional" each, so a user with an
@@ -1191,7 +1238,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(updateJourneyMock).not.toHaveBeenCalled();
   });
 
-  it("summarizes the combined result when both doors are used", () => {
+  it("can continue without a count when using both sources", () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1202,22 +1249,26 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-continue")).toHaveTextContent(
       "Continue",
     );
-    expect(screen.getByText(/1 existing · 3 new on next step/i)).toBeVisible();
+    expect(
+      screen.queryByTestId("new-swarm-continue-hint"),
+    ).not.toBeInTheDocument();
   });
 
-  it("puts users before targets in reading order", () => {
+  it("puts the user setup before the environment and its server picker", () => {
     openDescribe();
     expect(
-      screen.getByRole("heading", { name: /^targets/i }),
+      screen.getByRole("heading", { name: /^environment/i }),
     ).toBeVisible();
-    const step = screen.getByTestId("new-swarm-describe-step");
+    const environment = screen.getByRole("region", { name: /^environment/i });
     expect(
-      Array.from(
-        step.querySelectorAll(
-          "[data-testid='new-swarm-target-composer'],[data-testid='new-swarm-describe-input']",
-        ),
-      ).map((node) => node.getAttribute("data-testid")),
-    ).toEqual(["new-swarm-describe-input", "new-swarm-target-composer"]);
+      within(environment).getByTestId("server-group-picker"),
+    ).toBeVisible();
+    const users = screen.getByRole("region", {
+      name: /^how do you want to add users/i,
+    });
+    expect(users.compareDocumentPosition(environment)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("shows the grounding hint for the auto-seeded environment", () => {
@@ -1904,14 +1955,7 @@ describe("SwarmsTab — New swarm create flow", () => {
     );
   });
 
-  it("runs reused journeys on a newly selected multi-env fan-out without rewriting them", async () => {
-    // The bug this pins: reuse Ana, check BOTH environments on Describe, and
-    // the launch used to run her journeys untouched on their old single env —
-    // a "2 envs selected" swarm that still produced single-client runs.
-    //
-    // The fix used to re-stamp her stored `environmentIds`, which changed the
-    // journey for every future run and for everyone else. It now rides as a
-    // run parameter, so the selection applies to THIS launch only.
+  it("runs reused journeys on the restored multi-environment setup without rewriting them", async () => {
     existingPersonas = [
       { _id: "p-1", personaId: "p1", name: "Ana", role: "Ops", notes: "" },
     ];
@@ -1923,10 +1967,9 @@ describe("SwarmsTab — New swarm create flow", () => {
         environmentIds: ["env-1"],
       },
     ];
+    seedLastUsedEnvironments();
     openDescribe();
     pickExistingPersona(/include ana/i);
-    // Auto-seed has [env-1]; one click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-reused-personas");
     await waitFor(() =>
@@ -2201,14 +2244,10 @@ describe("SwarmsTab — New swarm create flow", () => {
     expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
   });
 
-  it("stamps every selected environment onto created journeys", async () => {
+  it("stamps every restored environment onto created journeys", async () => {
+    seedLastUsedEnvironments();
     openDescribe();
     fillDescribe();
-    // Auto-seed has env-1; one more click adds env-2.
-    fireEvent.click(screen.getByTestId("new-swarm-environments-picker"));
-    expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("2 env");
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
     await screen.findByTestId("new-swarm-proposed-personas");
     fireEvent.click(screen.getByTestId("new-swarm-launch"));
@@ -2644,7 +2683,7 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(screen.queryByTestId("new-swarm-describe-attach-error")).toBeNull();
   });
 
-  it("leaving the flow ends it — a later visit starts clean", async () => {
+  it("discards confirm details on cancel and remembers the submitted description", async () => {
     openDescribe();
     fillDescribe();
     fireEvent.click(screen.getByTestId("new-swarm-continue"));
@@ -2661,7 +2700,9 @@ describe("SwarmsTab create flow — survives a remount", () => {
     expect(
       screen.queryByTestId("new-swarm-proposed-personas"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue("");
+    expect(screen.getByTestId("new-swarm-describe-input")).toHaveValue(
+      "Support agents answering refunds",
+    );
   });
 
   it("says what stage it is in while generation runs", async () => {
@@ -2713,7 +2754,7 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "See how simulated users interact with your server.",
+        "See how simulated users complete tasks across clients.",
       ),
     ).toBeVisible();
 
@@ -2981,10 +3022,10 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     openDescribe();
 
     const description = screen.getByTestId("new-swarm-describe-input");
-    fireEvent.click(screen.getByRole("button", { name: "Write a description" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Write a description/ }));
     expect(description).toHaveFocus();
     expect(
-      screen.getByRole("button", { name: "Use saved personas" }),
+      screen.getByRole("button", { name: /^Use saved personas/ }),
     ).toBeVisible();
 
     // Nothing attached yet: the rows only exist once a persona is picked.
@@ -3004,13 +3045,14 @@ describe("SwarmsTab — Describe step (Production Redesign)", () => {
     expect(screen.getByTestId("new-swarm-continue")).toBeDisabled();
   });
 
-  it("hides the persona picker entirely when the project has none", () => {
+  it("keeps the persona picker available with an empty state", () => {
     existingPersonas = [];
     openDescribe();
 
+    fireEvent.click(screen.getByRole("button", { name: /^Use saved personas/ }));
     expect(
-      screen.queryByTestId("new-swarm-add-existing-personas"),
-    ).not.toBeInTheDocument();
+      screen.getByText("This project has no saved personas yet."),
+    ).toBeVisible();
   });
 });
 
@@ -3468,8 +3510,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
     setEnvironments([]);
     const view = render(createFlowTab());
     expect(
-      screen.getByTestId("new-swarm-environments-picker"),
-    ).toHaveTextContent("pick env");
+      screen.getByTestId("new-swarm-clients-picker"),
+    ).toHaveTextContent(/no clients/i);
 
     hostsRef.current = [{ hostId: "host-1", name: "Claude" }];
     setEnvironments([
@@ -3487,8 +3529,8 @@ describe("SwarmsTab — Confirm keeps reused personas in their cards", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByTestId("new-swarm-environments-picker"),
-      ).toHaveTextContent("1 env"),
+        screen.getByTestId("new-swarm-clients-picker"),
+      ).toHaveTextContent(/claude/i),
     );
   });
 });
