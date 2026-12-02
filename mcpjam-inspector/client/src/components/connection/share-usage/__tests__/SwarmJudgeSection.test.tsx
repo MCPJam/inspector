@@ -1,20 +1,36 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The session viewer's judge section. Auto-runs when no verdict exists;
+ * The session viewer's judge section. Auto-runs when policy allows and no verdict exists;
  * completed → shared verdict card + Re-judge; failed → "Judge unavailable" +
  * Retry; running/pending → judging placeholder. Invokes
- * `swarmJudge:requestSwarmSessionJudge` with ONLY the session id.
+ * the automatic request for automatic grading and the forced request only for
+ * explicit Grade or Re-grade actions.
  */
-const { requestJudgeMock, toastMock } = vi.hoisted(() => ({
+const { requestJudgeMock, requestAutomaticJudgeMock, toastMock } = vi.hoisted(() => ({
   requestJudgeMock: vi.fn().mockResolvedValue(null),
+  requestAutomaticJudgeMock: vi.fn().mockResolvedValue({ ok: true }),
   toastMock: { error: vi.fn(), success: vi.fn() },
 }));
 
 vi.mock("convex/react", () => ({
-  useAction: () => requestJudgeMock,
+  useAction: (action: unknown) => {
+    const actionPath =
+      action && typeof action === "object"
+        ? Reflect.get(action, Symbol.for("functionName"))
+        : undefined;
+    return actionPath === "swarmJudge:requestSwarmSessionAutomaticJudge"
+      ? requestAutomaticJudgeMock
+      : requestJudgeMock;
+  },
   useQuery: () => undefined,
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
@@ -50,38 +66,200 @@ import {
 
 describe("SwarmJudgeSection", () => {
   afterEach(() => {
-    requestJudgeMock.mockClear();
-    requestJudgeMock.mockResolvedValue(null);
+    requestJudgeMock.mockReset().mockResolvedValue(null);
+    requestAutomaticJudgeMock.mockReset().mockResolvedValue({ ok: true });
     toastMock.error.mockClear();
   });
 
-  it("absent → auto-invokes the judge action on mount", async () => {
+  it("enabled automatic policy → invokes the judge action on mount", async () => {
     let resolveJudge: ((value: unknown) => void) | undefined;
-    requestJudgeMock.mockImplementationOnce(
+    requestAutomaticJudgeMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveJudge = resolve;
         })
     );
-    render(<SwarmJudgeSection threadId="session-1" />);
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
 
     await waitFor(() => {
-      expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
     });
     expect(
       screen.getByText(/Judging against the journey goal/)
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /run judge/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^grade$/i })).not.toBeInTheDocument();
     resolveJudge?.(null);
   });
 
-  it("a null skip is not a failure — quiet copy, no toast, no stuck spinner", async () => {
-    requestJudgeMock.mockResolvedValueOnce(null);
-    render(<SwarmJudgeSection threadId="session-1" />);
+  it("disabled automatic policy does not request a grade on mount", () => {
+    render(<SwarmJudgeSection threadId="session-1" automatic={false} />);
+
+    expect(requestAutomaticJudgeMock).not.toHaveBeenCalled();
+    expect(requestJudgeMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^grade$/i })).toBeInTheDocument();
+  });
+
+  it("keeps an explicit grade action available when automatic policy is disabled", async () => {
+    const user = userEvent.setup();
+    render(<SwarmJudgeSection threadId="session-1" automatic={false} />);
+
+    await user.click(screen.getByRole("button", { name: /^grade$/i }));
+    expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+  });
+
+  it.each([
+    [
+      "not_gradeable",
+      "This session isn’t ready for grading.",
+    ],
+    ["disabled", "Manual grading is disabled for all sessions."],
+    [
+      "already_running",
+      "Grading is already running for this session.",
+    ],
+    ["failed", "Couldn't grade this session. Try grading it again."],
+  ])("shows plain feedback for manual result %s", async (reason, message) => {
+    const user = userEvent.setup();
+    requestJudgeMock.mockResolvedValueOnce({ ok: false, reason });
+    render(<SwarmJudgeSection threadId="session-1" automatic={false} />);
+
+    await user.click(screen.getByRole("button", { name: /^grade$/i }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    if (reason !== "not_gradeable") {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        reason === "disabled"
+          ? "Manual grading is disabled"
+          : reason === "already_running"
+            ? "Grading is already running"
+            : "Couldn't finish grading this session. Retry.",
+      );
+      expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    }
+  });
+
+  it("keeps a completed verdict visible when a manual re-grade is declined", async () => {
+    const user = userEvent.setup();
+    requestJudgeMock.mockResolvedValueOnce({ ok: false, reason: "failed" });
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          score: 0.85,
+          passed: true,
+          reason: "Previously saved result",
+        }}
+      />,
+    );
+
+    await user.click(
+      screen.getByTitle("Re-run the judge on this session"),
+    );
+
+    expect(
+      await screen.findByText(
+        "Couldn't grade this session. Try grading it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't finish grading this session. Retry.",
+    );
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(screen.getByText("Previously saved result")).toBeInTheDocument();
+    expect(screen.getByText("85%")).toBeInTheDocument();
+  });
+
+  it("blocks a second saved-failure retry click while the first request is pending", async () => {
+    let resolveJudge: ((value: unknown) => void) | undefined;
+    requestJudgeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveJudge = resolve;
+        }),
+    );
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const retry = screen.getByRole("button", { name: /^retry$/i });
+
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+
+    expect(requestJudgeMock).toHaveBeenCalledTimes(1);
+    expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+    expect(retry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+
+    expect(retry).not.toBeDisabled();
+  });
+
+  it("keeps pending manual gates scoped to their session across a switch", async () => {
+    const resolveJudge = new Map<string, (value: unknown) => void>();
+    requestJudgeMock.mockImplementation(
+      ({ sessionId }: { sessionId: string }) =>
+        new Promise((resolve) => resolveJudge.set(sessionId, resolve)),
+    );
+    const { rerender } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const firstRetry = screen.getByRole("button", { name: /^retry$/i });
+    act(() => {
+      fireEvent.click(firstRetry);
+    });
+    expect(firstRetry).toBeDisabled();
+
+    rerender(
+      <SwarmJudgeSection
+        threadId="session-2"
+        goalScore={{ status: "failed" }}
+      />,
+    );
+    const secondRetry = screen.getByRole("button", { name: /^retry$/i });
+    expect(secondRetry).not.toBeDisabled();
+    act(() => {
+      fireEvent.click(secondRetry);
+    });
+
+    expect(requestJudgeMock).toHaveBeenCalledTimes(2);
+    expect(secondRetry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge.get("session-1")?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+    expect(secondRetry).toBeDisabled();
+
+    await act(async () => {
+      resolveJudge.get("session-2")?.({ ok: true, score: {} });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(secondRetry).not.toBeDisabled());
+  });
+
+  it("an explicit not_gradeable result is a quiet skip", async () => {
+    requestAutomaticJudgeMock.mockResolvedValueOnce({
+      ok: false,
+      reason: "not_gradeable",
+    });
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Not ready to judge/)
+        screen.getByText(/This session isn’t ready for grading/)
       ).toBeInTheDocument();
     });
     expect(
@@ -91,26 +269,64 @@ describe("SwarmJudgeSection", () => {
   });
 
   it("the legacy ConvexError skip is quiet too", async () => {
-    requestJudgeMock.mockRejectedValueOnce(
+    requestAutomaticJudgeMock.mockRejectedValueOnce(
       new Error("This session is not a gradeable swarm session")
     );
-    render(<SwarmJudgeSection threadId="session-1" />);
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Not ready to judge/)).toBeInTheDocument();
+      expect(screen.getByText(/This session isn’t ready for grading/)).toBeInTheDocument();
     });
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
-  it("an unexpected auto-run error stays off the toast (silent) but is retryable", async () => {
-    requestJudgeMock.mockRejectedValueOnce(new Error("OPENROUTER_API_KEY"));
-    render(<SwarmJudgeSection threadId="session-1" />);
+  it("an unexpected auto-run error shows retryable feedback without provider details", async () => {
+    requestAutomaticJudgeMock.mockRejectedValueOnce(
+      new Error("private provider detail"),
+    );
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
 
-    await waitFor(() => {
-      expect(screen.getByText("Judge unavailable")).toBeInTheDocument();
-    });
-    expect(screen.getByText("OPENROUTER_API_KEY")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Couldn't start automatic grading for this session."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Automatic grading couldn't start",
+    );
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(screen.queryByText("private provider detail")).not.toBeInTheDocument();
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("shows retryable ErrorCard feedback for a disabled automatic request", async () => {
+    requestAutomaticJudgeMock.mockResolvedValueOnce({
+      ok: false,
+      reason: "disabled",
+    });
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Automatic grading is disabled",
+    );
+    expect(screen.getByText("Automatic grading is disabled for this session.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(requestJudgeMock).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to the forced action when the automatic endpoint is missing", async () => {
+    const user = userEvent.setup();
+    requestAutomaticJudgeMock.mockRejectedValueOnce(new Error("unknown action"));
+    render(<SwarmJudgeSection threadId="session-1" automatic />);
+
+    expect(
+      await screen.findByText("Couldn't start automatic grading for this session."),
+    ).toBeInTheDocument();
+    expect(requestJudgeMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    await waitFor(() => {
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledTimes(2);
+    });
+    expect(requestJudgeMock).not.toHaveBeenCalled();
   });
 
   it("completed → verdict card with score/reason + a Re-judge affordance", async () => {
@@ -143,7 +359,9 @@ describe("SwarmJudgeSection", () => {
       />
     );
     expect(screen.getByText("Judge unavailable")).toBeInTheDocument();
-    expect(screen.getByText("spend_cap_exceeded")).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't grade this session. Retry."),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /retry/i }));
     expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
@@ -178,22 +396,27 @@ describe("SwarmJudgeSection", () => {
 
   it("ignores a judge request that resolves after the reader switched sessions", async () => {
     let rejectFirst: ((reason: unknown) => void) | undefined;
-    requestJudgeMock.mockImplementationOnce(
+    requestAutomaticJudgeMock.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
           rejectFirst = reject;
         })
     );
-    const { rerender } = render(<SwarmJudgeSection threadId="session-1" />);
+    const { rerender } = render(
+      <SwarmJudgeSection threadId="session-1" automatic />
+    );
     await waitFor(() => {
-      expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
     });
 
     // Move to another session, then let the FIRST request fail.
-    requestJudgeMock.mockResolvedValueOnce(null);
-    rerender(<SwarmJudgeSection threadId="session-2" />);
+    requestAutomaticJudgeMock.mockResolvedValueOnce({
+      ok: false,
+      reason: "not_gradeable",
+    });
+    rerender(<SwarmJudgeSection threadId="session-2" automatic />);
     await waitFor(() => {
-      expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-2" });
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledWith({ sessionId: "session-2" });
     });
     rejectFirst?.(new Error("stale judge failure"));
 
@@ -211,27 +434,32 @@ describe("SwarmJudgeSection", () => {
     // Matching on the session id alone cannot tell the two apart, so the
     // abandoned first request would land on the second one's state.
     let resolveFirst: ((value: unknown) => void) | undefined;
-    requestJudgeMock.mockImplementationOnce(
+    requestAutomaticJudgeMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveFirst = resolve;
         })
     );
-    const { rerender } = render(<SwarmJudgeSection threadId="session-1" />);
+    const { rerender } = render(
+      <SwarmJudgeSection threadId="session-1" automatic />,
+    );
     await waitFor(() => {
-      expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
     });
 
     // Away…
-    requestJudgeMock.mockResolvedValueOnce(null);
-    rerender(<SwarmJudgeSection threadId="session-2" />);
+    requestAutomaticJudgeMock.mockResolvedValueOnce({
+      ok: false,
+      reason: "not_gradeable",
+    });
+    rerender(<SwarmJudgeSection threadId="session-2" automatic />);
     await waitFor(() => {
-      expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-2" });
+      expect(requestAutomaticJudgeMock).toHaveBeenCalledWith({ sessionId: "session-2" });
     });
 
     // …and back. This request never settles, so the section stays judging.
-    requestJudgeMock.mockImplementationOnce(() => new Promise(() => {}));
-    rerender(<SwarmJudgeSection threadId="session-1" />);
+    requestAutomaticJudgeMock.mockImplementationOnce(() => new Promise(() => {}));
+    rerender(<SwarmJudgeSection threadId="session-1" automatic />);
     await waitFor(() => {
       expect(
         screen.getByText(/Judging against the journey goal/)
@@ -243,7 +471,7 @@ describe("SwarmJudgeSection", () => {
     await act(async () => {
       resolveFirst?.(null);
     });
-    expect(screen.queryByText(/Not ready to judge/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This session isn’t ready for grading/)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Judging against the journey goal/)
     ).toBeInTheDocument();
@@ -265,7 +493,7 @@ describe("SwarmJudgeSection", () => {
     );
   });
 
-  it("a rerun failure surfaces a toast instead of throwing", async () => {
+  it("a rerun failure is retryable without a duplicate toast", async () => {
     requestJudgeMock.mockRejectedValueOnce(new Error("nope"));
     const user = userEvent.setup();
     render(
@@ -275,8 +503,11 @@ describe("SwarmJudgeSection", () => {
       />
     );
     await user.click(screen.getByRole("button", { name: /retry/i }));
-    await waitFor(() => {
-      expect(toastMock.error).toHaveBeenCalled();
-    });
+    expect(
+      await screen.findByText(
+        "Couldn't grade this session. Try grading it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(toastMock.error).not.toHaveBeenCalled();
   });
 });

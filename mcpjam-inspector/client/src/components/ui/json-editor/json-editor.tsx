@@ -59,6 +59,7 @@ function ViewOnlyJson({
   collapsedPaths,
   onCollapseChange,
   showLineNumbers = true,
+  searchMatches,
   collapseStringsAfterLength,
   wrapLongLinesInView = true,
 }: JsonEditorProps) {
@@ -79,6 +80,7 @@ function ViewOnlyJson({
         collapsedPaths={collapsedPaths}
         onCollapseChange={onCollapseChange}
         showLineNumbers={showLineNumbers}
+        searchMatches={searchMatches}
         collapseStringsAfterLength={collapseStringsAfterLength}
         wrapLongLinesInView={wrapLongLinesInView}
       />
@@ -113,6 +115,7 @@ function EditableJsonEditor({
   editSurface = "codemirror",
   wrapLongLinesInView = true,
   showLineNumbers = true,
+  searchMatches,
   toolbarLeftContent,
   toolbarRightContent,
   error,
@@ -242,6 +245,7 @@ function EditableJsonEditor({
           collapsedPaths={collapsedPaths}
           onCollapseChange={onCollapseChange}
           showLineNumbers={showLineNumbers}
+          searchMatches={searchMatches}
           collapseStringsAfterLength={collapseStringsAfterLength}
           wrapLongLinesInView={wrapLongLinesInView}
         />
@@ -308,6 +312,7 @@ function EditableJsonEditor({
               collapsedPaths={collapsedPaths}
               onCollapseChange={onCollapseChange}
               showLineNumbers={showLineNumbers}
+              searchMatches={searchMatches}
               collapseStringsAfterLength={collapseStringsAfterLength}
               wrapLongLinesInView={wrapLongLinesInView}
             />

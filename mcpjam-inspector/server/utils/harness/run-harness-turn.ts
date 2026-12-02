@@ -1,4 +1,6 @@
+import { inspectorDiscoveryRunMetadata } from "../discovery-run-metadata";
 import { createHostToolCancellation } from "./host-tool-cancellation";
+import { startEarly, takeEarly, type EarlyStart } from "../early-start.js";
 import { retainedAppResourcesEligible } from "./forwarding/retained-app-eligibility";
 import { cursorRuntimeLogin } from "./runtime-login.js";
 import { startLeaseHeartbeat } from "./lease-heartbeat.js";
@@ -15,6 +17,8 @@ import { forwardingAdmission } from "./forwarding/enhanced-admission.js";
 import { startHarnessForwardingGrant } from "./forwarding/forwarding-grant.js";
 import { APPROVAL_UNAVAILABLE, answerOnlyDecidedCalls, decidedCalls, pausedCallsForDecisions, type DecidedCall } from "./forwarding/approval-bindings.js";
 import { resolveHarnessMcpPlan, type HarnessMcpPlan } from "./harness-mcp-plan.js";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
+import { runWebClientHarnessTurn } from "../../services/web-clients/web-client-harness-turn.js";
 import { buildHarnessMcpAtTurn } from "./harness-mcp-receipt.js";
 import { assertHarnessMcpDiscoveryGate } from "./harness-mcp-discovery-gate.js";
 import {
@@ -34,7 +38,8 @@ import {
   diskResumeState,
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
-import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools } from "./auto-approve-harness.js";
+import { APPROVE_NATIVE_REQUEST, DENY_UNANSWERED, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
+import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
 import { hostedWarmAgentEligible, qualifiedForwardingRuntime } from "./forwarding/runtime-contract.js";
@@ -139,7 +144,6 @@ import { warmBridgeWindowMs, warmRetentionFor } from "./warm-retention.js";
 import { OrgLeaseTurn } from "./org-lease-turn.js";
 import {
   harnessBrokerDeliveryEnabled,
-  harnessQuietClaudeStartup,
   nativeForwardingEnabled,
 } from "./harness-flags.js";
 import {
@@ -262,6 +266,7 @@ import {
   withServedSkills,
   withServerSkillTools,
 } from "./harness-server-skills.js";
+import { harnessServerInstructions } from "../../services/environments/turn-instructions.js";
 import {
   COMMAND_GATE_PERMISSION_MODE,
   commandGateTurn,
@@ -306,6 +311,7 @@ import {
 import {
   buildHarnessProxyMcpJson,
   harnessServerKeyToName,
+  hostChannelToolName,
   type HarnessProxyServerInput,
 } from "./mcp-config.js";
 import {
@@ -328,6 +334,7 @@ import {
   type HarnessPolicyBlockEvent,
 } from "./harness-policy-block-channel.js";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
+import { withoutStructuredContentRule } from "@mcpjam/sdk";
 import {
   harnessScopeStepUpServerMatches,
   matchHarnessScopeStepUpToolCall,
@@ -584,6 +591,8 @@ export function harnessRuntimeFingerprint(parts: {
   permissionMode: string;
   /** Session instructions retain the skill catalog they start with. */
   serverSkillCatalog?: string;
+  /** And the servers' instructions they start with, when MCPJam added them. */
+  serverInstructions?: string;
   /**
    * INS-7: the plugin versions materialized for this turn. A resumed session
    * keeps whatever plugin runtime was delivered when it was CREATED, so an
@@ -740,6 +749,9 @@ export function harnessRuntimeFingerprint(parts: {
     ...(parts.serverSkillCatalog
       ? [JSON.stringify(["server-skill-catalog", parts.serverSkillCatalog])]
       : []),
+    ...(parts.serverInstructions
+      ? [JSON.stringify(["server-instructions", parts.serverInstructions])]
+      : []),
   ].join("");
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -836,6 +848,13 @@ export async function runHarnessTurn(
   options: MCPJamHandlerOptions,
   streamSink: "ui" | "none",
 ): Promise<ChatEngineLoopResult> {
+  // A website has no box, no broker and no proxy: its turn drives the page.
+  if (isWebClientRuntimeId(options.harness)) {
+    return runWebClientHarnessTurn(options, streamSink);
+  }
+  const harnessRequestId = options.chatSessionId
+    ? options.harnessStartupRequestId ?? crypto.randomUUID()
+    : undefined;
   const hostToolCancellation = createHostToolCancellation();
   const {
     messages,
@@ -860,7 +879,7 @@ export async function runHarnessTurn(
     onLiveTextDelta,
     requireToolApproval,
     approvalMode,
-    modelVisibleMcpToolResults,
+    modelVisibleMcpToolResults: hostModelVisibleMcpToolResults,
     respectToolVisibility,
     tasks,
     chatSessionId,
@@ -892,6 +911,11 @@ export async function runHarnessTurn(
     createHarnessScopeStepUpContinuation,
     turnTiming,
   } = options;
+  // Harness runs keep today's projection even when the client row records its
+  // rule (KES-1007): admission, fingerprints and relayed results stay as they were.
+  const modelVisibleMcpToolResults = withoutStructuredContentRule(
+    hostModelVisibleMcpToolResults,
+  );
   // One typed route.operation.failed per turn; the system fallback covers
   // callers with no request context (evals/swarms).
   const failureReporter = oncePerTurn(
@@ -1532,8 +1556,8 @@ export async function runHarnessTurn(
       // wake / broker start / session connect / model stream / finalize) so
       // "takes forever" can be attributed instead of guessed.
       const tStart = turnEvent.mark("start");
-      const startupBinding = chatSessionId && options.harnessStartupRequestId
-        ? { chatSessionId, requestId: options.harnessStartupRequestId }
+      const startupBinding = chatSessionId && harnessRequestId
+        ? { chatSessionId, requestId: harnessRequestId }
         : undefined;
       const reportStartup = (phase: Parameters<typeof harnessStartupPart>[0]) => {
         if (startupBinding) writer.write(harnessStartupPart(phase, startupBinding));
@@ -2035,8 +2059,13 @@ export async function runHarnessTurn(
         messages,
         signal: abortSignal,
       });
+      // The servers' instructions, where MCPJam's MCP client serves the tools.
+      const serverInstructions = harnessServerInstructions(
+        turnMcpPlan?.delivery,
+        options.serverInstructions,
+      );
       const instructions =
-        `${systemPrompt ?? ""}${serverSkills?.promptSection ?? ""}` ||
+        `${[systemPrompt, serverInstructions].filter(Boolean).join("\n\n")}${serverSkills?.promptSection ?? ""}` ||
         undefined;
       const permissionMode: HarnessV1PermissionMode =
         harnessExecutionTarget != null
@@ -2087,6 +2116,7 @@ export async function runHarnessTurn(
         unavailableServerIds: options.unavailableServerIds,
         permissionMode,
         serverSkillCatalog: serverSkills?.promptSection,
+        ...(serverInstructions ? { serverInstructions } : {}),
         // INS-7: fold the plugin runtime in, so a version upgrade / bundle
         // change forks the session instead of resuming onto a sandbox that
         // still holds the previously delivered plugin material.
@@ -2218,12 +2248,16 @@ export async function runHarnessTurn(
         };
         const leaseId = crypto.randomUUID();
         // A runtime that binds approvals renumbers them per process: a decision names its call too.
-        decided = isApprovalResume && forwardingRuntime?.boundApprovals ? decidedCalls(messages, approvalContinuations) : undefined;
+        decided = isApprovalResume && (forwardingRuntime?.boundApprovals || options.harnessApiApproval) ? decidedCalls(messages, approvalContinuations) : undefined;
         const claim = await claimHarnessSessionState({
           owner,
-          requestId: options.harnessStartupRequestId,
+          requestId: harnessRequestId,
           ...(warmAgentPilot || isApprovalResume ? { approvalIds: approvalContinuations.map(({ approvalId }) => approvalId) } : {}),
           ...(decided ? { approvalCalls: decided } : {}),
+          ...(options.harnessApiApproval?.resuming ? {apiResume: {
+            turnId: options.harnessApiApproval.turnId, executionOwnerToken: options.harnessApiApproval.executionOwnerToken,
+            decisions: (decided ?? []).map(call => ({...call, approved: approvalContinuations.find(c => c.approvalId === call.approvalId)?.approved === true})),
+          }} : {}),
           runtimeFingerprint,
           ...(skillsHash !== undefined ? { skillsHash } : {}),
           leaseId,
@@ -2290,7 +2324,7 @@ export async function runHarnessTurn(
       // proxy: bound to the lane lease for a warm agent, which outlives the
       // turn, and per turn otherwise.
       const perTurnProxyConfig = async () => {
-        if (!warmAgentPilot) return buildNativeProxyConfig();
+        if (!warmAgentPilot && !options.harnessApiApproval) return buildNativeProxyConfig();
         if (!continuity?.laneId) throw new Error("The chat session is unavailable. Send your message again.");
         return buildNativeProxyConfig({ laneId: continuity.laneId, leaseId: continuity.leaseId });
       };
@@ -2306,14 +2340,37 @@ export async function runHarnessTurn(
       if (useNativeForwarding && !harnessExecutionTarget && !evalIterationId && continuity?.laneId && publicBaseUrl &&
         !harnessAdapter.fingerprintsMcpConfig)
         sessionGrantOrigin = new URL(publicBaseUrl).origin;
-      if (deferSessionConfig) {
+      // A brokered turn mints its MCP configuration while its broker starts:
+      // nothing reads it before the broker returns, where it is taken
+      // (`settleMcpConfig`) and a failed mint throws. The session grant is
+      // asked for whenever servers are selected, the one input the broker
+      // needs from the configuration. External-account turns mint first.
+      let earlyMcpConfig: EarlyStart<Awaited<ReturnType<typeof perTurnProxyConfig>>> | undefined;
+      if (deferSessionConfig && !externalAccountAuth) {
+        const lane = continuity?.laneId && publicBaseUrl ? continuity : undefined;
+        if (lane && publicBaseUrl && (selectedServers?.length ?? 0) > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
+        earlyMcpConfig = startEarly(() => lane
+          ? buildNativeProxyConfig(undefined, { owner: lane.owner, leaseId: lane.leaseId, turnId })
+          : perTurnProxyConfig());
+      } else if (deferSessionConfig) {
         if (continuity?.laneId && publicBaseUrl) {
           ({ mcpJson, keyToServerId } = await buildNativeProxyConfig(undefined, { owner: continuity.owner, leaseId: continuity.leaseId, turnId }));
           if (Object.keys(mcpJson.mcpServers).length > 0) sessionGrantOrigin = new URL(publicBaseUrl).origin;
         } else ({ mcpJson, keyToServerId } = await perTurnProxyConfig());
         harnessKeyToServerId = keyToServerId;
       }
+      const settleMcpConfig = async () => {
+        if (!earlyMcpConfig) return;
+        const started = earlyMcpConfig;
+        earlyMcpConfig = undefined;
+        ({ mcpJson, keyToServerId } = await takeEarly(started));
+        harnessKeyToServerId = keyToServerId;
+      };
       const sessionGrantMissed = (grantOrigin: string | undefined) => {
+        if (options.harnessApiApproval)
+          throw new HarnessInfraSetupError("The backend session grant must match the public Inspector origin before this API turn can request approval.", {
+            source: "platform_setup", code: "harness_session_grant_unavailable", httpStatus: 503,
+          });
         logger.warn("[harness] session grant origin differs from the MCP proxy; using per-turn tokens", {
           proxyOrigin: sessionGrantOrigin, grantOrigin: grantOrigin ?? null,
         });
@@ -2680,6 +2737,9 @@ export async function runHarnessTurn(
               harnessId: harnessAdapter.id,
               sandboxId: sandboxId!,
               connectionPreparedByBroker: () => connectionPreparedByBroker,
+              // Not a lane's first turn alone: an earlier attempt that never
+              // committed may have left its bridge on the same box.
+              unusedBox: () => harnessSandboxBinding?.unused === true,
               defaultWorkingDirectory,
               proxyUrl: () => auth.ANTHROPIC_BASE_URL ?? auth.OPENAI_BASE_URL,
               // The materialized secrets, as a session-wide env bag on every `run`
@@ -2833,6 +2893,7 @@ export async function runHarnessTurn(
           bearer: await currentAuthorization(),
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
+        await settleMcpConfig();
         if (!broker.ok) {
           // Throws propagate to the turn's outer catch; onFinishEngine frees the
           // claimed lane (sessionEstablished still false) and revokes the broker
@@ -2869,9 +2930,16 @@ export async function runHarnessTurn(
         }
         if (useNativeForwarding) await forwardThrough(broker.forwarding, broker.expiresAt);
         connectionPreparedByBroker = true;
-        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot);
+        // A durable Codex approval keeps the app-server process across two
+        // broker leases. Its next model request needs a fresh connection.
+        const codexApiApproval = harnessAdapter.id === "codex" && options.harnessApiApproval !== undefined;
+        auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexApiApproval);
+        if (codexApiApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
+          auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
       }
+      await settleMcpConfig();
       tBroker = turnEvent.mark("broker");
 
       continuity = org.continuityOnLeasedKey(continuity);
@@ -2906,8 +2974,9 @@ export async function runHarnessTurn(
             })
           : [],
       );
-      // Hosted boxes only: a local run keeps the person's own CLI settings.
-      const quietStartup = localPrepared === null && harnessQuietClaudeStartup();
+      // Hosted boxes start the CLI without its non-essential traffic; a local
+      // run keeps the person's own CLI settings.
+      const quietStartup = localPrepared === null;
       const buildRuntime = (startupTimeoutMs?: number, sandboxHomeDir?: string) =>
         harnessAdapter.mcpDelivery === "harness" &&
         harnessAdapter.mcpNativeDelivery === "session-config"
@@ -2967,7 +3036,7 @@ export async function runHarnessTurn(
           signal: effectiveAbortSignal,
         });
       }
-      approvalPolicyStamp = warmAgentPilot
+      approvalPolicyStamp = warmAgentPilot || options.harnessApiApproval
         ? nativePolicyDigest(harnessToolPolicy, [approvalConfiguration, warmApprovalBindings(mcpClientManager), nativeForwarding?.policyDigest ?? null])
         : nativeForwarding?.policyDigest;
       if (approvalPolicyStamp && nativeMcpDelivery && !nativeForwarding && forwardingRuntime) {
@@ -3010,8 +3079,39 @@ export async function runHarnessTurn(
       // Nobody answers this turn (`turnApprovalPolicy`): whatever the runtime
       // still asks gets the engine's denial, and the model carries on.
       const nobodyAnswers = approvalAnswerOf(approvalMode) === "deny";
+      const savedApprovalDriver = nobodyAnswers ? nativeMcpApprovalDriver() : undefined;
       if (nobodyAnswers) {
-        harnessRuntime = withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
+        harnessRuntime = savedApprovalDriver
+          ? withNativeRequestDecisions(harnessRuntime, async (call, request) => {
+              if (!call) return DENY_UNANSWERED;
+              const hostToolName = (harnessAdapter.attributeToolCall && hostChannelToolName(call.input)) || call.name;
+              const hosted = hostExecutedMcp.toolRegistry.get(hostToolName);
+              if (harnessAdapter.hostToolApprovalAtRuntime && hosted &&
+                  selectedServers?.includes(hosted.serverId) &&
+                  (hostExecutedMcp.tools[hostToolName] as { needsApproval?: unknown } | undefined)?.needsApproval === true) {
+                // The host executor applies the authored decision to the actual call.
+                return APPROVE_NATIVE_REQUEST;
+              }
+              const attributed = harnessAdapter.attributeToolCall
+                ? harnessAdapter.attributeToolCall({ rawToolName: call.name, input: call.input, keyToServerId: harnessKeyToServerId })
+                : harnessAdapter.parseToolName(call.name, harnessKeyToServerId);
+              const { serverId, toolName } = identifyHarnessTool({
+                rawToolName: call.name,
+                ...(harnessAdapter.attributeToolCall ? { input: call.input } : {}),
+                attributed,
+                hostToolRegistry: hostExecutedMcp.toolRegistry,
+                serverToolNames,
+              });
+              if (!serverId || !selectedServers?.includes(serverId)) return DENY_UNANSWERED;
+              const input = harnessAdapter.attributeToolCall && call.input && typeof call.input === "object" &&
+                "providerIdentifier" in call.input && "toolName" in call.input && "args" in call.input
+                ? call.input.args
+                : call.input;
+              return await savedApprovalDriver({ serverId, toolName, invocationId: request.toolCallId, input, signal: effectiveAbortSignal })
+                ? APPROVE_NATIVE_REQUEST
+                : DENY_UNANSWERED;
+            }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver") })
+          : withAnsweredNativeRequests(harnessRuntime, DENY_UNANSWERED, { onAnswer: logNativeAnswer("policy-deny"), pendingApprovalIds: answeredByPerson });
       }
       // MCPJam's server-executed tools. The harness forwards each as a tool spec
       // to the runtime; when the runtime calls one it pauses, the agent runs the
@@ -3063,7 +3163,19 @@ export async function runHarnessTurn(
         withServerSkillTools(
           // On a turn nobody answers, a host tool that asks is denied where it
           // runs rather than pausing for an answer that never comes.
-          nobodyAnswers ? withDeniedGatedHostTools(ownHostTools) : ownHostTools,
+          nobodyAnswers
+            ? withDeniedGatedHostTools(ownHostTools, savedApprovalDriver && (async (name, input, execution) => {
+                const identity = hostExecutedMcp.toolRegistry.get(name);
+                if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
+                    !selectedServers?.includes(identity.serverId)) return false;
+                return savedApprovalDriver({
+                  ...identity,
+                  input,
+                  invocationId: execution.toolCallId,
+                  signal: execution.abortSignal ?? effectiveAbortSignal,
+                });
+              }))
+            : ownHostTools,
           serverSkills,
           commandGate,
         ),
@@ -3227,6 +3339,7 @@ export async function runHarnessTurn(
               ...(uploadQuotaComputerId
                 ? { computerId: uploadQuotaComputerId }
                 : {}),
+              ...(localPrepared === null ? { hostedBox: true } : {}),
               ...(abortSignal ? { signal: abortSignal } : {}),
             }).catch((error: unknown) => {
               boxSkillsWritten = failedBoxSkills(boxSkills, error);
@@ -3376,7 +3489,7 @@ export async function runHarnessTurn(
         if (cleanupSandbox) await forceDestroySessionBridge(session.sessionId, cleanupSandbox);
       };
       if (resumeFromApproval && resumable) {
-        if (warmAgentPilot && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
+        if ((warmAgentPilot || options.harnessApiApproval) && approvalPolicyStamp) assertPendingPolicy(resumable.resumeState, approvalPolicyStamp);
         // No fresh fallback here: if the paused continuation is stale (computer
         // moved / schema drift) the decision can't be applied — fail closed via
         // the throw so the user retries rather than silently losing the call.
@@ -3689,6 +3802,7 @@ export async function runHarnessTurn(
           traceBaseMs,
           spans: capturedSpans,
           onStepFinish,
+          ...(options.eventAtTurn ? { event: options.eventAtTurn } : {}),
           harnessMcpAtTurn: turnMcpPlan && buildHarnessMcpAtTurn({
             plan: turnMcpPlan,
             // The plane the proxy config was built on, read after the local plane bound.
@@ -3863,7 +3977,8 @@ export async function runHarnessTurn(
             // Approval continuation can repeat a call already in saved history.
             // Keep its original input and card; only the result is new.
             const savedCall = toolCallLookupFor(() => messageHistory)(toolCallId);
-            if (savedCall) {
+            // An unverified saved call keeps no identity here, as at its result.
+            if (savedCall && !savedCall.unverified) {
               toolMeta.set(toolCallId, { ...toolMeta.get(toolCallId), ...savedCall });
               drainOpenToolCalls.add(toolCallId);
               continue;
@@ -3927,9 +4042,12 @@ export async function runHarnessTurn(
             drainOpenToolCalls.delete(toolCallId);
             const errorEvent =
               type === "tool-error" || type === "tool-output-error";
-            const historicalCall = toolCallLookupFor(() => messageHistory)(
+            const savedCall = toolCallLookupFor(() => messageHistory)(
               toolCallId,
             );
+            // The stream signer vouches for nothing on an unverified call, so
+            // its server and tool name must not attribute this result either.
+            const historicalCall = savedCall?.unverified ? undefined : savedCall;
             if (errorEvent) {
               // Ignore duplicate terminal events and errors for calls never issued.
               if (
@@ -4724,7 +4842,11 @@ export async function runHarnessTurn(
               computerId,
               runtimeFingerprint,
               awaitingApproval: true,
-              ...(warmAgentPilot ? { guardedApprovalIds: pendingApprovalIds } : {}),
+              ...(warmAgentPilot || options.harnessApiApproval ? { guardedApprovalIds: pendingApprovalIds } : {}),
+              ...(options.harnessApiApproval ? {apiPause: {
+                turnId: options.harnessApiApproval.turnId, executionOwnerToken: options.harnessApiApproval.executionOwnerToken,
+                hostConfigId: options.harnessApiApproval.hostConfigId, resumeRequestJson: options.harnessApiApproval.resumeRequestJson,
+              }} : {}),
               bearer: await currentAuthorization(),
               // Terminal path — bounded. A missed commit means the next request
               // re-claims the lane and starts fresh, which is recoverable;
@@ -4742,6 +4864,7 @@ export async function runHarnessTurn(
               suspendedState = undefined;
               await releaseHarnessLease?.();
             }
+            if (!ok && options.harnessApiApproval) throw new Error("The runtime could not save this approval. Start a new turn.");
             // A runtime whose pending approval lives in its process (Codex
             // app-server) is PARKED rather than torn down: the decision has to
             // reach this exact process. Model traffic is held and the lease
@@ -4831,6 +4954,7 @@ export async function runHarnessTurn(
             }
           }
           if (!localPrepared) await releaseHarnessLease?.();
+          if (options.harnessApiApproval) throw finalizeErr;
         }
         if (credentialCleanupError) throw credentialCleanupError;
       }
@@ -4861,7 +4985,7 @@ export async function runHarnessTurn(
       // unconditionally and left no typed record (the response is a 200
       // stream the HTTP failure events never see). Classify first, page only
       // on origin=mcpjam, emit route.operation.failed.
-      failureReporter({
+      const report = failureReporter({
         message: "[harness] turn failed",
         error: err,
         source: "chat.harness-turn",
@@ -4916,6 +5040,10 @@ export async function runHarnessTurn(
         // failure then stays unclassified rather than being guessed from the
         // sentence above.
         ...(failureEvidence ? { infra: failureEvidence } : {}),
+        // Whether it paged, never its origin: the reporter had only the
+        // message, which reads our own broker's 401/429 as the user's. With
+        // no origin, the eval driver still captures what it declined.
+        reportedCaptured: report.captured,
       });
     } finally {
       if (!sessionEstablished) {
@@ -5019,7 +5147,10 @@ export async function runHarnessTurn(
     ) {
       // Stream start (matches the span offset base) so rehydrated traces align
       // with the live ones — see traceBaseMs.
-      const trace: PersistedTurnTrace = driver.buildPersistedTrace();
+      const trace: PersistedTurnTrace = {
+        ...driver.buildPersistedTrace(),
+        ...inspectorDiscoveryRunMetadata(undefined, true),
+      };
       capturedTurnTrace = trace;
       // §3: hand the resume-state commit to onConversationComplete so it rides
       // /ingest-chat atomically with the transcript. On success the backend
@@ -5147,7 +5278,12 @@ export async function runHarnessTurn(
       },
     });
     const response = createUIMessageStreamResponse({ stream });
-    return { response, messageHistory, aborted: false };
+    return {
+      response,
+      messageHistory,
+      aborted: false,
+      ...(harnessRequestId ? { harnessRequestId } : {}),
+    };
   }
 
   // streamSink === "none": run inline against a no-op writer; trace +
@@ -5163,6 +5299,7 @@ export async function runHarnessTurn(
   return {
     messageHistory,
     aborted,
+    ...(harnessRequestId ? { harnessRequestId } : {}),
     ...(capturedTurnTrace ? { turnTrace: capturedTurnTrace } : {}),
     ...(capturedTurnTrace && drainEndedByAbort
       ? { backgroundDrainEnded: true }

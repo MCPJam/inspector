@@ -42,7 +42,8 @@ def main():
         result('skipped','scope'); return
     files=[binary]
     if sys.argv[2] in ('claude-code','codex'):
-        files.append(pathlib.Path(shutil.which('node') or '/usr/local/bin/node').resolve(strict=True))
+        # Node first: the bridge starts on node at once; the agent's binary runs only at dispatch.
+        files.insert(0,pathlib.Path(shutil.which('node') or '/usr/local/bin/node').resolve(strict=True))
     fds=[]; jobs=[]; total=0; chunk=4*1024*1024
     libc=ctypes.CDLL(None,use_errno=True)
     libc.mincore.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p]
@@ -79,7 +80,9 @@ except (OSError,ValueError):
     result('skipped','io')
 `;
 
-export function runtimeReadAheadCommand(harnessId: string): string | undefined {
+export function runtimeReadAheadCommand(
+  harnessId: string,
+): string | undefined {
   if (!["claude-code", "codex", "copilot-cli", "opencode"].includes(harnessId)) return undefined;
   const root = `${HARNESS_BAKE_HOME}/${HARNESS_STATE_DIRECTORY_NAME}/.harness-bootstrap`;
   return `python3 -c ${shellQuote(SCRIPT)} ${shellQuote(root)} ${shellQuote(harnessId)}`;
@@ -94,13 +97,10 @@ export async function readAheadRuntime(
   run: RunReadAhead,
   { harnessId, resuming }: { harnessId?: string; resuming?: boolean },
   signal?: AbortSignal,
-  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   // Even a cache-residency check costs a remote command. Resume already has
   // a loaded runtime; keep that path free of this cold-start-only hint.
   if (resuming || !harnessId) return;
-  const setting = env.MCPJAM_HARNESS_READ_AHEAD?.trim().toLowerCase();
-  if (setting === "0" || setting === "false") return;
   const command = runtimeReadAheadCommand(harnessId);
   if (!command) return;
   signal?.throwIfAborted();

@@ -112,6 +112,7 @@ const iterationSchema = z
       "timed_out",
       "setup_failed",
       "skipped",
+      "left_recording",
     ]),
     taskVerdict: z.enum(["passed", "failed"]).optional(),
     evaluatorError: z.boolean().optional(),
