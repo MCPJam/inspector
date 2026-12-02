@@ -198,9 +198,8 @@ export const MCP_APPS_COPILOT: McpAppsCapabilities = frozen({
   resourcePrefersBorder: false,
   downloadFile: false,
   requestTeardown: false,
-  // The Microsoft 365 Copilot web client's `ui/initialize` carries no
-  // `hostContext.safeAreaInsets`.
-  safeAreaInsets: false,
+  // Unmeasured; preserves the emulator's existing behavior.
+  safeAreaInsets: true,
   widgetDisplayModeRequests: "accept",
 });
 
