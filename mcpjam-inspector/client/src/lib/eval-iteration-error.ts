@@ -1,5 +1,6 @@
 import { describeError, type NormalizedError } from "@mcpjam/sdk/browser";
 import type { EvalIteration } from "@/components/evals/types";
+import { creditRefusalError } from "@/components/billing/credit-refusal";
 import {
   describeOrgKeysRefusal,
   runRefusal,
@@ -25,6 +26,28 @@ export function neverStartedReason(
   if (details.length > 400 || /[\n{}[\]]|\[Request ID|\bCONVEX\b|\w+Error:|^[A-Z][A-Z0-9_]{2,}:/.test(details))
     return null;
   return /^[A-Z][^]*[.!?]$/.test(details) ? details : null;
+}
+
+/**
+ * Whether the launch was refused over credits: the platform fee or the spend
+ * budget. The backend's code is in the text MCPJam stored on a case that never
+ * started; a completed case's text may be the MCP server's, so it never counts.
+ */
+export function creditRefusalReason(
+  iteration: Pick<
+    EvalIteration,
+    "status" | "error" | "errorDetails" | "infraError"
+  >,
+): "fee" | "budget" | null {
+  if (iteration.status !== "failed" && iteration.status !== "setup_failed")
+    return null;
+  const text = [
+    iteration.error,
+    iteration.errorDetails,
+    iteration.infraError?.code,
+  ].join("\n");
+  if (/\bORGANIZATION_SPEND_BUDGET_REACHED\b/.test(text)) return "budget";
+  return /\bPLATFORM_FEE_REQUIRED\b/.test(text) ? "fee" : null;
 }
 
 /** Preserve diagnostics without making worker internals the run's headline. */
@@ -84,6 +107,18 @@ export function describeEvalIterationError(
       rawCode: refusal.stated,
     };
   }
+  const credits = timeout ? null : creditRefusalReason(iteration);
+  if (credits === "fee")
+    return creditRefusalError(
+      "Not enough credits",
+      "This case didn't run because your organization's credits couldn't pay the platform fee. Open the run page for the next step, then run it again.",
+      ["Eval runs use MCPJam credits, even with your own API key."],
+    );
+  if (credits === "budget")
+    return creditRefusalError(
+      "Spend budget reached",
+      "This case didn't run because it would go over your organization's spend budget. Open the run page for the next step, then run it again.",
+    );
   const notStarted = timeout ? null : neverStartedReason(iteration);
   if (notStarted)
     return {

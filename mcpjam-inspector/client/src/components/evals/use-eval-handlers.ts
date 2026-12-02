@@ -9,6 +9,10 @@ import {
 import { toast } from "sonner";
 import { convexErrMessage } from "@/lib/convex-error";
 import { withLaunchReason } from "@/lib/eval-launch-reason";
+import {
+  creditRefusalOf,
+  toastCreditRefusal,
+} from "@/components/billing/credit-refusal";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
@@ -1222,6 +1226,23 @@ export function useEvalHandlers({
             { id: runStartedToastId },
           );
         } else if (failures.length < runPlans.length) {
+          // The run sheet offers a credit refusal's step in place of a toast;
+          // the runs that started keep going.
+          const credit = failures.find((failure) =>
+            creditRefusalOf(failure.reason),
+          );
+          if (credit && options?.throwOnFailure) {
+            throw Object.assign(
+              withLaunchReason(
+                new Error((credit.reason as Error).message),
+                credit.reason,
+              ),
+              {
+                runsStarted: runPlans.length - failures.length,
+                runsTotal: runPlans.length,
+              },
+            );
+          }
           // A cap can reject one target while others launch. This branch never
           // throws, so the outer catch — and the wall with it — would never
           // see it. Scan every failure, not just the first.
@@ -1297,6 +1318,13 @@ export function useEvalHandlers({
       } catch (error) {
         console.error("Failed to rerun evals:", error);
         if (error === caseNotInSuite) {
+          toast.dismiss(runStartedToastId);
+          throw error;
+        }
+        if (
+          creditRefusalOf(error) &&
+          (options?.stayOnPage || options?.throwOnFailure)
+        ) {
           toast.dismiss(runStartedToastId);
           throw error;
         }
@@ -1603,12 +1631,13 @@ export function useEvalHandlers({
         }
 
         if (preparedRuns.length === 0) {
-          toast.error(
-            getBillingErrorMessage(
-              preparationFailures[0]?.error,
-              "Failed to run test case",
-            ),
-          );
+          if (!toastCreditRefusal(preparationFailures[0]?.error))
+            toast.error(
+              getBillingErrorMessage(
+                preparationFailures[0]?.error,
+                "Failed to run test case",
+              ),
+            );
           return isMultiModelRun
             ? { iteration: null, runs: preparationFailureRuns }
             : preparationFailureRuns[0] ?? null;
@@ -1785,7 +1814,10 @@ export function useEvalHandlers({
                 totalModelsRequested === 1 ? "" : "s"
               } completed successfully.`,
             );
-          } else if (!evalIterationWallOpened) {
+          } else if (
+            !evalIterationWallOpened &&
+            !toastCreditRefusal(totalFailedRuns[0]?.error)
+          ) {
             toast.error(
               getBillingErrorMessage(
                 totalFailedRuns[0]?.error,
@@ -1793,7 +1825,12 @@ export function useEvalHandlers({
               ),
             );
           }
-        } else if (totalFailedRuns.length && successfulRuns.length === 0 && !evalIterationWallOpened) {
+        } else if (
+          totalFailedRuns.length &&
+          successfulRuns.length === 0 &&
+          !evalIterationWallOpened &&
+          !toastCreditRefusal(totalFailedRuns[0]?.error)
+        ) {
           toast.error(
             getBillingErrorMessage(
               totalFailedRuns[0]?.error,
@@ -1824,7 +1861,7 @@ export function useEvalHandlers({
         return savedRuns[0]?.data ?? null;
       } catch (error) {
         console.error("Failed to run test case:", error);
-        if (!openEvalIterationWall(error)) {
+        if (!openEvalIterationWall(error) && !toastCreditRefusal(error)) {
           toast.error(getBillingErrorMessage(error, "Failed to run test case"));
         }
         return null;

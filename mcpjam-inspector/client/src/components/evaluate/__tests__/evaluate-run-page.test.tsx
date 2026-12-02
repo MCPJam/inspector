@@ -433,6 +433,19 @@ describe("EvaluateRunPage", () => {
 });
 
 describe("pairingDecision", () => {
+  it("says a run the platform fee refused did not start, instead of Hold", () => {
+    expect(
+      pairingDecision(
+        makeRun({
+          _id: "refused",
+          status: "failed",
+          result: "failed",
+          stopReason: "platform_fee_required",
+        }),
+      ),
+    ).toEqual({ word: "Did not start", tone: "pending" });
+  });
+
   it("maps the run's stored verdict, and withholds Hold/Ship while in flight", () => {
     expect(pairingDecision(makeRun({ _id: "a", result: "passed" }))).toEqual({
       word: "Ship",

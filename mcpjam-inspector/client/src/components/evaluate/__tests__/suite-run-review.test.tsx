@@ -6,6 +6,16 @@ import type { EvalSuite, EvalCase } from "../../evals/types";
 import { toast } from "sonner";
 import { useCaseLaunches } from "../case-workspace/pending-case-launches";
 vi.mock("sonner", () => ({ toast: { loading: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/billing/CreditRefusalNotice", () => ({
+  CreditRefusalNotice: (props: {
+    refusal: { recovery?: { action: string } };
+    startedLine?: string;
+  }) => (
+    <div data-testid="credit-refusal">
+      {props.refusal.recovery?.action ?? "none"}|{props.startedLine ?? ""}
+    </div>
+  ),
+}));
 const suite = {
   _id: "suite",
   name: "Checkout",
@@ -150,6 +160,40 @@ describe("suite run review", () => {
     expect(toast.error).toHaveBeenCalledWith("Eval iteration limit reached.", { id: expect.any(String) });
     expect(onClose).toHaveBeenCalledOnce();
     expect(useCaseLaunches.getState().launches).toEqual([]);
+  });
+
+  it("names a case launch's credit step in its toast", async () => {
+    const refused = Object.assign(new Error("Out of MCPJam credits."), {
+      reason: "PLATFORM_FEE_REQUIRED",
+      recovery: {
+        version: 1,
+        reason: "platform_fee_required",
+        action: "buy_credits",
+        actor: "caller",
+        url: "https://app.mcpjam.com/organizations/org-1/billing?topup=open",
+      },
+    });
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={[cases[0]]}
+        caseTitle=""
+        environments={environments}
+        hostNamesById={names}
+        onStart={vi.fn().mockRejectedValue(refused)}
+        onClose={vi.fn()}
+      />,
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Run test case" }));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Not enough credits to start this run. Buy credits or turn on auto-reload, then start the run.",
+      expect.objectContaining({
+        id: expect.any(String),
+        action: expect.objectContaining({ label: "Buy credits" }),
+      }),
+    );
   });
 
   it("closes case setup and shows pending rows before startup completes", async () => {
@@ -367,6 +411,62 @@ describe("suite run review", () => {
     expect(
       screen.getByRole("checkbox", { name: "Claude · opus" }),
     ).toBeChecked();
+  });
+
+  it("offers the credit refusal's step, not its sentence, and keeps the sheet open", async () => {
+    const refused = Object.assign(new Error("Out of MCPJam credits."), {
+      reason: "PLATFORM_FEE_REQUIRED",
+      recovery: {
+        version: 1,
+        reason: "platform_fee_required",
+        action: "upgrade_plan",
+        actor: "caller",
+        plan: "pro",
+      },
+    });
+    const onClose = vi.fn();
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        onStart={vi.fn().mockRejectedValue(refused)}
+        onClose={onClose}
+      />,
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Start run" }));
+    expect(await screen.findByTestId("credit-refusal")).toHaveTextContent(
+      "upgrade_plan|",
+    );
+    expect(screen.queryByText("Out of MCPJam credits.")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("says how many runs started when credits refused only some", async () => {
+    const refused = Object.assign(new Error("Out of MCPJam credits."), {
+      reason: "PLATFORM_FEE_REQUIRED",
+      runsStarted: 1,
+      runsTotal: 2,
+    });
+    render(
+      <SuiteRunReview
+        suite={suite}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        onStart={vi.fn().mockRejectedValue(refused)}
+        onClose={vi.fn()}
+      />,
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Start run" }));
+    expect(await screen.findByTestId("credit-refusal")).toHaveTextContent(
+      "none|1 of 2 runs started.",
+    );
   });
 
   it("opens suite settings from the grading policy action", async () => {

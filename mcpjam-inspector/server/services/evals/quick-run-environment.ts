@@ -42,6 +42,7 @@ import {
 } from "../environments/resolve.js";
 import { resolveQuickRunPluginServers } from "../plugins/run-plugin-servers.js";
 import { asBillingRouteError } from "./recorder.js";
+import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import type { QuickRunAccounts } from "./suite-account-choices.js";
 import { asAiRefusalRouteError } from "../../utils/ai-refusal-route-error.js";
 import {
@@ -242,6 +243,10 @@ export function translateQuickRunCommitError(error: unknown): unknown {
   }
   const billing = asBillingRouteError(error);
   if (billing) return billing;
+  // The organization's credits can't pay the run's platform fee: the same 403,
+  // reason and recovery a suite launch answers with.
+  const feeRefusal = platformFeeRefusalError(error);
+  if (feeRefusal) return feeRefusal;
   // The organization's AI-key policy refused the launch (its code and the
   // unavailable dependencies ride in `details`).
   const aiRefusal = asAiRefusalRouteError(error);

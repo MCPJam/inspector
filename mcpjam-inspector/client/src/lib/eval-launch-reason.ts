@@ -10,23 +10,30 @@ import {
   CODE_EVALUATOR_RULES_FOR_MCPJAM,
 } from "@/shared/local-eval-venue";
 
-type WithReason = Error & { reason?: string; rule?: string };
+type WithReason = Error & {
+  reason?: string;
+  rule?: string;
+  recovery?: unknown;
+};
+type LaunchReason = { reason?: string; rule?: string; recovery?: unknown };
 
 /** The same origin the server relays to; staging and self-hosted set both. */
 const MCPJAM_ORIGIN =
   (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(/\/+$/, "") ||
   MCPJAM_HOSTED_APP_ORIGIN;
 
-export function launchReasonOf(error: unknown): { reason?: string; rule?: string } {
+export function launchReasonOf(error: unknown): LaunchReason {
   if (!(error instanceof Error)) return {};
-  const { reason, rule } = error as WithReason;
+  const { reason, rule, recovery } = error as WithReason;
   return {
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof rule === "string" ? { rule } : {}),
+    // A credit refusal's next step, parsed where it is shown.
+    ...(recovery !== undefined ? { recovery } : {}),
   };
 }
 
-/** `target`, carrying `source`'s refusal reason and rule when it has them. */
+/** `target`, carrying `source`'s refusal reason, rule and recovery when it has them. */
 export function withLaunchReason<E extends Error>(target: E, source: unknown): E {
   Object.assign(target, launchReasonOf(source));
   return target;

@@ -6,6 +6,12 @@ import {
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
 import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-list";
+import { CreditRefusalNotice } from "@/components/billing/CreditRefusalNotice";
+import {
+  creditRefusalOf,
+  startedLineOf,
+  type CreditRefusal,
+} from "@/components/billing/credit-refusal";
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -216,6 +222,11 @@ export function SuiteRunReviewContent({
   // dependency that can't run on the organization's providers.
   const [launchProblems, setLaunchProblems] = useState<AiLaunchProblem[]>([]);
   const [cloudOnly, setCloudOnly] = useState(false);
+  // A launch refused over credits shows its step in place of a sentence.
+  const [creditRefusal, setCreditRefusal] = useState<{
+    refusal: CreditRefusal;
+    startedLine?: string;
+  } | null>(null);
   const [connecting, setConnecting] = useState(false);
   // A failed start's reason is about that setup; a different one gets a
   // fresh try.
@@ -223,6 +234,7 @@ export function SuiteRunReviewContent({
     setError(null);
     setLaunchProblems([]);
     setCloudOnly(false);
+    setCreditRefusal(null);
   }, [iterations, selected, runAccounts, mode, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
@@ -313,6 +325,7 @@ export function SuiteRunReviewContent({
     setError(null);
     setLaunchProblems([]);
     setCloudOnly(false);
+    setCreditRefusal(null);
     try {
       await onStart(
         matrix
@@ -332,6 +345,14 @@ export function SuiteRunReviewContent({
       if (!isCaseRun) rememberIterations(suite._id, count);
       onClose();
     } catch (failure) {
+      const credit = creditRefusalOf(failure);
+      if (credit) {
+        setCreditRefusal({
+          refusal: credit,
+          startedLine: startedLineOf(failure),
+        });
+        return;
+      }
       // A refusal under the organization's AI key policy shows the backend's
       // full list of problems under one headline. Anything else: a ConvexError
       // keeps its reason in `data`; its message is the raw
@@ -555,6 +576,13 @@ export function SuiteRunReviewContent({
               </span>
             </p>
           </div>
+          {creditRefusal ? (
+            <CreditRefusalNotice
+              projectId={projectId ?? suite.projectId}
+              refusal={creditRefusal.refusal}
+              startedLine={creditRefusal.startedLine}
+            />
+          ) : null}
           {(error || (!starting && disabledReason)) && (
             <div role="alert" className="text-xs text-destructive">
               <p>{error ?? disabledReason}</p>

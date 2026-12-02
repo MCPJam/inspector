@@ -59,6 +59,8 @@ import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
 import { useRunScrollMemory } from "./run-result-pages/run-view-memory";
 import { RunScriptNotices } from "../evals/code-grading/script-failure-cards";
+import { parseCreditRecovery } from "@mcpjam/sdk/contract";
+import { CreditRefusalNotice } from "@/components/billing/CreditRefusalNotice";
 
 export function EvaluateRunContent(
   props: Parameters<typeof SingleRunContent>[0],
@@ -67,6 +69,22 @@ export function EvaluateRunContent(
     props.run,
     props.siblingRuns ?? [],
   );
+  // Refused over credits before anything ran: no verdict or result to show,
+  // only the step that pays for the next run.
+  if (
+    targets.every((target) => target.stopReason === "platform_fee_required")
+  ) {
+    const recovery = parseCreditRecovery(props.run.creditRecovery);
+    return (
+      <div className="p-5">
+        <CreditRefusalNotice
+          projectId={props.projectId}
+          surface="run"
+          refusal={recovery ? { recovery } : {}}
+        />
+      </div>
+    );
+  }
   return targets.length > 1 ? (
     <CombinedRunContent {...props} runs={targets} />
   ) : (

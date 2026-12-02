@@ -175,9 +175,19 @@ const ALL_SUITES = "__all__";
  * reports a decided run as having no result.
  */
 /** Anything with a run's result and status: a table row or a run itself. */
-export type RunOutcomeFields = { result?: string | null; status: string };
+export type RunOutcomeFields = {
+  result?: string | null;
+  status: string;
+  stopReason?: string | null;
+  runSummary?: { stopReason?: string | null } | null;
+};
 
 export function runEffectiveOutcome(row: RunOutcomeFields): string {
+  // Refused over credits before anything ran: not a failure of the server.
+  if (
+    (row.stopReason ?? row.runSummary?.stopReason) === "platform_fee_required"
+  )
+    return "did_not_start";
   return row.result && row.result !== "pending" ? row.result : row.status;
 }
 
@@ -204,6 +214,11 @@ function statusMeta(row: ProjectRunRow): {
       };
     case "timed_out":
       return { label: "Timed out", className: "bg-warning/50 text-foreground" };
+    case "did_not_start":
+      return {
+        label: "Did not start",
+        className: "bg-muted text-muted-foreground",
+      };
     case "grading":
       // A held run's `result` is the truthy "pending", so the fallback above
       // routes it here by STATUS — which is what stops it reading as a queued

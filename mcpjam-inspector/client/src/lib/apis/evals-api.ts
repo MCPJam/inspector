@@ -415,12 +415,21 @@ async function postEvalRequest<TResponse>(
     }
     // Why the route refused, and by which rule, so the run sheet can offer
     // that reason's fix.
-    const details = (errorBody as { details?: { reason?: unknown; rule?: unknown } } | null | undefined)?.details;
+    const details = (
+      errorBody as
+        | { details?: { reason?: unknown; rule?: unknown; recovery?: unknown } }
+        | null
+        | undefined
+    )?.details;
     if (typeof details?.reason === "string") {
       (error as Error & { reason?: string }).reason = details.reason;
     }
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;
+    }
+    // A credit refusal's next step, so the sheet offers it instead of a sentence.
+    if (details?.recovery !== undefined) {
+      (error as Error & { recovery?: unknown }).recovery = details.recovery;
     }
     throw error;
   }

@@ -210,3 +210,51 @@ describe("describeEvalIterationError — organization AI-key refusals", () => {
     ).toBe("eval/setup_failed");
   });
 });
+
+describe("describeEvalIterationError — credit refusals", () => {
+  // What `markSetupPendingIterationsFailed` stores when the platform fee is refused.
+  const refused = (code: string) => ({
+    status: "failed" as const,
+    result: "failed" as const,
+    error: "Failed to prepare eval test attempts.",
+    errorDetails: `[CONVEX A(testSuites:startSuiteRunIterations)] [Request ID: abc] Server Error\nUncaught ConvexError: {"code":"${code}","message":"This work requires platform credits. Add credits or contact your organization administrator."}`,
+  });
+
+  it("says the case didn't run for credits and never shows the code", () => {
+    const error = describeEvalIterationError(refused("PLATFORM_FEE_REQUIRED"))!;
+    expect(error).toMatchObject({
+      slug: "eval/credits_refused",
+      title: "Not enough credits",
+      severity: "warning",
+      oneLine:
+        "This case didn't run because your organization's credits couldn't pay the platform fee. Open the run page for the next step, then run it again.",
+      likelyCauses: [
+        "Eval runs use MCPJam credits, even with your own API key.",
+      ],
+    });
+    expect(error.rawCode).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain("PLATFORM_FEE_REQUIRED");
+  });
+
+  it("names the spend budget when that refused it", () => {
+    const error = describeEvalIterationError(
+      refused("ORGANIZATION_SPEND_BUDGET_REACHED"),
+    )!;
+    expect(error).toMatchObject({
+      title: "Spend budget reached",
+      oneLine:
+        "This case didn't run because it would go over your organization's spend budget. Open the run page for the next step, then run it again.",
+      likelyCauses: [],
+    });
+    expect(JSON.stringify(error)).not.toContain("SPEND_BUDGET_REACHED");
+  });
+
+  it("never reads a completed iteration's own text as a credit refusal", () => {
+    const error = describeEvalIterationError({
+      status: "completed",
+      result: "failed",
+      error: "Tool said PLATFORM_FEE_REQUIRED",
+    });
+    expect(error?.slug).not.toBe("eval/credits_refused");
+  });
+});

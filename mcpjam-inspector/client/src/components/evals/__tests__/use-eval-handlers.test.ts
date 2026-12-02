@@ -1700,6 +1700,80 @@ describe("useEvalHandlers", () => {
       expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
     });
 
+    it("throws a credit refusal with its step and the started count when only some runs start", async () => {
+      const recovery = {
+        version: 1,
+        reason: "platform_fee_required",
+        action: "buy_credits",
+        actor: "caller",
+      };
+      mockAuthFetch.mockImplementation(
+        async (path: string, init: { body: string }) => {
+          if (path !== "/api/mcp/evals/run") {
+            return createFetchResponse({ success: true });
+          }
+          const body = JSON.parse(init.body);
+          return body.namedHostId === "host-claude"
+            ? createFetchResponse(
+                {
+                  code: "FORBIDDEN",
+                  message: "Out of MCPJam credits.",
+                  details: { reason: "PLATFORM_FEE_REQUIRED", recovery },
+                },
+                403,
+              )
+            : createFetchResponse({ success: true });
+        },
+      );
+
+      const { result } = renderHook(() =>
+        useEvalHandlers({
+          ...defaultProps,
+          organizationId: "org-1",
+          connectedServerNames: new Set(["server-a", "server-b"]),
+        }),
+      );
+
+      let failure: unknown;
+      await act(async () => {
+        failure = await result.current
+          .handleRerun(
+            {
+              _id: "suite-partial",
+              name: "Multi-host suite",
+              environment: { servers: ["server-a", "server-b"] },
+              hostAttachments: [
+                {
+                  namedHostId: "host-mcpjam",
+                  hostName: "MCPJam",
+                  enabledOptionalServerIds: [],
+                  resolvedServerNames: ["server-a"],
+                },
+                {
+                  namedHostId: "host-claude",
+                  hostName: "Claude",
+                  enabledOptionalServerIds: [],
+                  resolvedServerNames: ["server-b"],
+                },
+              ],
+            } as any,
+            { throwOnFailure: true },
+          )
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+      });
+
+      expect(failure).toMatchObject({
+        reason: "PLATFORM_FEE_REQUIRED",
+        recovery,
+        runsStarted: 1,
+        runsTotal: 2,
+      });
+      expect(toast.dismiss).toHaveBeenCalledWith("toast-id");
+    });
+
     it("finds a cap carried by a later plan when every plan fails", async () => {
       // Ordered so the cap is neither `failures[0]` nor the drift 409 the
       // all-failed branch used to prefer.
@@ -2318,6 +2392,40 @@ describe("useEvalHandlers", () => {
         expect(sentBodies().map((body) => body.environmentId)).toEqual([
           "env-a",
         ]);
+      });
+
+      it("names the credit step, not the raw refusal, when credits can't pay a quick run", async () => {
+        mockEnvironmentBackend();
+        mockAuthFetch.mockResolvedValue(
+          createFetchResponse(
+            {
+              code: "FORBIDDEN",
+              message: "Out of MCPJam credits.",
+              details: {
+                reason: "PLATFORM_FEE_REQUIRED",
+                recovery: {
+                  version: 1,
+                  reason: "platform_fee_required",
+                  action: "upgrade_plan",
+                  actor: "caller",
+                  plan: "pro",
+                  url: "https://app.mcpjam.com/organizations/org-1/plans",
+                },
+              },
+            },
+            403,
+          ),
+        );
+        const { result } = renderHook(() => useEvalHandlers(defaultProps));
+        await act(async () => {
+          await result.current.handleRunTestCase(envSuite, envCase);
+        });
+        expect(toast.error).toHaveBeenCalledWith(
+          "Not enough credits to start this run. Free plans can't buy credits. Upgrade to Pro, then start the run.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Upgrade to Pro" }),
+          }),
+        );
       });
 
       it("refuses, running nothing, on a deployment without environment quick runs", async () => {

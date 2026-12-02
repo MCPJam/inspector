@@ -1,15 +1,21 @@
 import { computeIterationResult } from "../../evals/pass-criteria";
+import type { EvalIteration } from "../../evals/types";
+import { creditRefusalReason } from "@/lib/eval-iteration-error";
 
 /**
- * What a result page calls one iteration. Setup failed wins over a reported
- * result: the agent never ran, so that result is no verdict.
+ * What a result page calls one iteration. A case refused over credits and a
+ * setup failure win over a reported result: the agent never ran, so that
+ * result is no verdict.
  */
 export const iterationOutcome = (
-  iteration: Parameters<typeof computeIterationResult>[0],
+  iteration: Parameters<typeof computeIterationResult>[0] &
+    Partial<Pick<EvalIteration, "error" | "errorDetails" | "infraError">>,
 ) =>
-  iteration.status === "setup_failed"
-    ? "setup_failed"
-    : computeIterationResult(iteration);
+  creditRefusalReason(iteration)
+    ? "not_run"
+    : iteration.status === "setup_failed"
+      ? "setup_failed"
+      : computeIterationResult(iteration);
 
 export const outcomeLabel = (result: string) =>
   ({
@@ -19,6 +25,7 @@ export const outcomeLabel = (result: string) =>
     cancelled: "Cancelled",
     timed_out: "Timed out",
     setup_failed: "Setup failed",
+    not_run: "Not run",
     skipped: "Skipped",
     left_recording: "Left the recording",
   })[result] ?? "Unknown";

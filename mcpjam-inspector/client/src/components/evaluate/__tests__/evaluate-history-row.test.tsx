@@ -86,6 +86,19 @@ describe("Evaluate history rows", () => {
     expect(historyResult([])).toBe("No result");
   });
 
+  it("calls a run the platform fee refused 'Did not start', not 'Failed'", () => {
+    const refused = row({
+      status: "failed",
+      result: "failed",
+      runSummary: {
+        stopReason: "platform_fee_required",
+      } as ProjectRunRow["runSummary"],
+    });
+    expect(historyResult([refused])).toBe("Did not start");
+    // One refused client in a group that otherwise passed did not all run.
+    expect(historyResult([row(), refused])).toBe("Did not start");
+  });
+
   it("keeps zero measurements distinct from missing data and supports keyboard navigation", async () => {
     const run = row();
     const onOpen = vi.fn();

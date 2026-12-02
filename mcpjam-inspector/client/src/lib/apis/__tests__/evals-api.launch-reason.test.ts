@@ -10,7 +10,11 @@ vi.mock("@/lib/session-token", () => ({
 }));
 
 import { runEvals } from "../evals-api";
-import { launchReasonOf, runsOnMcpjamInstead } from "@/lib/eval-launch-reason";
+import {
+  launchReasonOf,
+  runsOnMcpjamInstead,
+  withLaunchReason,
+} from "@/lib/eval-launch-reason";
 
 const REFUSAL = "Required code evaluators can't run in a local run.";
 
@@ -45,6 +49,39 @@ describe("a refused eval launch", () => {
       rule: "local_run",
     });
     expect(runsOnMcpjamInstead(failure)).toBe(true);
+  });
+
+  it("keeps a credit refusal's recovery through the rethrow the run sheet catches", async () => {
+    const recovery = {
+      version: 1,
+      reason: "platform_fee_required",
+      action: "upgrade_plan",
+      actor: "caller",
+      plan: "pro",
+    };
+    authFetchMock.mockResolvedValue(
+      createFetchResponse(
+        {
+          code: "FORBIDDEN",
+          message: "Out of MCPJam credits.",
+          details: { reason: "PLATFORM_FEE_REQUIRED", recovery },
+        },
+        403,
+      ),
+    );
+    const failure = await runEvals({
+      projectId: "project-1",
+      serverIds: ["srv_a"],
+      tests: [],
+    }).catch((error: unknown) => error);
+
+    expect(launchReasonOf(failure)).toEqual({
+      reason: "PLATFORM_FEE_REQUIRED",
+      recovery,
+    });
+    expect(
+      launchReasonOf(withLaunchReason(new Error("rethrown"), failure)),
+    ).toEqual({ reason: "PLATFORM_FEE_REQUIRED", recovery });
   });
 
   it("adds neither when the refusal names no reason", async () => {

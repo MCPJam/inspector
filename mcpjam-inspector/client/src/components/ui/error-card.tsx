@@ -76,6 +76,8 @@ export type ErrorCardProps = {
    * than none.
    */
   action?: { label: string; onClick: () => void };
+  /** A second fix, outlined after `action`, on the `card` density only. */
+  secondaryAction?: { label: string; onClick: () => void };
   /**
    * `row` is the server-card density: one line the height of the support
    * pill, with the diagnostic rows behind the clickable title. `card` is the
@@ -334,6 +336,7 @@ export function ErrorCard({
   onRetry,
   onDismiss,
   action,
+  secondaryAction,
   density,
   defaultOpen = false,
   open,
@@ -719,17 +722,20 @@ export function ErrorCard({
             behind the disclosure would undo that. "Learn more" is reading,
             not repair, so it sits in the panel with the rest of the detail. */}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-          {action ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={action.onClick}
-              data-testid="error-card-action"
-            >
-              {action.label}
-            </Button>
-          ) : null}
+          {[action, secondaryAction].map((fix, i) =>
+            fix ? (
+              <Button
+                key={i}
+                type="button"
+                variant={i ? "outline" : "secondary"}
+                size="sm"
+                onClick={fix.onClick}
+                data-testid={i ? undefined : "error-card-action"}
+              >
+                {fix.label}
+              </Button>
+            ) : null,
+          )}
           {onRetry ? (
             <Button
               type="button"

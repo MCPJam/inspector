@@ -218,6 +218,28 @@ describe("translateQuickRunCommitError", () => {
     expect(mapped.message).toMatch(/cannot run environment quick runs yet/);
   });
 
+  it("answers a platform fee refusal with its reason and recovery, as a suite launch does", () => {
+    const recovery = {
+      version: 1,
+      reason: "platform_fee_required",
+      action: "upgrade_plan",
+      actor: "caller",
+      plan: "pro",
+    };
+    const mapped = translateQuickRunCommitError(
+      convexError({
+        code: "PLATFORM_FEE_REQUIRED",
+        message: "Out of MCPJam credits.",
+        recovery,
+      }),
+    ) as WebRouteError;
+    expect(mapped.status).toBe(403);
+    expect(mapped.details).toEqual({
+      reason: "PLATFORM_FEE_REQUIRED",
+      recovery,
+    });
+  });
+
   it("maps a key reused for another request to a 409", () => {
     const mapped = translateQuickRunCommitError(
       convexError({ code: "IDEMPOTENCY_CONFLICT", message: "reused" }),
