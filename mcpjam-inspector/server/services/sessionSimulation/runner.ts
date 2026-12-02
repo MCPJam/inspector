@@ -91,6 +91,7 @@ import {
   type HostComputerResource,
   type TrustedSandboxBinding,
 } from "../../utils/built-in-tools/registry.js";
+import { buildSwarmNativeBuiltInTools } from "./swarm-native-tool-catalog.js";
 import type { TrustedHarnessSandboxBinding } from "../../utils/harness/resolve-sandbox.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
 import { browserApprovalDeliveryFor } from "../evals/browser-tool-policy.js";
@@ -1387,6 +1388,12 @@ export async function runSyntheticHostSession(
       lastPromptIndex = turn;
       browser.setActivePromptIndex(turn);
       await browser.dismissCarriedWidget();
+      const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
+        hostTools: builtInTools,
+        computerWidgetTools: browser.computerWidgetTools,
+        viewTools: browser.viewTools,
+        includeMountedTools: Boolean(harness && persist.sourceType === "swarm"),
+      });
 
       emit?.({
         type: "turn_start",
@@ -1552,9 +1559,13 @@ export async function runSyntheticHostSession(
             // executes them here, while MCP-server tools go via `.mcp.json`. Only
             // for a harness target — passing them on the emulated path would
             // duplicate what `allTools` already carries.
-            ...(harness && builtInTools && Object.keys(builtInTools).length > 0
-              ? { builtInTools }
-              : {}),
+            ...(
+              harness &&
+              harnessBuiltInTools &&
+              Object.keys(harnessBuiltInTools).length > 0
+                ? { builtInTools: harnessBuiltInTools }
+                : {}
+            ),
             ...(persist.hostId ? { hostId: persist.hostId } : {}),
             // Scenario surface only. The scenario runtime-config redeem returns an
             // accessVersion that /stream/org/resolve uses to authorize the actor
