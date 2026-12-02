@@ -78,6 +78,9 @@ describe("project sharing", () => {
     expect(
       await screen.findByRole("button", { name: "Retry copy" }),
     ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn't copy the project link. Try again.",
+    );
     const input = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Link to share",
     });

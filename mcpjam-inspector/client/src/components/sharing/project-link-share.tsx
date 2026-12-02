@@ -91,8 +91,8 @@ function LinkCopy({ url }: { url: string }) {
       />
       <Button
         type="button"
+        variant="default"
         size="sm"
-        className="h-8 gap-1.5 rounded-lg bg-primary-strong text-primary-strong-foreground hover:bg-primary-strong/90"
         onClick={(event) => void copy(event.currentTarget)}
       >
         {feedback === "copied" ? <Check aria-hidden /> : <Link2 aria-hidden />}
@@ -106,7 +106,7 @@ function LinkCopy({ url }: { url: string }) {
         {feedback === "copied"
           ? "Link copied"
           : feedback === "failed"
-            ? "Could not copy link"
+            ? "Couldn't copy the project link. Try again."
             : ""}
       </span>
     </div>
