@@ -585,7 +585,11 @@ export function restoreLastSwarmTarget(
 }
 
 /** Drop the draft. Called when the user LEAVES the flow, never on a remount. */
-export function clearNewSwarmFlowDraft(): void {
+export function clearNewSwarmFlowDraft(
+  projectId: string,
+  userId: string | undefined,
+): void {
+  if (!userId || !readNewSwarmFlowDraft(projectId, userId)) return;
   try {
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {
