@@ -5298,6 +5298,44 @@ describe("TestTemplateEditor run view from route", () => {
         openCompareFromRoute: true,
       },
     );
+    let cancelledBSignal: AbortSignal | undefined;
+    let retriedBSignal: AbortSignal | undefined;
+    streamEvalTestCaseMock.mockImplementationOnce(
+      async (
+        _request: unknown,
+        _onEvent: (event: unknown) => void,
+        signal: AbortSignal,
+      ) => {
+        cancelledBSignal = signal;
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      },
+    );
+    streamEvalTestCaseMock.mockImplementationOnce(
+      async (
+        _request: unknown,
+        onEvent: (event: {
+          type: "complete";
+          iterationId: string;
+          iteration: EvalIteration;
+          executionSummary: QuickRunExecutionSummary;
+        }) => void,
+        signal: AbortSignal,
+      ) => {
+        retriedBSignal = signal;
+        onEvent({
+          type: "complete",
+          iterationId: targetSavedCompare._id,
+          iteration: targetSavedCompare,
+          executionSummary: summarizeIteration(targetSavedCompare),
+        });
+      },
+    );
     const staleRunErrorToast = vi.spyOn(toast, "error");
     staleRunErrorToast.mockClear();
     const user = userEvent.setup();
@@ -5360,7 +5398,28 @@ describe("TestTemplateEditor run view from route", () => {
         ),
       ).toHaveAttribute("data-iteration", targetSavedCompare._id);
     });
-    expect(streamSignal?.aborted).toBe(false);
+    const staleCancel = screen.queryByRole("button", { name: "Cancel" });
+    if (staleCancel) await user.click(staleCancel);
+
+    await user.click(screen.getByRole("button", { name: "Retry all" }));
+    await waitFor(() => expect(cancelledBSignal).toBeDefined());
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancelledBSignal?.aborted).toBe(true));
+    await user.click(
+      within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" }),
+    );
+    await waitFor(() => expect(retriedBSignal).toBeDefined());
+    expect(retriedBSignal?.aborted).toBe(false);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: "View results, last run passed" }),
+      ).toBeInTheDocument();
+      expect(
+        within(getCompareCard("GPT-4")).getByTestId(
+          "compare-run-chat-surface",
+        ),
+      ).toHaveAttribute("data-iteration", targetSavedCompare._id);
+    });
 
     await user.click(screen.getByRole("tab", { name: "Edit" }));
     expect(selectedTab).toBe("edit");
@@ -5424,14 +5483,15 @@ describe("TestTemplateEditor run view from route", () => {
 
     await act(async () => {
       releaseStream();
-      await Promise.all(
+      await Promise.allSettled(
         streamEvalTestCaseMock.mock.results.map((result) =>
           result.type === "return" ? result.value : undefined,
         ),
       );
     });
-    expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
+    expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(3);
     expect(streamSignal?.aborted).toBe(false);
+    expect(staleCancel).toBeNull();
     expect(streamedCompletionCount).toBe(1);
     expect(staleRunErrorToast).not.toHaveBeenCalledWith(
       "Compare run failed for all selected models.",

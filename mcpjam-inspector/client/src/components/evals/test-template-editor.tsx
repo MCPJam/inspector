@@ -3,6 +3,7 @@ import {
   SuiteRunReview,
   type SuiteRunReviewProps,
 } from "../evaluate/suite-run-review";
+import { useCompareRunRequestOwnership } from "./use-compare-run-request-ownership";
 import { useSelectedRun } from "./use-selected-run";
 import type { EvalSuiteRunListItem } from "./types";
 import { useServerActionsOptional } from "@/state/server-actions-context";
@@ -1116,6 +1117,7 @@ export function TestTemplateEditor({
   const [activeCompareRunId, setActiveCompareRunId] = useState<string | null>(
     null,
   );
+  const activeCompareRunIdRef = useRef(activeCompareRunId);
   const [runColumnTabByModel, setRunColumnTabByModel] = useState<
     Record<string, RunColumnTab>
   >({});
@@ -1125,7 +1127,6 @@ export function TestTemplateEditor({
   const [mobileVisibleModelValue, setMobileVisibleModelValue] = useState<
     string | null
   >(null);
-  const [isRunningCompare, setIsRunningCompare] = useState(false);
   /**
    * Transient per-run iteration count (1-10). Applies to the next Run
    * triggered from this editor; does NOT mutate the persisted
@@ -1194,22 +1195,53 @@ export function TestTemplateEditor({
     setCaptureMode("record");
     setLiveRecordMode(true);
   }, [recordingEnabled]);
-  /** Concurrent compare `handleRunCompare` calls; used only for global `isRunningCompare`. */
-  const compareHandlesInFlightRef = useRef(0);
-  /**
-   * Per-model generation counter so completions from an older run for the same model
-   * do not overwrite state after a newer retry was started (allows parallel runs on
-   * different models).
-   */
-  const compareRequestGenByModelRef = useRef<Record<string, number>>({});
+  const {
+    begin: beginCompareRunRequest,
+    clearStopped: clearStoppedCompareRequest,
+    createController: createCompareRunController,
+    finish: finishCompareRunRequest,
+    invalidate: invalidateCompareRunRequests,
+    isCurrent: isCurrentCompareRunRequest,
+    isPending: isCompareRunRequestPending,
+    stop: stopCompareRunRequest,
+    wasStopped: wasCompareRequestStopped,
+  } = useCompareRunRequestOwnership();
   const compareLifecycleGenerationRef = useRef(0);
-  /** Per-model AbortControllers for cancelling superseded streaming runs. */
-  const compareAbortControllersRef = useRef<Record<string, AbortController>>(
-    {},
-  );
   const trackedCompareCompletionsRef = useRef(new Set<string>());
-  /** True when the user clicked Stop for the current batch (suppresses failure toasts). */
-  const compareRunUserStoppedRef = useRef(false);
+  const routeAnchorTransition =
+    openCompareIterationId != null &&
+    previousOpenCompareIterationIdRef.current !== openCompareIterationId;
+  const isDisplayedCompareRecord = useCallback(
+    (record: CompareRunRecord) => {
+      return (
+        !routeAnchorTransition &&
+        selectedModelValues.includes(record.modelValue) &&
+        record.quickRunCompareRunId != null &&
+        (activeCompareRunId != null
+          ? record.quickRunCompareRunId === activeCompareRunId
+          : routeCompareAnchorIterationId == null ||
+            record.quickRunCompareAnchorIterationId ===
+              routeCompareAnchorIterationId)
+      );
+    },
+    [
+      activeCompareRunId,
+      routeAnchorTransition,
+      routeCompareAnchorIterationId,
+      selectedModelValues,
+    ],
+  );
+  const isRunningCompare = Object.values(compareRunRecords).some((record) => {
+    const compareRunId = record.quickRunCompareRunId;
+    if (
+      record.status !== "running" ||
+      !compareRunId ||
+      !isDisplayedCompareRecord(record)
+    ) {
+      return false;
+    }
+    return isCompareRunRequestPending(compareRunId, record.modelValue);
+  });
   const initializedSelectionCaseRef = useRef<string | null>(null);
   // The route-anchor iteration id we've already opened as a replay. Guards the
   // deep-link effect so it opens the snapshot once per anchor — without it,
@@ -1379,6 +1411,7 @@ export function TestTemplateEditor({
   useEffect(() => {
     setCompareRunRecords({});
     setActiveCompareRunId(null);
+    activeCompareRunIdRef.current = null;
     setRunColumnTabByModel({});
     setMobileVisibleModelValue(null);
     initializedSelectionCaseRef.current = null;
@@ -1395,15 +1428,13 @@ export function TestTemplateEditor({
     previousOpenCompareIterationIdRef.current = openCompareIterationId;
     if (anchorChanged && openCompareIterationId != null) {
       compareLifecycleGenerationRef.current += 1;
-      for (const modelValue of Object.keys(compareAbortControllersRef.current)) {
-        compareRequestGenByModelRef.current[modelValue] =
-          (compareRequestGenByModelRef.current[modelValue] ?? 0) + 1;
-      }
+      invalidateCompareRunRequests();
       setCompareRunRecords({});
       setActiveCompareRunId(null);
+      activeCompareRunIdRef.current = null;
     }
     setRouteCompareAnchorIterationId(openCompareIterationId);
-  }, [openCompareIterationId, selectedTestCaseId]);
+  }, [invalidateCompareRunRequests, openCompareIterationId, selectedTestCaseId]);
 
   // Deep link from the results matrix: a cell carries a (case, run) iteration
   // id via the `iteration` route param. When it isn't the legacy compare path
@@ -3195,15 +3226,15 @@ export function TestTemplateEditor({
       return;
     }
 
-    setActiveCompareRunId((current) => {
-      if (current) {
-        return current;
-      }
-      if (routeCompareAnchorIterationId) {
-        return routeCompareAnchorRunId;
-      }
-      return latestHistoricalCompareRunId;
-    });
+    const nextActiveCompareRunId =
+      activeCompareRunId ??
+      (routeCompareAnchorIterationId
+        ? routeCompareAnchorRunId
+        : latestHistoricalCompareRunId);
+    activeCompareRunIdRef.current = nextActiveCompareRunId ?? null;
+    if (activeCompareRunId == null) {
+      setActiveCompareRunId(nextActiveCompareRunId);
+    }
 
     for (const record of Object.values(compareRunRecords)) {
       const summary = record.quickRunExecutionSummary;
@@ -3248,6 +3279,7 @@ export function TestTemplateEditor({
   }, [
     compareRunRecords,
     currentTestCase?._id,
+    activeCompareRunId,
     latestHistoricalCompareRunId,
     routeCompareAnchorIterationId,
     routeCompareAnchorRunId,
@@ -3312,13 +3344,18 @@ export function TestTemplateEditor({
   );
 
   const handleStopCompare = useCallback(() => {
-    compareRunUserStoppedRef.current = true;
-    for (const controller of Object.values(
-      compareAbortControllersRef.current,
-    )) {
-      controller.abort();
+    for (const record of Object.values(compareRunRecords)) {
+      const compareRunId = record.quickRunCompareRunId;
+      if (
+        record.status !== "running" ||
+        !compareRunId ||
+        !isDisplayedCompareRecord(record)
+      ) {
+        continue;
+      }
+      stopCompareRunRequest(compareRunId, record.modelValue);
     }
-  }, []);
+  }, [compareRunRecords, isDisplayedCompareRecord, stopCompareRunRequest]);
 
   const handleRunCompare = async (options?: {
     modelValues?: string[];
@@ -3475,7 +3512,6 @@ export function TestTemplateEditor({
 
     const savePayload = buildSavePayload(editForm);
     const comparePreviewTrace = buildComparePreviewTrace(savePayload.steps);
-    compareRunUserStoppedRef.current = false;
     const reusableCompareRunId =
       options?.sessionMode === "reuse"
         ? (activeCompareRunId ?? latestHistoricalCompareRunId)
@@ -3490,6 +3526,7 @@ export function TestTemplateEditor({
       if (startsNewCompareSession) {
         setRouteCompareAnchorIterationId(null);
       }
+      activeCompareRunIdRef.current = compareRunId;
       setActiveCompareRunId(compareRunId);
     };
 
@@ -3665,20 +3702,21 @@ export function TestTemplateEditor({
     }
 
     const totalRequestedModels = runModelValues.length;
-    const modelRequestGen: Record<string, number> = {};
+    const requestOwnershipByModel: Record<
+      string,
+      { requestKey: string; generation: number }
+    > = {};
     for (const { modelValue } of preparedRuns) {
-      const nextGen =
-        (compareRequestGenByModelRef.current[modelValue] ?? 0) + 1;
-      compareRequestGenByModelRef.current[modelValue] = nextGen;
-      modelRequestGen[modelValue] = nextGen;
+      requestOwnershipByModel[modelValue] = beginCompareRunRequest(
+        compareRunId,
+        modelValue,
+      );
     }
     const attemptIdByModel = new Map<string, string>();
     for (const { modelValue } of preparedRuns) {
       attemptIdByModel.set(modelValue, createAttemptId());
     }
 
-    compareHandlesInFlightRef.current += 1;
-    setIsRunningCompare(true);
     const previewExpectedToolCalls = deriveExpectedToolCalls(savePayload.steps);
     // Step-aligned cases (a widget interact, or a DOM widget assertion) open on
     // the Steps replay — the 1:1 mirror of the authored steps. Pure prompt+grade
@@ -3784,17 +3822,15 @@ export function TestTemplateEditor({
       models: runModelValues,
     });
 
-    // Abort any previous streaming runs for models we're about to re-run
-    for (const { modelValue } of preparedRuns) {
-      compareAbortControllersRef.current[modelValue]?.abort();
-    }
-
     try {
       const completedRecords = await Promise.all(
         preparedRuns.map(async ({ modelValue, modelLabel, request }) => {
-          const myGen = modelRequestGen[modelValue];
-          const abortController = new AbortController();
-          compareAbortControllersRef.current[modelValue] = abortController;
+          const { requestKey, generation: myGen } =
+            requestOwnershipByModel[modelValue]!;
+          const abortController = createCompareRunController(
+            requestKey,
+            myGen,
+          );
 
           try {
             await streamEvalTestCase(
@@ -3804,8 +3840,7 @@ export function TestTemplateEditor({
                 skipLastMessageRunUpdate: true,
               },
               (event) => {
-                if (compareRequestGenByModelRef.current[modelValue] !== myGen)
-                  return;
+                if (!isCurrentCompareRunRequest(requestKey, myGen)) return;
 
                 if (event.type === "complete") {
                   const record = buildCompareRunRecord({
@@ -3955,9 +3990,7 @@ export function TestTemplateEditor({
                   // A retry starts a newer request for this model and aborts the
                   // old controller. If that old abort rejects later, it must not
                   // overwrite the newer running/completed row as cancelled.
-                  if (
-                    compareRequestGenByModelRef.current[modelValue] !== myGen
-                  ) {
+                  if (!isCurrentCompareRunRequest(requestKey, myGen)) {
                     resolve(
                       existing ??
                         buildCompareRunRecord({
@@ -4035,7 +4068,7 @@ export function TestTemplateEditor({
               attemptId: attemptIdByModel.get(modelValue),
             };
 
-            if (compareRequestGenByModelRef.current[modelValue] === myGen) {
+            if (isCurrentCompareRunRequest(requestKey, myGen)) {
               setCompareRunRecords((previous) => ({
                 ...previous,
                 [modelValue]: failedRecord,
@@ -4054,28 +4087,31 @@ export function TestTemplateEditor({
 
             return failedRecord;
           } finally {
-            if (compareAbortControllersRef.current[modelValue] === abortController) {
-              delete compareAbortControllersRef.current[modelValue];
-            }
+            finishCompareRunRequest(requestKey, myGen, abortController);
           }
         }),
       );
 
+      const wasUserStopped = preparedRuns.some(({ modelValue }) => {
+        const { requestKey, generation } =
+          requestOwnershipByModel[modelValue]!;
+        return wasCompareRequestStopped(requestKey, generation);
+      });
       if (
-        !compareRunUserStoppedRef.current &&
-        (compareLifecycleGenerationRef.current !== compareLifecycleGeneration ||
-          preparedRuns.some(
-            ({ modelValue }) =>
-              compareRequestGenByModelRef.current[modelValue] !==
-              modelRequestGen[modelValue],
-          ))
+        compareLifecycleGenerationRef.current !== compareLifecycleGeneration ||
+        activeCompareRunIdRef.current !== compareRunId ||
+        preparedRuns.some(({ modelValue }) => {
+          const { requestKey, generation } =
+            requestOwnershipByModel[modelValue]!;
+          return !isCurrentCompareRunRequest(requestKey, generation);
+        })
       ) {
         return;
       }
 
       const successfulCount = completedRecords.filter((record) => record.status === "completed").length;
       const runningCount = completedRecords.filter((record) => record.status === "running").length;
-      if (compareRunUserStoppedRef.current) {
+      if (wasUserStopped) {
         toast.message("Compare run stopped.");
       } else if (runningCount > 0) {
         const failedCount = totalRequestedModels - successfulCount - runningCount;
@@ -4094,9 +4130,10 @@ export function TestTemplateEditor({
         toast.error("Compare run failed for all selected models.");
       }
     } finally {
-      compareHandlesInFlightRef.current -= 1;
-      if (compareHandlesInFlightRef.current === 0) {
-        setIsRunningCompare(false);
+      for (const { modelValue } of preparedRuns) {
+        const { requestKey, generation } =
+          requestOwnershipByModel[modelValue]!;
+        clearStoppedCompareRequest(requestKey, generation);
       }
     }
   };
