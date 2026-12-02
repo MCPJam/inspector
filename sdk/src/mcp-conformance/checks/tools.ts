@@ -13,6 +13,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "tools-list",
     category: "tools",
+    capability: "tools",
     title: "Tools List",
     description: "Server lists tools with name, description, and input schema.",
     async run(ctx) {
@@ -59,6 +60,7 @@ export const TOOL_CHECKS: MCPClientCheckDefinition[] = [
   {
     id: "tools-input-schemas-valid",
     category: "tools",
+    capability: "tools",
     title: "Tool Input Schemas Valid",
     description:
       "Checks tool input schema shape and, from MCP 2025-11-25, validity in its JSON Schema dialect.",

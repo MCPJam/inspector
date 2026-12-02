@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // NewJourneyButton's Advanced → Judge section pulls the model catalog via
@@ -46,6 +47,13 @@ const journey = {
   goal: "Book a flight",
   hostIds: ["host-1", "host-2"],
   config: { sessionsPerTarget: 2, maxTurns: 6 },
+};
+const secondPersona = { ...persona, _id: "persona-2", name: "Persona Two" };
+const secondJourney = {
+  ...journey,
+  _id: "journey-2",
+  personaRefId: secondPersona._id,
+  goal: "Reschedule a flight",
 };
 const host = { hostId: "host-1", name: "Host One" };
 const hostTwo = { hostId: "host-2", name: "Host Two" };
@@ -117,6 +125,7 @@ const swarmSessionMetrics = (sessionCount: number) => ({
 // Capture every paginated-query dispatch so we can assert the session query's
 // arg NAME is `journeyRunId`.
 const paginatedCalls: Array<{ name: string; args: unknown }> = [];
+const linkedGoalReads = vi.fn();
 let projectSessionsStatus:
   | "LoadingFirstPage"
   | "CanLoadMore"
@@ -129,13 +138,36 @@ const personaSessionsLoadMore = vi.fn();
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (reference: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
+    const name = typeof reference === "string" ? reference : getFunctionName(reference);
     switch (name) {
+      case "journeyRuns:getJourneyRun": {
+        const { runId } = args as { runId: string };
+        return {
+          ...(runId === "run-fail" ? runWithMissingFailures : run),
+          _id: runId,
+          journeyRefId: runId === "run-second" ? secondJourney._id : journey._id,
+        };
+      }
       case "personas:listPersonas":
-        return [persona];
+        return [persona, secondPersona];
       case "journeys:listJourneysByPersona":
-        return [journey];
+        return (args as { personaRefId: string }).personaRefId ===
+          secondPersona._id
+          ? [secondJourney]
+          : [journey];
+      case "journeys:getJourney": {
+        linkedGoalReads(args);
+        const { projectId, journeyRefId } = args as {
+          projectId: string;
+          journeyRefId: string;
+        };
+        if (projectId !== "proj-1") return null;
+        return (
+          [journey, secondJourney].find((item) => item._id === journeyRefId) ?? null
+        );
+      }
       case "hosts:listHosts":
         return [host, hostTwo];
       case "journeys:getJourneyRollup":
@@ -283,30 +315,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState({}, "", "/");
   vi.clearAllMocks();
 });
 
-/**
- * Progressive discovery: click Host One's matrix cell (opens the LATEST run,
- * which the fixtures make `run-fail`/partial), then — for the completed run —
- * pick it from the host cell's trend strip. The partial run is already the
- * latest, so the cell click alone opens it.
- */
-async function expandJourneyAndOpenRunSessions(
-  target: "completed" | "partial" = "completed"
-) {
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: /open runs for book a flight on host one/i,
-    })
-  );
-  if (target === "completed") {
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: /open run completed .* on host one/i,
-      })
-    );
-  }
+function openLinkedRun(runId = "run-1") {
+  window.history.replaceState({}, "", `/swarms?persona=persona-1&run=${runId}`);
+  render(<SwarmsTab projectId="proj-1" isAuthenticated />);
 }
 
 async function selectFirstDoneCell() {
@@ -334,16 +349,10 @@ async function selectPersonaFilter(name: string) {
 
 describe("SwarmsTab — sessions-by-run query contract", () => {
   it("queries listSessionsByJourneyRun with { journeyRunId } and opens the viewer on the row's `id`", async () => {
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-
-    await expandJourneyAndOpenRunSessions();
+    openLinkedRun();
 
     // CONTRACT: the session query is dispatched with the arg name `journeyRunId`
-    // (NOT `runId`) carrying the run's id. The cell click opens the latest run
-    // (run-fail) first, then the run-picker switches to run-1, so assert the
-    // most-recent dispatch.
+    // (NOT `runId`) carrying the id of the linked run.
     await waitFor(() => {
       const call = [...paginatedCalls]
         .reverse()
@@ -372,10 +381,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     // The affordance itself lives in ShareUsageThreadDetail (shared with User
     // Testing); SwarmsTab's remaining job is supplying the project scope and
     // the member-tier verdict the thread row can't carry.
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-    await expandJourneyAndOpenRunSessions();
+    openLinkedRun();
 
     await selectFirstDoneCell();
     fireEvent.click(
@@ -465,18 +471,8 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(within(panel).getByText(/653 sessions in scope/i)).toBeInTheDocument();
   });
 
-  it("opens a specific run when its trend segment is clicked", async () => {
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-
-    // Host One's strip has one segment per run; clicking the completed (run-1)
-    // segment must open THAT run, not the latest.
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: /open run completed .*on host one/i,
-      })
-    );
+  it("opens the specific run named in a run-only deep link", async () => {
+    openLinkedRun();
 
     await waitFor(() => {
       const call = [...paginatedCalls]
@@ -487,16 +483,57 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     });
   });
 
-  it("surfaces failed attempts that never persisted a session transcript", async () => {
+  it("opens a run from another persona without changing the selected persona", async () => {
+    window.history.replaceState({}, "", "/swarms?run=run-second");
     render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-    await expandJourneyAndOpenRunSessions("partial");
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: /open runs for book a flight on host two/i,
-      })
+
+    const sheet = await screen.findByRole("dialog", {
+      name: secondJourney.goal,
+    });
+    expect(sheet).toBeVisible();
+    expect(linkedGoalReads).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      journeyRefId: secondJourney._id,
+    });
+    expect(paginatedCalls).toContainEqual({
+      name: "journeyRuns:listSessionsByJourneyRun",
+      args: { journeyRunId: "run-second" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("heading", { name: persona.name })).toBeVisible();
+  });
+
+  it("leaves the run sheet closed when the linked goal is outside the active project", async () => {
+    window.history.replaceState({}, "", "/swarms?run=run-second");
+    render(<SwarmsTab projectId="another-project" isAuthenticated />);
+
+    await waitFor(() =>
+      expect(linkedGoalReads).toHaveBeenCalledWith({
+        projectId: "another-project",
+        journeyRefId: secondJourney._id,
+      }),
     );
+    expect(screen.queryByRole("dialog", { name: secondJourney.goal })).toBeNull();
+  });
+
+  it("opens an exact session link in Sessions without fetching the run's goal", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/swarms?persona=persona-1&run=run-1&session=thread-xyz",
+    );
+    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
+
+    expect(await screen.findByTestId("swarms-sessions-panel")).toBeVisible();
+    expect(await screen.findByTestId("viewer")).toHaveAttribute(
+      "data-thread-id",
+      session.id,
+    );
+    expect(linkedGoalReads).not.toHaveBeenCalled();
+  });
+
+  it("surfaces failed attempts that never persisted a session transcript", async () => {
+    openLinkedRun("run-fail");
 
     const matrix = await screen.findByTestId("swarm-sessions-matrix");
     // Scoped to Host Two. The chips no longer PRINT the target name — the
@@ -513,10 +550,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
   });
 
   it("maps sticky chat-session 'active' to 'done' once the run completed", async () => {
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-    await expandJourneyAndOpenRunSessions();
+    openLinkedRun();
 
     const matrix = await screen.findByTestId("swarm-sessions-matrix");
     // Completed run + session.status=active must not pulse as Running.
@@ -532,10 +566,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
   });
 
   it("shows playground-style Trace / Chat / Raw tabs in the live pane", async () => {
-    render(<SwarmsTab projectId="proj-1" isAuthenticated />);
-    openPersonasTab();
-    fireEvent.click(screen.getAllByText("Persona One")[0]);
-    await expandJourneyAndOpenRunSessions();
+    openLinkedRun();
     await selectFirstDoneCell();
 
     const tabs = await screen.findByTestId("swarm-live-trace-view-tabs");

@@ -180,6 +180,28 @@ export function listErrorResult(
 }
 
 /**
+ * A list check on a server whose capabilities are known and leave out
+ * `capability`. The client does not list what the server did not declare (it
+ * returns an empty list without sending the request), so there is nothing to
+ * grade: not applicable. Undefined when the capability is declared, or when
+ * the capabilities are unknown and the check runs as before. A server that
+ * serves the feature anyway is Capabilities Consistent's to fail.
+ */
+export function undeclaredCapabilityResult(
+  check: CheckMetadata,
+  capabilities: Record<string, unknown> | undefined,
+  capability: "tools" | "prompts" | "resources"
+): MCPCheckResult | undefined {
+  if (capabilities === undefined || capabilities[capability] !== undefined) {
+    return undefined;
+  }
+  return notApplicableResult(
+    check,
+    `Server does not advertise the ${capability} capability`
+  );
+}
+
+/**
  * The list managers turn a "method not found" answer into an empty list,
  * whether it came as a JSON-RPC error or as an HTTP refusal such as a 501
  * "Not implemented". For a capability the server declared, either one is a

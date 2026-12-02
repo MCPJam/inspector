@@ -34,9 +34,7 @@ describe("SwarmsTabHeader", () => {
     expect(onViewModeChange).toHaveBeenCalledWith("journeys");
   });
 
-  // BB-236: the headline is one line for the whole surface, so it holds on
-  // Personas and Sessions too, not just the Overview it pitches.
-  it.each(VIEW_OPTIONS)("renders the headline on $label", ({ value }) => {
+  it.each(VIEW_OPTIONS)("keeps the divider and shows the tagline only on Overview ($label)", ({ value }) => {
     render(
       <SwarmsTabHeader
         projectId="proj-1"
@@ -48,10 +46,10 @@ describe("SwarmsTabHeader", () => {
     );
 
     const header = screen.getByTestId("swarms-tab-header-chrome");
-    expect(
-      within(header).getByText(
-        "Simulated users try your server in each client and show you how it performs.",
-      ),
-    ).toBeTruthy();
+    const tagline = within(header).queryByText(
+      "Simulated users try your server in each client and show you how it performs.",
+    );
+    expect(Boolean(tagline)).toBe(value === "overview");
+    expect(header).toHaveClass("border-b");
   });
 });
