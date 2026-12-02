@@ -73,6 +73,7 @@
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
+.:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
 .:CORE_REVISIONS	not-applicable undocumented
 .:CORE_WIRE_SCHEMAS	not-applicable undocumented
 .:CORPUS_LOCK_VERSION	app-internal
@@ -502,6 +503,7 @@
 .:buildOutcomeSummary	not-applicable undocumented
 .:buildPathKey	not-applicable undocumented
 .:buildProtectedResourceMetadataCandidates	not-applicable undocumented
+.:buildPublishingArtifacts	app-internal
 .:buildRunCompareReport	app-internal
 .:buildRunEvaluatorContext	not-applicable undocumented
 .:buildRunUrl	not-applicable undocumented
@@ -512,6 +514,7 @@
 .:buildXaaJwtBearerRequest	app-internal
 .:calculateLatencyStats	app-internal
 .:calculatePercentile	not-applicable undocumented
+.:callDirectoryJsonRpc	app-internal
 .:canDeclareTasksExtension	app-internal
 .:canRunConformance	app-internal
 .:cancellationLeafForVersion	not-applicable undocumented
@@ -560,6 +563,7 @@
 .:comparableAdvertisedFrontmatter	not-applicable undocumented
 .:compareCoreRevisions	not-applicable undocumented
 .:compareOpenAISnapshots	not-applicable undocumented
+.:comparePublishingDrafts	app-internal
 .:compareVariantPreferences	not-applicable undocumented
 .:comparisonKey	not-applicable undocumented
 .:composeAbortSignals	app-internal
@@ -571,6 +575,7 @@
 .:conformanceProfileDigest	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
+.:contextLengthCounts	app-internal
 .:contrastRatio	not-applicable undocumented
 .:coreSpec	not-applicable undocumented
 .:createConformanceRunReporter	not-applicable undocumented
@@ -660,6 +665,7 @@
 .:draftDirectoryTestPlan	app-internal
 .:driveTaskToTerminal	app-internal
 .:earlyToolInputError	app-internal
+.:editPublishingDraft	app-internal
 .:encodeMcpHeaderValue	not-applicable undocumented
 .:enumeratedResources	app-internal
 .:errorEvaluatorResult	not-applicable undocumented
@@ -745,6 +751,7 @@
 .:gatherMuseReadinessEvidence	deferred PS-1
 .:gatherOpenAIReadinessEvidence	app-internal
 .:generateCodeChallenge	app-internal
+.:generatePublishingDraft	app-internal
 .:generateRandomString	app-internal
 .:generateUrlPolyfillScript	app-internal
 .:getConfidentialCimdReflectorMetadata	app-internal
@@ -794,6 +801,7 @@
 .:initXaaClientKeyPair	not-applicable undocumented
 .:injectOpenAICompat	app-internal
 .:injectScripts	app-internal
+.:inspectPublishingPlugin	app-internal
 .:isAiExecutionRefusalCode	not-applicable undocumented
 .:isAuthError	app-internal
 .:isAuthorizationRequiredCheck	not-applicable undocumented
@@ -1013,9 +1021,12 @@
 .:projectOAuthTraceSnapshot	not-applicable undocumented
 .:projectToolResultByRule	app-internal
 .:promptsToEvalResult	not-applicable undocumented
+.:proposedPublishingVersion	app-internal
 .:protectedResourceMetadataUrls	app-internal
 .:protocolEra	app-internal
 .:protocolVersionLabel	not-applicable undocumented
+.:publishingHttpsUrl	app-internal
+.:publishingPackGaps	app-internal
 .:readDeclaredInputCapabilities	not-applicable undocumented
 .:readDirectoryJsonPath	not-applicable undocumented
 .:readEvalRunDecisionSummary	app-internal
@@ -1610,6 +1621,7 @@ browser:clientDeclaresSkillsExtension	not-applicable JavaScript runtime entry po
 browser:clientExtensionIds	not-applicable JavaScript runtime entry point
 browser:comparableAdvertisedFrontmatter	not-applicable JavaScript runtime entry point
 browser:compareCoreRevisions	not-applicable JavaScript runtime entry point
+browser:comparePublishingDrafts	app-internal
 browser:comparisonKey	not-applicable JavaScript runtime entry point
 browser:computeCaptureContextHash	not-applicable JavaScript runtime entry point
 browser:computeConformanceScore	not-applicable JavaScript runtime entry point
@@ -1618,6 +1630,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
 browser:createOAuthStateMachine	not-applicable JavaScript runtime entry point
@@ -1667,6 +1680,7 @@ browser:discoverOAuthMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthProtectedResourceMetadata	not-applicable JavaScript runtime entry point
 browser:discoverOAuthServerInfo	not-applicable JavaScript runtime entry point
 browser:draftDirectoryTestPlan	not-applicable JavaScript runtime entry point
+browser:editPublishingDraft	app-internal
 browser:encodeMcpHeaderValue	not-applicable JavaScript runtime entry point
 browser:evaluateIdJagClientMetadata	not-applicable JavaScript runtime entry point
 browser:evaluateMcpHeaders	not-applicable JavaScript runtime entry point
@@ -1698,6 +1712,7 @@ browser:formatExecutionDeviationLine	not-applicable JavaScript runtime entry poi
 browser:formatExecutionProvenanceLine	not-applicable JavaScript runtime entry point
 browser:formatJWTTimestamp	not-applicable JavaScript runtime entry point
 browser:formatMuseClassificationSheet	not-applicable JavaScript runtime entry point
+browser:generatePublishingDraft	app-internal
 browser:getBrowserDebugDynamicRegistrationMetadata	not-applicable JavaScript runtime entry point
 browser:getDefaultClientCapabilities	not-applicable JavaScript runtime entry point
 browser:getDefaultRegistrationStrategy	not-applicable JavaScript runtime entry point
@@ -1833,8 +1848,11 @@ browser:planTasksConformance	not-applicable JavaScript runtime entry point
 browser:pooledConformanceScore	not-applicable JavaScript runtime entry point
 browser:priceModelCall	not-applicable JavaScript runtime entry point
 browser:projectOAuthTraceSnapshot	not-applicable JavaScript runtime entry point
+browser:proposedPublishingVersion	app-internal
 browser:protocolEra	not-applicable JavaScript runtime entry point
 browser:protocolVersionLabel	not-applicable JavaScript runtime entry point
+browser:publishingHttpsUrl	app-internal
+browser:publishingPackGaps	app-internal
 browser:readEventsHostSetting	not-applicable JavaScript runtime entry point
 browser:readExecutionRecord	not-applicable JavaScript runtime entry point
 browser:readImageDimensions	not-applicable JavaScript runtime entry point
@@ -3295,6 +3313,7 @@ platform:closeTunnelOperation	not-applicable undocumented
 platform:collectSessionScreenshots	not-applicable undocumented
 platform:collectStepScreenshots	not-applicable undocumented
 platform:compareEvalRunOperation	app-internal
+platform:comparePublishingPackOperation	app-internal
 platform:compileRecordedAppCaseOperation	app-internal
 platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
@@ -3346,6 +3365,7 @@ platform:disabledOperations	not-applicable undocumented
 platform:dismissStudyFindingOperation	app-internal
 platform:dismissSwarmFindingOperation	app-internal
 platform:dismissUserTestingFindingOperation	not-applicable undocumented
+platform:downloadPublishingPackOperation	app-internal
 platform:draftDirectorySubmissionTestPlanOperation	app-internal
 platform:driveChatSessionBrowserOperation	app-internal
 platform:duplicateClientOperation	app-internal
@@ -3362,6 +3382,7 @@ platform:generateEvalCasesOperation	app-internal
 platform:generateGoalsOperation	app-internal
 platform:generateJourneysOperation	not-applicable undocumented
 platform:generatePersonasOperation	app-internal
+platform:generatePublishingPackOperation	app-internal
 platform:getCapabilitiesOperation	app-internal
 platform:getChatSessionOperation	app-internal
 platform:getChatSessionTraceOperation	app-internal
@@ -3408,6 +3429,7 @@ platform:getPluginVersionOperation	app-internal
 platform:getProjectServerConnectionStatusOperation	app-internal
 platform:getProjectServerOperation	app-internal
 platform:getProjectSkillOperation	app-internal
+platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
@@ -3484,6 +3506,7 @@ platform:listProjectPluginsOperation	app-internal
 platform:listProjectServersOperation	app-internal
 platform:listProjectSkillsOperation	app-internal
 platform:listProjectsOperation	app-internal
+platform:listPublishingPackRevisionsOperation	app-internal
 platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
@@ -3524,6 +3547,7 @@ platform:proposeEvalCaseOperation	app-internal
 platform:proposeEvalDescriptionRewriteOperation	app-internal
 platform:publishScenarioOperation	not-applicable undocumented
 platform:publishStudyOperation	app-internal
+platform:publishingPackEditsSchema	app-internal
 platform:readEvalRunDecisionSummary	not-applicable undocumented
 platform:readServerResourceOperation	app-internal
 platform:readServerSkillFileOperation	app-internal
@@ -3560,6 +3584,7 @@ platform:runEvalCaseOperation	app-internal
 platform:runEvalSuiteOperation	app-internal
 platform:runOperationWithPermalinks	app-internal
 platform:saveDirectorySubmissionTestPlanOperation	app-internal
+platform:savePublishingPackRevisionOperation	app-internal
 platform:searchRegistryDirectoryOperation	app-internal
 platform:searchSessionsOperation	app-internal
 platform:selectStepScreenshots	not-applicable undocumented
@@ -3605,6 +3630,7 @@ platform:updateMockServerOperation	app-internal
 platform:updatePersonaOperation	app-internal
 platform:updateProjectOperation	app-internal
 platform:updateProjectServerOperation	app-internal
+platform:updatePublishingPackOperation	app-internal
 platform:updateSecretOperation	app-internal
 platform:updateServerAccountOperation	app-internal
 platform:updateStudyOperation	app-internal
@@ -3617,6 +3643,7 @@ platform:upsertUserTestingMemberOperation	not-applicable undocumented
 platform:useImageOperation	app-internal
 platform:validateImageBlueprintOperation	app-internal
 platform:validateServerOperation	not-applicable undocumented
+platform:verifyPublishingPackVideoOperation	app-internal
 platform:waiveEvalGateOperation	app-internal
 platform:withPermalinkEnvelope	app-internal
 plugin-bundle:DEFAULT_PLUGIN_BUNDLE_LIMITS	app-internal

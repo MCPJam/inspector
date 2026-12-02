@@ -85,6 +85,14 @@ import {
   listDirectorySubmissionFindingsOperation,
   getDirectorySubmissionFindingOperation,
   exportDirectorySubmissionOperation,
+  getPublishingPackOperation,
+  generatePublishingPackOperation,
+  updatePublishingPackOperation,
+  verifyPublishingPackVideoOperation,
+  savePublishingPackRevisionOperation,
+  listPublishingPackRevisionsOperation,
+  comparePublishingPackOperation,
+  downloadPublishingPackOperation,
   listDirectorySubmissionEventsOperation,
   recordDirectorySubmissionStatusOperation,
   recordDirectorySubmissionSnapshotOperation,
@@ -1714,6 +1722,14 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: listDirectorySubmissionFindingsOperation, tier: "direct" },
   { operation: getDirectorySubmissionFindingOperation, tier: "direct" },
   { operation: exportDirectorySubmissionOperation, tier: "direct" },
+  { operation: getPublishingPackOperation, tier: "direct" },
+  { operation: generatePublishingPackOperation, tier: "direct" },
+  { operation: updatePublishingPackOperation, tier: "direct" },
+  { operation: verifyPublishingPackVideoOperation, tier: "direct" },
+  { operation: savePublishingPackRevisionOperation, tier: "direct" },
+  { operation: listPublishingPackRevisionsOperation, tier: "direct" },
+  { operation: comparePublishingPackOperation, tier: "direct" },
+  { operation: downloadPublishingPackOperation, tier: "direct" },
   { operation: listDirectorySubmissionEventsOperation, tier: "direct" },
   {
     operation: recordDirectorySubmissionStatusOperation,
@@ -2913,6 +2929,8 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
  * `AGENT_OP_REGISTRY` with a tier, or add it below with a reason.
  */
 export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
+  get_chat_turn_approvals:
+    "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:
     "The response contains a single-use browser sign-in link for the requester. Create it from Readiness or a direct API or CLI call so it does not enter the agent transcript.",
   // Swarms operations the agent may not even PROPOSE. All three are

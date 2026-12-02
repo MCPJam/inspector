@@ -95,6 +95,11 @@ import {
 } from "../../conformance-tool-args.js";
 import { scanXMcpHeaderDeclarations } from "../../mcp-client-manager/mcp-header-mirror.js";
 import {
+  templateMayMatch,
+  walkResourceTemplates,
+  type TemplateListing,
+} from "./resource-templates.js";
+import {
   compareAcknowledgedFilter,
   checkSubscriptionFilter,
   isSubscriptionNotificationMethod,
@@ -500,6 +505,11 @@ interface ModernRunState {
    * Two probes would use two uris and could disagree about the answer.
    */
   missingResource?: Promise<{ uri: string; result: RawHttpResult }>;
+  /**
+   * The listed resource templates, read raw when the run had no client
+   * listing of them (a pinned run that selected only raw checks).
+   */
+  resourceTemplates?: Promise<TemplateListing>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -2040,6 +2050,63 @@ async function runRemovedMethodsCheck(
 }
 
 /**
+ * The server's resource templates, read raw to the last page and shared by
+ * both missing-resource checks. Read only when the probe answered with a
+ * result, so a server that answers an error gets no extra request.
+ */
+async function listedResourceTemplates(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<TemplateListing> {
+  state.resourceTemplates ??= walkResourceTemplates(
+    (id, cursor) =>
+      modernProbe(ctx, {
+        id,
+        method: "resources/templates/list",
+        ...(cursor !== undefined ? { params: { cursor } } : {}),
+      }),
+    7850
+  );
+  return await state.resourceTemplates;
+}
+
+/**
+ * The missing-resource probe answered with a RESULT through a listed template
+ * that can match its made-up URI: that URI may name a real resource, so the
+ * answer says nothing about a missing one. An error answer is still graded,
+ * because then the server itself called the URI missing.
+ */
+async function readThroughTemplate(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  meta: CheckMeta,
+  probe: { uri: string; result: RawHttpResult },
+  details: Record<string, unknown>
+): Promise<MCPCheckResult | undefined> {
+  if (jsonRpcResult(probe.result) === undefined) return undefined;
+  const listing = await listedResourceTemplates(ctx, state);
+  const template = listing.templates.find((candidate) =>
+    templateMayMatch(candidate, probe.uri)
+  );
+  if (template === undefined) {
+    if (listing.complete) return undefined;
+    // An unread page may hold a template that serves the URI.
+    return couldNotRunResult(
+      meta,
+      "The server answered the made-up URI " +
+        probe.uri +
+        " with a result, and resources/templates/list could not be read to the end, so a template on an unread page may serve that URI; the read cannot show how the server treats a missing resource",
+      { ...details, templateListingComplete: false }
+    );
+  }
+  return couldNotRunResult(
+    meta,
+    `The made-up URI ${probe.uri} matches the listed resource template ${template}, and the server answered it with a result, so the URI may name a resource that exists; the read cannot show how the server treats a missing one`,
+    { ...details, matchingTemplate: template }
+  );
+}
+
+/**
  * One read of a resource that does not exist, shared by the two checks that
  * grade the answer. Probing twice would ask the server the same question with
  * two different uris and let the checks disagree about what it said.
@@ -2095,6 +2162,14 @@ async function runResourceEmptyContentsCheck(
     probedUri: probe.uri,
     contents,
   };
+  const throughTemplate = await readThroughTemplate(
+    ctx,
+    state,
+    meta,
+    probe,
+    details
+  );
+  if (throughTemplate) return throughTemplate;
 
   if (Array.isArray(contents) && contents.length === 0) {
     return failedResult(
@@ -2138,6 +2213,14 @@ async function runResourceNotFoundCheck(
   }
 
   const details = { ...rejectionDetails(result, error), probedUri: missingUri };
+  const throughTemplate = await readThroughTemplate(
+    ctx,
+    state,
+    meta,
+    probe,
+    details
+  );
+  if (throughTemplate) return throughTemplate;
 
   return problems.length > 0
     ? failedResult(
@@ -2709,6 +2792,15 @@ function blamedOnDiscover(
   });
 }
 
+// These checks use discovery to decide whether there is anything to test.
+const capabilityGatedChecks = new Set<ModernCheckId>([
+  "tools-x-mcp-header-declarations-valid",
+  "modern-cache-scope-stable-across-pages",
+  "modern-resource-not-found-invalid-params",
+  "modern-subscription-ack-precedes-notifications",
+  "modern-subscription-filter-and-tagging",
+]);
+
 async function runModernCheck(
   id: ModernCheckId,
   ctx: RawHttpCheckContext,
@@ -2721,6 +2813,34 @@ async function runModernCheck(
   >
 ): Promise<MCPCheckResult> {
   const startedAt = Date.now();
+  if (capabilityGatedChecks.has(id)) {
+    let discover: RawHttpResult;
+    try {
+      discover = await discoverOnce(ctx, state);
+    } catch (error) {
+      ctx.config.signal?.throwIfAborted();
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        `server/discover request failed: ${errorMessage(error)}`
+      );
+    }
+    const result = jsonRpcResult(discover);
+    if (discover.status < 200 || discover.status >= 300 || !result) {
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        discoveryErrorMessage(discover.status, jsonRpcError(discover)),
+        { httpStatus: discover.status }
+      );
+    }
+    const capabilities = result.capabilities;
+    if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) {
+      return couldNotRunResult(
+        MODERN_CHECK_METADATA[id],
+        "server/discover did not return a capabilities object",
+        { httpStatus: discover.status }
+      );
+    }
+  }
   switch (id) {
     case "modern-server-discover":
       return await runServerDiscoverCheck(ctx, state);

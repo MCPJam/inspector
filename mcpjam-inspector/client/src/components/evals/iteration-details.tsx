@@ -50,6 +50,7 @@ import {
 } from "@/lib/client-config-v2";
 import {
   TraceViewModeTabs,
+  type TraceViewModeTabsAppearance,
   type TraceViewMode,
 } from "./trace-view-mode-tabs";
 import { PreviewHeaderSlot } from "./preview/preview-header-slot";
@@ -279,6 +280,7 @@ export function IterationDetails({
   executionEngine,
   onEditScripts,
   codeEvaluators,
+  traceTabAppearance = "segment",
 }: {
   iteration: EvalIteration;
   /** undefined preserves ambient styling for existing chat callers. */
@@ -347,6 +349,7 @@ export function IterationDetails({
   onEditScripts?: () => void;
   /** The run's frozen code evaluators, when the host has the run: logs name each file. */
   codeEvaluators?: ReadonlyArray<{ id: string; fileName: string }>;
+  traceTabAppearance?: Exclude<TraceViewModeTabsAppearance, "default">;
 }) {
   const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   // The Scores list prints the same judge number the review panel hides.
@@ -826,7 +829,7 @@ export function IterationDetails({
           showScorecardTab={Boolean(scorecard)}
           scorecardActive={previewTraceMode === "scorecard"}
           onSelectScorecard={() => setPreviewTraceMode("scorecard")}
-          appearance="segment"
+          appearance={traceTabAppearance}
           className="w-full"
         />
       </PreviewHeaderSlot>

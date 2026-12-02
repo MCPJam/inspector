@@ -795,6 +795,7 @@ export {
   DIRECTORY_DIAL_CLIENT_INFO,
   DIRECTORY_DIAL_DEFAULTS,
   DIRECTORY_DIAL_PROTOCOL_VERSION,
+  callJsonRpc as callDirectoryJsonRpc,
   dialAppResources,
   dialInitialize,
   dialMcpServer,
@@ -856,6 +857,9 @@ export { probeDirectoryClientSignatures } from "./directory-readiness/reviewer/c
 // What a submission's reader resumes from, and the pack its team receives.
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
+export { inspectPublishingPlugin } from "./directory-readiness/publishing-pack/manifest.js";
+export { buildPublishingArtifacts, type PublishingPackAssets } from "./directory-readiness/publishing-pack/artifacts.js";
 
 // Claude directory readiness. Pure data and data reasoning only — the runner
 // and the dialing checks are deliberately not re-exported here, so importing
@@ -1424,6 +1428,8 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
