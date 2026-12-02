@@ -3020,7 +3020,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
-      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -3225,7 +3224,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": true,
+          "downloadFile": false,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -3305,10 +3304,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
+            "mode": "deny-all",
           },
           "sameOriginAppIframe": true,
           "sandboxAttrs": [
@@ -3372,7 +3368,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
-      "downloadFile": {},
       "logging": {},
       "message": {
         "text": {},
@@ -3577,7 +3572,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": true,
+          "downloadFile": false,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -3657,10 +3652,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
+            "mode": "deny-all",
           },
           "sameOriginAppIframe": true,
           "sandboxAttrs": [
@@ -4727,7 +4719,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4736,7 +4728,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": false,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
           "toolCancelled": false,
@@ -4788,7 +4780,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1120.50957",
           },
         },
       },
@@ -4907,7 +4899,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
@@ -4916,7 +4908,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourcePrefersBorder": true,
           "resourceTeardown": false,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
           "toolCancelled": false,
@@ -4968,7 +4960,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1120.50957",
           },
         },
       },
@@ -5184,22 +5176,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5319,22 +5301,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5589,7 +5561,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.29.9",
+            "version": "3.32.24",
           },
         },
       },
@@ -5604,7 +5576,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "2025-11-25",
         ],
       },
-      "paginationTraversal": "firstPageOnly",
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
@@ -5721,7 +5693,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.29.9",
+            "version": "3.32.24",
           },
         },
       },
@@ -5736,7 +5708,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "2025-11-25",
         ],
       },
-      "paginationTraversal": "firstPageOnly",
+      "paginationTraversal": "full",
       "profileVersion": 1,
       "toolListChanged": {
         "listens": true,
@@ -5856,7 +5828,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -5977,7 +5949,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -8309,6 +8281,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {
       "availableDisplayModes": [
         "inline",
+        "fullscreen",
       ],
       "containerDimensions": {
         "maxHeight": 720,
@@ -8412,6 +8385,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
+            "fullscreen",
           ],
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
@@ -8460,7 +8434,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "autoplay": "'src'",
             "clipboard-read": "'src'",
             "cross-origin-isolated": "'src'",
-            "local-network-access": "'src'",
           },
           "browserStorage": {
             "indexedDB": true,
@@ -8486,7 +8459,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Visual Studio Code",
-            "version": "1.143.1",
+            "version": "1.148.0",
           },
         },
       },
@@ -8580,6 +8553,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {
       "availableDisplayModes": [
         "inline",
+        "fullscreen",
       ],
       "containerDimensions": {
         "maxHeight": 720,
@@ -8683,6 +8657,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "mcpAppsOverrides": {
           "availableDisplayModes": [
             "inline",
+            "fullscreen",
           ],
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
@@ -8731,7 +8706,6 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "autoplay": "'src'",
             "clipboard-read": "'src'",
             "cross-origin-isolated": "'src'",
-            "local-network-access": "'src'",
           },
           "browserStorage": {
             "indexedDB": true,
@@ -8757,7 +8731,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Visual Studio Code",
-            "version": "1.143.1",
+            "version": "1.148.0",
           },
         },
       },
