@@ -41,6 +41,7 @@ export const SWARM_QUERIES = {
   listPersonas: "personas:listPersonas",
   personaTrackRecord: "personas:getPersonaTrackRecord",
   listJourneysByPersona: "journeys:listJourneysByPersona",
+  getJourney: "journeys:getJourney",
   journeyRollup: "journeys:getJourneyRollup",
   listHosts: "hosts:listHosts",
   listJourneyRuns: "journeyRuns:listJourneyRuns",
@@ -345,6 +346,13 @@ export interface JourneySessionRow {
   personaLabel?: string;
   visitorDisplayName?: string;
   synthetic?: boolean;
+  conversation?: {
+    goal: string;
+    clientName?: string;
+    hostStyle?: string;
+    modelId?: string;
+    serverNames?: string[];
+  };
   /** Server-denormalized readiness subset (see `session-readiness.tsx`). */
   readiness?: {
     status?: string;
