@@ -6,7 +6,10 @@ import {
   buildStatelessVerifyRequestBody,
   resolveInitializeProtocolVersion,
 } from "../../oauth/state-machines/shared/initialize.js";
-import { resolveRequestedScopeValue } from "../../oauth/state-machines/shared/challenges.js";
+import {
+  hasBearerChallenge,
+  resolveRequestedScopeValue,
+} from "../../oauth/state-machines/shared/challenges.js";
 import type {
   NormalizedOAuthConformanceConfig,
   OAuthConformanceCheckId,
@@ -676,7 +679,8 @@ export async function runInvalidTokenCheck(
     );
   }
 
-  if (response.status === 401) {
+  const challenge = new Headers(response.headers).get("www-authenticate");
+  if (response.status === 401 && hasBearerChallenge(challenge ?? undefined)) {
     return {
       step: "oauth_invalid_token",
       status: "passed",
@@ -689,7 +693,10 @@ export async function runInvalidTokenCheck(
     status: "failed",
     durationMs: Date.now() - startedAt,
     error: {
-      message: `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
+      message:
+        response.status === 401
+          ? "MCP server rejected the invalid token with HTTP 401 but omitted the WWW-Authenticate: Bearer challenge"
+          : `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
       details: {
         response: response.body,
         status: response.status,

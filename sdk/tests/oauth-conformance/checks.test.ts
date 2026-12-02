@@ -134,30 +134,43 @@ describe("oauth conformance unit checks", () => {
     });
   });
 
-  it("passes when the MCP server rejects an invalid bearer token with HTTP 401", async () => {
-    const result = await runInvalidTokenCheck({
-      ...(baseNegativeInput as any),
-      trackedRequest: jest.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        statusText: "Unauthorized",
-        body: {
-          error: "invalid_token",
-        },
-      }),
-    });
+  it.each([
+    ["Bearer", "passed"],
+    ['Basic realm="login", bEaReR error="invalid_token"', "passed"],
+    [undefined, "failed"],
+    ['Basic realm="Bearer"', "failed"],
+  ] as const)(
+    "grades a 401 with challenge %s as %s",
+    async (challenge, expected) => {
+      const result = await runInvalidTokenCheck({
+        ...(baseNegativeInput as any),
+        trackedRequest: jest.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          statusText: "Unauthorized",
+          headers: challenge ? { "WWW-Authenticate": challenge } : {},
+          body: {
+            error: "invalid_token",
+          },
+        }),
+      });
 
-    expect(result).toMatchObject({
-      step: "oauth_invalid_token",
-      status: "passed",
-    });
-  });
+      expect(result).toMatchObject({
+        step: "oauth_invalid_token",
+        status: expected,
+      });
+      if (expected === "failed") {
+        expect(result.error?.message).toContain("WWW-Authenticate: Bearer");
+      }
+    }
+  );
 
   it("probes 2026-07-28 with a stateless tools/list request, not initialize", async () => {
     const trackedRequest = jest.fn().mockResolvedValue({
       ok: false,
       status: 401,
       statusText: "Unauthorized",
+      headers: { "www-authenticate": "Bearer" },
       body: { error: "invalid_token" },
     });
 
@@ -174,7 +187,6 @@ describe("oauth conformance unit checks", () => {
     expect(request.body.method).toBe("tools/list");
     expect(request.headers["Mcp-Method"]).toBe("tools/list");
     expect(request.headers["MCP-Protocol-Version"]).toBe("2026-07-28");
-    // The 401 must still classify as a passing invalid-token check.
     expect(result).toMatchObject({
       step: "oauth_invalid_token",
       status: "passed",
@@ -279,6 +291,7 @@ describe("oauth conformance unit checks", () => {
         ok: true,
         status: 200,
         statusText: "OK",
+        headers: { "WWW-Authenticate": "Bearer" },
         body: {
           jsonrpc: "2.0",
           result: {},

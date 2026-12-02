@@ -918,7 +918,9 @@ describe("OAuthConformanceTest", () => {
           url === serverUrl &&
           headers.get("Authorization") === "Bearer invalid-access-token"
         ) {
-          return jsonResponse({ error: "invalid_token" }, 401);
+          return jsonResponse({ error: "invalid_token" }, 401, {
+            "WWW-Authenticate": "Bearer",
+          });
         }
 
         if (
