@@ -854,7 +854,8 @@ export function IterationDetails({
           extractToolErrors(blob ?? undefined),
         ),
         {
-          ...iteration.testCaseSnapshot?.matchOptions,
+          argumentMatching:
+            iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
           isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
         },
       ),
@@ -863,7 +864,7 @@ export function IterationDetails({
       actualToolCalls,
       blob,
       iteration.testCaseSnapshot?.isNegativeTest,
-      iteration.testCaseSnapshot?.matchOptions,
+      iteration.testCaseSnapshot?.matchOptions?.argumentMatching,
     ],
   );
 

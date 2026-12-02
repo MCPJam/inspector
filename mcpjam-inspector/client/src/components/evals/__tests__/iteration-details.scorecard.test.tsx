@@ -193,6 +193,54 @@ describe("IterationDetails — the scorecard layout", () => {
     },
   );
 
+  it("does not mark a later-turn call missing after an allowed earlier-turn extra", async () => {
+    const iterationWithAnEarlierTurnExtra = {
+      ...iteration,
+      actualToolCalls: [
+        { toolName: "alpha", arguments: {} },
+        { toolName: "allowed-extra", arguments: {} },
+        { toolName: "beta", arguments: {} },
+      ],
+      testCaseSnapshot: {
+        ...iteration.testCaseSnapshot,
+        steps: [
+          { id: "p1", kind: "prompt" as const, prompt: "first turn" },
+          {
+            id: "a1",
+            kind: "assert" as const,
+            assertion: {
+              type: "toolCalledWith" as const,
+              toolName: "alpha",
+              args: { args: {} },
+            },
+          },
+          { id: "p2", kind: "prompt" as const, prompt: "second turn" },
+          {
+            id: "a2",
+            kind: "assert" as const,
+            assertion: {
+              type: "toolCalledWith" as const,
+              toolName: "beta",
+              args: { args: {} },
+            },
+          },
+        ],
+        matchOptions: {
+          toolCallOrder: "strict" as const,
+          maxExtraToolCalls: null,
+          argumentMatching: "exact" as const,
+        },
+      },
+    };
+
+    renderIterationDetails(iterationWithAnEarlierTurnExtra);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-check",
+      "passed",
+    );
+  });
+
   it("uses the larger result tabs when the full iteration page requests them", async () => {
     render(
       <IterationDetails
