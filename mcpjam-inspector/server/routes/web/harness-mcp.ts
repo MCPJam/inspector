@@ -275,7 +275,8 @@ async function handle(c: any) {
   if (!claims || !claims.externalId || !claims.orgId) {
     return c.json({ error: "Unauthorized" }, 401);
   }
-  const correlationId = session?.turnId ?? readScopeStepUpCorrelationId(c);
+  const boundTurnId = session?.turnId ?? sealed?.scopeTurn;
+  const correlationId = boundTurnId ?? readScopeStepUpCorrelationId(c);
 
   const turn = sealed?.turn;
   const checkTurn = turn
@@ -524,6 +525,7 @@ async function handle(c: any) {
           params: (body as { params?: unknown }).params,
           serverId,
           manager,
+          managerScope: "dedicated",
           caller: listenCaller,
           cancelKey: listenKey(body.id),
           maxMs: HARNESS_MCP_STREAM_MAX_MS,
@@ -648,6 +650,8 @@ async function handle(c: any) {
             if (!info) return;
             const event = {
               ...info,
+              ...(boundTurnId ? { boundTurnId } : {}),
+              ...(context.claudeToolUseId ? { claudeToolUseId: context.claudeToolUseId } : {}),
               ...(context.toolName ? { toolName: context.toolName } : {}),
               ...(Object.prototype.hasOwnProperty.call(context, "toolInput")
                 ? { toolInput: context.toolInput }

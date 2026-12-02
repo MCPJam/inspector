@@ -1,4 +1,5 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
+import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
 import {
   convertToModelMessages,
@@ -7,12 +8,11 @@ import {
 } from "ai";
 import { structuredContentRuleOf } from "@mcpjam/sdk";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
+import { mapMcpImageToolOutputs } from "../../utils/mcp-tool-result-model-output.js";
 import {
-  mapMcpImageToolOutputs,
   filterPinnedNativeToolResultText,
-  stripPrivateMcpToolResult,
-  convertToMcpjamModelMessages,
-} from "../../utils/mcp-tool-result-model-output.js";
+  stripPinnedNativeToolResultMetadata,
+} from "./native-pinned-tool-prompt.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -403,13 +403,14 @@ export function buildHostedStepHandlers(
       arguments: desanitizeFromConvexTransport(step.arguments),
     };
     try {
+      const serverId = ctx.resolvePinnedServerKey(pinned);
       // Mirror the local pinned branch's pre-steps; the executor already
       // stamped `setActivePromptIndex(turnOrdinal)` before dispatching here.
       ctx.browser.setActiveWidgetChecks([]);
       await ctx.browser.dismissCarriedWidget();
       const result = await runPinnedTurn({
         pinned,
-        resolvedServerKey: ctx.resolvePinnedServerKey(pinned),
+        resolvedServerKey: serverId,
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,
         promptIndex: turnOrdinal,
@@ -459,32 +460,73 @@ export function buildHostedStepHandlers(
                 state: "output-available",
                 input: result.toolCall.arguments,
                 output: structuredContentRule
-                  ? result.toolResult
+                  ? stripPinnedNativeToolResultMetadata(result.toolResult)
                   : filterPinnedNativeToolResultText(
-                      stripPrivateMcpToolResult(result.toolResult),
+                      result.toolResult,
                       ctx.modelVisibleMcpToolResults,
                     ),
               },
             ],
           } satisfies Omit<UIMessage, "id">,
         ];
-        const modelVisibleResult = structuredContentRule
-          ? await convertToMcpjamModelMessages(resultMessage, {
-              modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
-            })
-          : await mapMcpImageToolOutputs(
-              await convertToModelMessages(resultMessage),
-              {
-                modelVisibleMcpToolResults: {
-                  ...ctx.modelVisibleMcpToolResults,
-                  structuredContent: "both",
-                },
-              },
-            );
+        const convertedResult = await convertToModelMessages(resultMessage);
+        const resultWithOrigin: ModelMessage[] = convertedResult.map(
+          (message) => {
+            if (message.role === "assistant" && Array.isArray(message.content)) {
+              return {
+                ...message,
+                content: message.content.map((part) =>
+                  part.type === "tool-call" &&
+                  part.toolCallId === result.toolCallId
+                    ? {
+                        ...part,
+                        providerOptions: mergeMcpToolOriginMetadata(
+                          part.providerOptions,
+                          serverId,
+                        ),
+                      }
+                    : part,
+                ),
+              };
+            }
+            if (message.role === "tool") {
+              return {
+                ...message,
+                content: message.content.map((part) =>
+                  part.type === "tool-result" &&
+                  part.toolCallId === result.toolCallId
+                    ? {
+                        ...part,
+                        providerOptions: mergeMcpToolOriginMetadata(
+                          part.providerOptions,
+                          serverId,
+                        ),
+                      }
+                    : part,
+                ),
+              };
+            }
+            return message;
+          },
+        );
+        const modelVisibleResult = await mapMcpImageToolOutputs(resultWithOrigin, {
+          modelVisibleMcpToolResults: {
+            ...ctx.modelVisibleMcpToolResults,
+            structuredContent: structuredContentRule ?? "both",
+          },
+          ...(serverId
+            ? {
+                resolveLinkedResourceServerId: () => serverId,
+                readLinkedResource: ({ serverId: linkedServerId, uri }) =>
+                  ctx.mcpClientManager.readResource(linkedServerId, { uri }),
+              }
+            : {}),
+        });
         (acc.pendingNativeToolResults ??= []).push({
           server: step.serverName,
           tool: toolName,
           callId: result.toolCallId,
+          input: result.toolCall.arguments,
           output: modelVisibleResult,
           isError: result.toolResultIsError === true,
         });

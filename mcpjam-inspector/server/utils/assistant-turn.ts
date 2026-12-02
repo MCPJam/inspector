@@ -53,6 +53,7 @@ import {
   evalHarnessTurnOptionsFrom,
   type EvalHarnessTurnOptions,
 } from "./harness/eval-harness-continuity.js";
+import type { TurnResult } from "./turn-result";
 import { logger } from "./logger.js";
 import type { TurnAuthorization } from "../services/turn-authorization.js";
 
@@ -363,6 +364,7 @@ export interface RunAssistantTurnResult {
     output: unknown;
   }>;
   turnTrace?: PersistedTurnTrace;
+  turnResult?: TurnResult;
   usage?: LiveChatTraceUsage;
   finishReason?: string;
   /** Set only for `streamSink: "ui"`. */
@@ -453,8 +455,7 @@ function buildExtraBodyFields(
  * Translate `RunAssistantTurnOptions` into the underlying
  * `MCPJamHandlerOptions` shape. Wraps `onConversationComplete` so the
  * `runAssistantTurn` caller (or the result object) always sees the
- * final transcript even when `persistMode: "caller"` suppresses the
- * handler-side persistence.
+ * final transcript when caller-mode persistence is suppressed.
  */
 function buildHandlerOptions(
   opts: RunAssistantTurnOptions,
@@ -465,11 +466,7 @@ function buildHandlerOptions(
   ) => void,
 ): MCPJamHandlerOptions {
   const wrappedOnConversationComplete: MCPJamHandlerOptions["onConversationComplete"] =
-    async (fullHistory, turnTrace, harnessSessionCommit) => {
-      // Capture the harness resume-state commit (3rd arg) alongside the
-      // transcript so a `persistMode: "caller"` consumer can forward it into its
-      // own ingest. Dropping it here (the old behavior) silently stranded the
-      // harness lease for every synthetic/swarm harness turn.
+    async (fullHistory, turnTrace, harnessSessionCommit, turnResult) => {
       captureTranscript(fullHistory, turnTrace, harnessSessionCommit);
       if (
         opts.persistMode === "handler" &&
@@ -485,6 +482,7 @@ function buildHandlerOptions(
           fullHistory,
           turnTrace,
           harnessSessionCommit,
+          turnResult,
         );
       }
       return undefined;
@@ -765,12 +763,14 @@ export async function runAssistantTurn(
   // resolved). For streamSink: "ui" the trace populates the wrapped
   // onConversationComplete callback after the response body is drained.
   const turnTrace = capturedTrace ?? engineResult.turnTrace;
+  const turnResult = engineResult.turnResult;
 
   const result: RunAssistantTurnResult = {
     messages,
     assistantMessages,
     toolCalls,
     toolResults,
+    ...(turnResult ? { turnResult } : {}),
     ...(turnTrace ? { turnTrace } : {}),
     ...(turnTrace?.usage ? { usage: turnTrace.usage } : {}),
     ...(turnTrace?.finishReason

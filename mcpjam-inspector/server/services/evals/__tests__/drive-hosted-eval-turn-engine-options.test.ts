@@ -33,7 +33,6 @@ vi.mock(
 
 import { driveHostedEvalTurn } from "../drive-hosted-eval-turn";
 import type { DriveHostedEvalTurnParams } from "../drive-hosted-eval-turn";
-import type { PendingNativeToolResult } from "../native-pinned-tool-prompt.js";
 import { buildHostedStepHandlers } from "../step-handlers";
 import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../../hosted-step-limits.js";
@@ -602,7 +601,11 @@ describe("hosted eval turn engine options", () => {
     const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
     const executeTool = vi
       .spyOn(mcpClientManager, "executeTool")
-      .mockResolvedValue({
+      .mockResolvedValueOnce({
+        content: [{ type: "text", text: "receipt without image" }],
+        structuredContent: { receiptId: "receipt-122" },
+      })
+      .mockResolvedValueOnce({
         content: [
           { type: "text", text: "opaque receipt" },
           {
@@ -665,28 +668,39 @@ describe("hosted eval turn engine options", () => {
       stepIndex: 0,
       turnOrdinal: 0,
     });
-    const pinned = await handlers.onToolCall({
+    const pinnedWithoutImage = await handlers.onToolCall({
       step: {
-        id: "pinned",
+        id: "pinned-without-image",
+        kind: "toolCall",
+        serverName: "Weather",
+        toolName: "show_map",
+        arguments: { city: "LA" },
+      } satisfies ToolCallStep,
+      stepIndex: 1,
+      turnOrdinal: 1,
+    });
+    const pinnedWithImage = await handlers.onToolCall({
+      step: {
+        id: "pinned-with-image",
         kind: "toolCall",
         serverName: "Weather",
         toolName: "show_map",
         arguments: { city: "SF" },
       } satisfies ToolCallStep,
-      stepIndex: 1,
-      turnOrdinal: 1,
+      stepIndex: 2,
+      turnOrdinal: 2,
     });
     const second = await handlers.onPrompt({
       step: { id: "second", kind: "prompt", prompt: "second prompt" },
-      stepIndex: 2,
-      turnOrdinal: 2,
+      stepIndex: 3,
+      turnOrdinal: 3,
     });
 
     expect(first.messages).toEqual(firstMessages);
     expect(first.iterationError).toBeUndefined();
     expect(second.messages).toEqual(secondMessages);
     expect(second.iterationError).toBeUndefined();
-    expect(pinned.messages).toEqual([
+    expect(pinnedWithoutImage.messages).toEqual([
       { role: "user", content: 'Pinned tool call: show_map on "Weather"' },
       expect.objectContaining({
         role: "assistant",
@@ -694,7 +708,7 @@ describe("hosted eval turn engine options", () => {
           expect.objectContaining({
             type: "tool-call",
             toolName: "show_map",
-            input: { city: "SF" },
+            input: { city: "LA" },
           }),
         ]),
       }),
@@ -703,17 +717,18 @@ describe("hosted eval turn engine options", () => {
         content: [
           expect.objectContaining({
             type: "tool-result",
-            output: { type: "text", value: expect.stringContaining("opaque receipt") },
+            output: { type: "text", value: expect.stringContaining("receipt without image") },
           }),
         ],
       }),
     ]);
     expect(input.acc.messageHistory).toEqual([
       ...firstMessages,
-      ...pinned.messages,
+      ...pinnedWithoutImage.messages,
+      ...pinnedWithImage.messages,
       ...secondMessages,
     ]);
-    expect(executeTool).toHaveBeenCalledOnce();
+    expect(executeTool).toHaveBeenCalledTimes(2);
     expect(
       runAssistantTurnMock.mock.calls.map(([options]) => options.messages),
     ).toHaveLength(2);
@@ -742,6 +757,8 @@ describe("hosted eval turn engine options", () => {
       .map((part) => part.text)
       .join("\n");
     expect(promptText).toContain("opaque receipt");
+    expect(promptText).toContain('"input":{"city":"SF"}');
+    expect(promptText).toContain("receipt without image");
     expect(promptText).not.toContain(pinnedImageData);
     const attachmentInput = takeHarnessPromptAttachments(nextTurnMessages);
     expect(attachmentInput.attachments).toMatchObject([
@@ -751,6 +768,7 @@ describe("hosted eval turn engine options", () => {
         sourceType: "file",
       },
     ]);
+    expect(attachmentInput.attachments[0]?.name).toMatch(/^pinned-pinned-2-/);
     decodeHarnessAttachments(attachmentInput.attachments);
     const decoded = attachmentInput.attachments[0]?.decoded;
     if (!decoded || !("bytes" in decoded)) {
@@ -767,6 +785,61 @@ describe("hosted eval turn engine options", () => {
     expect(runAssistantTurnMock.mock.calls[1]![0].evalRequireResume).toBe(true);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(2);
     expect(input.acc.pendingNativeToolResults).toEqual([]);
+  });
+
+  it("reads pinned image resource links through the selected server", async () => {
+    const uri = "https://fixture.invalid/screenshot.png";
+    const imageData = Buffer.from("synthetic-png-bytes").toString("base64");
+    const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
+    vi.spyOn(mcpClientManager, "executeTool").mockResolvedValue({
+      content: [
+        {
+          type: "resource_link",
+          uri,
+          name: "screenshot",
+          mimeType: "image/png",
+        },
+      ],
+    });
+    const readResource = vi
+      .spyOn(mcpClientManager, "readResource")
+      .mockResolvedValue({
+        contents: [{ uri, mimeType: "image/png", blob: imageData }],
+      });
+    const input = params({
+      harness: "claude-code",
+      mcpClientManager,
+      modelVisibleMcpToolResults: {
+        linkedResources: { blob: { enabled: true, image: true } },
+      },
+    });
+    const handlers = buildHostedStepHandlers({
+      ...input,
+      resolvePinnedServerKey: () => "srv-1",
+      pinnedToolErrors: [],
+    });
+    await handlers.onToolCall({
+      step: {
+        id: "pinned-link",
+        kind: "toolCall",
+        serverName: "Diagnostics",
+        toolName: "latest_screenshot",
+        arguments: {},
+      },
+      stepIndex: 0,
+      turnOrdinal: 0,
+    });
+
+    expect(readResource).toHaveBeenCalledWith("srv-1", { uri });
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).toContain(
+      imageData,
+    );
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).toContain(
+      '"type":"file"',
+    );
+    expect(JSON.stringify(input.acc.pendingNativeToolResults)).not.toContain(
+      "resource reader unavailable",
+    );
   });
 
   it("enforces the aggregate image budget across native Eval turns and resets per attempt", async () => {
@@ -820,38 +893,23 @@ describe("hosted eval turn engine options", () => {
     };
     setHarnessPromptImageLibraryLoaderForTests(async () => fakeSharp);
 
-    const pendingResult = (
-      turn: number,
-      imageCount: number,
-    ): PendingNativeToolResult => ({
-      server: "Weather",
-      tool: "show_map",
-      callId: `call-${turn}`,
-      isError: false,
-      output: [
-        {
-          role: "tool",
+    const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
+    let toolCallIndex = 0;
+    const executeTool = vi
+      .spyOn(mcpClientManager, "executeTool")
+      .mockImplementation(async () => {
+        const turn = toolCallIndex++;
+        return {
           content: [
-            {
-              type: "tool-result",
-              toolCallId: `call-${turn}`,
-              toolName: "show_map",
-              output: {
-                type: "content",
-                value: [
-                  { type: "text", text: `receipt-${turn}` },
-                  ...Array.from({ length: imageCount }, () => ({
-                    type: "file",
-                    mediaType: "image/png",
-                    data: { type: "data", data: imageDataByTurn[turn]! },
-                  })),
-                ],
-              },
-            },
+            { type: "text", text: `receipt-${turn}` },
+            ...Array.from({ length: turn < 3 ? 5 : 1 }, () => ({
+              type: "image" as const,
+              data: imageDataByTurn[turn]!,
+              mimeType: "image/png",
+            })),
           ],
-        } satisfies ModelMessage,
-      ],
-    });
+        };
+      });
     const capturedOptions: RunAssistantTurnOptions[] = [];
     const preparedTurns: Awaited<ReturnType<typeof prepareHarnessPromptImages>>[] = [];
     const inlineImageCounts: number[] = [];
@@ -907,21 +965,63 @@ describe("hosted eval turn engine options", () => {
     );
 
     try {
-      const input = params({ harness: "claude-code" });
+      const modelVisibleMcpToolResults = {
+        directContent: { image: true },
+      };
+      const input = params({
+        harness: "claude-code",
+        mcpClientManager,
+        modelVisibleMcpToolResults,
+      });
+      const handlers = buildHostedStepHandlers({
+        ...input,
+        resolvePinnedServerKey: () => "srv-1",
+        pinnedToolErrors: [],
+      });
       const sameAttemptBytes: number[] = [];
       for (let turn = 0; turn < 3; turn++) {
         input.prompt = `image prompt ${turn}`;
         input.promptIndex = turn;
-        input.acc.pendingNativeToolResults = [pendingResult(turn, 5)];
+        await handlers.onToolCall({
+          step: {
+            id: `pinned-${turn}`,
+            kind: "toolCall",
+            serverName: "Weather",
+            toolName: "show_map",
+            arguments: { turn },
+          },
+          stepIndex: turn,
+          turnOrdinal: turn,
+        });
         await driveHostedEvalTurn(input);
         sameAttemptBytes.push(
           input.acc.nativeEvalPromptImageBase64BytesUsed ?? 0,
         );
       }
 
-      const newAttempt = params({ harness: "claude-code" });
+      const newAttempt = params({
+        harness: "claude-code",
+        mcpClientManager,
+        modelVisibleMcpToolResults,
+      });
       newAttempt.prompt = "fresh attempt prompt";
-      newAttempt.acc.pendingNativeToolResults = [pendingResult(3, 1)];
+      newAttempt.promptIndex = 0;
+      const newAttemptHandlers = buildHostedStepHandlers({
+        ...newAttempt,
+        resolvePinnedServerKey: () => "srv-1",
+        pinnedToolErrors: [],
+      });
+      await newAttemptHandlers.onToolCall({
+        step: {
+          id: "pinned-fresh",
+          kind: "toolCall",
+          serverName: "Weather",
+          toolName: "show_map",
+          arguments: { turn: 3 },
+        },
+        stepIndex: 0,
+        turnOrdinal: 0,
+      });
       await driveHostedEvalTurn(newAttempt);
 
       expect(input.acc).not.toBe(newAttempt.acc);
@@ -964,6 +1064,12 @@ describe("hosted eval turn engine options", () => {
       expect(newAttempt.acc.nativeEvalPromptImageBase64BytesUsed).toBe(
         HARNESS_PROMPT_IMAGE_TURN_BUDGET / 4,
       );
+      expect(executeTool.mock.calls.map(([serverId]) => serverId)).toEqual([
+        "srv-1",
+        "srv-1",
+        "srv-1",
+        "srv-1",
+      ]);
 
       for (const [index, turn] of capturedOptions.entries()) {
         expect(turn.messages).toHaveLength(1);
@@ -997,6 +1103,8 @@ describe("hosted eval turn engine options", () => {
           .filter((part) => part.type === "text")
           .map((part) => part.text)
           .join("\n");
+        expect(modelText).not.toContain(imageDataByTurn[resultTurn]);
+        expect(modelText).not.toContain(preparedImageDataByTurn[resultTurn]);
         const modelImages = modelParts.filter((part) => part.type === "image");
         expect(modelText).toContain(prompt);
         expect(modelText).toContain(`receipt-${resultTurn}`);
