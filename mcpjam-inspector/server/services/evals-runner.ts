@@ -7075,7 +7075,14 @@ const runHostedIterationWithBrowser = async (
         false,
       );
     }
-    const setupStop = runStopRefusal(error);
+    // As on the hosted-turn path: a sandbox setup error keeps its code on
+    // `evidence`, which the refusal reader does not look under, so a spend
+    // limit's code joins it. Only a spend-limit code, never a retryable one.
+    const setupStop = runStopRefusal(
+      setupCode && isSpendLimitCode(setupCode)
+        ? { code: setupCode, details: error }
+        : error,
+    );
     const setupCreditRecovery = setupStop?.recovery;
     if (setupCreditRecovery) {
       iterationMetadataBase.creditRecovery = setupCreditRecovery;

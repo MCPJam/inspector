@@ -25,6 +25,7 @@ import { z } from "zod";
 import {
   creditRecoveryOfRefusal,
   formatCreditRecovery,
+  type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import {
   EXA_SEARCH_PATH,
@@ -158,12 +159,18 @@ async function readPolicyRefusal(
   }
 }
 
+function refusedSearchMessage(recovery: CreditRecovery): string {
+  return `MCPJam refused this web search. ${formatCreditRecovery(recovery)}`;
+}
+
 /**
  * What the model reads when a search is refused for credits (HTTP 402).
  *
  * The refusal's structured `recovery` gives the one action for THIS account —
  * upgrade on Free, buy credits on paid — with its exact link; rendering it keeps
- * the message right for both. A locked wallet without one is a support hold
+ * the message right for both. A 402 can also be a hold, a spend budget or a
+ * locked wallet, so the step is not led by "Out of MCPJam credits". A locked
+ * wallet without one is a support hold
  * that no purchase lifts, so it names support. Otherwise (an older backend), a
  * plan-neutral line, because a Free account cannot buy credits and must never
  * be told to.
@@ -173,7 +180,7 @@ async function readCreditRefusalMessage(res: Response): Promise<string> {
     const body: unknown = await res.clone().json();
     const recovery = creditRecoveryOfRefusal(body);
     if (recovery) {
-      return `Out of MCPJam credits. ${formatCreditRecovery(recovery)}`;
+      return refusedSearchMessage(recovery);
     }
     if (
       body &&
@@ -200,9 +207,7 @@ async function readSpendRefusalMessage(
 ): Promise<string | undefined> {
   try {
     const recovery = creditRecoveryOfRefusal(await res.clone().json());
-    return recovery
-      ? `MCPJam refused this web search. ${formatCreditRecovery(recovery)}`
-      : undefined;
+    return recovery ? refusedSearchMessage(recovery) : undefined;
   } catch {
     return undefined;
   }
