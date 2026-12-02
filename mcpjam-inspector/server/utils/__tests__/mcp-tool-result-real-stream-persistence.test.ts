@@ -287,9 +287,52 @@ describe("MockLanguageModel stream with production provenance helpers", () => {
     expect(JSON.stringify(nextSave)).toContain("STREAM_TOP_PRIVATE");
     expect(JSON.stringify(nextSave)).toContain(receipt);
     expect(nextPersistedResult?.output).toEqual({
-      type: "json",
-      value: { type: "text", value: receipt },
+      type: "text",
+      value: receipt,
     });
     expect(nextPersistedResult?.result).toEqual(raw);
+
+    let repeatedSave = nextSave;
+    for (let round = 0; round < 8; round += 1) {
+      const repeatedUi: UIMessage[] = [
+        ...transcriptToUIMessages(repeatedSave),
+        {
+          id: `stream-repeat-${round}`,
+          role: "user",
+          parts: [{ type: "text", text: "What was the receipt?" }],
+        },
+      ];
+      const verified = verifyClientHistory(repeatedUi, context);
+      expect(verified.unverifiedToolCalls).toBe(0);
+      expect(verified.unverifiedToolResults).toBe(0);
+      const repeatedMessages = await convertToMcpjamModelMessages(
+        verified.messages as UIMessage[],
+      );
+      const repeatedResult = repeatedMessages
+        .filter((message) => message.role === "tool")
+        .flatMap((message) => message.content)
+        .find(
+          (part) =>
+            part.type === "tool-result" && part.toolCallId === "stream-call",
+        );
+      expect(repeatedResult?.output).toEqual({
+        type: "text",
+        value: receipt,
+      });
+      repeatedSave = signHistoryForPersistence(
+        preserveNativeUiPresentations(repeatedMessages, verified.messages),
+        context,
+        tools,
+      );
+      const repeatedPersistedResult = repeatedSave
+        .filter((message) => message.role === "tool")
+        .flatMap((message) => message.content)
+        .find(
+          (part) =>
+            part.type === "tool-result" && part.toolCallId === "stream-call",
+        );
+      expect(repeatedPersistedResult?.result).toEqual(raw);
+    }
   });
+
 });

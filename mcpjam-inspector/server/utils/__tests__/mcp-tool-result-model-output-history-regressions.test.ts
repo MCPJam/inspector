@@ -314,6 +314,22 @@ describe("saved MCP tool-result model output regressions", () => {
     await expect(mapMcpImageToolOutputs(messages)).resolves.toEqual(messages);
   });
 
+  it("retains attributed JSON envelopes for ordinary objects and scalars", async () => {
+    const values: JSONValue[] = [
+      { application: "ordinary JSON" },
+      "ordinary scalar",
+    ];
+
+    for (const value of values) {
+      const mapped = await mapMcpImageToolOutputsForTest(
+        messagesForResult(value),
+      );
+      expect(mapped[0].content[0]).toMatchObject({
+        output: { type: "json", value },
+      });
+    }
+  });
+
   it("replays an earlier result under the host's client rule", async () => {
     const raw = {
       content: [{ type: "text", text: "VIS-CONTENT" }],
