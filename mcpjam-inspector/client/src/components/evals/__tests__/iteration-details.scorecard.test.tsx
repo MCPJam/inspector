@@ -85,6 +85,16 @@ const scorecard = {
   render: () => <div data-testid="mock-scorecard" />,
 };
 
+function renderIterationDetails(iterationToRender: EvalIteration) {
+  return render(
+    <IterationDetails
+      iteration={iterationToRender}
+      testCase={testCase}
+      layoutMode="full"
+    />,
+  );
+}
+
 describe("IterationDetails — the scorecard layout", () => {
   beforeEach(() => {
     mockGetBlob.mockReset();
@@ -124,13 +134,7 @@ describe("IterationDetails — the scorecard layout", () => {
       actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
     };
 
-    render(
-      <IterationDetails
-        iteration={actualOnly}
-        testCase={testCase}
-        layoutMode="full"
-      />,
-    );
+    renderIterationDetails(actualOnly);
 
     expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
       "data-argument-check",
@@ -149,19 +153,48 @@ describe("IterationDetails — the scorecard layout", () => {
       },
     };
 
-    render(
-      <IterationDetails
-        iteration={expectedWithoutArgs}
-        testCase={testCase}
-        layoutMode="full"
-      />,
-    );
+    renderIterationDetails(expectedWithoutArgs);
 
     expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
       "data-argument-check",
       "passed",
     );
   });
+
+  it.each([
+    {
+      label: "exact",
+      matchOptions: { argumentMatching: "exact" as const },
+      expected: "failed",
+    },
+    {
+      label: "partial",
+      matchOptions: { argumentMatching: "partial" as const },
+      expected: "passed",
+    },
+    { label: "legacy default", matchOptions: undefined, expected: "passed" },
+  ])(
+    "uses $label matching for empty expected arguments",
+    async ({ matchOptions, expected }) => {
+      const iterationWithArgumentPolicy = {
+        ...iteration,
+        actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
+        testCaseSnapshot: {
+          ...iteration.testCaseSnapshot,
+          steps: [],
+          expectedToolCalls: [{ toolName: "search", arguments: {} }],
+          ...(matchOptions ? { matchOptions } : {}),
+        },
+      };
+
+      renderIterationDetails(iterationWithArgumentPolicy);
+
+      expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+        "data-argument-check",
+        expected,
+      );
+    },
+  );
 
   it("uses the larger result tabs when the full iteration page requests them", async () => {
     render(

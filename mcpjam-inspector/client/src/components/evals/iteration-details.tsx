@@ -853,14 +853,12 @@ export function IterationDetails({
           actualToolCalls,
           extractToolErrors(blob ?? undefined),
         ),
-        { isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest },
+        {
+          ...iteration.testCaseSnapshot?.matchOptions,
+          isNegativeTest: iteration.testCaseSnapshot?.isNegativeTest,
+        },
       ),
-    [
-      expectedToolCalls,
-      actualToolCalls,
-      blob,
-      iteration.testCaseSnapshot?.isNegativeTest,
-    ],
+    [expectedToolCalls, actualToolCalls, blob, iteration.testCaseSnapshot],
   );
 
   const toolCallsGrids =
