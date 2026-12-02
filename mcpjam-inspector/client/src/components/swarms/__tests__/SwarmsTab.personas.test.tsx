@@ -172,8 +172,14 @@ describe("SwarmsTab — persona create/edit", () => {
   });
 
   it("creates a persona without opening a modal", async () => {
+    const user = userEvent.setup();
+    const created = { ...persona, _id: "persona-new", name: "New persona", role: "Role" };
+    createPersonaMutation.mockImplementationOnce(async () => {
+      personaRows.current = [persona, created];
+      return created;
+    });
     renderPersonasTab();
-    fireEvent.click(await screen.findByRole("button", { name: "New persona" }));
+    await user.click(await screen.findByRole("button", { name: "New persona" }));
 
     await waitFor(() => {
       expect(createPersonaMutation).toHaveBeenCalledWith({
@@ -183,6 +189,10 @@ describe("SwarmsTab — persona create/edit", () => {
       });
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Switch persona: New persona" }));
+    const roster = await screen.findByRole("menu");
+    expect(within(roster).getByText("2 personas")).toBeVisible();
+    expect(within(roster).getByRole("menuitemradio", { name: "New persona", checked: true })).toBeVisible();
   });
 
   it("shows save actions only when the draft changes and clears them on cancel", async () => {
@@ -234,7 +244,7 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(notes).toHaveValue("Review disputed payouts");
   });
 
-  it("switches personas from the title and confirms deletion before selecting the next persona", async () => {
+  it("uses the selected persona as the toolbar label and updates the roster after deletion", async () => {
     const user = userEvent.setup();
     const second = { ...persona, _id: "persona-2", name: "A long persona name that stays visible in the switcher" };
     const third = { ...persona, _id: "persona-3", name: "Persona Three" };
@@ -244,18 +254,24 @@ describe("SwarmsTab — persona create/edit", () => {
     });
     renderPersonasTab();
 
-    const trigger = await screen.findByRole("button", { name: persona.name });
-    expect(trigger).toHaveTextContent("1 / 3");
+    const switcher = (name: string) => screen.findByRole("button", { name: `Switch persona: ${name}` });
+    const trigger = await switcher(persona.name);
+    expect(trigger).toHaveTextContent(persona.name);
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "Draft role" } });
     trigger.focus();
     await user.keyboard("{Enter}");
+    const roster = await screen.findByRole("menu");
+    expect(within(roster).getByText("3 personas")).toBeVisible();
+    expect(within(roster).getByRole("menuitemradio", { name: persona.name, checked: true })).toBeVisible();
     await user.click(await screen.findByRole("menuitemradio", { name: second.name }));
-    expect(await screen.findByRole("button", { name: second.name })).toHaveTextContent("2 / 3");
+    const selectedSwitcher = await switcher(second.name);
+    expect(selectedSwitcher).toHaveTextContent(second.name);
+    expect(screen.getByRole("heading", { name: second.name })).toBeVisible();
     expect(screen.getByLabelText("Role")).not.toHaveValue("Draft role");
-    await user.click(screen.getByRole("button", { name: second.name }));
+    await user.click(selectedSwitcher);
     await user.click(await screen.findByRole("menuitemradio", { name: persona.name }));
     expect(screen.getByLabelText("Role")).toHaveValue("Draft role");
-    await user.click(screen.getByRole("button", { name: persona.name }));
+    await user.click(await switcher(persona.name));
     await user.click(await screen.findByRole("menuitemradio", { name: second.name }));
 
     await user.click(screen.getByRole("button", { name: "Persona actions" }));
@@ -263,7 +279,8 @@ describe("SwarmsTab — persona create/edit", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(deletePersonaMutation).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Delete persona" }));
-    expect(await screen.findByRole("button", { name: third.name })).toHaveTextContent("2 / 2");
+    await user.click(await switcher(third.name));
+    expect(within(await screen.findByRole("menu")).getByText("2 personas")).toBeVisible();
     expect(deletePersonaMutation).toHaveBeenCalledWith({ personaRefId: second._id });
   });
 
@@ -346,7 +363,7 @@ describe("SwarmsTab — persona create/edit", () => {
         name: "Reconcile payouts",
         goal: "Reconcile the payouts ledger",
         hostIds: [],
-        environmentIds: [],
+        environmentIds: ["environment-1"],
         config: { sessionsPerTarget: 1, maxTurns: 6 },
       },
     ];
@@ -358,7 +375,7 @@ describe("SwarmsTab — persona create/edit", () => {
       await screen.findByText("Reconcile the payouts ledger")
     ).toBeVisible();
     expect(screen.getByRole("button", { name: /edit goal: reconcile/i })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Goal grading" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Goal (settings|environments|grading)/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^run$/i })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /remove goal/i })
@@ -370,7 +387,12 @@ describe("SwarmsTab — persona create/edit", () => {
     const edit = () => screen.getByRole("button", { name: /edit goal: reconcile/i });
     await user.click(edit());
     const form = screen.getByRole("form", { name: "Edit goal" });
-    expect(form.closest("li")).toBeInTheDocument();
+    const row = screen.getByRole("listitem");
+    expect(row).toContainElement(form);
+    expect(within(row).getAllByRole("button")).toEqual([
+      within(form).getByRole("button", { name: "Cancel" }),
+      within(form).getByRole("button", { name: "Save changes" }),
+    ]);
     const goal = within(form).getByRole("textbox", { name: "Goal" });
     expect(goal).toHaveFocus();
     await user.clear(goal);

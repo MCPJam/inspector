@@ -1,31 +1,17 @@
 import { useRef, useState } from "react";
-import { Pencil, Settings2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@mcpjam/design-system/popover";
 import { Textarea } from "@mcpjam/design-system/textarea";
-import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { toast } from "@/lib/toast";
-import {
-  JourneyEnvironmentsEditor,
-  JourneyGradingEditor,
-  type JourneyListJourney,
-} from "./journey-list";
+import type { JourneyListJourney } from "./journey-list";
+
+type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 
 export function SwarmPersonaGoals({
   journeys,
-  projectId,
-  environments = [],
-  environmentsEnabled,
   onSave,
 }: {
-  journeys: JourneyListJourney[];
-  projectId: string;
-  environments?: ProjectEnvironmentView[];
-  environmentsEnabled: boolean;
+  journeys: PersonaGoal[];
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
   if (!journeys.length) {
@@ -38,31 +24,8 @@ export function SwarmPersonaGoals({
   return (
     <ul className="divide-y divide-border/40">
       {journeys.map((journey) => (
-        <li key={journey._id} className="flex items-start gap-1 py-2">
+        <li key={journey._id} className="py-2">
           <EditGoal journey={journey} onSave={onSave} />
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-8 shrink-0"
-                aria-label={`Goal settings: ${journey.goal}`}
-                title="Goal settings"
-              >
-                <Settings2 />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" aria-label="Goal settings" className="flex flex-wrap gap-2">
-              {environmentsEnabled &&
-                Boolean(journey.environmentIds?.length) && (
-                  <JourneyEnvironmentsEditor
-                    restoreFocus
-                    {...{ projectId, journey, environments }}
-                  />
-                )}
-              <JourneyGradingEditor restoreFocus {...{ journey, projectId }} />
-            </PopoverContent>
-          </Popover>
         </li>
       ))}
     </ul>
@@ -73,7 +36,7 @@ function EditGoal({
   journey,
   onSave,
 }: {
-  journey: JourneyListJourney;
+  journey: PersonaGoal;
   onSave: (id: string, goal: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string>();
@@ -87,7 +50,7 @@ function EditGoal({
     return (
       <Button
         variant="ghost"
-        className="h-auto min-h-8 min-w-0 flex-1 justify-between px-2 text-left whitespace-normal"
+        className="h-auto min-h-8 w-full justify-between px-2 text-left whitespace-normal"
         ref={(trigger) => {
           if (trigger && restoreFocus.current) {
             trigger.focus();
@@ -106,7 +69,7 @@ function EditGoal({
   return (
     <form
       aria-label="Edit goal"
-      className="min-w-0 flex-1 space-y-2"
+      className="space-y-2"
       onSubmit={async (event) => {
         event.preventDefault();
         if (saving || !goal || goal === journey.goal) return;

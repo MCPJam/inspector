@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
+import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound, Users } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -84,12 +85,11 @@ export function SwarmPersonaWorkspace({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const titleTrigger = useRef<HTMLButtonElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
   const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
   const [saving, setSaving] = useState(false);
   const setDraft = (draft: Partial<SwarmPersonaIdentity>) =>
     setDrafts((current) => ({ ...current, [persona._id]: draft }));
-  const position = personas.findIndex((item) => item._id === persona._id) + 1;
 
   const formId = useId();
   const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
@@ -207,49 +207,8 @@ export function SwarmPersonaWorkspace({
             onSave={onSaveLook}
           />
           <div className="min-w-0">
-            <h2>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    ref={titleTrigger}
-                    variant="ghost"
-                    className="h-auto max-w-full justify-start px-0 py-0.5 text-left text-2xl font-bold tracking-tight whitespace-normal sm:text-3xl"
-                    aria-description={`Switch persona. Persona ${position} of ${personas.length}.`}
-                  >
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      {persona.name}
-                    </span>
-                    <span
-                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      <span className="text-xs font-normal tracking-normal tabular-nums">
-                        {position} / {personas.length}
-                      </span>
-                      <ChevronDown className="size-4" />
-                    </span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto"
-                >
-                  <DropdownMenuRadioGroup
-                    value={persona._id}
-                    onValueChange={onSelect}
-                  >
-                    {personas.map((item) => (
-                      <DropdownMenuRadioItem
-                        key={item._id}
-                        value={item._id}
-                        className="[overflow-wrap:anywhere]"
-                      >
-                        {item.name}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            <h2 className="text-2xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
+              {persona.name}
             </h2>
             {persona.role && (
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -258,7 +217,41 @@ export function SwarmPersonaWorkspace({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={pickerTrigger}
+                variant="outline"
+                size="sm"
+                className="min-w-0 max-w-64 shrink justify-start"
+                aria-label={`Switch persona: ${persona.name}`}
+              >
+                <Users aria-hidden="true" />
+                <span className="truncate">{persona.name}</span>
+                <ChevronDown aria-hidden="true" className="ml-auto" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto"
+            >
+              <DropdownMenuLabel className="font-normal text-muted-foreground">
+                {personas.length} {personas.length === 1 ? "persona" : "personas"}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={persona._id} onValueChange={onSelect}>
+                {personas.map((item) => (
+                  <DropdownMenuRadioItem
+                    key={item._id}
+                    value={item._id}
+                    className="[overflow-wrap:anywhere]"
+                  >
+                    {item.name}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             variant="outline"
             size="sm"
@@ -324,7 +317,7 @@ export function SwarmPersonaWorkspace({
         <AlertDialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            titleTrigger.current?.focus();
+            pickerTrigger.current?.focus();
           }}
         >
           <AlertDialogHeader>
