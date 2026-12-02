@@ -162,7 +162,12 @@ export function trialMatchesDraft(
   return signaturesMatch(trialSnapshotFields(trial), draft);
 }
 
-export type TrialVerdictWord = "Running" | "Passed" | "Failed" | "No verdict";
+export type TrialVerdictWord =
+  | "Running"
+  | "Passed"
+  | "Failed"
+  | "Left the recording"
+  | "No verdict";
 export type TrialVerdictTone = "pending" | "success" | "destructive" | "muted";
 
 export type TrialVerdict = {
@@ -192,6 +197,10 @@ function verdictFromComputed(
   }
   if (computed === "failed") {
     return { word: "Failed", tone: "destructive" };
+  }
+  // Failed after the run left its recording: not a verdict on the server.
+  if (computed === "left_recording") {
+    return { word: "Left the recording", tone: "muted" };
   }
   return { word: "No verdict", tone: "muted" };
 }

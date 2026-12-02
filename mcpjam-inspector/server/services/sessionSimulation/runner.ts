@@ -1,5 +1,10 @@
+import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
+import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
+import type { RunAppCatalogHost } from "../run-app-catalog";
+import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
+import { buildServerNamesById } from "../../routes/web/auth.js";
 import type { LocalHarnessExecutionTarget } from "../../utils/harness/local/local-turn.js";
 import {
   AdmissionWaitBudget,
@@ -25,6 +30,12 @@ import {
 } from "@/shared/declared-tools";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
+import {
+  createPersonaClientDriver,
+  withPersonaToolApprovals,
+  type PersonaClientDriver,
+  type PersonaClientRequest,
+} from "./persona-client-driver.js";
 import type {
   MCPClientManager,
   Harness,
@@ -136,6 +147,10 @@ import {
   createBrowserSessionContext,
   type BrowserSessionContext,
 } from "../browser-session-context.js";
+import {
+  isScreenshotOnlyComputerAction,
+  markInternalComputerScreenshotSpans,
+} from "../../utils/computer-use-tool.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -162,7 +177,7 @@ export interface SimulationManagerFactory {
    * Implemented by the route handler so the runner stays free of authorize
    * + secrets fetch wiring.
    */
-  (): Promise<{
+  (clientDriver?: PersonaClientDriver): Promise<{
     manager: MCPClientManager;
     /** Server IDs that successfully connected (skip-listed OAuth servers excluded). */
     connectedServerIds: string[];
@@ -317,6 +332,7 @@ interface SessionResult {
 
 /** Pinned host runtime a synthetic session executes against. */
 export interface SyntheticHostRuntime {
+  clientWorkspaceHost?: NonNullable<RunAppCatalogHost> & { hostContext?: unknown };
   /** Capabilities resolved from the immutable client snapshot. */
   hostCapabilities?: Record<string, unknown>;
   modelDefinition: ModelDefinition;
@@ -351,6 +367,7 @@ export interface SyntheticHostRuntime {
   maxOutputTokens?: number;
   requireToolApproval: boolean;
   respectToolVisibility?: boolean;
+  runUnloadedToolCalls?: boolean;
   progressiveToolDiscovery?: boolean;
   requireNativeToolDiscovery?: boolean;
   builtInToolIds?: string[];
@@ -423,6 +440,8 @@ export interface SyntheticHostRuntime {
   harness?: Harness;
   agentLoop?: Harness;
   tasks?: MCPJamHandlerOptions["tasks"];
+  /** A web client session's account, held for all its turns, and its run's owner. */
+  webClientRun?: MCPJamHandlerOptions["webClientRun"];
   /**
    * Scenario-access version for the drain's `/stream/org/resolve` authorization
    * and the scenario-scoped widget capture. Set on the scenario surface; the
@@ -508,10 +527,18 @@ export interface SyntheticHostSessionAdapter {
   authHeader: string;
   managerFactory: SimulationManagerFactory;
   abortSignal?: AbortSignal;
-  /** Surface persona driver: produce the next simulated user message. */
+  enablePersonaAppClicks?: boolean;
+  /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
-  ): Promise<{ message: string; endSession: boolean }>;
+    appControls?: string[],
+    recentActions?: string[],
+  ): Promise<{ message: string; endSession: boolean; clickIndex?: number; continueControls?: boolean }>;
+  nextPersonaClientAction?(
+    transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
+    request: PersonaClientRequest,
+    signal: AbortSignal,
+  ): Promise<string>;
   /** Persistence attribution tags (scenario vs swarm). */
   persist: SyntheticPersistAttribution;
   /**
@@ -561,6 +588,8 @@ export async function runSyntheticHostSession(
     managerFactory,
     abortSignal,
     nextPersonaTurn,
+    nextPersonaClientAction,
+    enablePersonaAppClicks,
     persist,
     onTurnPersisted,
     browserArtifacts,
@@ -573,6 +602,7 @@ export async function runSyntheticHostSession(
     maxSteps,
     maxOutputTokens,
     respectToolVisibility,
+    runUnloadedToolCalls,
     progressiveToolDiscovery,
     builtInToolIds,
     browserToolPolicy,
@@ -582,11 +612,12 @@ export async function runSyntheticHostSession(
     computer,
     harness: configuredHarness,
     agentLoop,
-    tasks,
+    tasks: configuredTasks,
     sandboxBinding,
     browserSandboxBinding,
     harnessSandboxBinding,
     harnessExecutionTarget,
+    webClientRun,
     accessVersion,
     scenarioId,
     environmentId,
@@ -645,6 +676,9 @@ export async function runSyntheticHostSession(
     };
   }
 
+  const sharedWorkspaceEnabled = Boolean(nextPersonaClientAction || (!harness && runtime.clientWorkspaceHost)) &&
+    await sharedInterfaceEnabled(authHeader);
+  const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
   // The session's clock, nested under whatever the caller passed (the run's
   // stop signal, composed with cancel and the spend cap). `withDeadline`
@@ -662,6 +696,35 @@ export async function runSyntheticHostSession(
   const sessionSignal = sessionDeadline.signal;
   /** The turn currently in flight. Exactly one is armed at a time. */
   let turnDeadline: DeadlineHandle | undefined;
+  const lastTranscript: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const clientDriver = nextPersonaClientAction
+    ? createPersonaClientDriver({
+        choose: (request, signal) => nextPersonaClientAction(lastTranscript, request, signal),
+        turnSignal: () => turnDeadline?.signal,
+        ...(presentClientDecisions && {
+          present: async (action, signal) => {
+            if (!browser) throw new Error("The goal run has no browser session.");
+            await browser.performClientAction(action, signal);
+          },
+        }),
+      })
+    : undefined;
+  const tasks = clientDriver && configuredTasks?.mode === "await"
+    ? {
+        ...configuredTasks,
+        await: {
+          ...configuredTasks.await,
+          input: {
+            declaredCapabilities: undefined,
+            ...configuredTasks.await?.input,
+            handlers: {
+              ...configuredTasks.await?.input?.handlers,
+              ...clientDriver.taskHandlers,
+            },
+          },
+        },
+      }
+    : configuredTasks;
   const admissionBudget = new AdmissionWaitBudget();
   const admissionOptions = {
     budget: admissionBudget,
@@ -685,6 +748,7 @@ export async function runSyntheticHostSession(
   // launches lazily on the first widget render, so sessions that never touch an
   // MCP App pay nothing.
   let browser: BrowserSessionContext | undefined;
+  const pendingWidgetCalls = new Set<Promise<unknown>>();
 
   // --- Terminal-path state -------------------------------------------------
   // Hoisted out of the try so the terminal path can persist a session row on
@@ -798,7 +862,7 @@ export async function runSyntheticHostSession(
       // A factory that settles LATE still owns a live manager and a browser
       // context. Nothing downstream will dispose it, because the session has
       // already unwound — so the loser of the race tears down its own work.
-      managerFactory().then((value) => {
+      (clientDriver ? managerFactory(clientDriver) : managerFactory()).then((value) => {
         if (sessionSignal.aborted) {
           void Promise.resolve(value.dispose()).catch(() => undefined);
         }
@@ -992,7 +1056,7 @@ export async function runSyntheticHostSession(
     // Authoritative pinned mode (env-based swarm target): every turn is
     // planned from the target's frozen skills (`sessionTurnSkills`) — NEVER
     // the live cloud-skill tools. MCPJam's agent gets them as tools; a
-    // HARNESS turn gets no tools, and the copies ride `pinnedHarnessSkills`
+    // HARNESS turn gets no tools, and the plan rides `skillPlan`
     // on the drain instead.
     // The live arm, for a run with no pins: the project pool, plus the
     // connected servers' own skills.
@@ -1034,14 +1098,20 @@ export async function runSyntheticHostSession(
       modelContextTokens: modelDefinition.contextLength,
     });
 
+    const serverNames = buildServerNamesById(
+      selectedServerIds,
+      selectedServerNames,
+    );
     const prepared = await prepareChatV2({
       mcpClientManager: manager,
       selectedServers: selectedServerIds,
+      ...(serverNames ? { serverNames } : {}),
       modelDefinition,
       systemPrompt,
       temperature,
       requireToolApproval,
       respectToolVisibility,
+      runUnloadedToolCalls,
       modelVisibleMcpToolResults,
       tasks,
       ...(harness ? { harness } : {}),
@@ -1080,12 +1150,35 @@ export async function runSyntheticHostSession(
     // below — the scenario runtime config doesn't carry the flag.
     browser = await createBrowserSessionContext({
       model: String(modelDefinition.id),
+      ...(sharedWorkspaceEnabled && {
+        getWorkspacePresentation: () => projectWorkspaceTranscript(
+          lastTranscript,
+          runtime.clientWorkspaceHost?.hostContext,
+          runtime.clientWorkspaceHost,
+        ),
+      }),
       // Session simulation is the ONE surface that opts into Computer Use: its
       // agentic personas drive rendered widgets by screenshots. Evals stay
       // deterministic and never enable it.
       enableComputerUse: true,
       enableViewTools: true,
       mcpClientManager: manager,
+      ...(clientDriver && manager
+        ? {
+            callWidgetTool: async (serverId, toolName, args) => {
+              const signal = turnDeadline?.signal;
+              const call = clientDriver.withInvocation({ serverId, toolName }, () =>
+                manager!.executeTool(serverId, toolName, args, { signal }),
+              );
+              pendingWidgetCalls.add(call);
+              try {
+                return await call;
+              } finally {
+                pendingWidgetCalls.delete(call);
+              }
+            },
+          }
+        : {}),
       logScope: "sessionSimulation",
       hostCapabilities: runtime.hostCapabilities,
       // Live view: a frame per action, at CAPTURE time. Only wired when this
@@ -1097,9 +1190,15 @@ export async function runSyntheticHostSession(
           }
         : {}),
     });
-
-    let lastTranscript: Array<{ role: "user" | "assistant"; content: string }> =
-      [];
+    if (sharedWorkspaceEnabled) {
+      await browser.startWorkspace({
+        host: runtime.clientWorkspaceHost,
+        servers: selectedServerIds.map((id) => ({ id, name: serverNames?.[id] ?? id })),
+        discoverApps: !harness && await sharedInterfaceAppsEnabled(authHeader),
+        hasClientDecisions: presentClientDecisions,
+        signal: sessionSignal,
+      });
+    }
 
     // Harness MCP-proxy plane. A synthetic run builds an ephemeral authorized
     // manager (like `/api/web/chat-v2`), so it's a WEB-authorized plane request:
@@ -1140,10 +1239,51 @@ export async function runSyntheticHostSession(
       turnDeadline?.dispose();
       turnDeadline = withDeadline(sessionSignal, budgets.turnTimeoutMs, "turn");
 
-      const next = await withAdmissionRetry(
-        () => nextPersonaTurn(lastTranscript),
-        admissionOptions,
-      );
+      const recentActions: string[] = [];
+      let next: Awaited<ReturnType<typeof nextPersonaTurn>>;
+      for (;;) {
+        turnDeadline.signal.throwIfAborted();
+        const controls =
+          enablePersonaAppClicks && turn > 0 && recentActions.length < 5
+            ? await browser.listPersonaAppControls()
+            : [];
+        const controlLabels = controls.map(({ role, name, scope }) =>
+          `${scope === "host" ? "host " : ""}${role}: ${name}`.slice(0, 200)
+        );
+        next = await withAdmissionRetry(
+          () => {
+            if (recentActions.length) {
+              return nextPersonaTurn(lastTranscript, controlLabels, [...recentActions]);
+            }
+            return controlLabels.length
+              ? nextPersonaTurn(lastTranscript, controlLabels)
+              : nextPersonaTurn(lastTranscript);
+          },
+          admissionOptions,
+        );
+        if (next.clickIndex === undefined) break;
+        if (controls.length === 0) {
+          next = { message: "", endSession: false };
+          break;
+        }
+        turnDeadline.signal.throwIfAborted();
+        const control = controls[next.clickIndex];
+        const outcome = control && await browser.clickPersonaAppControl(control);
+        // The browser's visual settle window can end while an MCP call is
+        // still waiting on a persona decision. Finish those calls before a
+        // paired reply or end signal moves on from this click.
+        await Promise.allSettled(pendingWidgetCalls);
+        turnDeadline.signal.throwIfAborted();
+        recentActions.push(
+          outcome?.ok
+            ? controlLabels[next.clickIndex]!
+            : `Failed to click ${controlLabels[next.clickIndex] ?? "an unavailable control"}`.slice(0, 200),
+        );
+        if (outcome?.ok && !next.continueControls && (next.endSession || next.message.trim())) break;
+      }
+      if (recentActions.length && browserArtifacts?.enqueueClientActions) {
+        browserArtifacts.enqueueClientActions(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
+      }
 
       if (next.endSession) {
         if (turn === 0) {
@@ -1186,14 +1326,19 @@ export async function runSyntheticHostSession(
       });
 
       let failedTurn: RecordedAssistantTurnError | undefined;
+      const internalComputerScreenshotToolCallIds = new Set<string>();
       const {
         history: updatedHistory,
         turnTrace,
         modelSource: turnModelSource,
         harnessSessionCommit,
       } = await withAdmissionRetry(
-        () =>
-          drainAssistantTurn({
+        () => withNativeMcpApprovalDriver(
+          harness && presentClientDecisions && clientDriver
+            ? ({ serverId, toolName, invocationId, signal, input }) =>
+                clientDriver.approve(toolName, serverId, invocationId, signal, input)
+            : undefined,
+          () => drainAssistantTurn({
             messages: messageHistory,
             modelId: String(modelDefinition.id),
             modelDefinition,
@@ -1205,14 +1350,31 @@ export async function runSyntheticHostSession(
             // sourced instead of hardcoding every journey turn as "scenario".
             sourceType: persist.sourceType,
             systemPrompt: prepared.enhancedSystemPrompt,
+            serverInstructions: prepared.serverInstructions,
             temperature: prepared.resolvedTemperature,
             ...(maxSteps !== undefined ? { maxSteps } : {}),
             ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
             // `computer` / `finish_widget` merge into the advertised set; the
             // prepareAdvertisedTools hook hides them until a widget is mounted.
-            tools: { ...prepared.allTools, ...browser!.computerWidgetTools, ...browser!.viewTools },
+            tools: {
+              ...(clientDriver && !harness
+                ? withPersonaToolApprovals(prepared.allTools, selectedServerIds, clientDriver, requireToolApproval)
+                : prepared.allTools),
+              ...browser!.computerWidgetTools,
+              ...browser!.viewTools,
+            },
             hooks: {
               onToolCall: (event) => {
+                if (
+                  event.toolName === "computer" &&
+                  Object.prototype.hasOwnProperty.call(
+                    browser!.computerWidgetTools,
+                    event.toolName,
+                  ) &&
+                  isScreenshotOnlyComputerAction(event.input)
+                ) {
+                  internalComputerScreenshotToolCallIds.add(event.toolCallId);
+                }
                 browser!.noteToolCallInput(event);
                 const args =
                   event.input &&
@@ -1297,14 +1459,11 @@ export async function runSyntheticHostSession(
             // resolved once above; `journeyRunId`/`hostId` are the swarm run + pinned
             // host. All three are inert for the emulated engine / non-swarm surfaces.
             ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
-            // Pinned harness skills (env-based swarm target running a real
-            // harness): the harness turn skips the live skills fetch and delivers
-            // exactly these artifacts (skillsHash derives from their fingerprints).
-            // Passed even when EMPTY — an empty authoritative set means the
-            // harness must run skill-less, not fall back to the live pool.
-            ...(harness && pinnedSkillSource
-              ? { pinnedHarnessSkills: [...pinnedSkillSource.harnessSkills] }
-              : {}),
+            // The session's skill plan, which the harness carries out: a target's
+            // frozen skills (an empty frozen set clears the box rather than
+            // falling back to the live pool) or, for an older target that pinned
+            // none, a box left as it is.
+            ...(harness ? { skillPlan: sessionSkills.skills } : {}),
             // The attempt's own disposable box for the HARNESS turn. Only meaningful
             // when a harness is selected — the emulated engine's shell binds through
             // `resolveHostTools` above instead.
@@ -1312,6 +1471,7 @@ export async function runSyntheticHostSession(
             ...(harness && harnessSandboxBinding
               ? { harnessSandboxBinding }
               : {}),
+            ...(harness && webClientRun ? { webClientRun } : {}),
             // The target's Project Environment — the GRANT BOUNDARY the harness
             // turn checks a BROKERED external-account credential against. Harness
             // only: the emulated engine resolves no such credential, and this
@@ -1354,6 +1514,7 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
+        ),
         admissionOptions,
       ).catch((error: unknown) => {
         if (!(error instanceof RecordedAssistantTurnError)) throw error;
@@ -1363,10 +1524,14 @@ export async function runSyntheticHostSession(
         return error.turn;
       });
 
+      // Keep a successfully rendered app available for the next persona decision.
+      // The start of the next assistant turn still dismisses the carried app.
       // Capture the execution deadline before persistence can consume more time.
       drainedTurnTimedOut = turnDeadline.firedClock() === "turn";
       if (!drainedTurnTimedOut) {
-        await browser.dismissCarriedWidget();
+        if (!enablePersonaAppClicks) {
+          await browser.dismissCarriedWidget();
+        }
         emit?.({ type: "turn_finish", turnIndex: turn });
       }
       // Track the first turn's modelSource for the per-session persist
@@ -1379,7 +1544,6 @@ export async function runSyntheticHostSession(
       messageHistory = updatedHistory;
       const assistantText = extractAssistantText(updatedHistory);
       lastTranscript.push({ role: "assistant", content: assistantText });
-
       if (!turnTrace && !drainedTurnTimedOut) {
         if (failedTurn) throw failedTurn;
         // No-trace turns outside a timeout skip transcript persistence. Their
@@ -1400,6 +1564,8 @@ export async function runSyntheticHostSession(
         }
         continue;
       }
+
+      const clientActions = turnTrace ? clientDriver?.takeReceipts() : undefined;
 
       // Mirror chat-v2's per-turn persistence so the Trace tab and the
       // tool-snapshot/serverInspections fan-out work identically for
@@ -1456,6 +1622,15 @@ export async function runSyntheticHostSession(
         // a pinned target's turn was handed.
         turnTrace: turnTrace && {
           ...turnTrace,
+          ...(internalComputerScreenshotToolCallIds.size > 0
+            ? {
+                spans: markInternalComputerScreenshotSpans(
+                  turnTrace.spans,
+                  internalComputerScreenshotToolCallIds,
+                ),
+              }
+            : {}),
+          ...(clientActions?.length ? { clientActions } : {}),
           ...(sessionSkills.skillsAtTurn
             ? { skillsAtTurn: sessionSkills.skillsAtTurn }
             : {}),
@@ -1675,6 +1850,7 @@ export async function runSyntheticHostSession(
   } finally {
     turnDeadline?.dispose();
     sessionDeadline.dispose();
+    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
     // Tear down the browser harness (and its headless Chromium, if launched)
     // before the manager: the harness's widget bridge dispatches tools/call
     // through the manager, so it must die first.
@@ -2080,7 +2256,7 @@ export async function drainAssistantTurn(
     journeyRunId,
     hostId,
     harnessMcpProxy,
-    pinnedHarnessSkills,
+    skillPlan,
     harnessSandboxBinding,
     harnessExecutionTarget,
     environmentId,
@@ -2348,6 +2524,9 @@ export async function drainAssistantTurn(
     messages: args.messages,
     modelDefinition: turnModelDefinition,
     systemPrompt: args.systemPrompt,
+    ...(args.serverInstructions
+      ? { serverInstructions: args.serverInstructions }
+      : {}),
     agentLoop: args.agentLoop,
     respectToolVisibility: args.respectToolVisibility,
     tasks: args.tasks,
@@ -2381,12 +2560,14 @@ export async function drainAssistantTurn(
     // key on (journeyRunId, hostId, chatSessionId) instead of direct-chat.
     ...(journeyRunId ? { journeyRunId } : {}),
     ...(hostId ? { hostId } : {}),
-    // Pinned harness skills (env-based swarm target): presence — even an
-    // EMPTY array — makes the harness turn skip the live skills fetch.
-    ...(pinnedHarnessSkills !== undefined ? { pinnedHarnessSkills } : {}),
+    // The session's skill plan, which the harness turn carries out.
+    ...(skillPlan ? { skillPlan } : {}),
     // Ephemeral harness box (B-isolation phase 6) — present ⇒ the harness turn
     // runs on it instead of reserving the acting member's personal computer.
     ...(harnessSandboxBinding ? { harnessSandboxBinding } : {}),
+    // A web client session's leased account and its loss callback. Without
+    // it the turn would run on the project's default account.
+    ...(args.webClientRun ? { webClientRun: args.webClientRun } : {}),
     // No ceiling for a harness host: its model broker clamps `max_tokens` to it
     // without touching the model's thinking budget, so one below the broker's
     // own default (64,000) can make Anthropic refuse every thinking turn. The

@@ -8,6 +8,7 @@ import {
   type StepEngineOutcome,
   type StepExecutorHandlers,
 } from "../step-executor";
+import { McpAppBrowserHarness, isChromiumInstalled } from "../../../utils/mcp-app-browser-harness";
 import type { BrowserSessionContext } from "../../browser-session-context";
 
 type BrowserMock = Pick<
@@ -54,7 +55,154 @@ function makeHandlers(
   };
 }
 
+const chromiumAvailable = await isChromiumInstalled();
+
 describe("step-executor", () => {
+  it("records a saved denial without calling the tool and resumes at the next step", async () => {
+    const denied: TestStep = {
+      id: "denied",
+      kind: "toolCall",
+      serverName: "viewer",
+      toolName: "discard_view",
+      arguments: {},
+      approval: "deny",
+    };
+    const approved: TestStep = {
+      ...denied,
+      id: "approved",
+      toolName: "create_view",
+      approval: "approve",
+    };
+    const state = createStepExecutionState({
+      toolDeclarations: [{ serverKey: "viewer", name: "discard_view" }],
+    });
+    const handlers = makeHandlers();
+    const onClientDecision = vi.fn();
+    await executeSteps({
+      steps: [denied, approved],
+      state,
+      browser: makeBrowser(),
+      handlers,
+      onClientDecision,
+      resolveDeniedToolServer: () => "viewer",
+    });
+    expect(handlers.onToolCall).toHaveBeenCalledExactlyOnceWith({
+      step: approved, stepIndex: 1, turnOrdinal: 1,
+    });
+    expect(state.spans).toContainEqual(
+      expect.objectContaining({ name: "Saved client approval denied", authoredStepId: "denied" }),
+    );
+    expect(onClientDecision).toHaveBeenCalledExactlyOnceWith(state.spans[0]);
+    expect(state.toolCalls.map(({ toolName }) => toolName)).toEqual(["create_view"]);
+  });
+
+  it.runIf(chromiumAvailable)(
+    "runs one write only after the real approval card approves it",
+    async () => {
+      const harness = new McpAppBrowserHarness({
+        callTool: vi.fn(),
+        readResource: vi.fn(),
+      });
+      const pressed: boolean[] = [];
+      const writes: string[] = [];
+      const base = {
+        kind: "toolCall" as const,
+        serverName: "inventory",
+        toolName: "update_count",
+        arguments: { count: 1 },
+      };
+      const handlers = makeHandlers({
+        onToolCall: async ({ step }) => {
+          writes.push(step.id);
+          return { messages: [], toolCalls: [] };
+        },
+      });
+      try {
+        const outcome = await executeSteps({
+          steps: [
+            { ...base, id: "denied", approval: "deny" },
+            { ...base, id: "approved", approval: "approve" },
+          ],
+          state: createStepExecutionState({
+            toolDeclarations: [{ serverKey: "inventory", name: "update_count" }],
+          }),
+          browser: makeBrowser(),
+          handlers,
+          resolveDeniedToolServer: () => "inventory",
+          onScriptedApproval: async (step, expected) => {
+            expect(writes).toEqual([]);
+            await harness.performClientAction({
+              control: {
+                kind: "approval",
+                requestId: step.id,
+                toolName: step.toolName,
+                input: step.arguments,
+              },
+              expected,
+            });
+            pressed.push(expected);
+          },
+        });
+        expect(outcome.iterationError).toBeUndefined();
+        expect(pressed).toEqual([false, true]);
+        expect(writes).toEqual(["approved"]);
+      } finally {
+        await harness.dispose();
+      }
+    },
+    30_000,
+  );
+
+  it.each(["approve", "deny"] as const)(
+    "finishes the iteration when presenting a saved %s fails",
+    async (approval) => {
+      const handlers = makeHandlers();
+      const result = await executeSteps({
+        steps: [
+          {
+            id: "decision",
+            kind: "toolCall",
+            serverName: "viewer",
+            toolName: "create_view",
+            arguments: {},
+            approval,
+          },
+          { id: "next", kind: "prompt", prompt: "Continue" },
+        ],
+        state: createStepExecutionState({
+          toolDeclarations: [{ serverKey: "viewer", name: "create_view" }],
+        }),
+        browser: makeBrowser(),
+        handlers,
+        resolveDeniedToolServer: () => "viewer",
+        onScriptedApproval: vi.fn().mockRejectedValue(new Error("Browser closed")),
+      });
+      expect(result.iterationError).toBe('Could not present the saved approval for "create_view".');
+      expect(handlers.onToolCall).not.toHaveBeenCalled();
+      expect(handlers.onPrompt).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fails a saved denial for an undeclared tool without invoking it", async () => {
+    const handlers = makeHandlers();
+    const result = await executeSteps({
+      steps: [{
+        id: "denied",
+        kind: "toolCall",
+        serverName: "viewer",
+        toolName: "missing",
+        arguments: {},
+        approval: "deny",
+      }],
+      state: createStepExecutionState({ toolDeclarations: [] }),
+      browser: makeBrowser(),
+      handlers,
+      resolveDeniedToolServer: () => "viewer",
+    });
+    expect(result.iterationError).toContain('Cannot replay a denial for "missing"');
+    expect(handlers.onToolCall).not.toHaveBeenCalled();
+  });
+
   it("runs prompt + toolCall steps through the engine handlers and accumulates state", async () => {
     const steps: TestStep[] = [
       { id: "s1", kind: "prompt", prompt: "Draw a cat" },
@@ -212,6 +360,31 @@ describe("step-executor", () => {
     // ...so the single "tool was called" check passes even though no model
     // step ever called `checkout`.
     expect(state.assertionResults[0]!.passed).toBe(true);
+    expect(stepsVerdict(state).passed).toBe(true);
+  });
+
+  it("traces an interact click the app made no tool call for, without failing the step", async () => {
+    const click = (id: string): TestStep => ({
+      id,
+      kind: "interact",
+      toolName: "view-cart",
+      action: { kind: "click", target: { role: { role: "button", name: "Checkout" } } },
+    });
+    const note = 'The click on "Checkout" made no app tool call within 2050 ms';
+    const browser = makeBrowser({
+      replayInteractStep: vi.fn()
+        .mockResolvedValueOnce({ ok: true, traceNote: note })
+        .mockResolvedValueOnce({ ok: true, widgetToolCalls: [{ name: "checkout", args: {}, ok: true, elapsedMs: 2 }] }),
+    });
+    const state = createStepExecutionState();
+    const onClientDecision = vi.fn();
+
+    await executeSteps({ steps: [click("quiet"), click("calls")], state, browser, handlers: makeHandlers(), onClientDecision });
+
+    expect(state.spans).toEqual([
+      expect.objectContaining({ name: note, category: "step", authoredStepId: "quiet", toolName: "view-cart", status: "ok" }),
+    ]);
+    expect(onClientDecision).toHaveBeenCalledExactlyOnceWith(state.spans[0]);
     expect(stepsVerdict(state).passed).toBe(true);
   });
 

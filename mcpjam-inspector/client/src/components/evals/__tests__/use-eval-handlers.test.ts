@@ -18,6 +18,7 @@ import { API_ENDPOINTS } from "../constants";
 import type { EvalSuite } from "../types";
 import { createFetchResponse, createDeferred } from "@/test";
 import { setApiContext } from "@/lib/apis/web/context";
+import { launchReasonOf } from "@/lib/eval-launch-reason";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import {
   beginCaseLaunch,
@@ -241,6 +242,51 @@ describe("useEvalHandlers", () => {
     },
   );
 
+  it("remembers whether a delete was asked with unsaved edits", () => {
+    const suite: EvalSuite = {
+      _id: "suite-1",
+      createdBy: "u",
+      name: "Suite 1",
+      description: "",
+      configRevision: "r",
+      environment: { servers: [] },
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const { result } = renderHook(() => useEvalHandlers(defaultProps));
+    act(() => result.current.handleDelete(suite, { hasUnsavedEdits: true }));
+    expect(result.current.suiteToDeleteHasUnsavedEdits).toBe(true);
+    act(() => result.current.handleDelete(suite));
+    expect(result.current.suiteToDeleteHasUnsavedEdits).toBe(false);
+  });
+
+  it("stays on the suite and reports the error when its delete fails", async () => {
+    const suite: EvalSuite = {
+      _id: "suite-1",
+      createdBy: "u",
+      name: "Suite 1",
+      description: "",
+      configRevision: "r",
+      environment: { servers: [] },
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    mockMutations.deleteSuiteMutation.mockRejectedValueOnce(new Error("boom"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderHook(() =>
+      useEvalHandlers({ ...defaultProps, selectedSuiteId: suite._id }),
+    );
+    act(() => result.current.handleDelete(suite));
+    let deleted = true;
+    await act(async () => {
+      deleted = await result.current.confirmDelete();
+    });
+    expect(deleted).toBe(false);
+    expect(mockNavigateApp).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   describe("handleRerun", () => {
     it.each([false, true])("opens the first accepted environment run without waiting for siblings (later failure: %s)", async (failSibling) => {
       const slow = createDeferred<Response>();
@@ -437,6 +483,24 @@ describe("useEvalHandlers", () => {
         expect(mockNavigateApp).not.toHaveBeenCalled();
       },
     );
+
+    it("keeps a refusal's reason and rule on the error the run sheet catches", async () => {
+      mockAuthFetch.mockResolvedValue(createFetchResponse({
+        code: "VALIDATION_ERROR",
+        error: "Required code evaluators can't run in a local run.",
+        details: { code: "EVAL_CODE_EVALUATORS_UNAVAILABLE", reason: "EVAL_CODE_EVALUATORS_UNAVAILABLE", rule: "local_run" },
+      }, 400));
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      let failure: unknown;
+      await act(async () => {
+        try {
+          await result.current.handleRerun({ _id: "suite-123", name: "Suite", environment: { servers: ["server-1"] } } as any, { stayOnPage: true });
+        } catch (error) {
+          failure = error;
+        }
+      });
+      expect(launchReasonOf(failure)).toEqual({ reason: "EVAL_CODE_EVALUATORS_UNAVAILABLE", rule: "local_run" });
+    });
 
     it("keeps a prepared launch idempotent across run retries", async () => {
       const { result } = renderHook(() => useEvalHandlers(defaultProps));
@@ -706,6 +770,24 @@ describe("useEvalHandlers", () => {
       expect(requestBody.matchOptionsOverride).toEqual({
         argumentMatching: "exact",
       });
+    });
+
+    it("sends a frozen run's mode, and none for a live one", async () => {
+      const { result } = renderHook(() => useEvalHandlers(defaultProps));
+      const run = (id: string, mode?: "frozen") =>
+        act(async () => {
+          await result.current.handleRerun(
+            { _id: id, name: "Suite", environment: { servers: ["server-1"] } } as any,
+            mode ? { mode } : {},
+          );
+        });
+
+      await run("suite-frozen", "frozen");
+      await run("suite-live");
+
+      const bodies = mockAuthFetch.mock.calls.map((call) => JSON.parse(call[1].body));
+      expect(bodies[0].mode).toBe("frozen");
+      expect(bodies[1]).not.toHaveProperty("mode");
     });
 
     it("forwards matchOptionsOverride without iterationOverride", async () => {

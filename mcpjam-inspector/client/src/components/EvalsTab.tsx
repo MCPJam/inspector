@@ -58,6 +58,9 @@ import { useEvalHandlers } from "./evals/use-eval-handlers";
 import { isDraftTestCaseId } from "./evals/draft-test-case";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { createSuiteFromPayload } from "./evals/create-suite-from-payload";
+import { EVAL_CODE_EVALUATORS_FLAG } from "./evals/code-grading/code-grading-flags";
+import { useEvaluatorLibraryEnabled } from "./evals/evaluator-library/evaluator-library-flag";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { SuiteSwitcher } from "./evals/suite-switcher";
 import {
@@ -155,6 +158,9 @@ function EvalsTabContent({
   ensureServersReady,
   handleConnect,
 }: EvalsTabProps) {
+  const codeEvaluatorsFlagEnabled =
+    useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
+  const evaluatorLibraryEnabled = useEvaluatorLibraryEnabled();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { user } = useAuth();
   // create-suite-dialog uses `hostsEnabled` as both a feature gate AND a
@@ -501,6 +507,8 @@ function EvalsTabContent({
           setSuiteEnvironments,
           oneCall:
             environmentCapabilities?.createSuiteWithEnvironments === true,
+          codeEvaluatorsFlagEnabled,
+          evaluatorLibraryEnabled,
         });
 
         toast.success("Suite created");
@@ -518,6 +526,8 @@ function EvalsTabContent({
       projectId,
       setSuiteEnvironments,
       environmentCapabilities,
+      codeEvaluatorsFlagEnabled,
+      evaluatorLibraryEnabled,
     ],
   );
 

@@ -6,7 +6,9 @@
  * editor answers the tool question its own way.
  */
 import { useMutation } from "convex/react";
+import type { InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
 import { collectUniqueModelsFromTestCases } from "@/lib/evals/collect-unique-suite-models";
+import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
 import type { CasePredicates, EvalMatchOptions } from "@/shared/eval-matching";
 import {
   deriveExpectedToolCalls,
@@ -20,6 +22,7 @@ import type { EvalCase, EvalJudgeConfigOverride } from "./types";
 
 export interface CaseSaveForm {
   title: string;
+  accounts?: SharedEvalAccountSelection[];
   runs: number;
   scenario?: string;
   steps: TestStep[];
@@ -36,6 +39,24 @@ export interface CaseSaveForm {
    */
   judgeConfigOverride?: EvalJudgeConfigOverride;
   kind?: "capability" | "regression";
+  /** Replies and approval rules; a create sends them only when set. */
+  inputAnswers?: InputAnswer[];
+  toolApprovals?: ToolApproval[];
+}
+
+export function caseAccountsChanged(
+  form: CaseSaveForm | null,
+  saved: EvalCase | null,
+) {
+  const chosen = form?.accounts;
+  if (!chosen) return false;
+  const stored = new Map(
+    saved?.accounts?.map(({ serverId, connectionId }) => [serverId, connectionId]),
+  );
+  return (
+    chosen.length !== stored.size ||
+    chosen.some(({ serverId, connectionId }) => connectionId !== stored.get(serverId))
+  );
 }
 
 export function normalizeAdvancedConfig(
@@ -72,12 +93,14 @@ export function normalizeAdvancedConfig(
  * The `advancedConfig` an update sends. A save keeps, and a run falls back to,
  * the stored `advancedConfig` when none is sent, and `updateTestCase` stores
  * `null` as is. So clearing the case's last advanced setting sends `{}`.
+ * `stored` may be the raw row value: a config that normalizes to nothing,
+ * such as `{ system: "" }`, has nothing to clear.
  */
 export function advancedConfigForUpdate(
   next: Record<string, unknown> | undefined,
   stored: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-  return next ?? (stored ? {} : undefined);
+  return next ?? (normalizeAdvancedConfig(stored) ? {} : undefined);
 }
 
 export function buildCaseSavePayload(
@@ -123,15 +146,47 @@ export function buildCaseSavePayload(
     predicates: normalizedPredicates,
     suppressedSuiteStandardCheckIds: form.suppressedSuiteStandardCheckIds ?? [],
     // Omitted when undefined: `createTestCase` admits no `null` for this
-    // field, and `handleSave` supplies the null-clear on the update path.
+    // field. Updates send the null-clear: `buildCaseUpdatePayload` here, and
+    // `test-template-editor.tsx`'s own update calls.
     ...(form.judgeConfigOverride !== undefined
       ? { judgeConfigOverride: form.judgeConfigOverride }
       : {}),
     ...(form.kind !== undefined ? { kind: form.kind } : {}),
+    ...(form.inputAnswers ? { inputAnswers: form.inputAnswers } : {}),
+    ...(form.toolApprovals ? { toolApprovals: form.toolApprovals } : {}),
   };
 }
 
 export type CaseSavePayload = ReturnType<typeof buildCaseSavePayload>;
+
+/**
+ * What `updateTestCase` takes for a saved case. The backend keeps a field it
+ * is not sent, so each override the form cleared goes as `null`, and a cleared
+ * advanced config as `{}`.
+ */
+export function buildCaseUpdatePayload(
+  form: CaseSaveForm,
+  opts: {
+    isNegativeTest: boolean;
+    storedAdvancedConfig: Record<string, unknown> | undefined;
+  },
+) {
+  const payload = buildCaseSavePayload(form, opts);
+  return {
+    ...payload,
+    matchOptions: payload.matchOptions ?? null,
+    predicates: payload.predicates ?? null,
+    judgeConfigOverride: payload.judgeConfigOverride ?? null,
+    // The draft is seeded with the stored replies and rules, so none here
+    // means none are wanted: a recording without them replaces the old ones.
+    inputAnswers: payload.inputAnswers ?? null,
+    toolApprovals: payload.toolApprovals ?? null,
+    advancedConfig: advancedConfigForUpdate(
+      payload.advancedConfig,
+      opts.storedAdvancedConfig,
+    ),
+  };
+}
 
 /**
  * In-memory shape for an unsaved ("draft") case, so the editor can render it
