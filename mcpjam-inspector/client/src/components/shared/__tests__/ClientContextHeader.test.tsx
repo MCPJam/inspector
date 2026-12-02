@@ -370,6 +370,32 @@ describe("ClientContextHeader", () => {
     });
   });
 
+  it("drops the touch flag when it returns to the default on a host that declares none", () => {
+    Object.assign(mockPreferencesState, { hostStyle: "cursor" });
+    mockHostContextState.draftHostContext.deviceCapabilities = { touch: true };
+    render(<ClientContextHeader activeProjectId="project-1" protocol={null} />);
+
+    fireEvent.click(screen.getByTestId("icon-hand").closest("button")!);
+
+    expect(mockPatchHostContext).toHaveBeenCalledWith({
+      deviceCapabilities: undefined,
+    });
+  });
+
+  it("keeps a template-declared touch flag when it returns to the default", () => {
+    mockHostContextState.draftHostContext.deviceCapabilities = {
+      hover: true,
+      touch: true,
+    };
+    render(<ClientContextHeader activeProjectId="project-1" protocol={null} />);
+
+    fireEvent.click(screen.getByTestId("icon-hand").closest("button")!);
+
+    expect(mockPatchHostContext).toHaveBeenCalledWith({
+      deviceCapabilities: { hover: true, touch: false },
+    });
+  });
+
   it("does not render the client style picker in the playground toolbar", () => {
     render(<ClientContextHeader activeProjectId="project-1" protocol={null} />);
 
