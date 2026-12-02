@@ -93,7 +93,7 @@ export function SwarmRunMetadata({
       {mcpTraffic && (
         <Metadata label="MCP request limits">
           {mcpTraffic.requestsPerMinute === undefined
-            ? "No custom rate limit"
+            ? "No custom request limit"
             : `${mcpTraffic.requestsPerMinute} requests/min per server`}
           {mcpTraffic.backoff ? " · Backoff on" : " · Backoff off"}
         </Metadata>
