@@ -140,6 +140,13 @@ export function outcomeOfEarlierDecision(request: AccessRequest): Outcome {
 
 /** Refusals the page answers with a next step instead of a toast. */
 export function outcomeOfRefusal(code: string | null): Outcome | null {
+  if (code === "JOIN_REQUEST_NO_LONGER_ELIGIBLE") {
+    return {
+      billing: false,
+      title: "This person can't join anymore",
+      body: "Their work email no longer matches this organization, or they were removed from it. Decline the request instead.",
+    };
+  }
   if (code === "SEAT_PAYMENT_OWNER_REQUIRED") {
     return {
       billing: true,

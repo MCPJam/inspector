@@ -168,6 +168,11 @@ describe("JoinRequestRows", () => {
       "Another seat payment is open",
       "Finish or cancel the open seat payment in organization billing, then approve this request.",
     ],
+    [
+      "JOIN_REQUEST_NO_LONGER_ELIGIBLE",
+      "This person can't join anymore",
+      "Their work email no longer matches this organization, or they were removed from it. Decline the request instead.",
+    ],
   ])("toasts the %s refusal", async (code, title, description) => {
     const { decide } = renderRows();
     decide.mockRejectedValue(new ConvexError({ code, message: "x" }));
