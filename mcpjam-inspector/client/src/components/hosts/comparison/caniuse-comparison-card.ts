@@ -1,5 +1,5 @@
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
-import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
+import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
 import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 import { isSupportField } from "./support-level";
@@ -7,7 +7,9 @@ import { isSupportField } from "./support-level";
 const MAX_CLIENTS = 4;
 const MAX_ROWS = 5;
 
-function scalarCell(value: unknown, field: HostConfigFieldDef) {
+type ImageCell = { status: Exclude<CaniuseSupportLevel, "neutral"> | "value"; label: string };
+
+function scalarCell(value: unknown, field: HostConfigFieldDef): ImageCell {
   if (value === undefined || value === NOT_SUPPORTED) {
     const status = value === undefined ? "unknown" : "unsupported";
     return { status, label: getCaniuseSupportLabel(status, field.id) };
@@ -16,12 +18,12 @@ function scalarCell(value: unknown, field: HostConfigFieldDef) {
     const label = "same" in value
       ? String(value.same)
       : `Light ${"light" in value ? value.light ?? "—" : "—"}\nDark ${"dark" in value ? value.dark ?? "—" : "—"}`;
-    return { status: "value" as const, label };
+    return { status: "value", label };
   }
-  return { status: "value" as const, label: value === "" ? '""' : String(value) };
+  return { status: "value", label: value === "" ? '""' : String(value) };
 }
 
-function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string) {
+function supportCells(field: HostConfigFieldDef, clients: readonly HostComparisonSubject[], slice?: string): ImageCell[] {
   const values = field.id.startsWith("supportedProtocolVersions") && field.kind.kind === "boolean"
     ? clients.map(({ config }) => {
         const value = field.read(config);
@@ -29,7 +31,10 @@ function supportCells(field: HostConfigFieldDef, clients: readonly HostCompariso
         return value === true ? "supported" : "unsupported";
       })
     : capabilityResults(field, clients, slice).rows.map(({ status }) => status);
-  return values.map((status) => ({ status, label: getCaniuseSupportLabel(status, field.id) }));
+  return values.map((level) => {
+    const status = level === "neutral" ? "unsupported" : level;
+    return { status, label: getCaniuseSupportLabel(status, field.id) };
+  });
 }
 
 export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clients: readonly HostComparisonSubject[]) {
@@ -76,7 +81,7 @@ export async function drawCaniuseComparisonCard(
   const rows = comparisonImageRows(fields, clients);
   const card = await prepareShareCanvas(canvas, clients, signal);
   if (!card) return;
-  const { ctx, text, fit, fitSize, rect, divider, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage } = card;
   const muted = "--muted-foreground";
   text("MCP capability comparison", CARD_INSET, 155, 52, 700);
   const difference = rows.some((row) => row.difference === 2);
@@ -125,19 +130,17 @@ export async function drawCaniuseComparisonCard(
     const measuredLines = row.cells.filter(({ status }) => status === "value").map(({ label }) => label.split("\n", 2));
     row.cells.forEach(({ label, status }, index) => {
       const x = clientX(index);
-      const color = status === "supported" ? "--success"
-        : status === "partial" ? "--warning"
-          : status === "value" ? "--foreground"
-            : status === "unknown" ? muted : "--destructive";
-      const width = status === "value" ? clientWidth - 30 : Math.min(143, clientWidth - 30);
+      if (status !== "value") {
+        statusPill(label, x, y + 7, clientWidth - 10, 34, 19, status);
+        return;
+      }
+      const width = clientWidth - 30;
       rect(x, y + 7, width + 20, 34, 8, "--card", "--border");
       const lines = label.split("\n", 2);
       lines.forEach((line, i) => {
-        const offset = status === "value"
-          ? measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []))
-          : 0;
+        const offset = measuredDifferenceOffset(line, measuredLines.flatMap((peer) => peer[i] ?? []));
         const twoLines = lines.length === 2;
-        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, color, offset);
+        fit(line, x + 10, y + (twoLines ? 21 + i * 15 : 30), width, twoLines ? 14 : 19, 650, "--foreground", offset);
       });
     });
     divider(y + 49);

@@ -32,10 +32,14 @@ export async function drawCaniuseReportCard(
   const shown = reportThumbnails(group.clients);
   const card = await prepareShareCanvas(canvas, shown, signal);
   if (!card) return;
-  const { ctx, text, fit, fitSize, rect, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, statusPill, clientImage } = card;
   const muted = "--muted-foreground";
   const leftWidth = 532;
-  if (slice && coverage.protocolVersion !== "") {
+  const eventTitle = coverage.eventsMode && slice ? `${title} · ${slice}` : "";
+  const eventTitleSize = eventTitle ? fitSize(eventTitle, leftWidth, 50, 700) : 0;
+  if (eventTitleSize >= 46) {
+    fit(eventTitle, CARD_INSET, 185, leftWidth, eventTitleSize, 700);
+  } else if (slice && coverage.protocolVersion !== "") {
     fit(title, CARD_INSET, 150, leftWidth, 42, 650);
     fit(slice, CARD_INSET, 218, leftWidth, 58, 700);
   } else {
@@ -66,9 +70,7 @@ export async function drawCaniuseReportCard(
     const label = group === supported
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"
       : group.title;
-    ctx.font = '700 25px "Caniuse Instrument Sans", sans-serif';
-    rect(panelX + 24, 185, ctx.measureText(label).width + 40, 42, 21, "--card", "--border");
-    text(label, panelX + 44, 214, 25, 700, group.token);
+    statusPill(label, panelX + 24, 185, CARD_RIGHT - panelX - 48, 42, 25, group.status);
     const overflow = group.clients.length - shown.length;
     for (let i = 0; i < shown.length + Number(overflow > 0); i++) {
       const x = panelX + 24 + (i % 2) * 249;

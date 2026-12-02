@@ -74,33 +74,50 @@ describe("caniuse report card", () => {
     expect(gap).toBeGreaterThanOrEqual(20);
   });
 
-  it.each([
-    ["supportedProtocolVersions", "Protocol versions", "2026-07-28"],
-    ["eventsDeliveryModes", "MCP Events", "poll"],
-  ])(
-    "draws the selected %s value between the title and the percentage",
-    async (fieldId, title, slice) => {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d")!;
-      const fillText = vi.fn<(value: string, x: number, y: number) => void>();
-      ctx.fillText = fillText;
-      const coverage = capabilityCoverage(hostConfigField(fieldId), clients, slice);
-      await drawCaniuseReportCard(
-        canvas,
-        title,
-        slice,
-        coverage,
-        new AbortController().signal,
-      );
+  it("draws the selected protocol version between the title and the percentage", async () => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const fillText = vi.fn<(value: string, x: number, y: number) => void>();
+    ctx.fillText = fillText;
+    const protocol = hostConfigField("supportedProtocolVersions");
+    const coverage = capabilityCoverage(protocol, clients, "2026-07-28");
+    await drawCaniuseReportCard(
+      canvas,
+      "Protocol versions",
+      "2026-07-28",
+      coverage,
+      new AbortController().signal,
+    );
 
-      const [, titleX, titleY] = fillText.mock.calls.find(([value]) => value === title)!;
-      const [, sliceX, sliceY] = fillText.mock.calls.find(([value]) => value === slice)!;
-      const [, , scoreY] = fillText.mock.calls.find(([value]) => value === `${coverage.score}%`)!;
-      expect(sliceX).toBe(titleX);
-      expect(sliceY).toBeGreaterThan(titleY);
-      expect(sliceY).toBeLessThan(scoreY);
-    },
-  );
+    const [, titleX, titleY] = fillText.mock.calls.find(([value]) => value === "Protocol versions")!;
+    const [, sliceX, sliceY] = fillText.mock.calls.find(([value]) => value === "2026-07-28")!;
+    const [, , scoreY] = fillText.mock.calls.find(([value]) => value === `${coverage.score}%`)!;
+    expect(sliceX).toBe(titleX);
+    expect(sliceY).toBeGreaterThan(titleY);
+    expect(sliceY).toBeLessThan(scoreY);
+  });
+
+  it("keeps the exact delivery mode alongside MCP Events when it fits", async () => {
+    const coverage = capabilityCoverage(events, clients, "poll");
+    const labels = await cardText(coverage, "MCP Events", "poll");
+
+    expect(labels).toContain("MCP Events · poll");
+  });
+
+  it("draws the mode separately when the combined title is too wide", async () => {
+    const coverage = capabilityCoverage(events, clients, "poll");
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const metrics = ctx.measureText("");
+    ctx.measureText = (value) => value === "MCP Events · poll" ? { ...metrics, width: 700 } : metrics;
+    const fillText = vi.fn<(text: string) => void>();
+    ctx.fillText = fillText;
+
+    await drawCaniuseReportCard(canvas, "MCP Events", "poll", coverage, new AbortController().signal);
+
+    expect(fillText).toHaveBeenCalledWith("MCP Events", 48, 150);
+    expect(fillText).toHaveBeenCalledWith("poll", 48, 218);
+  });
 
   it("features distinct client brands while counting every supported client", async () => {
     const coverage = capabilityCoverage(hostConfigField("supportedProtocolVersions"), clients);
