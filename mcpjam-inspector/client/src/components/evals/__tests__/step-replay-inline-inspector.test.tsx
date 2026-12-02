@@ -141,9 +141,16 @@ describe("StepReplayView inline inspector", () => {
     expect(within(rows[1]).getByText("Exact argument match")).toBeInTheDocument();
     expect(within(panel).getByText("Expected")).toBeInTheDocument();
     expect(within(panel).getByText("Observed")).toBeInTheDocument();
-    expect(within(panel).getByText('{"message":"orbit-delayed"}')).toBeInTheDocument();
-    expect(within(panel).getByText('{"message":"orbit-ready"}')).toBeInTheDocument();
-    expect(within(panel).getByText('{"message":"orbit-delayed"}').closest("code")).toBeInTheDocument();
+    const displayedJson = (label: string) => {
+      const row = within(panel).getByText(label).parentElement;
+      const pre = row?.querySelector("pre");
+      expect(pre).toBeInTheDocument();
+      return JSON.parse(pre?.textContent ?? "null");
+    };
+    expect(displayedJson("Expected")).toEqual({ message: "orbit-delayed" });
+    expect(displayedJson("Observed")).toEqual([
+      { toolName: "echo", arguments: { message: "orbit-ready" } },
+    ]);
     expect(within(panel).getByText("Expected").parentElement).toHaveClass(
       "grid-cols-[minmax(68px,.25fr)_minmax(0,1fr)]",
       "gap-1.5",
