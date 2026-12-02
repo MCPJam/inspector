@@ -1574,7 +1574,7 @@ class PromptResultToEvalResultOptions(_Model):
     external_case_id: str | None = Field(default=None, alias="externalCaseId")
     case_id: str | None = Field(default=None, alias="caseId")
     intent: str | None | None = Field(default=None)
-    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped"] | None = Field(default=None)
+    status: Literal["pending", "running", "completed", "failed", "cancelled", "timed_out", "setup_failed", "skipped", "left_recording"] | None = Field(default=None)
     metadata: dict[str, Any] | None = Field(default=None)
     is_negative_test: bool | None = Field(default=None, alias="isNegativeTest")
     expected_output: str | None = Field(default=None, alias="expectedOutput")
