@@ -626,14 +626,12 @@ function JourneyBlock({
  * This surface owns both fields, so it always sends explicit values —
  * `null` to clear, never `[]` (which would persist "graded against nothing").
  */
-export function JourneyGradingEditor({
+function JourneyGradingEditor({
   journey,
   projectId,
-  restoreFocus,
 }: {
   journey: JourneyListJourney;
   projectId: string;
-  restoreFocus?: boolean;
 }) {
   const updateJourney = useMutation("journeys:updateJourney" as any);
   const {
@@ -711,7 +709,7 @@ export function JourneyGradingEditor({
         className="w-96 p-3"
         align="start"
         sideOffset={4}
-        onCloseAutoFocus={restoreFocus ? undefined : (event) => event.preventDefault()}
+        onCloseAutoFocus={(e) => e.preventDefault()}
       >
         <SharedSettingsGate
           projectId={projectId}
@@ -766,16 +764,14 @@ export function JourneyGradingEditor({
  * `journeys:updateJourney` call, so the legacy rollback data can never go
  * stale. Clearing is blocked when no valid compat host resolves.
  */
-export function JourneyEnvironmentsEditor({
+function JourneyEnvironmentsEditor({
   projectId,
   journey,
   environments,
-  restoreFocus,
 }: {
   journey: JourneyListJourney;
   environments: ProjectEnvironmentView[];
   projectId: string;
-  restoreFocus?: boolean;
 }) {
   const updateJourney = useMutation("journeys:updateJourney" as any);
   const [open, setOpen] = useState(false);
@@ -907,7 +903,7 @@ export function JourneyEnvironmentsEditor({
         className="w-72 p-2"
         align="start"
         sideOffset={4}
-        onCloseAutoFocus={restoreFocus ? undefined : (event) => event.preventDefault()}
+        onCloseAutoFocus={(e) => e.preventDefault()}
       >
         <SharedSettingsGate
           projectId={projectId}

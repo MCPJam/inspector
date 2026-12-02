@@ -964,6 +964,100 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     ).toBeInTheDocument();
   });
 
+  it("puts the Swarm reader actions in a supplied header and keeps them functional", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      render(
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          sessionLink="https://app.test/swarms?session=thread-1"
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />,
+      );
+
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      expect(screen.queryByTestId("share-usage-promote-to-test-case")).not.toBeInTheDocument();
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+      await user.click(actions);
+      await user.click(await screen.findByRole("menuitem", { name: "Save as test case" }));
+      await waitFor(() => expect(screen.getByTestId("promote-dialog")).toHaveAttribute("data-open", "true"));
+    } finally {
+      header.remove();
+    }
+  });
+
+  it("keeps Share available in the supplied header when the transcript is empty", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "failed";
+    const previousBlobUrl = mockThreadState.messagesBlobUrl;
+    mockThreadState.messagesBlobUrl = null;
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      render(
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          sessionLink="https://app.test/swarms?session=thread-1"
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />,
+      );
+
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      await user.click(actions);
+      expect(screen.queryByRole("menuitem", { name: "Save as test case" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+    } finally {
+      mockThreadState.messagesBlobUrl = previousBlobUrl;
+      header.remove();
+    }
+  });
+
+  it("keeps Share available in the supplied header when transcript loading fails", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "succeeded";
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+    } as Response);
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      render(
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          sessionLink="https://app.test/swarms?session=thread-1"
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />,
+      );
+
+      expect(await screen.findByText(/Failed to fetch messages: 500/i)).toBeInTheDocument();
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      await user.click(actions);
+      expect(screen.queryByRole("menuitem", { name: "Save as test case" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+    } finally {
+      consoleError.mockRestore();
+      header.remove();
+    }
+  });
+
   it("is absent for a project guest", async () => {
     render(
       <ShareUsageThreadDetail
