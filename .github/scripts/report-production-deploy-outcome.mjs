@@ -85,14 +85,6 @@ const PRODUCTION_WORKFLOWS = new Map([
       jobs: [{ name: "Deploy to Railway" }],
     },
   ],
-  [
-    ".github/workflows/deploy-preview-router.yml",
-    {
-      name: "Deploy preview router",
-      events: ["push", "workflow_dispatch"],
-      jobs: [{ name: "deploy" }],
-    },
-  ],
 ]);
 
 const PRODUCTION_WORKFLOWS_BY_NAME = new Map(

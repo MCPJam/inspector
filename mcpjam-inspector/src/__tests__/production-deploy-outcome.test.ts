@@ -58,12 +58,6 @@ const workflowCases = [
     event: "push",
     job: "Deploy to Railway",
   },
-  {
-    name: "Deploy preview router",
-    path: ".github/workflows/deploy-preview-router.yml",
-    event: "push",
-    job: "deploy",
-  },
 ];
 
 function workflowRun(
@@ -346,6 +340,16 @@ describe("Inspector production deployment outcome notifications", () => {
       build(event, ".github/workflows/deploy-staging.yml", [
         { name: "deploy", conclusion: "failure" },
       ]),
+    ).toBeNull();
+  });
+
+  it("ignores preview-router outcomes outside this production listener scope", () => {
+    expect(
+      build(
+        workflowRun("Deploy preview router", "push"),
+        ".github/workflows/deploy-preview-router.yml",
+        [{ name: "deploy", conclusion: "failure" }],
+      ),
     ).toBeNull();
   });
 

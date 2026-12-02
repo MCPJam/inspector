@@ -9,7 +9,6 @@ on:
       - Deploy Slack app
       - Deploy Discord app
       - Deploy Soundcheck
-      - Deploy preview router
     types:
       - completed
     branches:
