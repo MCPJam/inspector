@@ -1097,6 +1097,12 @@ export type EvalSuiteRun = {
     grading?: import("./code-grading/code-grading-values").SuiteGrading;
     codeEvaluators?: import("@mcpjam/sdk/contract").CodeEvaluatorInput[];
     /**
+     * The budgets this run froze at launch. Carried by the selected run's
+     * full snapshot (`getTestSuiteRun`), not by list rows; absent on runs
+     * launched before budgets were frozen.
+     */
+    executionBudgets?: import("@mcpjam/sdk/contract").ResolvedExecutionBudgets;
+    /**
      * This run is the REWRITE arm of a description experiment. The catalog
      * snapshot stays the original; this marker is the only record of the
      * rewrite the model actually saw.

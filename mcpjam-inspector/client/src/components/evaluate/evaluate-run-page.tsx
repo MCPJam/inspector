@@ -17,6 +17,15 @@ import {
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
+import {
+  NO_QUEUE,
+  concurrencyLimitLine,
+  queueCountsLabel,
+  runConcurrencyLimit,
+  runQueueCounts,
+  sumQueueCounts,
+  type QueueCounts,
+} from "./run-queue-model";
 import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds, runClientIdentity } from "../evals/helpers";
 import {
@@ -157,6 +166,9 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  // Read off the selected run's full snapshot: list rows for the other
+  // clients do not carry it, and every run of a Run all froze the same limit.
+  const concurrencyLimit = runConcurrencyLimit(run);
   const cancellableIds = cancellableRunIds(targets);
   const canCancel = Boolean(onCancelRun) && cancellableIds.length > 0;
   // Spinner only. The DISABLED state is the wider `cancellingRunId !== null`:
@@ -209,6 +221,14 @@ export function EvaluateRunPage({
                   data-testid="evaluate-run-scope"
                 >
                   {scope}
+                </p>
+              ) : null}
+              {concurrencyLimit !== null ? (
+                <p
+                  className="text-[12.5px] text-muted-foreground"
+                  data-testid="evaluate-run-concurrency"
+                >
+                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
             </div>
@@ -398,6 +418,8 @@ type PairingMark = {
   label: string;
   client: string;
   hostStyle?: string;
+  /** This run's running and queued cases; none once it has stopped. */
+  queue: QueueCounts;
 };
 
 function pairingModel(
@@ -435,6 +457,9 @@ function groupPairingsByDecision(
       label: `${client} · ${model}`,
       client,
       hostStyle: runClientIdentity(target).hostStyle,
+      queue: IN_FLIGHT_STATUSES.has(target.status)
+        ? runQueueCounts(target, iterations ?? [])
+        : NO_QUEUE,
     };
     const bucket = buckets.get(decision.tone);
     if (!bucket) {
@@ -519,14 +544,19 @@ function RunPairingDecisions({
           )}
         >
           <span data-testid="run-header-pairing-decision">
-            {pairingPillLabel(group.word, group.tone)}
+            {/* Counted in cases across the Run all while any case runs or waits. */}
+            {queueCountsLabel(
+              sumQueueCounts(group.marks.map((mark) => mark.queue)),
+            ) ?? pairingPillLabel(group.word, group.tone)}
           </span>
           <span className="flex items-center -space-x-1.5">
             {group.marks.map((mark) => (
               <Tooltip key={mark.key}>
                 <TooltipTrigger asChild>
                   <span
-                    aria-label={mark.label}
+                    aria-label={[mark.label, queueCountsLabel(mark.queue)]
+                      .filter(Boolean)
+                      .join(", ")}
                     tabIndex={0}
                     className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-background"
                   >
@@ -542,6 +572,11 @@ function RunPairingDecisions({
                 </TooltipTrigger>
                 <TooltipContent variant="muted" aria-hidden="true">
                   {mark.label}
+                  {queueCountsLabel(mark.queue) ? (
+                    <span className="block">
+                      {queueCountsLabel(mark.queue)}
+                    </span>
+                  ) : null}
                 </TooltipContent>
               </Tooltip>
             ))}
