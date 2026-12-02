@@ -53,7 +53,9 @@ export function parseEvalRouteFromUrl(
   const tail = segments.slice(prefixSegments.length);
 
   if (tail.length === 0 || !tail[0]) {
-    return { type: "list" };
+    return params.get("view") === "runs"
+      ? { type: "list", view: "runs" }
+      : { type: "list" };
   }
 
   if (tail[0] === "create") {

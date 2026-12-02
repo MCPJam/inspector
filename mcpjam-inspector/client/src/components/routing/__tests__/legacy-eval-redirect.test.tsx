@@ -14,7 +14,10 @@ describe("legacy Evaluate links", () => {
         ["/suite/S%201", "?view=test-cases", "?view=test-cases"],
         ["/suite/S/runs/R", "?iteration=I&case=C&compareTo=R2#trace", "?iteration=I&case=C&compareTo=R2#trace"],
         ["/suite/S/test/T/edit", "?compare=1#trace", "?compare=1#trace"],
-      ])(`preserves the exact target for ${scope}/${prefix}%s`, async (tail, suffix, expectedSuffix) => {
+      ])(`preserves the exact target for ${scope}/${prefix}%s`, async (tail, suffix, suffixOut) => {
+        // Runs-mode roots open Evaluate's Runs tab.
+        const expectedSuffix =
+          tail === "" && prefix !== "evals" ? `${suffixOut}&view=runs` : suffixOut;
         const routes = [
           { path: `${prefix}/*`, element: <LegacyEvalRedirect /> },
           { path: "evaluate/*", element: <div>Evaluate</div> },
@@ -32,7 +35,7 @@ describe("legacy Evaluate links", () => {
       });
     }
 
-    it.each(["evals/runs", "ci-evals"])(`opens the unfiltered project table for ${scope}/%s/commit`, async (prefix) => {
+    it.each(["evals/runs", "ci-evals"])(`opens the unfiltered Runs tab for ${scope}/%s/commit`, async (prefix) => {
       const routes = [
         { path: `${prefix}/*`, element: <LegacyEvalRedirect /> },
         { path: "evaluate", element: <div>Runs table</div> },
@@ -43,7 +46,7 @@ describe("legacy Evaluate links", () => {
       render(<RouterProvider router={router} />);
       await waitFor(() => {
         expect(router.state.location.pathname).toBe(`${scope}/evaluate`);
-        expect(router.state.location.search).toBe("?project=P");
+        expect(router.state.location.search).toBe("?project=P&view=runs");
         expect(router.state.location.hash).toBe("");
       });
       router.dispose();

@@ -24,6 +24,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "eval-setup-cleanup-scripts",
   "eval-suite-results-page",
   "eval-suite-settings-tabs",
+  "eval-suites-landing",
   "eval-test-case-steps-editor",
   "evaluate-observe-first",
   "evaluate-run-result-pages",

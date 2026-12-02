@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { EvalsHeader } from "../evals-header";
+import { EvalsHeader, EvaluateLandingHeader } from "../evals-header";
 
 describe("EvalsHeader", () => {
   it("offers run setup and creation actions on Runs", async () => {
@@ -269,5 +269,57 @@ describe("EvalsHeader", () => {
     expect(
       screen.getByRole("link", { name: "Pay invoice", current: "page" }),
     ).toBeTruthy();
+  });
+});
+
+describe("EvaluateLandingHeader", () => {
+  it("shows Suites then Runs, and Create suite as the only action", async () => {
+    const user = userEvent.setup();
+    const onTabChange = vi.fn(),
+      create = vi.fn();
+    render(
+      <EvaluateLandingHeader
+        tab="suites"
+        onTabChange={onTabChange}
+        onCreateSuite={create}
+      />,
+    );
+    const tabs = screen.getByRole("navigation", { name: "Evaluate view" });
+    expect(
+      Array.from(tabs.querySelectorAll("button"), (tab) => tab.textContent),
+    ).toEqual(["Suites", "Runs"]);
+    expect(screen.getByRole("button", { name: "Suites" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await user.click(screen.getByRole("button", { name: "Runs" }));
+    expect(onTabChange).toHaveBeenCalledWith("runs");
+    await user.click(screen.getByRole("button", { name: "Create suite" }));
+    expect(create).toHaveBeenCalledOnce();
+    // Set up run and Add test case leave the landing: each row has its own Run.
+    expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More evaluate actions" }),
+    ).toBeNull();
+    expect(screen.queryByTestId("evaluate-tour-replay")).toBeNull();
+  });
+
+  it("keeps Take the tour beside Create suite when a replay is wired", async () => {
+    const user = userEvent.setup();
+    const tour = vi.fn();
+    render(
+      <EvaluateLandingHeader
+        tab="runs"
+        onTabChange={vi.fn()}
+        onCreateSuite={vi.fn()}
+        onStartTour={tour}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Runs" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await user.click(screen.getByTestId("evaluate-tour-replay"));
+    expect(tour).toHaveBeenCalledOnce();
   });
 });

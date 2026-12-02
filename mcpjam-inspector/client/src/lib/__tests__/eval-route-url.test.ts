@@ -44,6 +44,19 @@ describe("eval-route-url", () => {
     });
   });
 
+  it("keeps the Evaluate landing's Runs tab in ?view=runs", () => {
+    expect(
+      parseEvalRouteFromUrl("/evaluate", "/evaluate", "?view=runs"),
+    ).toEqual({ type: "list", view: "runs" });
+    expect(
+      parseEvalRouteFromUrl("/evaluate", "/evaluate", "?view=suites"),
+    ).toEqual({ type: "list" });
+    expect(buildEvaluatePath({ type: "list", view: "runs" })).toBe(
+      "/evaluate?view=runs",
+    );
+    expect(buildEvaluatePath({ type: "list" })).toBe("/evaluate");
+  });
+
   it("parses suite overview routes and query views", () => {
     expect(parseEvalRouteFromUrl("/evals", "/evals/suite/s_123")).toEqual({
       type: "suite-overview",
@@ -384,10 +397,11 @@ describe("eval-route-url", () => {
     expect(
       buildEvaluatePath({ type: "suite-overview", suiteId: "s_123" }),
     ).toBe("/evaluate/suite/s_123");
-    // Commits are a Runs-mode lens; Evaluate (New) has no cross-suite SHA view.
+    // Commits are a Runs-mode lens; Evaluate has no cross-suite SHA view, so
+    // they open its Runs tab.
     expect(
       buildEvaluatePath({ type: "commit-detail", commitSha: "abc1234567890" }),
-    ).toBe("/evaluate");
+    ).toBe("/evaluate?view=runs");
   });
 
   it("roundtrips the dedicated run comparison page", () => {

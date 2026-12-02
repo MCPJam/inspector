@@ -532,7 +532,7 @@ export function buildEvalsRunsPath(route: EvalRoute): string {
   );
 }
 
-/** Public eval links; retired commit-detail targets open the run table. */
+/** Public eval links; retired commit-detail targets open the Runs tab. */
 export function buildEvaluatePath(route: EvalRoute): string {
   return buildEvalRoutePath(routePaths.evaluate, route);
 }
@@ -550,18 +550,26 @@ export function buildEvaluateSuiteRunPath(suiteId: string): string {
   })}`;
 }
 
-/** Retired Evaluate URLs preserve artifact context; commits open the plain run table. */
+/**
+ * Retired Evaluate URLs preserve artifact context. Runs-mode roots and commits
+ * open the run table: Evaluate's Runs tab (`?view=runs`, ignored while
+ * `eval-suites-landing` is off, where the run table is the default).
+ */
 export function legacyEvalPathToEvaluatePath(
   pathname: string,
   search = "",
   hash = "",
 ): string {
   if (/^\/(?:evals\/runs|ci-evals)\/commit\/[^/]+\/*$/i.test(pathname)) {
-    const params = new URLSearchParams(search);
-    const project = params.get("project");
-    const query = new URLSearchParams();
-    if (project) query.set("project", project);
-    return `${routePaths.evaluate}${query.size ? `?${query}` : ""}`;
+    const project = new URLSearchParams(search).get("project");
+    const query = new URLSearchParams(project ? { project } : {});
+    query.set("view", "runs");
+    return `${routePaths.evaluate}?${query}`;
+  }
+  if (/^\/(?:evals\/runs|ci-evals)\/*$/i.test(pathname)) {
+    const query = new URLSearchParams(search);
+    query.set("view", "runs");
+    return `${routePaths.evaluate}?${query}${hash}`;
   }
   const rewritten = pathname.replace(
     /^\/(?:evals(?:\/runs)?|ci-evals)(?=\/|$)/i,
@@ -583,7 +591,7 @@ export function legacyEvalCasePathToEvaluatePath(pathname: string, search = "", 
 function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
   switch (route.type) {
     case "list":
-      return prefix;
+      return route.view === "runs" ? `${prefix}?view=runs` : prefix;
     case "create":
       return `${prefix}/create`;
     case "eval-server":
@@ -650,7 +658,9 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
       return `${prefix}/suite/${encodeURIComponent(route.suiteId)}/settings${route.tab === "evaluators" ? "/evaluators" : ""}${route.fromCaseChecks ? `?fromCaseChecks=${encodeURIComponent(route.fromCaseChecks)}` : ""}`;
     case "commit-detail": {
       // Commits are a Runs-mode lens: Suites mode has no cross-suite SHA view,
-      // so a commit route built there degrades to that mode's list.
+      // so a commit route built there degrades to that mode's list, and on
+      // Evaluate to its Runs tab.
+      if (prefix === routePaths.evaluate) return `${prefix}?view=runs`;
       if (prefix !== routePaths.evalsRuns) return prefix;
       const params = new URLSearchParams();
       if (route.suite) params.set("suite", route.suite);

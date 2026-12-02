@@ -2,7 +2,14 @@ import { buildEvalServerPreview } from "../evaluate/eval-server-preview-model";
 import { readEvalServerPreviewDraft } from "../evaluate/eval-server-preview-state";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import * as errorReporting from "@/lib/error-reporting";
 import userEvent from "@testing-library/user-event";
 import { executeInspectorCommand } from "@/lib/inspector-command-handlers";
@@ -97,6 +104,14 @@ vi.mock("posthog-js/react", () => ({
 const stepsEditorFlag = vi.hoisted(() => ({ enabled: false }));
 vi.mock("@/hooks/use-test-case-steps-editor-enabled", () => ({
   useTestCaseStepsEditorEnabled: () => stepsEditorFlag.enabled,
+}));
+const suitesLandingFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/hooks/use-suites-landing-enabled", () => ({
+  useSuitesLandingEnabled: () => suitesLandingFlag.enabled,
+}));
+const landingViewed = vi.hoisted(() => vi.fn());
+vi.mock("@/components/evaluate/use-eval-nav-page-viewed", () => ({
+  useEvalNavPageViewed: landingViewed,
 }));
 
 vi.mock("@/stores/preferences/preferences-provider", () => ({
@@ -427,6 +442,7 @@ describe("EvaluateTab", () => {
     // Default OFF, matching `useFeatureFlagEnabled`'s own "still loading"
     // value. Specs that care about the redesign flag opt in explicitly.
     mocks.evaluateFlag.enabled = undefined;
+    suitesLandingFlag.enabled = false;
     mocks.evalIterationQuota = undefined;
     mocks.getEffectiveSuiteServers.mockImplementation(() => []);
     mocks.useQuery.mockImplementation((name: unknown) => {
@@ -739,6 +755,92 @@ describe("EvaluateTab", () => {
       "aria-current",
       "page",
     );
+  });
+
+  it("keeps today's landing with eval-suites-landing off", () => {
+    mocks.route.current = { type: "list", view: "runs" };
+    render(<EvaluateTab projectId="ws-1" />);
+    expect(screen.getByRole("button", { name: /^overview$/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(mocks.projectRunsTable.mock.calls.at(-1)?.[0]).toMatchObject({
+      navLanding: false,
+    });
+    expect(landingViewed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false }),
+    );
+  });
+
+  describe("with eval-suites-landing on", () => {
+    beforeEach(() => {
+      suitesLandingFlag.enabled = true;
+      mocks.route.current = { type: "list" };
+    });
+
+    it("opens on Suites, with Suites | Runs and Create suite only", async () => {
+      const user = userEvent.setup();
+      render(<EvaluateTab projectId="ws-1" />);
+      expect(screen.getByTestId("evals-suites-landing")).toBeInTheDocument();
+      expect(screen.queryByTestId("evals-runs-landing")).toBeNull();
+      const header = within(screen.getByTestId("evals-header"));
+      const tabs = header.getByRole("navigation", { name: "Evaluate view" });
+      expect(
+        Array.from(tabs.querySelectorAll("button"), (tab) => tab.textContent),
+      ).toEqual(["Suites", "Runs"]);
+      expect(header.queryByRole("button", { name: /^run$/i })).toBeNull();
+      expect(
+        header.queryByRole("button", { name: "More evaluate actions" }),
+      ).toBeNull();
+
+      await user.click(header.getByRole("button", { name: "Runs" }));
+      expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenCalledWith({
+        type: "list",
+        view: "runs",
+      });
+      await user.click(header.getByRole("button", { name: "Create suite" }));
+      expect(mocks.navigatePlaygroundEvalsRoute).toHaveBeenCalledWith({
+        type: "create",
+      });
+    });
+
+    it("ignores a click on the tab already shown", async () => {
+      // A second push of the same URL would make Back look like it did nothing.
+      const user = userEvent.setup();
+      render(<EvaluateTab projectId="ws-1" />);
+      const header = within(screen.getByTestId("evals-header"));
+      await user.click(header.getByRole("button", { name: "Suites" }));
+      expect(mocks.navigatePlaygroundEvalsRoute).not.toHaveBeenCalled();
+    });
+
+    it("shows Runs at ?view=runs, without the project health chart", () => {
+      mocks.route.current = { type: "list", view: "runs" };
+      render(<EvaluateTab projectId="ws-1" />);
+      expect(screen.getByTestId("evals-runs-landing")).toBeInTheDocument();
+      expect(screen.queryByTestId("evals-suites-landing")).toBeNull();
+      expect(screen.getByRole("button", { name: "Runs" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(mocks.projectRunsTable.mock.calls.at(-1)?.[0]).toMatchObject({
+        navLanding: true,
+      });
+      expect(landingViewed).toHaveBeenLastCalledWith({
+        enabled: true,
+        viewKey: "ws-1:runs",
+        page: "evaluate",
+        tab: "runs",
+        projectId: "ws-1",
+      });
+    });
+
+    it("counts a landing view only past the sign-in gate", () => {
+      mocks.isAuthenticated = false;
+      render(<EvaluateTab projectId="ws-1" />);
+      expect(landingViewed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: false, tab: "suites" }),
+      );
+    });
   });
 
   it("does not auto-navigate to the most recently run suite on the list route", async () => {

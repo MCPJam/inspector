@@ -245,6 +245,54 @@ export function EvalsHeader({
   );
 }
 
+/** The landing's tabs with `eval-suites-landing` on: Suites, then Runs (`?view=runs`). */
+export type EvaluateLandingTab = "suites" | "runs";
+
+const EVALUATE_LANDING_TABS = [
+  { value: "suites", label: "Suites" },
+  { value: "runs", label: "Runs" },
+] as const satisfies readonly ViewModeSelectorOption<EvaluateLandingTab>[];
+
+/** The Evaluate landing header with `eval-suites-landing` on: Suites | Runs and Create suite. */
+export function EvaluateLandingHeader({
+  tab,
+  onTabChange,
+  onCreateSuite,
+  onStartTour,
+}: {
+  tab: EvaluateLandingTab;
+  onTabChange: (tab: EvaluateLandingTab) => void;
+  onCreateSuite: () => void;
+  onStartTour?: () => void;
+}) {
+  return (
+    <LandingPageHeader
+      testId="evals-header"
+      title="Evaluate"
+      description={EVALUATE_HEADER_DESCRIPTION}
+      tabs={{
+        value: tab,
+        options: EVALUATE_LANDING_TABS,
+        onChange: onTabChange,
+        ariaLabel: "Evaluate view",
+        indicatorId: "evals-landing",
+      }}
+      actions={withTourButton(
+        onStartTour,
+        <Button
+          type="button"
+          size="sm"
+          className="shrink-0 gap-1.5"
+          onClick={onCreateSuite}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          Create suite
+        </Button>,
+      )}
+    />
+  );
+}
+
 /** Puts "Take the tour" beside the landing actions when a replay is wired. */
 function withTourButton(
   onStartTour: (() => void) | undefined,

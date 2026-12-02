@@ -53,7 +53,8 @@ export const ANALYTICS_EVENTS = {
   eval_suite_run_started_server: { source: "server" },
 
   // --- Evals navigation ---
-  // eval_nav_page_viewed: page ("suite"), tab (null outside Suite settings),
+  // eval_nav_page_viewed: page ("suite" | "evaluate"), tab ("suites" |
+  //   "runs" on Evaluate; null on the Suite page outside Suite settings),
   //   ui ("nav" on a new page), project_id. Ids only, never names.
   eval_nav_page_viewed: { source: "client" },
 

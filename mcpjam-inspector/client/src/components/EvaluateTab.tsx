@@ -53,6 +53,7 @@ import { useEvalTabContext } from "@/hooks/use-eval-tab-context";
 import { useEvalIterationQuota } from "@/hooks/use-eval-iteration-quota";
 import { useIsDirectGuest } from "@/hooks/use-is-direct-guest";
 import { useTestCaseStepsEditorEnabled } from "@/hooks/use-test-case-steps-editor-enabled";
+import { useSuitesLandingEnabled } from "@/hooks/use-suites-landing-enabled";
 import {
   environmentTargetLabel,
   formatRunId,
@@ -62,7 +63,13 @@ import {
   suiteEnvironmentTargets,
 } from "./evals/helpers";
 import { EvalTabGate } from "./evals/EvalTabGate";
-import { EvalsHeader, type EvalLandingView } from "./evaluate/evals-header";
+import {
+  EvalsHeader,
+  EvaluateLandingHeader,
+  type EvalLandingView,
+  type EvaluateLandingTab,
+} from "./evaluate/evals-header";
+import { useEvalNavPageViewed } from "./evaluate/use-eval-nav-page-viewed";
 import type { RunResultCrumbs } from "./evaluate/run-result-pages/run-result-page";
 import {
   createPlaygroundSuiteNavigation,
@@ -527,6 +534,24 @@ function EvaluateTabContent({
 
   const [isQuickstartRunning, setIsQuickstartRunning] = useState(false);
   const [landingView, setLandingView] = useState<EvalLandingView>("runs");
+  // `eval-suites-landing` on: Suites | Runs, the tab in the address
+  // (`?view=runs`). Off: today's Overview | Suites state, unchanged.
+  const suitesLandingEnabled = useSuitesLandingEnabled() === true;
+  const landingTab: EvaluateLandingTab =
+    route.type === "list" && route.view === "runs" ? "runs" : "suites";
+  const shownLandingView = suitesLandingEnabled ? landingTab : landingView;
+  useEvalNavPageViewed({
+    // Past the sign-in and project gates, where the landing actually shows.
+    enabled:
+      suitesLandingEnabled &&
+      route.type === "list" &&
+      !isLoading &&
+      (isDirectGuest || (isAuthenticated && Boolean(projectId))),
+    viewKey: `${projectId}:${landingTab}`,
+    page: "evaluate",
+    tab: landingTab,
+    projectId: projectId ?? null,
+  });
 
   const existingQuickstartSuiteId = useMemo(() => {
     const match = visibleSuites.find(
@@ -1512,7 +1537,7 @@ function EvaluateTabContent({
       return landingEmpty;
     }
 
-    if (isLandingList && landingView === "runs") {
+    if (isLandingList && shownLandingView === "runs") {
       return projectId && shouldQueryProjectId(projectId) ? (
         <div
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -1527,6 +1552,7 @@ function EvaluateTabContent({
             onSelectRun={handleSelectRunFromAllRuns}
             decisionSummaryEnabled={decisionSummaryEnabled}
             emptyState={landingEmpty}
+            navLanding={suitesLandingEnabled}
           />
         </div>
       ) : (
@@ -1724,7 +1750,25 @@ function EvaluateTabContent({
       isDirectGuest={isDirectGuest}
       overlay={<EvaluateTour tour={evaluateTour} />}
       header={
-        route.type === "create" ? undefined : (
+        route.type === "create" ? undefined : suitesLandingEnabled &&
+          route.type === "list" ? (
+          <EvaluateLandingHeader
+            tab={landingTab}
+            onTabChange={(tab) => {
+              // The selector reports the active tab too; don't push it twice.
+              if (tab === landingTab) return;
+              navigatePlaygroundEvalsRoute(
+                tab === "runs"
+                  ? { type: "list", view: "runs" }
+                  : { type: "list" },
+              );
+            }}
+            onCreateSuite={handleOpenCreateSuite}
+            onStartTour={
+              hasNoRuns ? () => evaluateTour.open("replay") : undefined
+            }
+          />
+        ) : (
           <EvalsHeader
             onSetupRun={() => setSuiteAction("run")}
             onAddCase={() => setSuiteAction("case")}

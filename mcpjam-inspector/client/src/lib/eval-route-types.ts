@@ -30,7 +30,11 @@ export type SuiteOverviewView =
 export type SuiteSettingsTab = "settings" | "evaluators";
 
 export type EvalRoute =
-  | { type: "list" }
+  | {
+      type: "list";
+      /** The Runs tab at `?view=runs`; read only when `eval-suites-landing` is on. */
+      view?: "runs";
+    }
   | { type: "create" }
   /** Frontend-first preview of suites we'd generate from a connected server. */
   | { type: "eval-server"; serverId: string }
