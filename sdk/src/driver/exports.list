@@ -218,6 +218,7 @@
 .:MCPEventsWireError	deferred PS-1
 .:MCPJAM_EVENTS_EXTENSION_ID	not-applicable undocumented
 .:MCPJAM_TASKS_POLICY_EXTENSION_ID	not-applicable undocumented
+.:MCPJAM_TRACE_CONTEXT_EXTENSION_ID	app-internal
 .:MCPSkillsWireError	not-applicable undocumented
 .:MCPTasksConformanceTest	deferred PS-1
 .:MCPTasksWireError	not-applicable undocumented
@@ -1081,6 +1082,7 @@
 .:resolveExecutionBudgets	app-internal
 .:resolveExecutionBudgetsForSurface	not-applicable undocumented
 .:resolveHostEventDeliveryModes	not-applicable undocumented
+.:resolveHostTraceContext	app-internal
 .:resolveKnownServerIds	not-applicable undocumented
 .:resolveLazyAuthProbeMode	not-applicable undocumented
 .:resolveModelVisibleMcpToolResults	app-internal
@@ -1229,6 +1231,7 @@
 .:toModelCallCostEvidence	app-internal
 .:toScoreRawOutcome	not-applicable undocumented
 .:toTaskLifecycleSnapshot	not-applicable undocumented
+.:toolCallMetadataOf	app-internal
 .:toolNamesFromPathKey	not-applicable undocumented
 .:toolTaskSeamOptionsFor	app-internal
 .:totalInputTokens	not-applicable undocumented
@@ -1274,6 +1277,7 @@
 .:withInputRequired	not-applicable undocumented
 .:withProviderSafeToolNames	app-internal
 .:withSkillsExtensionCapability	app-internal
+.:withToolCallMetadata	app-internal
 .:withUniqueToolCallIds	app-internal
 .:withXaaEnterprisePolicy	not-applicable undocumented
 .:withoutStructuredContentRule	app-internal
