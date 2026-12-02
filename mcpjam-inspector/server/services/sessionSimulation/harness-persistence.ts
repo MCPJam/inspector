@@ -55,14 +55,14 @@ export async function requirePersistedHarnessTurn(args: {
   if (outcome.outcome === "duplicate") {
     throw Object.assign(
       new Error(
-        "The transcript receipt is already present, but this turn's harness checkpoint could not be confirmed. This run is incomplete; start a new run to try again.",
+        "Couldn't confirm this turn's result. Verify whether the original tool action completed before starting another run; another run could repeat that action.",
       ),
       { details: { reason: "harness_persistence_unknown" } },
     );
   }
   throw Object.assign(
     new Error(
-      "The conversation could not be saved. Start a new run to try again.",
+      "Couldn't save this turn's result. Verify whether the original tool action completed before starting another run; another run could repeat that action.",
     ),
     { details: { reason: "harness_persistence_failed" } },
   );

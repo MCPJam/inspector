@@ -22,6 +22,10 @@ const commit = {
   computerId: "computer-1",
   runtimeFingerprint: "fp-1",
 };
+const UNCONFIRMED_RESULT =
+  "Couldn't confirm this turn's result. Verify whether the original tool action completed before starting another run; another run could repeat that action.";
+const UNSAVED_RESULT =
+  "Couldn't save this turn's result. Verify whether the original tool action completed before starting another run; another run could repeat that action.";
 beforeEach(() => vi.clearAllMocks());
 
 it("marks an unsaved lane unknown without releasing while preserving the turn refusal", async () => {
@@ -65,12 +69,32 @@ it("does not treat a duplicate receipt as proof that the sidecar committed", asy
     projectId: "project",
     bearer: "test-bearer",
   })).rejects.toMatchObject({
+    message: UNCONFIRMED_RESULT,
     details: { reason: "harness_persistence_unknown" },
   });
   expect(markUnknownMock).toHaveBeenCalledOnce();
   expect(markUnknownMock).toHaveBeenCalledWith(expect.objectContaining({
     commit,
     requestId: "request-1",
+  }));
+  expect(releaseUncommittedHarnessLane).not.toHaveBeenCalled();
+});
+
+it("requires checking the original tool outcome after a save failure", async () => {
+  await expect(requirePersistedHarnessTurn({
+    outcome: { outcome: "failed", failureKind: "http_error", status: 503 },
+    commit,
+    requestId: "request-2",
+    projectId: "project",
+    bearer: "test-bearer",
+  })).rejects.toMatchObject({
+    message: UNSAVED_RESULT,
+    details: { reason: "harness_persistence_failed" },
+  });
+  expect(markUnknownMock).toHaveBeenCalledOnce();
+  expect(markUnknownMock).toHaveBeenCalledWith(expect.objectContaining({
+    commit,
+    requestId: "request-2",
   }));
   expect(releaseUncommittedHarnessLane).not.toHaveBeenCalled();
 });
