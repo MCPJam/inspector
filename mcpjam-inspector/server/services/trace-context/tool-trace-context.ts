@@ -38,19 +38,12 @@ export function planToolTraceContext(input: {
   hostSends: boolean | undefined;
   savedAs: ToolTraceContextPlan | undefined;
 }): ToolTraceContextPlan | undefined {
-  return input.enabled && input.hostSends === true && input.savedAs
-    ? {
-        chatSessionId: input.savedAs.chatSessionId,
-        scheme: input.savedAs.scheme,
-      }
-    : undefined;
+  return input.enabled && input.hostSends === true ? input.savedAs : undefined;
 }
 
 /** One call's tool span, as the trace wrapper will store it. */
 export type ToolTraceSpan = {
   localSpanId: string;
-  /** For a per-server off switch; unused today. */
-  serverId?: string;
   promptIndex: number;
 };
 

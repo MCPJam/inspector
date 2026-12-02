@@ -890,6 +890,64 @@ describe("streamWebChatTurn trace context plan", () => {
     });
   });
 
+  // Why `turn` holds for every saved chat: a scenario session saves through
+  // the same writer as a new chat. The run's turn goes to `/ingest-chat` with
+  // the run's own `turnId`, the backend keys the row by it, and a row that
+  // writer inserts is marked `turn` (chatSessionWriteCore). Every run mints a
+  // fresh `turnId`, so even a session with older position-keyed rows gets a
+  // new marked row for this run.
+  it.each(["direct", "scenario"] as const)(
+    "a %s session plans the turn scheme and saves the run's turn to the chat writer",
+    async (sourceType) => {
+      const fetchMock = vi.fn(
+        async (_url: string, _init?: RequestInit) =>
+          new Response(JSON.stringify({ ok: true, version: 1 }), { status: 200 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        await streamWebChatTurn(
+          turn({ traceContextHostSends: true }, (t) => {
+            t.persist.sourceType = sourceType as never;
+            if (sourceType === "scenario") {
+              (t.persist as { scenarioId?: string }).scenarioId = "sc_1";
+            }
+          }) as never,
+        );
+        const options = handlers.mcpjamFree.mock.calls[0]![0] as {
+          toolTraceContext?: unknown;
+          onConversationComplete: (
+            history: unknown[],
+            turnTrace: unknown,
+          ) => Promise<unknown>;
+        };
+        expect(options.toolTraceContext).toEqual({
+          chatSessionId: "cs_1",
+          scheme: "turn",
+        });
+        await options.onConversationComplete(
+          [{ role: "user", content: "hi" }],
+          {
+            turnId: "trace_turn_run_2",
+            promptIndex: 1,
+            startedAt: 1,
+            endedAt: 2,
+            spans: [],
+          },
+        );
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe("https://convex.example.com/ingest-chat");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          chatSessionId: "cs_1",
+          sourceType,
+          turnId: "trace_turn_run_2",
+          turnTrace: { turnId: "trace_turn_run_2" },
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it.each([
     ["the client does not send", { traceContextHostSends: false }, () => {}],
     // The MCPJam agent route resolves no client setting and passes none.

@@ -290,7 +290,6 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           ctx.traceparentFor,
           {
             localSpanId: `tool-${toolCallId}`,
-            serverId,
             promptIndex: resolvedPromptIndex,
             toolOrigin: origin,
           },
@@ -975,7 +974,6 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           params.traceparentFor,
           {
             localSpanId: `backend-tool-${toolCallId}`,
-            serverId: raw._serverId,
             promptIndex: params.promptIndex,
             toolOrigin: toolOrigin(name, raw),
           },

@@ -49,13 +49,9 @@ describe("bindToolTraceContext", () => {
   it("a chat turn derives by turn: the span's prompt index plays no part", async () => {
     const valueFor = bindToolTraceContext(saved, { turnId: TURN })!;
     for (const promptIndex of [0, 3]) {
-      expect(
-        await valueFor({
-          localSpanId: "tool-call_w",
-          promptIndex,
-          serverId: "s",
-        }),
-      ).toBe(TURN_VALUE);
+      expect(await valueFor({ localSpanId: "tool-call_w", promptIndex })).toBe(
+        TURN_VALUE,
+      );
     }
   });
 
@@ -74,7 +70,6 @@ describe("attachToolTraceContext", () => {
   const valueFor = bindToolTraceContext(saved, { turnId: TURN });
   const call = {
     localSpanId: "tool-call_w",
-    serverId: "srv",
     promptIndex: 0,
     toolOrigin: "mcp" as const,
   };

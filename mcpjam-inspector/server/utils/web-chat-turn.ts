@@ -101,7 +101,7 @@ import {
   type WidgetModelContextEntry,
 } from "./chat-v2-orchestration.js";
 import {
-  chatSaveSkipReason,
+  chatSaveTarget,
   persistChatSessionToConvex,
   pickEnrichmentHeaders,
   stampSenderUserIdsOnSessionMessages,
@@ -1254,16 +1254,19 @@ export async function streamChatTurn(
 
   const hostedChatSessionId = persist.chatSessionId;
   // Trace context on MCP tool calls, only on a turn MCPJam means to save. The
-  // save's header is resolved after the turn, so a save can still fail.
+  // save's header is resolved after the turn, so a save can still fail. Every
+  // save here, a scenario's included, goes to `/ingest-chat` under the run's
+  // fresh `turnId`, and the backend marks that new row `turn`.
   const toolTraceContext = planToolTraceContext({
     enabled: traceContextEnabled(),
     hostSends: prepare.traceContextHostSends,
     savedAs:
       hostedChatSessionId &&
-      !chatSaveSkipReason({
-        chatSessionId: hostedChatSessionId,
-        authorized: Boolean(persist.getAuthorization ?? runtime.authHeader),
-      })
+      "convexUrl" in
+        chatSaveTarget({
+          chatSessionId: hostedChatSessionId,
+          authorized: Boolean(persist.getAuthorization ?? runtime.authHeader),
+        })
         ? { chatSessionId: hostedChatSessionId, scheme: "turn" }
         : undefined,
   });

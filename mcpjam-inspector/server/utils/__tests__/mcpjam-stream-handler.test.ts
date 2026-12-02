@@ -22,7 +22,11 @@ import {
 import { logger } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
 import { MCPClientManager } from "@mcpjam/sdk";
-import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
+import {
+  deriveSpanId,
+  deriveTraceId,
+  type TraceIdSeed,
+} from "@/shared/trace-identity";
 
 /**
  * An approval id the engine itself would have minted for this call (MJ-008).
@@ -1803,9 +1807,24 @@ describe("mcpjam-stream-handler", () => {
   // turn saves. A recording manager stands in for the server; the same test
   // pins that the wrapper's options reach the manager's closure intact, which
   // KES-1072's meter relies on too.
-  it.each([true, false])(
-    "sends each MCP tool call the saved tool span's ids (plan: %s)",
-    async (planned) => {
+  //
+  // A chat turn is keyed by its run, never its position, in a new session and
+  // in one whose earlier turns were saved before turn identity existed: every
+  // run mints a fresh `turnId`, the save carries it, and `/ingest-chat` keys
+  // its row by it, so the save is always a new row, which the backend marks
+  // `turn` (chatSessionWriteCore). The old rows keep position ids; the
+  // backend's traceExportTurnIdentity "mixed session" test pins that side.
+  const earlierTurn = [
+    { role: "user", content: "an earlier question" },
+    { role: "assistant", content: "an earlier answer" },
+  ];
+  it.each([
+    ["a new chat", true, []],
+    ["a session with turns saved before turn identity", true, earlierTurn],
+    ["a turn with no plan", false, []],
+  ])(
+    "sends each MCP tool call the saved tool span's ids: %s",
+    async (_label, planned, history) => {
       global.fetch = vi.fn().mockResolvedValue(
         createSseResponse([
           { type: "tool-input-available", toolCallId: "call-1", toolName: "echo_meta", input: {} },
@@ -1835,13 +1854,16 @@ describe("mcpjam-stream-handler", () => {
             content: [{ type: "tool-result", toolCallId: "call-1", toolName: "echo_meta",
               output: { type: "json", value: result }, result }],
           };
-          messages.splice(2, 0, toolResultMessage);
+          messages.push(toolResultMessage);
           return [toolResultMessage] as any;
         },
       );
       const onConversationComplete = vi.fn();
       await handleMCPJamFreeChatModel({
-        messages: [{ role: "user", content: "call echo_meta" }] as any,
+        messages: [
+          ...history,
+          { role: "user", content: "call echo_meta" },
+        ] as any,
         modelId: "openai/gpt-5-mini",
         systemPrompt: "",
         tools: (await manager.getToolsForAiSdk(["srv"])) as any,
@@ -1859,12 +1881,24 @@ describe("mcpjam-stream-handler", () => {
         expect(span).not.toHaveProperty("traceparent");
         return;
       }
-      const seed = { scheme: "turn" as const, turnId: turnTrace.turnId };
-      const value = `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+      const valueFor = async (seed: TraceIdSeed) =>
+        `00-${await deriveTraceId("cs_1", seed)}-${await deriveSpanId("cs_1", seed, "backend-tool-call-1")}-01`;
+      const value = await valueFor({
+        scheme: "turn",
+        turnId: turnTrace.turnId,
+      });
+      expect(turnTrace.turnId).toMatch(/\S/);
+      expect(turnTrace.promptIndex).toBe(history.length / 2);
       expect(executeTool.mock.calls[0]![3]).toEqual(
         expect.objectContaining({ metadata: { traceparent: value } }),
       );
       expect(span).toMatchObject({ category: "tool", traceparent: value });
+      expect(value).not.toBe(
+        await valueFor({
+          scheme: "position",
+          promptIndex: turnTrace.promptIndex,
+        }),
+      );
     },
   );
 

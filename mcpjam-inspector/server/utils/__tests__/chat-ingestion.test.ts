@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import {
   buildDirectHostConfig,
   buildPersistReceiptData,
-  chatSaveSkipReason,
+  chatSaveTarget,
   persistChatSessionToConvex,
   stampSenderUserIdsOnSessionMessages,
   writePersistReceipt,
@@ -925,7 +925,7 @@ describe("chat-ingestion", () => {
 
     // The predicate a turn reads before it runs, to decide whether to send
     // trace context: it must name exactly the saves that are not attempted.
-    it("chatSaveSkipReason matches the not-attempted cases", async () => {
+    it("chatSaveTarget matches the not-attempted cases", async () => {
       const base = {
         modelId: "openai/gpt-oss-120b",
         modelSource: "mcpjam" as const,
@@ -941,20 +941,20 @@ describe("chat-ingestion", () => {
         if (convexUrl) process.env.CONVEX_HTTP_URL = convexUrl;
         else delete process.env.CONVEX_HTTP_URL;
         for (const input of cases) {
-          const reason = chatSaveSkipReason({
+          const target = chatSaveTarget({
             chatSessionId: input.chatSessionId,
             authorized: Boolean(input.authHeader),
           });
-          if (reason === undefined) continue;
+          if (!("skipReason" in target)) continue;
           expect(
             await persistChatSessionToConvex({ ...base, ...input }),
-          ).toEqual({ outcome: "not-attempted", reason });
+          ).toEqual({ outcome: "not-attempted", reason: target.skipReason });
         }
       }
       process.env.CONVEX_HTTP_URL = "https://convex.example";
-      expect(
-        chatSaveSkipReason({ chatSessionId: "s", authorized: true }),
-      ).toBeUndefined();
+      expect(chatSaveTarget({ chatSessionId: "s", authorized: true })).toEqual({
+        convexUrl: "https://convex.example",
+      });
       expect(global.fetch).not.toHaveBeenCalled();
     });
   });
