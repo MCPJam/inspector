@@ -291,6 +291,44 @@ describe("MCP request admission", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it.each([120_000, 300_000])(
+    "keeps the full queue cap when the %dms timeout has room for the call",
+    async (requestTimeoutMs) => {
+      const c = coordinator();
+      vi.mocked(c.admit)
+        .mockResolvedValueOnce({
+          allowed: false,
+          retryAfterMs: 60_000,
+          reason: "pacing",
+        })
+        .mockResolvedValueOnce({
+          allowed: true,
+          retryAfterMs: 0,
+          reason: "ready",
+        });
+      const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+      const fetch = createMcpBackpressureFetch({
+        key: "long-call-window",
+        fetch: upstream,
+        coordinator: c,
+        swarm: { requestTimeoutMs },
+        jitter: () => 0,
+      });
+      const request = {
+        method: "POST",
+        body: JSON.stringify({ method: "tools/call", id: 11 }),
+      };
+      const admitted = expect(fetch(url, request)).resolves.toMatchObject({
+        status: 200,
+      });
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(upstream).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await admitted;
+      expect(upstream).toHaveBeenCalledExactlyOnceWith(url, request);
+    },
+  );
+
   it("paces the handshake acknowledgement outside the RPC timeout", async () => {
     const c = coordinator();
     vi.mocked(c.admit).mockResolvedValueOnce({

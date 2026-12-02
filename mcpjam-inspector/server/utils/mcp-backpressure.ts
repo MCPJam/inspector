@@ -110,17 +110,19 @@ export function createMcpBackpressureFetch(options: {
     : undefined;
   const waitBudgetMs = options.swarm ? 65_000 : 60_000;
   const requestTimeoutMs = options.swarm?.requestTimeoutMs;
-  const requestWaitBudgetMs = Math.min(
-    waitBudgetMs,
-    requestTimeoutMs ?? Infinity,
-  );
   // The SDK's request timer is already running. A wait must leave the call
   // itself time to finish, or a side-effecting tools/call could reach the
   // server and then time out here, and the agent might retry it.
-  const callWindowMs =
+  const requestWaitBudgetMs = Math.min(
+    waitBudgetMs,
     requestTimeoutMs === undefined
-      ? 0
-      : Math.max(MIN_CALL_WINDOW_MS, Math.ceil(requestTimeoutMs / 4));
+      ? Infinity
+      : Math.max(
+          0,
+          requestTimeoutMs -
+            Math.max(MIN_CALL_WINDOW_MS, Math.ceil(requestTimeoutMs / 4)),
+        ),
+  );
   let feedbackFailed = false;
   return (async (input, init) => {
     const method =
@@ -166,8 +168,12 @@ export function createMcpBackpressureFetch(options: {
     const startedAt = Date.now();
     // A notification such as notifications/initialized has no RPC timer.
     const budgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
-    const waitLimitMs = id === undefined ? budgetMs : budgetMs - callWindowMs;
-    const deadline = withDeadline(signal ?? undefined, budgetMs, "toolCall");
+    // With no wait budget, a short-timeout request still gets one admission check.
+    const deadline = withDeadline(
+      signal ?? undefined,
+      budgetMs || (requestTimeoutMs ?? waitBudgetMs),
+      "toolCall",
+    );
     try {
       while (enabled()) {
         deadline.signal.throwIfAborted();
@@ -180,7 +186,7 @@ export function createMcpBackpressureFetch(options: {
           (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
         if (
           !Number.isFinite(delayMs) ||
-          Date.now() + delayMs >= startedAt + waitLimitMs
+          Date.now() + delayMs >= startedAt + budgetMs
         )
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
         options.onWait?.({ reason: decision.reason, delayMs });
