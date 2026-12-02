@@ -47,9 +47,9 @@ async def test_an_apps_run_against_an_app_server_and_its_report(api: Api, fixtur
 
 
 async def test_apps_check_ids_select_checks(api: Api, fixtures: dict[str, str]) -> None:
-    config = {"url": fixtures["apps"], "timeout": 10_000, "check_ids": ["ui-tools-present"]}
+    config = {"url": fixtures["apps"], "timeout": 10_000, "check_ids": ["ui-tool-metadata-valid"]}
     result = await api.call((await api.new("MCPAppsConformanceTest", config)).run)
-    assert [check["id"] for check in result["checks"]] == ["ui-tools-present"]
+    assert [check["id"] for check in result["checks"]] == ["ui-tool-metadata-valid"]
     assert result["checks"][0]["status"] == "passed"
 
 
@@ -57,7 +57,7 @@ async def test_an_apps_suite_labels_its_runs(api: Api, fixtures: dict[str, str])
     config = {
         "name": f"apps-{api.mode}",
         "target": {"url": fixtures["apps"], "timeout": 10_000},
-        "runs": [{"label": "tools", "check_ids": ["ui-tools-present"]}, {"check_ids": ["ui-resources-readable"]}],
+        "runs": [{"label": "tools", "check_ids": ["ui-tool-metadata-valid"]}, {"check_ids": ["ui-resources-readable"]}],
     }
     result = await api.call((await api.new("MCPAppsConformanceSuite", config)).run)
     assert result["name"] == f"apps-{api.mode}"
@@ -100,7 +100,7 @@ async def test_run_conformance_takes_apps_and_tasks_options(api: Api, fixtures: 
             "server": {"url": fixtures["tasks"], "mcp_protocol_version": "2026-07-28", "timeout": 10_000},
             "suites": ["tasks", "apps"],
             "tasks": {"tool_name": TASK_TOOL, "poll_timeout_ms": 5_000, "check_ids": ["tasks-ttl-shape"]},
-            "apps": {"check_ids": ["ui-tools-present"]},
+            "apps": {"check_ids": ["ui-tool-metadata-valid"]},
             "on_progress": progress.append,
         },
     )
@@ -123,4 +123,7 @@ async def test_bad_configs_are_refused_before_anything_runs(api: Api, fixtures: 
 
 
 def test_the_apps_readiness_ids_come_from_the_engine() -> None:
-    assert list(mcpjam.MCP_APPS_READINESS_IDS) == ["apps-readiness-deprecated-resource-uri"]
+    assert list(mcpjam.MCP_APPS_READINESS_IDS) == [
+        "apps-readiness-deprecated-resource-uri",
+        "apps-readiness-listed-ui-mime-type",
+    ]
