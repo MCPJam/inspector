@@ -35,7 +35,11 @@ import { useSwarmFundingPreview } from "@/hooks/use-swarm-funding-preview";
 import { useSwarmSponsorshipAllowance } from "@/hooks/use-swarm-sponsorship-allowance";
 import { useOutOfCreditsReason } from "@/hooks/useCreditBalance";
 import { NewSwarmConfirmFooter } from "@/components/swarms/new-swarm-confirm-footer";
-import { SwarmMcpTrafficSettings, validSwarmRequestRate, type SwarmMcpTrafficDraft } from "./swarm-mcp-traffic-settings";
+import {
+  SwarmMcpTrafficSettings,
+  validSwarmRequestRate,
+  type SwarmMcpTrafficDraft,
+} from "./swarm-mcp-traffic-settings";
 import { NewSwarmJudgeRow } from "@/components/swarms/new-swarm-judge-row";
 import {
   fundingPreviewRuns,
@@ -1657,7 +1661,11 @@ export function NewSwarmConfirmStep({
           errorMessage={errorMessage}
           launching={launching}
           launchBlockedReason={launchBlockedReason}
-          launchDisabled={!canLaunch || previewSettling || (mcpTraffic !== null && !validSwarmRequestRate(mcpTraffic.rate))}
+          launchDisabled={
+            !canLaunch ||
+            previewSettling ||
+            (mcpTraffic !== null && !validSwarmRequestRate(mcpTraffic.rate))
+          }
           onBack={onBack}
           onContinue={() =>
             onLaunch({

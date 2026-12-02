@@ -66,8 +66,14 @@ function addSelectorOptions(command: Command): Command {
         "--expected-sponsored <n>",
         "Refuse the launch, starting nothing, if fewer than this many conversations would be sponsored."
       )
-      .option("--mcp-requests-per-minute <n>", "Cap request starts per minute to each MCP server (1-600)")
-      .option("--mcp-backoff <on|off>", "Pause when an MCP server rate-limits requests (on by default when a rate is set)")
+      .option(
+        "--mcp-requests-per-minute <n>",
+        "Cap request starts per minute to each MCP server (1-600)"
+      )
+      .option(
+        "--mcp-backoff <on|off>",
+        "Pause when an MCP server rate-limits requests (on by default when a rate is set)"
+      )
   );
 }
 
@@ -115,10 +121,12 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
       : {}),
     ...(expectedSponsored !== undefined ? { expectedSponsored } : {}),
     ...(requestsPerMinute !== undefined || backoff !== undefined
-      ? { mcpTraffic: {
-          ...(requestsPerMinute !== undefined ? { requestsPerMinute } : {}),
-          ...(backoff !== undefined ? { backoff: backoff === "on" } : {}),
-        } }
+      ? {
+          mcpTraffic: {
+            ...(requestsPerMinute !== undefined ? { requestsPerMinute } : {}),
+            ...(backoff !== undefined ? { backoff: backoff === "on" } : {}),
+          },
+        }
       : {}),
   };
 }

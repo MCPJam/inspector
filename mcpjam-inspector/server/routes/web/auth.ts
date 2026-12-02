@@ -67,7 +67,6 @@ import { reportToolProgress } from "../../services/chat-turn/tool-notifications.
 import { hostedFeatureObserver } from "../../services/server-canvas/observation-recorders.js";
 import {
   hostedMcpBackpressureFetch,
-  McpAdmissionError,
   swarmMcpTrafficByManager,
   type SwarmMcpTrafficScope,
 } from "../../utils/mcp-backpressure.js";
@@ -2984,7 +2983,11 @@ export async function createAuthorizedManager(
             requestTimeoutMs: config.timeout,
           });
         } else if (options?.mcpTrafficSwarmRunId) {
-          throw new McpAdmissionError("mcp_admission_unavailable");
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits work only with this project's Streamable HTTP servers. Change the server or clear the request limits.",
+          );
         }
       } catch (error) {
         releasePluginLeases();

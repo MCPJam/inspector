@@ -24,7 +24,9 @@ import type {
   PlanSwarmLaunchResult,
   SwarmLaunchPlanReply,
   SwarmLaunchReply,
+  SwarmMcpTraffic,
 } from "../../../shared/swarm-launch.js";
+import { mcpAdmissionAvailable } from "../../utils/mcp-backpressure.js";
 import {
   isRunGroupRefusal,
   launchRunGroup,
@@ -132,7 +134,20 @@ function checkRequest(
       problem ?? "Name what to launch: swarmRun, swarm, or goals.",
     );
   }
-  return { identity: launchIdentityOf(request, source) };
+  const identity = launchIdentityOf(request, source);
+  return mcpTrafficUnavailable(identity.mcpTraffic) ?? { identity };
+}
+
+/** Request limits need the shared admission coordinator to pace anything. */
+function mcpTrafficUnavailable(
+  mcpTraffic: SwarmMcpTraffic | undefined,
+): WebRouteError | undefined {
+  if (!mcpTraffic || mcpAdmissionAvailable()) return undefined;
+  return new WebRouteError(
+    400,
+    ErrorCode.VALIDATION_ERROR,
+    "MCP request limits aren't available on this Inspector. Clear the request limits, or launch the Swarm from the hosted MCPJam app.",
+  );
 }
 
 type Planning = { plan: PlanSwarmLaunchResult; goals: FundedGoal[] };
@@ -241,6 +256,8 @@ export async function launchSwarmRun(
       if (plan.problems.length > 0 || goals.length === 0) {
         return refuse(problemsRefusal(plan.problems));
       }
+      const unavailable = mcpTrafficUnavailable(plan.mcpTraffic);
+      if (unavailable) return refuse(unavailable);
       const pricing = await price(projectId, goals, deps.bearerToken, ports);
       const refused = fundingRefusal(request.expectedSponsored, pricing);
       if (refused) return refuse(refused);

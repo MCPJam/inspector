@@ -235,19 +235,60 @@ describe("MCP request admission", () => {
       method: "POST",
       body: JSON.stringify({ id: 7, result: {} }),
     };
-    const replyStatus = fetch(url, reply).then((result) => result.status);
-    const replyReceived = expect(replyStatus).resolves.toBe(202);
-    await vi.advanceTimersByTimeAsync(0);
+    // A reply to the server's own request skips admission and its cooldown.
+    const admitCalls = vi.mocked(c.admit).mock.calls.length;
+    expect((await fetch(url, reply)).status).toBe(202);
     await fetch(url, cancel);
-    expect(upstream.mock.calls).toEqual([[url, request], [url, cancel]]);
-    vi.mocked(c.admit).mockResolvedValue({
-      allowed: true,
-      retryAfterMs: 0,
-      reason: "ready",
+    expect(upstream.mock.calls).toEqual([
+      [url, request],
+      [url, reply],
+      [url, cancel],
+    ]);
+    expect(c.admit).toHaveBeenCalledTimes(admitCalls);
+  });
+
+  it("refuses a wait that would leave the call too little of its timeout", async () => {
+    const c = coordinator();
+    vi.mocked(c.admit).mockResolvedValueOnce({
+      allowed: false,
+      retryAfterMs: 6_000,
+      reason: "pacing",
     });
-    await vi.advanceTimersByTimeAsync(25_000);
-    await replyReceived;
-    expect(upstream).toHaveBeenLastCalledWith(url, reply);
+    const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetch = createMcpBackpressureFetch({
+      key: "call-window",
+      fetch: upstream,
+      coordinator: c,
+      swarm: { requestTimeoutMs: 10_000 },
+      jitter: () => 0,
+    });
+    // 6s of a 10s timeout fits the wait budget but leaves under 5s to run.
+    await expect(
+      fetch(url, {
+        method: "POST",
+        body: JSON.stringify({ method: "tools/call", id: 9 }),
+      }),
+    ).rejects.toMatchObject({ code: "mcp_admission_wait_exhausted" });
+    expect(upstream).not.toHaveBeenCalled();
+
+    vi.mocked(c.admit)
+      .mockResolvedValueOnce({
+        allowed: false,
+        retryAfterMs: 4_000,
+        reason: "pacing",
+      })
+      .mockResolvedValueOnce({
+        allowed: true,
+        retryAfterMs: 0,
+        reason: "ready",
+      });
+    const admitted = fetch(url, {
+      method: "POST",
+      body: JSON.stringify({ method: "tools/call", id: 10 }),
+    });
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect((await admitted).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("paces the handshake acknowledgement outside the RPC timeout", async () => {

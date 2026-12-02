@@ -157,7 +157,8 @@ export function launchIdentityOf(
     source,
     ...(request.goalIds ? { goalIds: [...request.goalIds] } : {}),
     ...overridesOf(request.iterations, request.environmentIds),
-    ...(request.mcpTraffic && (rate !== undefined || request.mcpTraffic.backoff !== undefined) ? {
+    // With no rate and backoff off there is nothing to pace: no policy.
+    ...(rate !== undefined || backoff ? {
       mcpTraffic: { ...(rate !== undefined ? { requestsPerMinute: rate } : {}), backoff },
     } : {}),
   };

@@ -21,9 +21,15 @@ describe("the launch request", () => {
       expect(launchIdentityOf(request, { kind: "swarm", swarmId: "s" }).mcpTraffic)
         .toEqual({ requestsPerMinute, backoff: true });
     }
-    const request = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic: { backoff: false } });
-    expect(launchIdentityOf(request, { kind: "swarm", swarmId: "s" }).mcpTraffic)
-      .toEqual({ backoff: false });
+    const backoffOnly = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic: { backoff: true } });
+    expect(launchIdentityOf(backoffOnly, { kind: "swarm", swarmId: "s" }).mcpTraffic)
+      .toEqual({ backoff: true });
+    // Nothing to pace, so no policy: no admission round-trip or transport limits.
+    for (const mcpTraffic of [{ backoff: false }, {}]) {
+      const request = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic });
+      expect(launchIdentityOf(request, { kind: "swarm", swarmId: "s" }))
+        .not.toHaveProperty("mcpTraffic");
+    }
   });
 
   it("names what to launch in exactly one way", () => {

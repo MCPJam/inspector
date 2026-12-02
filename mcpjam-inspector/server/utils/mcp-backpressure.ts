@@ -37,8 +37,13 @@ export class McpAdmissionError extends Error {
 // Bound waiting work across managers in this worker. Shared pacing/cooldowns
 // live in Convex; this map is only the local memory-pressure guard.
 const pendingByKey = new Map<string, number>();
+/** The least of a request's timeout left for the call once it is admitted. */
+const MIN_CALL_WINDOW_MS = 5_000;
 
-export type SwarmMcpTrafficScope = { swarmRunId: string; connectionId?: string };
+export type SwarmMcpTrafficScope = {
+  swarmRunId: string;
+  connectionId?: string;
+};
 
 export const swarmMcpTrafficByManager = new WeakMap<
   object,
@@ -71,6 +76,16 @@ async function readPostMessage(
   return null;
 }
 
+function isJsonRpcResponse(message: unknown): boolean {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    !Array.isArray(message) &&
+    !("method" in message) &&
+    ("result" in message || "error" in message)
+  );
+}
+
 function requestId(value: unknown): string | number | undefined {
   return typeof value === "string" || typeof value === "number"
     ? value
@@ -94,10 +109,18 @@ export function createMcpBackpressureFetch(options: {
     ? new Map<string | number, AbortController>()
     : undefined;
   const waitBudgetMs = options.swarm ? 65_000 : 60_000;
+  const requestTimeoutMs = options.swarm?.requestTimeoutMs;
   const requestWaitBudgetMs = Math.min(
     waitBudgetMs,
-    options.swarm?.requestTimeoutMs ?? Infinity,
+    requestTimeoutMs ?? Infinity,
   );
+  // The SDK's request timer is already running. A wait must leave the call
+  // itself time to finish, or a side-effecting tools/call could reach the
+  // server and then time out here, and the agent might retry it.
+  const callWindowMs =
+    requestTimeoutMs === undefined
+      ? 0
+      : Math.max(MIN_CALL_WINDOW_MS, Math.ceil(requestTimeoutMs / 4));
   let feedbackFailed = false;
   return (async (input, init) => {
     const method =
@@ -105,6 +128,9 @@ export function createMcpBackpressureFetch(options: {
     if (!enabled() || method.toUpperCase() !== "POST")
       return options.fetch(input, init);
     const message = await readPostMessage(input, init);
+    // A reply to a server's request (elicitation, sampling) starts no work
+    // upstream; holding it would stall the server's own call.
+    if (isJsonRpcResponse(message)) return options.fetch(input, init);
     if (message?.method === "notifications/cancelled") {
       const id = requestId(message.params?.requestId);
       const queued = id === undefined ? undefined : queuedByRequestId?.get(id);
@@ -136,10 +162,11 @@ export function createMcpBackpressureFetch(options: {
     const signal =
       queued && originalSignal
         ? AbortSignal.any([queued.signal, originalSignal])
-        : queued?.signal ?? originalSignal;
+        : (queued?.signal ?? originalSignal);
     const startedAt = Date.now();
     // A notification such as notifications/initialized has no RPC timer.
     const budgetMs = id === undefined ? waitBudgetMs : requestWaitBudgetMs;
+    const waitLimitMs = id === undefined ? budgetMs : budgetMs - callWindowMs;
     const deadline = withDeadline(signal ?? undefined, budgetMs, "toolCall");
     try {
       while (enabled()) {
@@ -153,7 +180,7 @@ export function createMcpBackpressureFetch(options: {
           (options.jitter ?? (() => Math.floor(Math.random() * 100)))();
         if (
           !Number.isFinite(delayMs) ||
-          Date.now() + delayMs >= startedAt + budgetMs
+          Date.now() + delayMs >= startedAt + waitLimitMs
         )
           throw new McpAdmissionError("mcp_admission_wait_exhausted");
         options.onWait?.({ reason: decision.reason, delayMs });
@@ -192,7 +219,8 @@ export function createMcpBackpressureFetch(options: {
     options.onAdmitted?.(Date.now() - startedAt);
     // Exactly one upstream dispatch. Admission retries never replay this call.
     const response = await options.fetch(input, init);
-    const retryAfterMs = response.status === 402 ? undefined : retryAfterMsOf({ response });
+    const retryAfterMs =
+      response.status === 402 ? undefined : retryAfterMsOf({ response });
     if (
       enabled() &&
       ((response.status === 402 && options.swarm) ||
@@ -208,7 +236,9 @@ export function createMcpBackpressureFetch(options: {
         await options.coordinator.report(pressure);
       } catch {
         if (response.status === 402) {
-          logger.warn("[mcp.backpressure] could not record upstream payment refusal");
+          logger.warn(
+            "[mcp.backpressure] could not record upstream payment refusal",
+          );
           return response;
         }
         feedbackFailed = true;
@@ -225,6 +255,11 @@ const decisionSchema = z.object({
   retryAfterMs: z.number().finite().nonnegative(),
   reason: z.enum(["ready", "pacing", "cooldown"]),
 });
+
+/** Whether this Inspector can reach the shared admission coordinator. */
+export function mcpAdmissionAvailable(): boolean {
+  return Boolean(process.env.CONVEX_HTTP_URL && getServiceCredential());
+}
 
 export function hostedMcpBackpressureFetch(options: {
   fetch: typeof fetch;
@@ -288,7 +323,11 @@ export function hostedMcpBackpressureFetch(options: {
   };
   return createMcpBackpressureFetch({
     key: options.swarmRunId
-      ? JSON.stringify([options.swarmRunId, options.serverId, options.connectionId])
+      ? JSON.stringify([
+          options.swarmRunId,
+          options.serverId,
+          options.connectionId,
+        ])
       : options.serverId,
     fetch: options.fetch,
     enabled,
