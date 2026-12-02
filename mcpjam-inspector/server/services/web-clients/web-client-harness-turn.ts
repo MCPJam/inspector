@@ -47,10 +47,14 @@ import type {
   ChatEngineLoopResult,
   MCPJamHandlerOptions,
 } from "../../utils/mcpjam-stream-handler.js";
-import { runWebClientTurn } from "./run-web-client-turn.js";
+import type { ChunkWriter } from "../../utils/stream-turn-driver.js";
+import { webClientScope } from "./forwarding-recorder.js";
+import { runWebClientTurn, type WebTurnReply } from "./run-web-client-turn.js";
+import { watchTurnCalls } from "./turn-calls.js";
+import { createWebTurnStream } from "./web-client-turn-stream.js";
 import { webClientEnvironmentFor } from "./web-client-environment.js";
 import { WebAccountUnavailableError, rotateRunAccounts } from "./web-client-run.js";
-import { webTurnMessages, webTurnSpans } from "./web-client-trace.js";
+import { webTurnMessages, webTurnSpans, withTurnCalls } from "./web-client-trace.js";
 import {
   ambiguousExecutionMessage,
   runRecoverableWebTurn,
@@ -201,13 +205,30 @@ export async function runWebClientHarnessTurn(
   // Minted here, not by the turn, so this turn's calls can be watched from
   // before its first window opens (`turn-calls.ts`). A retry keeps it.
   const turnId = randomUUID();
+  const serverIds = options.selectedServers ?? [];
   const run = async (
     onPaused?: WebTurnPauseListener,
+    writer?: ChunkWriter,
   ): Promise<ChatEngineLoopResult> => {
+    const stream = createWebTurnStream({
+      ...(writer ? { writer } : {}),
+      turnId,
+      promptIndex,
+      modelId: options.modelId,
+      harness: runtimeId,
+      startedAt: Date.now(),
+      ...(options.onToolCall ? { onToolCall: options.onToolCall } : {}),
+      ...(options.onToolResult ? { onToolResult: options.onToolResult } : {}),
+    });
+    // The turn's own calls, raw, as the endpoint forwards them.
+    const watch = watchTurnCalls({ turnId, serverIds, onUpdate: (call) => stream.call(call) });
+    stream.start();
+    // Logs: the endpoint files this turn's frames under the turn's scope.
+    options.onHarnessMcpReady?.(Object.fromEntries(serverIds.map((id) => [id, webClientScope(id, turnId)])));
     const turn = {
       runtimeId,
       projectId: options.projectId!,
-      serverIds: options.selectedServers ?? [],
+      serverIds,
       prompt: lastUserText(messages),
       runId,
       turnId,
@@ -227,6 +248,10 @@ export async function runWebClientHarnessTurn(
         : {}),
       environment,
       ...(options.abortSignal ? { signal: options.abortSignal } : {}),
+      onReply: (reply: WebTurnReply) => {
+        stream.calls(withTurnCalls(reply.toolCalls, watch.calls()));
+        stream.reply(reply.replyText);
+      },
     };
     const recovery = webRecovery();
     let result: RecoverableWebTurnResult;
@@ -235,6 +260,8 @@ export async function runWebClientHarnessTurn(
         ? await runRecoverableWebTurn(turn, recovery, onPaused)
         : await runWebClientTurn(turn);
     } catch (error) {
+      await watch.close();
+      if (!options.abortSignal?.aborted) stream.finish({ messages, spans: [], calls: [], failed: true });
       // The run's account is gone, so the run's pool stops handing it out.
       if (error instanceof WebAccountUnavailableError) runContext?.onAccountLost?.(error.message);
       // A Stop while the turn still waited its turn, before any page was
@@ -243,6 +270,9 @@ export async function runWebClientHarnessTurn(
         return { messageHistory: messages, aborted: true };
       throw error;
     }
+    // Another replica's late frames are drained before the turn is told.
+    await watch.close();
+    const calls = withTurnCalls(result.toolCalls, watch.calls());
     const traceOf = (failed: boolean): PersistedTurnTrace => ({
       ...inspectorDiscoveryRunMetadata(undefined, true),
       turnId: result.turnId,
@@ -250,7 +280,7 @@ export async function runWebClientHarnessTurn(
       startedAt: result.startedAt,
       endedAt: result.endedAt,
       spans: webTurnSpans({
-        calls: result.toolCalls,
+        calls,
         turnId: result.turnId,
         startedAt: result.startedAt,
         endedAt: result.endedAt,
@@ -271,7 +301,10 @@ export async function runWebClientHarnessTurn(
       // A signed-out account can't serve the run's later sessions either.
       if (result.failure.kind === "needs_sign_in") runContext?.onAccountLost?.(message);
       // What reached the server stays on the record; the run still failed.
-      throw new WebClientRunError(result.failure, message, result.stop, traceOf(true));
+      const failedTrace = traceOf(true);
+      stream.calls(calls);
+      stream.finish({ messages, spans: failedTrace.spans, calls, failed: true });
+      throw new WebClientRunError(result.failure, message, result.stop, failedTrace);
     }
     const adapter = getHarnessAdapter(runtimeId);
     const plan = resolveHarnessMcpPlan({
@@ -307,8 +340,11 @@ export async function runWebClientHarnessTurn(
     };
     const messageHistory = [
       ...messages,
-      ...webTurnMessages(result.page.conversation, result.toolCalls, result.turnId),
+      ...webTurnMessages(result.page.conversation, calls, result.turnId),
     ];
+    stream.calls(calls);
+    stream.reply(result.page.conversation.replyText);
+    stream.finish({ messages: messageHistory, spans: turnTrace.spans, calls, failed: false });
     await options.onConversationComplete?.(messageHistory, turnTrace);
     return { messageHistory, turnTrace, aborted: false };
   };
@@ -326,24 +362,15 @@ export async function runWebClientHarnessTurn(
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       // The pause panel's data: who can finish signing in, and the request.
-      settled = await run((paused, turnId) => {
+      settled = await run((paused, pausedTurnId) => {
         writer.write({ type: "data-web-run-paused", data: { ...paused, clientName: name } });
         const interval = options.heartbeatIntervalMs ?? 15_000;
         if (!Number.isFinite(interval) || interval < 1) return;
         const timer = setInterval(() => {
-          writeTraceEvent(writer, { type: "heartbeat", turnId, promptIndex });
+          writeTraceEvent(writer, { type: "heartbeat", turnId: pausedTurnId, promptIndex });
         }, interval);
         return () => clearInterval(timer);
-      });
-      if (settled.aborted) return;
-      const reply = settled.messageHistory.at(-1);
-      const text =
-        reply && Array.isArray(reply.content)
-          ? reply.content.map((part) => (part.type === "text" ? part.text : "")).join("")
-          : "";
-      writer.write({ type: "text-start", id: "web-reply" });
-      writer.write({ type: "text-delta", id: "web-reply", delta: text });
-      writer.write({ type: "text-end", id: "web-reply" });
+      }, writer);
     },
     onError: (error) => (error instanceof Error ? error.message : String(error)),
   });
