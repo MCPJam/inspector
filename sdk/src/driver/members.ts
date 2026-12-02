@@ -5,6 +5,7 @@
  * that is; `npm run exports:check` checks that each `python` class has a
  * table. Values use the same vocabulary as `exports.list`.
  */
+import type { EvalReportingError } from "../errors.js";
 import type { EvalSuite } from "../EvalSuite.js";
 import type { EvalTest } from "../EvalTest.js";
 import type { HostRunner } from "../HostRunner.js";
@@ -22,7 +23,30 @@ const DEFERRED = "deferred PS-1";
 const UNDOCUMENTED = "not-applicable undocumented";
 const AI_SDK = "not-applicable Vercel AI SDK tool objects";
 
+const JS_ERROR = "not-applicable JavaScript Error internals";
+
 export const memberClassifications = {
+  EvalReportingError: {
+    instance: {
+      attemptCount: PYTHON,
+      cause: JS_ERROR,
+      // Python's DriverError.code is the driver protocol's code; the engine's
+      // code arrives in `.data["code"]`.
+      code: "not-applicable shadowed by DriverError.code; see .data",
+      endpoint: PYTHON,
+      isBillingLimitReached: PYTHON,
+      isReportingBackendIncompatible: PYTHON,
+      message: PYTHON,
+      name: PYTHON,
+      stack: JS_ERROR,
+      statusCode: PYTHON,
+    } satisfies Classified<EvalReportingError>,
+    static: {
+      captureStackTrace: JS_ERROR,
+      prepareStackTrace: JS_ERROR,
+      stackTraceLimit: JS_ERROR,
+    } satisfies Statics<typeof EvalReportingError>,
+  },
   EvalSuite: {
     instance: {
       accuracy: PYTHON,
@@ -111,6 +135,7 @@ export const memberClassifications = {
       clearElicitationHandler: UNDOCUMENTED,
       clearMrtrInputCollector: PYTHON,
       connectToServer: PYTHON,
+      describeMcpCallTarget: "app-internal",
       disconnectAllServers: PYTHON,
       disconnectServer: PYTHON,
       ensureEventsSupport: DEFERRED,
