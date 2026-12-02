@@ -1,5 +1,6 @@
 import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 import { DeclaredSchemaFields } from "./declared-schema-fields";
+import { DecisionCheckFields } from "./decision-check-fields";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 /**
  * Authoring UI for the deterministic predicate gate ("Checks" in user-facing
@@ -31,7 +32,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -135,6 +136,7 @@ export interface ChecksSectionProps {
    * than gate (swarm rubrics) pass their own sentence.
    */
   emptyStateText?: string;
+  addPlaceholder?: string;
   /** Hide the Add-check button (used by the inherited read-only summary). */
   readOnly?: boolean;
   /**
@@ -284,6 +286,7 @@ export function ChecksSection({
   title = "Default checks",
   description,
   emptyStateText,
+  addPlaceholder,
   readOnly = false,
   hideAddButton = false,
   hideEmptyState = false,
@@ -416,6 +419,7 @@ export function ChecksSection({
         {!readOnly && !hideAddButton ? (
           <AddCheckMenu
             onAdd={addOfKind}
+            placeholder={addPlaceholder}
             allowedKinds={
               globalGatesMenu ? GLOBAL_POLICY_MENU_KINDS : allowedKinds
             }
@@ -433,6 +437,7 @@ export function AddCheckMenu({
   allowedKinds,
   globalGatesMenu = false,
   noun = "check",
+  placeholder = `Add ${noun}…`,
 }: {
   onAdd: (kind: Predicate["type"]) => void;
   /** When set, restrict the menu to these kinds. */
@@ -440,6 +445,7 @@ export function AddCheckMenu({
   globalGatesMenu?: boolean;
   /** @see ChecksSectionProps.noun */
   noun?: string;
+  placeholder?: string;
 }) {
   if (globalGatesMenu) {
     return <AddGlobalGateMenu onAdd={onAdd} />;
@@ -466,7 +472,7 @@ export function AddCheckMenu({
       >
         <SelectTrigger className="h-8 w-auto gap-2 text-xs">
           <Plus className="h-3.5 w-3.5" />
-          <SelectValue placeholder={`Add ${noun}…`} />
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {kinds.map((kind) => (
@@ -1168,6 +1174,9 @@ function CheckFields({
           compact={compactGlobalGate}
         />
       );
+    case "serverAsked":
+    case "approvalDecided":
+      return <DecisionCheckFields predicate={predicate} onChange={onChange} readOnly={readOnly} />;
     case "widgetRendered":
       return (
         <div className="space-y-2">

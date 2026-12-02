@@ -1,0 +1,61 @@
+import { act, screen } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+const reportBoundaryError = vi.hoisted(() => vi.fn());
+const capabilityPage = vi.hoisted(() => vi.fn());
+
+beforeEach(() => {
+  vi.resetModules();
+  reportBoundaryError.mockReset();
+  capabilityPage.mockReset();
+  document.body.innerHTML = '<div id="root"></div>';
+  vi.doMock("../lib/sentry", () => ({ initSentry: vi.fn() }));
+  vi.doMock("../lib/error-reporting", () => ({
+    reportBoundaryError,
+    reportCaught: vi.fn(),
+  }));
+  vi.doMock("posthog-js", () => ({ default: { init: vi.fn() } }));
+  vi.doMock("../lib/posthog-bundled-extensions", () => ({
+    preloadPosthogBundledExtensions: vi.fn(async () => {}),
+  }));
+  vi.doMock("../lib/server-feature-flags", () => ({
+    loadBootstrapFeatureFlags: vi.fn(async () => ({})),
+  }));
+  vi.doMock("../components/hosts/comparison/CaniuseComparePage", () => ({
+    CaniuseComparePage: () => {
+      throw new Error("compare crashed");
+    },
+  }));
+  vi.doMock("../components/hosts/comparison/CaniuseCapabilityPage", () => ({
+    CaniuseCapabilityPage: (props: { capabilitySlug?: string }) => {
+      capabilityPage(props.capabilitySlug);
+      return <h1>Capability page</h1>;
+    },
+  }));
+});
+
+it("renders the capability page with its slug", async () => {
+  window.history.replaceState({}, "", "/capabilities/elicitation");
+  await act(async () => {
+    await import("../caniuse-bootstrap");
+  });
+  expect(await screen.findByText("Capability page")).toBeTruthy();
+  expect(capabilityPage).toHaveBeenCalledWith("elicitation");
+});
+
+it("reports a crashing page and shows the error fallback", async () => {
+  window.history.replaceState({}, "", "/");
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await act(async () => {
+      await import("../caniuse-bootstrap");
+    });
+    expect(await screen.findByText("Something went wrong")).toBeTruthy();
+    expect(reportBoundaryError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "compare crashed" }),
+      expect.anything(),
+      "caniuse",
+    );
+  } finally {
+    logged.mockRestore();
+  }
+});

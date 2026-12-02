@@ -111,11 +111,11 @@ describe("CHECK_ERAS map", () => {
       "notification-post-accepted",
       "get-stream-or-405",
       "session-id-visible-ascii",
-      "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
     ];
     const bothEras: MCPCheckId[] = [
       "capabilities-consistent",
+      // 2026-07-28 states the Origin MUST and its 403 like 2025-11-25.
+      "localhost-host-rebinding-rejected",
       "post-response-content-type",
       "tools-list",
       "tools-input-schemas-valid",
@@ -126,6 +126,8 @@ describe("CHECK_ERAS map", () => {
       // Every revision publishes its own JSON Schema, so the requirement reads
       // the same on either wire and only the document changes.
       "wire-schema-valid",
+      // Named `modern-`, but its MUST is in 2025-06-18 and 2025-11-25 too.
+      "modern-tool-output-schema-conformant",
     ];
     // Modern-only ids are USUALLY prefixed `modern-`; the SEP-2243 declaration
     // check is not, because it belongs to the tools family and reads as one of
@@ -135,7 +137,9 @@ describe("CHECK_ERAS map", () => {
       "tools-x-mcp-header-declarations-valid",
     ];
     const modernOnly = [
-      ...MCP_CHECK_IDS.filter((id) => id.startsWith("modern-")),
+      ...MCP_CHECK_IDS.filter(
+        (id) => id.startsWith("modern-") && !bothEras.includes(id)
+      ),
       ...modernOnlyExplicit,
     ];
 
@@ -183,9 +187,12 @@ describe("modern checks on a legacy run", () => {
     }) as unknown as typeof fetch;
 
     const config = normalize({ fetchFn });
+    // The output-schema check is left out: it runs on the 2025 revisions.
     const modernIds = MCP_CHECK_IDS.filter(
       (id): id is MCPCheckId =>
-        id.startsWith("modern-") && id !== "modern-client-handshake"
+        id.startsWith("modern-") &&
+        id !== "modern-client-handshake" &&
+        CHECK_ERAS[id].length === 1
     );
     const results = await runModernChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
@@ -200,7 +207,7 @@ describe("modern checks on a legacy run", () => {
     }
   });
 
-  it("the three subscription checks skip — never fail — when nothing is subscribable", async () => {
+  it("the subscription checks skip — never fail — when nothing is subscribable", async () => {
     const methods: string[] = [];
     const fetchFn = (async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { method: string };
@@ -227,11 +234,10 @@ describe("modern checks on a legacy run", () => {
       new Set<MCPCheckId>([
         "modern-subscription-ack-precedes-notifications",
         "modern-subscription-filter-and-tagging",
-        "modern-subscription-graceful-close",
       ])
     );
 
-    expect(results).toHaveLength(3);
+    expect(results).toHaveLength(2);
     for (const result of results) {
       expect(result.status).toBe("skipped");
       expect(result.error?.message).toMatch(
@@ -438,21 +444,19 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     expect(requests).toEqual(["POST"]);
   });
 
-  it("localhost security checks skip before any socket is opened", async () => {
+  it("reports a connection error on the modern Origin probe as could not run", async () => {
+    // SERVER_URL is a closed local port, so the probe is refused at once.
     const config = normalize({ protocolVersion: "2026-07-28" });
-    const selected = new Set<MCPCheckId>([
-      "localhost-host-rebinding-rejected",
-      "localhost-host-valid-accepted",
-    ]);
     const results = await runSecurityChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-      selected
+      new Set<MCPCheckId>(["localhost-host-rebinding-rejected"])
     );
 
-    expect(results).toHaveLength(2);
-    for (const result of results) {
-      expect(result.status).toBe("skipped");
-      expect(result.error?.message).toMatch(/Not applicable to the modern era/);
-    }
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { probeError: expect.stringContaining("ECONNREFUSED") },
+    });
   });
 });

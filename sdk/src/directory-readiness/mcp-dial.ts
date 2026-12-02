@@ -31,6 +31,7 @@
  * Node entry only — exported from `sdk/src/index.ts`, never from `browser.ts`.
  */
 
+import { resolveToolUiResourceUri } from "../widget-runtime/tool-ui-resource.js";
 import {
   fetchDiscoveryJson,
   resolveMcpHeaders,
@@ -223,7 +224,7 @@ export async function callJsonRpc(
       ...extraHeaders,
     },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-  });
+  }, method === "resources/read" && typeof params.uri === "string" && params.uri.startsWith("ui://") ? "widget-resource" : "metadata");
   return {
     document: result.document,
     status: result.status,
@@ -589,6 +590,8 @@ function templateUriFromMeta(
   meta: Record<string, unknown> | undefined,
 ): string | undefined {
   if (!meta) return undefined;
+  const resourceUri = resolveToolUiResourceUri(meta);
+  if (resourceUri) return resourceUri;
   for (const key of TEMPLATE_META_KEYS) {
     const value = meta[key];
     if (typeof value === "string" && value) return value;

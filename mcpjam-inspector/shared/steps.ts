@@ -67,6 +67,7 @@ export {
   assertStepSchema,
   interactActionSchema,
   interactStepSchema,
+  isAgentStep,
   isAssertStep,
   isInteractStep,
   isPromptStep,
@@ -80,6 +81,7 @@ export {
   widgetAssertionSchema,
 } from "@mcpjam/sdk/contract";
 export type {
+  AgentStep,
   AssertStep,
   InteractAction,
   InteractStep,
@@ -118,9 +120,13 @@ function rawSteps(steps: unknown): MaybeStep[] {
   return Array.isArray(steps) ? (steps as MaybeStep[]) : [];
 }
 
-/** Number of model-driven (`prompt`) steps — the unit the LLM-call cap counts. */
+/** A step the model drives: a `prompt`, or an `agent` step's instruction. */
+const isModelStep = (s: MaybeStep) =>
+  s?.kind === "prompt" || s?.kind === "agent";
+
+/** Number of model-driven steps — the unit the LLM-call cap counts. */
 export function countModelSteps(steps: unknown): number {
-  return rawSteps(steps).filter((s) => s?.kind === "prompt").length;
+  return rawSteps(steps).filter(isModelStep).length;
 }
 
 /** True when at least one step needs the model. */
@@ -128,10 +134,10 @@ export function needsModel(steps: unknown): boolean {
   return countModelSteps(steps) > 0;
 }
 
-/** True when the case is entirely model-free (no `prompt` step). */
+/** True when the case is entirely model-free (≥1 step, no model step). */
 export function isModelFree(steps: unknown): boolean {
   const list = rawSteps(steps);
-  return list.length > 0 && !list.some((s) => s?.kind === "prompt");
+  return list.length > 0 && !list.some(isModelStep);
 }
 
 // ── normalization ─────────────────────────────────────────────────────────────
@@ -584,6 +590,8 @@ type MaybePinnedTurn = { pinnedToolCall?: unknown };
 export type PinnedCaseInput = {
   caseType?: string | null;
   promptTurns?: unknown;
+  /** The case's steps. An `agent` step has no turn, but it needs the model. */
+  steps?: unknown;
 };
 
 function rawTurns(promptTurns: unknown): MaybePinnedTurn[] {
@@ -605,6 +613,7 @@ function turnHasModelContent(turn: unknown): boolean {
 
 /** True when the case is entirely model-free (no model turns). */
 export function isPinnedOnly(input: PinnedCaseInput): boolean {
+  if (rawSteps(input.steps).some((s) => s?.kind === "agent")) return false;
   const turns = rawTurns(input.promptTurns);
   if (turns.length === 0) return input.caseType === "widget_probe";
   if (turns.every(isPinnedTurn)) return true;
@@ -920,6 +929,10 @@ export function stepsToPromptTurns(steps: TestStep[]): PromptTurn[] {
             : {}),
         },
       });
+    } else if (step.kind === "agent") {
+      // Agent steps run only in the step executor; the turn model has no slot
+      // for an instruction carried out at run time.
+      continue;
     } else if (step.kind === "interact") {
       const turn = ensureTurn();
       const g = widgetGroups.get(step.toolName) ?? [];

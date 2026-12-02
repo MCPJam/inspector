@@ -107,6 +107,11 @@ import {
 import { isMrtrSuspendSignalShape } from "@/shared/mrtr-continuation";
 import { isScopeStepUpSuspendSignal } from "./scope-step-up-continuation.js";
 import {
+  approvalStartedResumedCall,
+  approvalWaitsForItsOwnResume,
+  runToolCallsUntilPause,
+} from "./approved-call-resume.js";
+import {
   settleSuspendedHistoryToolCalls,
   type SettleSuspendedToolCall,
 } from "./direct-chat-scope-step-up.js";
@@ -726,6 +731,12 @@ const FALLBACK_PROHIBITED_CODE = "fallback_prohibited";
 const MODEL_RETIRED_CODE = "model_retired";
 
 /**
+ * Backend refusal code (convex `lib/contextLengthError.ts`): the provider
+ * refused a chat too long for the model's context window. Arrives as 400.
+ */
+const CONTEXT_LENGTH_EXCEEDED_CODE = "context_length_exceeded";
+
+/**
  * Backend refusal code (convex `stream/orgRoutes.ts`): the organization's own
  * provider connection does not serve this model (OpenRouter's selected models,
  * Azure's deployments). Arrives as HTTP 400.
@@ -776,6 +787,8 @@ export function describeBackendStreamFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -855,6 +868,8 @@ export function describeStreamErrorChunkFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
+    return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
   }
@@ -973,6 +988,12 @@ export interface MCPJamHandlerOptions {
    */
   provider?: string;
   systemPrompt: string;
+  /**
+   * The selected servers' instructions, as `prepareChatV2` built them. A
+   * harness turn adds them to its instructions where MCPJam's MCP client
+   * serves its tools; MCPJam's own engine already has them in `systemPrompt`.
+   */
+  serverInstructions?: string;
   temperature?: number;
   /**
    * The reasoning effort this turn asked for. Read by `runHarnessTurn`, which
@@ -1026,6 +1047,9 @@ export interface MCPJamHandlerOptions {
    * `resolveHostTools`/`ctx.sandboxBinding`; this is the harness's equivalent,
    * because `runHarnessTurn` does not go through the tool resolver at all.
    */
+  harnessApiApproval?: {
+    turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string; resuming: boolean;
+  };
   harnessSandboxBinding?: TrustedHarnessSandboxBinding;
   /**
    * Run this harness turn on the USER'S OWN MACHINE rather than in a cloud
@@ -3243,9 +3267,12 @@ function emitInheritedToolCalls(
  * claim could not be confirmed is answered with
  * {@link UNCONFIRMED_APPROVAL_RESULT}, and one that comes back after its
  * lifetime with {@link EXPIRED_APPROVAL_RESULT}. All three reach the user as
- * an error on the tool card with that reason, not as a bare denial.
+ * an error on the tool card with that reason, not as a bare denial. The one
+ * exception is a resume of the call its approval started: the resume finishes
+ * that call, so it is neither run nor refused here (see
+ * `approved-call-resume.ts` for why that keeps the approval single-use).
  *
- * Returns true if approvals were found and handled (agentic loop should continue).
+ * Returns the approved calls left unanswered because one of them paused.
  */
 async function handlePendingApprovals(
   writer: StepContext["writer"],
@@ -3268,7 +3295,9 @@ async function handlePendingApprovals(
   // runs its call once.
   singleUseApprovals?: boolean,
   checkResumedCall?: (name: string, input: unknown) => Promise<string | undefined>,
-): Promise<boolean> {
+  // The paused call an MRTR / scope step-up resume on this request finishes.
+  resumedToolCallId?: string,
+): Promise<ReadonlySet<string>> {
   // Build approvalId → toolCallId map, toolCallId → tool call map,
   // and toolCallId → assistant message index map from assistant messages
   const approvalIdToToolCallId = new Map<string, string>();
@@ -3299,7 +3328,7 @@ async function handlePendingApprovals(
     }
   }
 
-  if (approvalIdToToolCallId.size === 0) return false;
+  if (approvalIdToToolCallId.size === 0) return new Set();
 
   // Collect existing tool-result IDs once to avoid re-processing approvals
   const existingResultIds = new Set<string>();
@@ -3365,6 +3394,9 @@ async function handlePendingApprovals(
                 binding: approvalBinding,
               })
             : ({ ok: false, reason: "malformed" } as const);
+          if (approvalStartedResumedCall({ toolCallId, resumedToolCallId, verdict })) {
+            continue;
+          }
           if (verdict.ok) {
             // ONCE (MJ-008). Claimed only for a call this server is about to
             // run: a browser-fulfilled tool is run by the browser.
@@ -3377,6 +3409,9 @@ async function handlePendingApprovals(
                 ? await claimToolApproval(part.approvalId)
                 : "claimed";
             if (claim !== "claimed") {
+              if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: claim })) {
+                continue;
+              }
               logger.warn(
                 claim === "already_claimed"
                   ? "[mcpjam-stream-handler] approval already used; not running the call again"
@@ -3399,6 +3434,9 @@ async function handlePendingApprovals(
           // back after its lifetime ended. Nothing runs, and the reason says
           // so rather than reading as a denial.
           if (verdict.reason === "expired") {
+            if (approvalWaitsForItsOwnResume({ resumedToolCallId, refusal: "expired" })) {
+              continue;
+            }
             logger.info(
               "[mcpjam-stream-handler] approval expired before it came back; not running the call",
               { toolCallId, toolName: call?.toolName },
@@ -3461,7 +3499,7 @@ async function handlePendingApprovals(
   }
 
   if (approvedToolCallIds.size === 0 && deniedToolCallIds.size === 0) {
-    return false;
+    return new Set();
   }
 
   // RE-INTRODUCE EVERY UNRESOLVED CALL BEFORE ANY ANSWER GOES OUT.
@@ -3494,8 +3532,6 @@ async function handlePendingApprovals(
     stepIndex,
     onToolCall,
   );
-
-  let didHandle = false;
 
   // Emit denied tool notifications to the client and add tool-result entries
   // to messageHistory so the LLM knows which tools were denied.
@@ -3596,7 +3632,6 @@ async function handlePendingApprovals(
           content: deniedByAssistantIdx.get(idx)!,
         } as ModelMessage);
       }
-      didHandle = true;
     }
   }
 
@@ -3608,52 +3643,42 @@ async function handlePendingApprovals(
     (id) => !existingResultIds.has(id),
   );
 
-  if (needsExecution) {
-    // The `tool-input-available` chunks these results attach to were written
-    // above, for every unresolved call rather than only the approved ones —
-    // see the comment there for why the difference matters.
-    const newMessages = await executeToolCallsFromMessages(messageHistory, {
-      tools: tools as Record<string, any>,
-      modelVisibleMcpToolResults,
-      readLinkedResource: readLinkedMcpResourceWithManager(mcpClientManager),
-      // ONLY the calls a verified approval covers (MJ-008). Every other
-      // unresolved call in this history arrived from the client with nothing
-      // the server issued behind it.
-      filterToolCall: ({ toolCallId }) => approvedToolCallIds.has(toolCallId),
-      // Defense-in-depth for client-fulfilled tools (app_*/ui_*): the client
-      // resolves an APPROVED ui_* call by executing it and shipping the
-      // tool-result directly, so an approval response without a result
-      // should never reach us — but if a stale client sends one anyway,
-      // skip the no-execute entry (the loop re-pauses for client
-      // fulfillment) instead of throwing and 500ing the whole turn.
-      skipNonExecutableTools: true,
-      ...(abortSignal ? { abortSignal } : {}),
-    });
-
-    await emitToolResults(
-      writer,
-      mcpClientManager,
-      newMessages,
-      traceTurn,
-      stepIndex,
-      onToolResult,
-    );
-    didHandle = true;
-  }
-
-  return didHandle;
-}
-
-/** Ids of the tool calls that already have a result in a history. */
-function collectToolResultIds(messages: ModelMessage[]): Set<string> {
-  const ids = new Set<string>();
-  for (const msg of messages) {
-    if (msg?.role !== "tool") continue;
-    for (const part of (msg as ToolModelMessage).content) {
-      if (part.type === "tool-result") ids.add(part.toolCallId);
-    }
-  }
-  return ids;
+  if (!needsExecution) return new Set();
+  // The `tool-input-available` chunks these results attach to were written
+  // above, for every unresolved call rather than only the approved ones — see
+  // the comment there for why the difference matters. An approved call that
+  // pauses (it asks the user something, or needs a sign-in) pauses the turn.
+  const run = await runToolCallsUntilPause({
+    messageHistory,
+    toolCallIds: approvedToolCallIds,
+    run: () =>
+      executeToolCallsFromMessages(messageHistory, {
+        tools: tools as Record<string, any>,
+        modelVisibleMcpToolResults,
+        readLinkedResource: readLinkedMcpResourceWithManager(mcpClientManager),
+        // ONLY the calls a verified approval covers (MJ-008). Every other
+        // unresolved call in this history arrived from the client with nothing
+        // the server issued behind it.
+        filterToolCall: ({ toolCallId }) => approvedToolCallIds.has(toolCallId),
+        // Defense-in-depth for client-fulfilled tools (app_*/ui_*): the client
+        // resolves an APPROVED ui_* call by executing it and shipping the
+        // tool-result directly, so an approval response without a result
+        // should never reach us — but if a stale client sends one anyway,
+        // skip the no-execute entry (the loop re-pauses for client
+        // fulfillment) instead of throwing and 500ing the whole turn.
+        skipNonExecutableTools: true,
+        ...(abortSignal ? { abortSignal } : {}),
+      }),
+  });
+  await emitToolResults(
+    writer,
+    mcpClientManager,
+    run.results,
+    traceTurn,
+    stepIndex,
+    onToolResult,
+  );
+  return run.paused ? run.unanswered : new Set();
 }
 
 /**
@@ -4661,46 +4686,25 @@ async function processOneStep(ctx: StepContext): Promise<{
           stepCallsNeedingApproval.add(part.toolCallId);
         }
       }
-      const resultIdsBeforeDrain = collectToolResultIds(messageHistory);
-      let drainedMessages: ModelMessage[] = [];
-      try {
-        drainedMessages = await executeToolCallsFromMessages(messageHistory, {
-          tools: buildStepExecutableTools() as Record<string, any>,
-          filterToolCall: ({ toolCallId }) =>
-            stepCallIds.has(toolCallId) &&
-            !stepCallsNeedingApproval.has(toolCallId),
-          skipNonExecutableTools: true,
-          modelVisibleMcpToolResults,
-          readLinkedResource:
-            readLinkedMcpResourceWithManager(mcpClientManager),
-          ...(abortSignal ? { abortSignal } : {}),
-        });
-      } catch (error) {
-        // A sibling that SUSPENDED (hosted MRTR / scope step-up) has already
-        // emitted its own pause part; the turn is pausing anyway. Anything
-        // else keeps its old path to the outer handler.
-        if (
-          !isMrtrSuspendSignalShape(error) &&
-          !isScopeStepUpSuspendSignal(error)
-        ) {
-          throw error;
-        }
-        // The executor spliced the siblings that COMPLETED into the history
-        // before it rethrew — their side effects happened. They are emitted
-        // below like any other drained result: a result the client never
-        // receives is missing from the history it sends back, where the
-        // resume would find the call unresolved.
-        drainedMessages = messageHistory.filter(
-          (msg) =>
-            msg?.role === "tool" &&
-            (msg as ToolModelMessage).content.some(
-              (part) =>
-                part.type === "tool-result" &&
-                stepCallIds.has(part.toolCallId) &&
-                !resultIdsBeforeDrain.has(part.toolCallId),
-            ),
-        );
-      }
+      // A sibling that SUSPENDED (hosted MRTR / scope step-up) has already
+      // emitted its own pause part; the turn is pausing anyway, and the
+      // siblings that completed are emitted below like any other result.
+      const { results: drainedMessages } = await runToolCallsUntilPause({
+        messageHistory,
+        toolCallIds: stepCallIds,
+        run: () =>
+          executeToolCallsFromMessages(messageHistory, {
+            tools: buildStepExecutableTools() as Record<string, any>,
+            filterToolCall: ({ toolCallId }) =>
+              stepCallIds.has(toolCallId) &&
+              !stepCallsNeedingApproval.has(toolCallId),
+            skipNonExecutableTools: true,
+            modelVisibleMcpToolResults,
+            readLinkedResource:
+              readLinkedMcpResourceWithManager(mcpClientManager),
+            ...(abortSignal ? { abortSignal } : {}),
+          }),
+      });
       if (drainedMessages.length > 0) {
         await emitToolResults(
           writer,
@@ -5678,7 +5682,11 @@ export async function runChatEngineLoop(
         });
       }
       let resumedStep: ReturnType<typeof planDiscoveryStep> | undefined;
-      await handlePendingApprovals(
+      const operationResume = scopeStepUpResume ?? mrtrResume;
+      // Approved calls that paused here (one asked the user something, or
+      // needs a sign-in). The turn pauses with them; their resume finishes
+      // them, so nothing below answers them.
+      const pausedApprovedCalls = await handlePendingApprovals(
         safeWriter,
         messageHistory,
         tools,
@@ -5701,7 +5709,9 @@ export async function runChatEngineLoop(
           if (!resumedStep.callable.includes(name)) return "The tool is unavailable in this step.";
           if (resumedStep.hidden.includes(name)) return earlyToolInputError(tools[name], input);
         },
+        operationResume?.toolCallId,
       );
+      const settleSuspended = options.settleSuspendedHistoryToolCall;
 
       // CLIENT-SENT HISTORY RUNS NOTHING THE SERVER DID NOT AUTHORIZE (MJ-008).
       // Anything still unresolved from that history is answered, not run.
@@ -5712,10 +5722,7 @@ export async function runChatEngineLoop(
       // call in the history is unresolved, so nothing planted beside the
       // resumed call can run on that path either; it only keeps the turn
       // paused.
-      if (
-        options.settleSuspendedHistoryToolCall &&
-        !(scopeStepUpResume ?? mrtrResume)
-      ) {
+      if (settleSuspended && !operationResume) {
         await settleSuspendedSignInHistoryToolCalls({
           writer: safeWriter,
           messageHistory,
@@ -5723,16 +5730,23 @@ export async function runChatEngineLoop(
           mcpClientManager,
           traceTurn,
           stepIndex: effectiveSteps(),
-          settle: options.settleSuspendedHistoryToolCall,
+          settle: (call) =>
+            pausedApprovedCalls.has(call.toolCallId)
+              ? undefined
+              : settleSuspended(call),
           onToolResult,
           onToolCall,
         });
       }
-      if (options.clientSuppliedHistory && !(scopeStepUpResume ?? mrtrResume)) {
+      if (options.clientSuppliedHistory && !operationResume) {
         await settleUnapprovedHistoryToolCalls({
           writer: safeWriter,
           messageHistory,
-          inheritedToolCallIds,
+          inheritedToolCallIds: new Set(
+            [...inheritedToolCallIds].filter(
+              (id) => !pausedApprovedCalls.has(id),
+            ),
+          ),
           tools,
           mcpClientManager,
           traceTurn,
@@ -5750,8 +5764,7 @@ export async function runChatEngineLoop(
       // final assistant message). A further round re-suspends; a terminal /
       // indeterminate outcome pauses. This is the SAME engine that produced the
       // suspension, re-entered on any replica.
-      let mrtrPaused = false;
-      const operationResume = scopeStepUpResume ?? mrtrResume;
+      let mrtrPaused = pausedApprovedCalls.size > 0;
       if (
         operationResume &&
         !aborted &&

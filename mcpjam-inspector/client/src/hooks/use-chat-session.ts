@@ -146,6 +146,7 @@ import { loadPickedTarget, savePickedTarget } from "@/lib/playground-picked-targ
 import { withReasoningEffort } from "@/lib/reasoning-effort-selection";
 import { resolveModelSelection } from "@/lib/model-selection";
 import {
+  harnessChoiceRefusalReason,
   harnessDefaultModel,
   harnessPickerModels,
   isNoRunnableHarnessModel,
@@ -369,6 +370,8 @@ import { getTrackedTaskScope, getOwnedTaskScope } from "@/lib/task-tracker";
 import { useHarnessWorkdirStore } from "@/stores/harness-workdir-store";
 import { useHarnessAgentActivityStore } from "@/stores/harness-agent-activity-store";
 import { useHarnessLiveOutputStore } from "@/stores/harness-live-output-store";
+import { isToolNotificationDataPart } from "@/shared/tool-notification";
+import { useToolNotificationStore } from "@/stores/tool-notification-store";
 import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { ingestHostedRpcLogsFromResponse } from "@/lib/apis/web/rpc-logs";
 import type { ExecutionConfig } from "@/lib/chat-execution-config";
@@ -530,6 +533,15 @@ function pluginGlobalTurnFields(
 }
 
 export interface UseChatSessionOptions {
+  /**
+   * Called after the person's answers to a suspended server question round are
+   * sent, with the chat and the messages as they were when the person submitted.
+   */
+  onMrtrRoundAnswered?: (
+    round: HostedMrtrRound,
+    responses: Record<string, MrtrElicitationResponse>,
+    origin: { chatSessionId: string; messages: readonly UIMessage[] },
+  ) => void;
   /** A card's saved choice; its connection and settings remain authoritative. */
   pickedModelSelection?: RequestedModelSelection;
   selectionIntent?: "picked" | "inherit";
@@ -783,12 +795,15 @@ export interface UseChatSessionReturn {
    * then. FIFO — surfaces render `[0]`.
    */
   pendingElicitations: HostedElicitationRequestEvent[];
-  /** Submit accept/decline/cancel. Resolves once the answer is durable. */
+  /**
+   * Submit accept/decline/cancel. Resolves once the answer is durable: `true`
+   * when the server took it, `false` when it was refused or couldn't be sent.
+   */
   respondToElicitation: (answer: {
     rendezvousId: string;
     action: HostedElicitationAction;
     content?: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   elicitationResponding: boolean;
   /** -32042 notices — display-only, anchored to the failed tool call. */
   urlElicitationRequired: HostedElicitationUrlRequiredEvent[];
@@ -999,11 +1014,12 @@ export interface UseChatSessionReturn {
   // Tool approval
   requireToolApproval: boolean;
   setRequireToolApproval: (value: boolean) => void;
+  /** `true` once the response reached the chat, `false` when it couldn't be given. */
   addToolApprovalResponse: (options: {
     id: string;
     approved: boolean;
     reason?: string;
-  }) => void;
+  }) => Promise<boolean>;
 
   // Actions
   resetChat: () => void;
@@ -2031,14 +2047,6 @@ function mergePreviewSpansIntoLiveEnvelope(
 }
 
 function isTransientMessage(message: UIMessage): boolean {
-  if (
-    message.role === "system" &&
-    (message as { metadata?: { source?: string } }).metadata?.source ===
-      "server-instruction"
-  ) {
-    return true;
-  }
-
   return message.id?.startsWith("widget-state-") ?? false;
 }
 
@@ -2467,11 +2475,12 @@ export function useChatSession(
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
   useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<void>)
+      ) => Promise<boolean>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2709,7 +2718,10 @@ export function useChatSession(
             // user's answers) rather than silently dropping a live round.
             throw new Error("Chat is not ready to resume this operation.");
           }
-          await send(round, responses);
+          // The chat the person answered in, in case they move to another
+          // before the answers are sent.
+          const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
+          if (await send(round, responses)) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -3181,6 +3193,9 @@ export function useChatSession(
         } else if (isHarnessSubagentStepDataPart(part)) {
           // A subagent's step, shown live on its Agent call's card.
           useHarnessAgentActivityStore.getState().applyStep(part.data);
+        } else if (isToolNotificationDataPart(part)) {
+          // A progress or log record a server sent while this tool call ran.
+          useToolNotificationStore.getState().apply(part.data);
         } else if (isHarnessToolOutputDataPart(part)) {
           // A running command's output, shown live on its activity row.
           useHarnessLiveOutputStore
@@ -3444,9 +3459,22 @@ export function useChatSession(
     [availableModels],
   );
   const environmentModel = hostedEnvironmentId ? options.inheritedEnvironmentModel : undefined;
+  // The lead preference is shared across Playground clients. If the new
+  // harness refuses that hosted model, use its ordinary fallback only when
+  // it can keep the turn on MCPJam's key. Explicit selections stay pinned.
+  const sharedLead = useMemo(() => {
+    if (savedLeadSelection?.source !== "hosted" || !harnessId ||
+        pickedTarget === hostedTargetKeyValue) return savedLeadSelection;
+    const target = { harnessId, runtimeVersion: harnessRuntimeVersion };
+    if (!harnessChoiceRefusalReason(savedLeadSelection, target, "chat")) return savedLeadSelection;
+    const fallback = harnessDefaultModel(availableModels, target, preferredModelId);
+    return fallback && !fallback.disabled && isMCPJamProvidedModelMenuItem(fallback)
+      ? undefined : savedLeadSelection;
+  }, [savedLeadSelection, harnessId, harnessRuntimeVersion, pickedTarget,
+    hostedTargetKeyValue, availableModels, preferredModelId]);
   const savedSelection = (restoredChoice?.target === hostedTargetKeyValue
     ? restoredChoice.selection : undefined) ?? pickedModelSelection ?? environmentModel?.modelSelection ??
-    (!initialModelId && !environmentModel ? savedLeadSelection : undefined);
+    (!initialModelId && !environmentModel ? sharedLead : undefined);
   const selectedModel = useMemo<ModelDefinition>(() => {
     if (savedSelection) {
       const candidates = initialModelId
@@ -4861,18 +4889,23 @@ export function useChatSession(
   // routed through the shared defer/fulfill handler; a raw AI SDK approval
   // response would leave a no-execute page tool without a result.
   const addToolApprovalResponse = useMemo(() => {
+    // The SDK call the handler makes, so the wrapper can wait on it.
+    let applied: Promise<void> | undefined;
     const respond = createUiAwareApprovalResponseHandler({
       getMessages: () => messagesRef.current,
-      addToolApprovalResponse: sdkAddToolApprovalResponse,
+      addToolApprovalResponse: (approval) => {
+        applied = Promise.resolve(sdkAddToolApprovalResponse(approval));
+      },
       addToolOutput,
     });
-    return async (response: Parameters<typeof respond>[0]) => {
+    return async (response: Parameters<typeof respond>[0]): Promise<boolean> => {
       if (isForwardingApprovalId(response.id)) {
         const result = await authFetch("/api/web/harness-forwarding/approval", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: response.id, approved: response.approved }) });
-        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return; }
+        if (!result.ok) { toast.error("This approval is no longer available. Try the turn again."); return false; }
         const acknowledged: unknown = await result.json();
-        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return; }
-        return sdkAddToolApprovalResponse(response);
+        if (!acknowledged || typeof acknowledged !== "object" || !("ok" in acknowledged) || acknowledged.ok !== true) { toast.error("The approval could not be confirmed. Try again."); return false; }
+        await sdkAddToolApprovalResponse(response);
+        return true;
       }
       const selection = restoredApprovalSelectionRef.current;
       if (reasoningEffortHarness && isHostedTransport && hostedEnsureServerIds &&
@@ -4887,14 +4920,17 @@ export function useChatSession(
           });
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not prepare the saved servers for this approval. Try approving again.");
-          return;
+          return false;
         }
       }
       // MCP Events agent tools are client-fulfilled: approving runs the call
       // here and supplies its output; denying lets the server settle it.
       const located = findPartByApprovalId(messagesRef.current, response.id);
       if (located && isEventAgentToolName(located.toolName)) {
-        if (!response.approved) return sdkAddToolApprovalResponse(response);
+        if (!response.approved) {
+          await sdkAddToolApprovalResponse(response);
+          return true;
+        }
         const executor = eventAgentToolsRef.current;
         const output = executor
           ? await executor.execute(
@@ -4912,9 +4948,25 @@ export function useChatSession(
           toolCallId: located.toolCallId,
           output,
         } as Parameters<typeof addToolOutput>[0]);
-        return;
+        return true;
       }
-      return respond(response);
+      // Only a call still waiting on this approval takes it; the SDK settles
+      // quietly for an id it no longer has, which would record a decision
+      // nothing applied.
+      if (located?.state !== "approval-requested") return false;
+      applied = undefined;
+      // An approved UI or page tool runs here and says whether it took the
+      // call; anything else goes to the SDK.
+      const fulfilled = respond(response);
+      const sent = applied as Promise<void> | undefined;
+      try {
+        if (fulfilled && !(await fulfilled)) return false;
+        await sent;
+      } catch {
+        toast.error("The approval couldn't be applied. Try again.");
+        return false;
+      }
+      return true;
     };
   }, [sdkAddToolApprovalResponse, addToolOutput, reasoningEffortHarness, isHostedTransport, hostedEnsureServerIds]);
 
@@ -5241,6 +5293,18 @@ export function useChatSession(
       round: HostedMrtrRound,
       responses: Record<string, MrtrElicitationResponse>,
     ) => {
+      // Refused before anything is sent, as `sendMessage` refuses, so no
+      // answer is recorded for a resume the transport would turn away. A
+      // throw keeps the round and its answers for a retry once a model is
+      // allowed.
+      const refuseIfPolicyBlocks = () => {
+        const orgPolicy = orgPolicySendRef.current;
+        if (!orgPolicy.blocked) return;
+        const refusal = orgPolicySendRefusal(orgPolicy.model, orgPolicy.pending);
+        toast.error(refusal);
+        throw new Error(refusal);
+      };
+      refuseIfPolicyBlocks();
       const toolCallId = round.pluginModelOperation?.toolCallId ?? findUnresolvedMrtrToolCallId(
         messagesRef.current,
         round.operationLabel,
@@ -5256,7 +5320,7 @@ export function useChatSession(
         toast.error(
           "This chat no longer has the tool call that needed input, so the operation was cancelled.",
         );
-        return;
+        return false;
       }
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
@@ -5267,9 +5331,11 @@ export function useChatSession(
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
         {
           const responsesBlobId = await answer.prepare(responses);
+          // The policy can change while the answer uploads.
+          refuseIfPolicyBlocks();
           void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
         }
-        return;
+        return true;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5282,10 +5348,12 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
+      return true;
     },
     [baseSendMessage],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
+  onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
 
   // SEP-2350: hold chat-triggered scope step-ups for the duration of the turn.
   //
@@ -7183,9 +7251,11 @@ export function useChatSession(
               : "That request was already resolved.",
           );
         }
+        return result.ok;
       } catch (error) {
         console.warn("[elicitation] respond failed", error);
         toast.error("Couldn't send your response. The request will time out.");
+        return false;
       } finally {
         setElicitationResponding(false);
       }
