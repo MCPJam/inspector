@@ -123,6 +123,15 @@ export interface LegacyTasksFixtureOptions {
    * object where the tool's result belongs.
    */
   tasksResultAnswer?: Record<string, unknown>;
+  /**
+   * Fields laid over the `Task` the server sends: on the `CreateTaskResult`
+   * of `tools/call`, and on every `tasks/get` answer. A fractional `ttl`, a
+   * `ttl` sent as a string, a `null` `pollInterval`.
+   */
+  taskFields?: {
+    creation?: Record<string, unknown>;
+    get?: Record<string, unknown>;
+  };
 }
 
 export interface ReceivedRequest {
@@ -269,6 +278,7 @@ export async function serveLegacyTasksFixture(
           const task: Record<string, unknown> = {
             ...taskFields(phases ? currentPhase().status : "working"),
             ttl: (params.task as { ttl?: number }).ttl ?? 60_000,
+            ...options.taskFields?.creation,
           };
           if (options.createTaskWithoutStatus) delete task.status;
           else if (options.createTaskStatus !== undefined) {
@@ -281,7 +291,10 @@ export async function serveLegacyTasksFixture(
         if (state.cancelled) return taskFields("cancelled");
         advanceIfDue();
         state.pollsOnPhase += 1;
-        return taskFields(currentPhase().status);
+        return {
+          ...taskFields(currentPhase().status),
+          ...options.taskFields?.get,
+        };
       }
       case "tasks/result": {
         if (options.tasksResultAnswer) return options.tasksResultAnswer;

@@ -13,4 +13,5 @@ buildCommand = "npm run build -w @mcpjam/soundcheck"
 
 [deploy]
 startCommand = "npm run start -w @mcpjam/soundcheck"
+healthcheckPath = "/health"
 restartPolicyType = "ON_FAILURE"

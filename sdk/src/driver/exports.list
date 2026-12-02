@@ -73,6 +73,7 @@
 .:CONFORMANCE_PROFILE_IDS	not-applicable undocumented
 .:CONFORMANCE_RUN_SCHEMA_VERSION	not-applicable undocumented
 .:CONFORMANCE_SUITE_KINDS	not-applicable undocumented
+.:CONTEXT_LENGTH_EXCEEDED_MESSAGE	app-internal
 .:CORE_REVISIONS	not-applicable undocumented
 .:CORE_WIRE_SCHEMAS	not-applicable undocumented
 .:CORPUS_LOCK_VERSION	app-internal
@@ -574,6 +575,7 @@
 .:conformanceProfileDigest	not-applicable undocumented
 .:connectDirectoryReviewer	not-applicable undocumented
 .:connectionKey	app-internal
+.:contextLengthCounts	app-internal
 .:contrastRatio	not-applicable undocumented
 .:coreSpec	not-applicable undocumented
 .:createConformanceRunReporter	not-applicable undocumented
@@ -1628,6 +1630,7 @@ browser:computeSkillVersionHash	not-applicable JavaScript runtime entry point
 browser:conformanceCheckSourceUrl	not-applicable JavaScript runtime entry point
 browser:conformanceProfile	not-applicable JavaScript runtime entry point
 browser:conformanceProfileDigest	not-applicable JavaScript runtime entry point
+browser:contextLengthCounts	not-applicable JavaScript runtime entry point
 browser:coreSpec	not-applicable JavaScript runtime entry point
 browser:createInitialXAAFlowState	not-applicable JavaScript runtime entry point
 browser:createOAuthStateMachine	not-applicable JavaScript runtime entry point
