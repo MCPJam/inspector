@@ -982,6 +982,13 @@ function CaseEditorTabs({
   );
 }
 
+type ComparePreparationGroupReservation = {
+  identity: string;
+  compareRunId: string;
+  reservationTokens: Set<string>;
+  aliases: Set<string>;
+};
+
 export function TestTemplateEditor({
   readOnly = false,
   suiteId,
@@ -1209,7 +1216,10 @@ export function TestTemplateEditor({
   const compareLifecycleGenerationRef = useRef(0);
   const comparePreparationLocksRef = useRef(new Map<string, string>());
   const comparePreparationGroupReservationsRef = useRef(
-    new Map<string, { compareRunId: string; reservationTokens: Set<string> }>(),
+    new Map<string, ComparePreparationGroupReservation>(),
+  );
+  const comparePreparationGroupAliasesRef = useRef(
+    new Map<string, ComparePreparationGroupReservation>(),
   );
   const trackedCompareCompletionsRef = useRef(new Set<string>());
   const routeAnchorTransition =
@@ -3411,8 +3421,12 @@ export function TestTemplateEditor({
         : `anchor:${routeCompareAnchorIterationId}`
       : `compare:${activeCompareRunId ?? latestHistoricalCompareRunId ?? "new"}`;
     const compareLifecycleGeneration = compareLifecycleGenerationRef.current;
+    const activeCompareRunIdAtLaunch = activeCompareRunIdRef.current;
+    const reservationIdentity =
+      comparePreparationGroupAliasesRef.current.get(displayedGroupKey)?.identity ??
+      displayedGroupKey;
     const preparationScopes = [...new Set(runModelValues)].map((modelValue) =>
-      JSON.stringify([displayedGroupKey, modelValue]),
+      JSON.stringify([reservationIdentity, modelValue]),
     );
     if (
       preparationScopes.some((scope) =>
@@ -3427,9 +3441,8 @@ export function TestTemplateEditor({
         ? (activeCompareRunId ?? latestHistoricalCompareRunId)
         : null;
     const startsNewCompareSession = reusableCompareRunId == null;
-    const existingGroupReservation = startsNewCompareSession
-      ? comparePreparationGroupReservationsRef.current.get(displayedGroupKey)
-      : undefined;
+    const existingGroupReservation =
+      comparePreparationGroupReservationsRef.current.get(reservationIdentity);
     const compareRunId =
       reusableCompareRunId ??
       existingGroupReservation?.compareRunId ??
@@ -3437,18 +3450,40 @@ export function TestTemplateEditor({
     const compareAnchorIterationId = startsNewCompareSession
       ? null
       : routeCompareAnchorIterationId;
+    const groupReservation =
+      existingGroupReservation?.compareRunId === compareRunId
+        ? existingGroupReservation
+        : startsNewCompareSession
+          ? {
+              identity: reservationIdentity,
+              compareRunId,
+              reservationTokens: new Set<string>(),
+              aliases: new Set<string>(),
+            }
+          : null;
+    const ownsCompareGroupDisplay = () => {
+      const activeCompareRunId = activeCompareRunIdRef.current;
+      return (
+        compareLifecycleGenerationRef.current === compareLifecycleGeneration &&
+        (activeCompareRunId === compareRunId ||
+          activeCompareRunId === activeCompareRunIdAtLaunch)
+      );
+    };
+    const notifyPreparationError = (message: string) => {
+      if (ownsCompareGroupDisplay()) toast.error(message);
+    };
     for (const scope of preparationScopes) {
       comparePreparationLocksRef.current.set(scope, reservationToken);
     }
-    if (startsNewCompareSession) {
-      const groupReservation =
-        existingGroupReservation ?? {
-          compareRunId,
-          reservationTokens: new Set<string>(),
-        };
+    if (groupReservation) {
+      groupReservation.aliases.add(displayedGroupKey);
+      comparePreparationGroupAliasesRef.current.set(
+        displayedGroupKey,
+        groupReservation,
+      );
       groupReservation.reservationTokens.add(reservationToken);
       comparePreparationGroupReservationsRef.current.set(
-        displayedGroupKey,
+        reservationIdentity,
         groupReservation,
       );
     }
@@ -3461,14 +3496,26 @@ export function TestTemplateEditor({
           comparePreparationLocksRef.current.delete(scope);
         }
       }
-      if (startsNewCompareSession) {
-        const groupReservation =
-          comparePreparationGroupReservationsRef.current.get(displayedGroupKey);
+      if (
+        groupReservation?.reservationTokens.delete(reservationToken) &&
+        groupReservation.reservationTokens.size === 0
+      ) {
         if (
-          groupReservation?.reservationTokens.delete(reservationToken) &&
-          groupReservation.reservationTokens.size === 0
+          comparePreparationGroupReservationsRef.current.get(
+            reservationIdentity,
+          ) === groupReservation
         ) {
-          comparePreparationGroupReservationsRef.current.delete(displayedGroupKey);
+          comparePreparationGroupReservationsRef.current.delete(
+            reservationIdentity,
+          );
+        }
+        for (const alias of groupReservation.aliases) {
+          if (
+            comparePreparationGroupAliasesRef.current.get(alias) ===
+            groupReservation
+          ) {
+            comparePreparationGroupAliasesRef.current.delete(alias);
+          }
         }
       }
     };
@@ -3491,7 +3538,7 @@ export function TestTemplateEditor({
             },
           );
           if (hasUnavailableServers(readiness)) {
-            toast.error(
+            notifyPreparationError(
               formatEnsureServersReadyError(
                 readiness,
                 "run this test case",
@@ -3563,7 +3610,7 @@ export function TestTemplateEditor({
           }),
         });
       } catch (error) {
-        toast.error(
+        notifyPreparationError(
           error instanceof Error
             ? error.message
             : "Couldn't prepare this suite's environments.",
@@ -3585,7 +3632,7 @@ export function TestTemplateEditor({
           throw error;
         });
         if (blocked) {
-          toast.error(
+          notifyPreparationError(
             formatEnsureServersReadyError(
               blocked,
               "run this test case",
@@ -3601,16 +3648,27 @@ export function TestTemplateEditor({
     const savePayload = buildSavePayload(editForm);
     const comparePreviewTrace = buildComparePreviewTrace(savePayload.steps);
     const publishCompareRunGroup = () => {
-      if (
-        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
-      ) {
-        return false;
+      if (!ownsCompareGroupDisplay()) return false;
+      if (activeCompareRunIdRef.current !== compareRunId) {
+        if (startsNewCompareSession) {
+          setRouteCompareAnchorIterationId(null);
+          if (
+            groupReservation?.compareRunId === compareRunId &&
+            comparePreparationGroupReservationsRef.current.get(
+              reservationIdentity,
+            ) === groupReservation
+          ) {
+            const publishedGroupKey = `compare:${compareRunId}`;
+            groupReservation.aliases.add(publishedGroupKey);
+            comparePreparationGroupAliasesRef.current.set(
+              publishedGroupKey,
+              groupReservation,
+            );
+          }
+        }
+        activeCompareRunIdRef.current = compareRunId;
+        setActiveCompareRunId(compareRunId);
       }
-      if (startsNewCompareSession) {
-        setRouteCompareAnchorIterationId(null);
-      }
-      activeCompareRunIdRef.current = compareRunId;
-      setActiveCompareRunId(compareRunId);
       return true;
     };
 
@@ -3621,7 +3679,7 @@ export function TestTemplateEditor({
         ]);
       } catch (error) {
         console.error("Failed to save test case before compare run:", error);
-        toast.error(
+        notifyPreparationError(
           getBillingErrorMessage(
             error,
             "Failed to save test case before running",
@@ -3761,11 +3819,7 @@ export function TestTemplateEditor({
 
     if (preparedRuns.length === 0) {
       setCompareRunRecords((previous) => {
-        if (
-          compareLifecycleGenerationRef.current !== compareLifecycleGeneration
-        ) {
-          return previous;
-        }
+        if (!ownsCompareGroupDisplay()) return previous;
         const allowed = new Set(selectedModelValues);
         const next: Record<string, CompareRunRecord> = {};
         for (const key of Object.keys(previous)) {
@@ -3781,7 +3835,7 @@ export function TestTemplateEditor({
       const published = publishCompareRunGroup();
       releasePreparation();
       if (!published) return;
-      toast.error(
+      notifyPreparationError(
         getBillingErrorMessage(
           preparationFailures[0]?.error,
           "Failed to prepare compare run",
@@ -3809,6 +3863,7 @@ export function TestTemplateEditor({
       const attemptId = attemptIdByModel.get(modelValue);
       return (
         compareLifecycleGenerationRef.current === compareLifecycleGeneration &&
+        activeCompareRunIdRef.current === compareRunId &&
         attemptId != null &&
         existing?.quickRunCompareRunId === compareRunId &&
         existing.quickRunCompareAnchorIterationId === compareAnchorIterationId &&
@@ -3834,11 +3889,7 @@ export function TestTemplateEditor({
         ? "steps"
         : "chat";
     setRunColumnTabByModel((previous) => {
-      if (
-        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
-      ) {
-        return previous;
-      }
+      if (!ownsCompareGroupDisplay()) return previous;
       return {
         ...previous,
         ...Object.fromEntries(
@@ -3850,11 +3901,7 @@ export function TestTemplateEditor({
       };
     });
     setCompareRunRecords((previous) => {
-      if (
-        compareLifecycleGenerationRef.current !== compareLifecycleGeneration
-      ) {
-        return previous;
-      }
+      if (!ownsCompareGroupDisplay()) return previous;
       const allowed = new Set(selectedModelValues);
       const next: Record<string, CompareRunRecord> = {};
       for (const key of Object.keys(previous)) {
