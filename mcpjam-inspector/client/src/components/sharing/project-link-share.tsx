@@ -125,6 +125,7 @@ function ProjectLinkPopover({
   const headingId = useId();
   const audienceId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const interactedOutside = useRef(false);
 
   return (
     <PopoverContent
@@ -134,6 +135,9 @@ function ProjectLinkPopover({
       aria-labelledby={headingId}
       aria-describedby={audienceId}
       onClick={(event) => event.stopPropagation()}
+      onInteractOutside={() => {
+        interactedOutside.current = true;
+      }}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         heading.current?.focus();
@@ -142,7 +146,8 @@ function ProjectLinkPopover({
         restoreFocus
           ? (event) => {
               event.preventDefault();
-              restoreFocus();
+              if (!interactedOutside.current) restoreFocus();
+              interactedOutside.current = false;
             }
           : undefined
       }

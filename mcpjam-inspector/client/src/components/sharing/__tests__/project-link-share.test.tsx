@@ -22,11 +22,13 @@ function renderShare({
   row = false,
   onDelete,
   onOpenRow,
+  outsideButton = false,
   projectId = target.projectId,
 }: {
   row?: boolean;
   onDelete?: () => void;
   onOpenRow?: () => void;
+  outsideButton?: boolean;
   projectId?: string;
 } = {}) {
   return render(
@@ -48,6 +50,7 @@ function renderShare({
           <ProjectLinkShareButton target={target} />
         )}
       </div>
+      {outsideButton && <button type="button">Outside action</button>}
     </AppRouteReactContext.Provider>,
   );
 }
@@ -100,6 +103,29 @@ describe("project sharing", () => {
       screen.getByRole("dialog", { name: "Share Checkout · Run #12" }),
     ).toBeVisible();
     expect(onOpenRow).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("preserves outside focus when closing a popover opened from the menu", async () => {
+    const user = userEvent.setup();
+    renderShare({ row: true, onDelete: vi.fn(), outsideButton: true });
+    const trigger = screen.getByRole("button", {
+      name: "Actions for Checkout · Run #12",
+    });
+    const outsideButton = screen.getByRole("button", { name: "Outside action" });
+    const openShare = async () => {
+      await user.click(trigger);
+      await user.click(screen.getByRole("menuitem", { name: "Share" }));
+      await screen.findByRole("dialog");
+    };
+
+    await openShare();
+    await user.click(outsideButton);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(outsideButton).toHaveFocus();
+
+    await openShare();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
   });
