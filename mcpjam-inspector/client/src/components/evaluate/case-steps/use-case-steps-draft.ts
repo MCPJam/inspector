@@ -64,10 +64,13 @@ function newCaseBlockReason(draft: CaseStepsDraft): string | null {
 export function useCaseStepsDraft({
   suiteId,
   testCaseId,
+  seed,
 }: {
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
+  /** The starting draft, in place of a blank one or the stored case's. */
+  seed?: CaseStepsDraft;
 }) {
   const canQuery = useActorCanQuery();
   const suite = useQuery(
@@ -107,7 +110,8 @@ export function useCaseStepsDraft({
     baseline.current = testCase;
     if (seededFor.current !== seedKey) {
       seededFor.current = seedKey;
-      if (testCase) setDraftState(seedCaseStepsDraft(testCase));
+      if (seed) setDraftState(seed);
+      else if (testCase) setDraftState(seedCaseStepsDraft(testCase));
       else {
         const blank = buildDraftTestCase("draft:prompt", testCases);
         setDraftState(blankCaseStepsDraft(blank.title, blank.runs));
@@ -119,7 +123,7 @@ export function useCaseStepsDraft({
           : current,
       );
     }
-  }, [seedKey, testCaseId, testCase, testCases]);
+  }, [seedKey, testCaseId, testCase, testCases, seed]);
 
   const setDraft = useCallback((update: DraftEdit) => {
     setDraftState((current) => (current ? update(current) : current));
@@ -203,6 +207,7 @@ export function useCaseStepsDraft({
         suiteId,
         models,
         caseId: mintCaseId(),
+        requireUniqueTitle: true,
         ...buildCaseSavePayload(form, {
           isNegativeTest: form.toolsChoice === "noTool",
         }),

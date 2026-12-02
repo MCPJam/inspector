@@ -678,6 +678,72 @@ describe("useChatSession hosted mode", () => {
     });
   });
 
+  it("gives a send its widget context and servers only once it is admitted", async () => {
+    // Two sends meet in hosted preparation when the first was cancelled
+    // (PLB-472): the cancelled one's refusal must not touch the next one's.
+    const releases: Array<() => void> = [];
+    const ensureServerIds = vi.fn(
+      (names: string[]) =>
+        new Promise<Array<{ serverName: string; serverId: string }>>(
+          (resolve) => {
+            releases.push(() =>
+              resolve(
+                names.map((name) => ({
+                  serverName: name,
+                  serverId: `${name}-id`,
+                })),
+              ),
+            );
+          },
+        ),
+    );
+    const { result, unmount } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        hostedContext: {
+          projectId: "project-1",
+          selectedServerIds: ["server-id-1"],
+          ensureServerIds,
+        },
+      }),
+    );
+    const context = (toolCallId: string) => [
+      { toolCallId, context: { structuredContent: { from: toolCallId } } },
+    ];
+    let cancelled = false;
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.sendMessage({
+        text: "first",
+        widgetModelContext: context("call-first"),
+        isCurrent: () => !cancelled,
+      });
+    });
+    cancelled = true;
+    act(() => {
+      second = result.current.sendMessage({
+        text: "second",
+        widgetModelContext: context("call-second"),
+      });
+    });
+
+    await act(async () => {
+      releases[0]();
+      expect(await first).toBe(false);
+    });
+    await act(async () => {
+      releases[1]();
+      expect(await second).toBe(true);
+    });
+
+    await waitFor(() => expect(mockState.authFetch).toHaveBeenCalledOnce());
+    const body = JSON.parse(mockState.authFetch.mock.calls[0][1].body);
+    expect(body.widgetModelContext).toEqual(context("call-second"));
+    expect(body.selectedServerIds).toEqual(["server-1-id"]);
+    unmount();
+  });
+
   it("includes chatSessionId in the hosted transport body", async () => {
     const { result, unmount } = renderHook(() =>
       useChatSession({
@@ -1008,6 +1074,27 @@ describe("useChatSession hosted mode", () => {
     // Unresolved: the shown fallback is never mirrored over the saved lead.
     expect(result.current.isSelectedModelResolved).toBe(false);
     unmount();
+  });
+
+  it.each([
+    ["claude-code", "openai/gpt-5.4-pro", "anthropic/claude-haiku-4.5"],
+    ["codex", "anthropic/claude-haiku-4.5", "openai/gpt-5.4-pro"],
+  ])("opens %s with a runnable model after another client saved its hosted choice", (harnessId, oldId, preferredModelId) => {
+    mockState.selectedModelId = oldId;
+    const choice = { modelId: oldId, source: "hosted" as const, fallback: { provider: "none", model: "none" } as const };
+    mockState.selectedModelSelection = choice;
+    const { result, rerender } = renderHook(({ pinned }) => useChatSession({
+      selectedServers: ["server-1"],
+      hostedContext: { projectId: "project-1", hostId: "host-2", selectedServerIds: ["server-id-1"] },
+      harnessModelTarget: { harnessId },
+      preferredModelId,
+      pickedModelSelection: pinned ? choice : undefined,
+    }), { initialProps: { pinned: false } });
+    expect(result.current.selectedModel.id).toBe(preferredModelId);
+    expect(result.current.selectedModel.disabled).toBeFalsy();
+    expect(result.current.isSelectedModelResolved).toBe(false);
+    rerender({ pinned: true });
+    expect(result.current.selectedModel).toMatchObject({ id: oldId, disabled: true });
   });
 
   it.each(["claude-code", "codex", "copilot-cli", "cursor", "opencode"])(
