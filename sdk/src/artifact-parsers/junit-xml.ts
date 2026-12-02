@@ -17,13 +17,16 @@ function sanitizeId(value: string): string {
 
 export function parseJUnitXmlArtifact(xml: string): EvalResultInput[] {
   const results: EvalResultInput[] = [];
+  // The self-closing form comes first: tried second, the paired form's
+  // `[^>]*` takes the `/` of `<testcase .../>` and runs on to the next
+  // `</testcase>`, swallowing the case after it.
   const testcaseRegex =
-    /<testcase\b([^>]*)>([\s\S]*?)<\/testcase>|<testcase\b([^>]*)\/>/g;
+    /<testcase\b([^>]*?)\/>|<testcase\b([^>]*)>([\s\S]*?)<\/testcase>/g;
 
   let index = 0;
   for (const match of xml.matchAll(testcaseRegex)) {
-    const attributesRaw = match[1] ?? match[3] ?? "";
-    const body = match[2] ?? "";
+    const attributesRaw = match[1] ?? match[2] ?? "";
+    const body = match[3] ?? "";
     const attributes = parseAttributes(attributesRaw);
 
     const className = attributes.classname ?? "";

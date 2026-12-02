@@ -95,6 +95,23 @@ async def test_upload_eval_artifact_parses_junit_and_custom(api: Api) -> None:
     assert custom["summary"]["total"] == 3 and custom["summary"]["passed"] == 2
 
 
+async def test_upload_eval_artifact_forwards_every_reporting_option(api: Api, fixtures: dict[str, str]) -> None:
+    before = len(fixture_calls(fixtures)["reports"])
+    await api.call(
+        api.ns.upload_eval_artifact,
+        {"suite_name": "forwarded", "artifact": JUNIT, "format": "junit-xml", "project": "proj_forwarded"},
+    )
+    assert {report["project"] for report in reports_since(fixtures, before)} == {"proj_forwarded"}
+
+
+async def test_junit_artifact_keeps_a_self_closing_testcase_apart(api: Api) -> None:
+    junit = '<testsuite><testcase name="ok"/><testcase name="broken"><failure message="bad"/></testcase></testsuite>'
+    output = await api.call(
+        api.ns.upload_eval_artifact, {"suite_name": "self-closing", "artifact": junit, "format": "junit-xml"}
+    )
+    assert output["summary"]["total"] == 2 and output["summary"]["failed"] == 1
+
+
 async def test_upload_eval_artifact_wires_a_custom_parser_given_as_a_model(api: Api) -> None:
     def parse(artifact: Any) -> list[dict[str, Any]]:
         return [{"case_title": line, "passed": True} for line in str(artifact).split()]

@@ -22,6 +22,25 @@ describe("artifact parsers", () => {
     expect(parsed[1].error).toContain("expected 4");
   });
 
+  it("keeps a self-closing junit testcase apart from the case after it", () => {
+    const xml = `
+      <testsuite name="suite">
+        <testcase classname="math" name="adds" time="0.01"/>
+        <testcase classname="math" name="fails" time="0.02">
+          <failure message="expected 4"/>
+        </testcase>
+        <testcase classname="math" name="subtracts" />
+      </testsuite>
+    `;
+    const parsed = parseJUnitXmlArtifact(xml);
+    expect(parsed.map((result) => [result.caseTitle, result.passed])).toEqual([
+      ["math::adds", true],
+      ["math::fails", false],
+      ["math::subtracts", true],
+    ]);
+    expect(parsed[1].error).toBe("expected 4");
+  });
+
   it("parses jest json artifacts", () => {
     const parsed = parseJestJsonArtifact({
       testResults: [
