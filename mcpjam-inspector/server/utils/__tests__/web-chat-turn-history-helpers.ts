@@ -253,7 +253,7 @@ const visibilityModes = [
       "openai/outputTemplate": "ui://modern",
     },
     structuredMarker: "PUBLIC_LOCAL_STRUCTURED",
-    structuredVisible: true,
+    structuredVisible: false,
   },
 ] as const;
 
