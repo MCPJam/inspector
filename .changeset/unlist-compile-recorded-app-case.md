@@ -1,7 +1,6 @@
 ---
 "@mcpjam/sdk": patch
 "@mcpjam/cli": patch
-"@mcpjam/mcp": patch
 "@mcpjam/inspector": patch
 ---
 
