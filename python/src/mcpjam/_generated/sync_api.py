@@ -642,7 +642,11 @@ def resolve_match_options(
 
 
 def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> dict[str, Any]:
-    """Runs a suite file's cases locally and decides them with the v2 verdict policy."""
+    """Runs a suite file's cases locally and decides them with the v2 verdict policy.
+
+    For MCPJam-hosted inference, pass ``inference={"resolve_mcpjam": fn}``: ``fn``
+    returns ``{"base_url", "project_id", "get_auth"}``, where ``get_auth`` returns
+    the current API key and is called for every model lease."""
     return default_driver_sync().block_on(_async_run_suite_file(source_text, options))
 
 

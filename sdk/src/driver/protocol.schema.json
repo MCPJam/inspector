@@ -6337,6 +6337,9 @@
                 "additionalProperties": {
                   "type": "string"
                 }
+              },
+              "resolveMcpjam": {
+                "$ref": "#/$defs/CallbackRef"
               }
             },
             "additionalProperties": false

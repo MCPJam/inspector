@@ -854,6 +854,7 @@ class SuiteFileInferenceOptions(_Model):
     mode: Literal["auto", "byok", "mcpjam"] | None = Field(default=None)
     provider_keys: dict[str, str] | None = Field(default=None, alias="providerKeys")
     base_urls: dict[str, str] | None = Field(default=None, alias="baseUrls")
+    resolve_mcpjam: Any | None = Field(default=None, alias="resolveMcpjam")
 
 
 class RunSuiteFileOptionsImportApprovalsItem(_Model):

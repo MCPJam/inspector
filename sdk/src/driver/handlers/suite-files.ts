@@ -21,9 +21,13 @@ import {
   isLocalEvalRunReport,
 } from "../../suite-file-run/report.js";
 import { runSuiteFile } from "../../suite-file-run/run-suite-file.js";
+import type { McpjamInferenceConnection } from "../../suite-file-run/types.js";
 import type { DriverContext, MethodHandlers } from "../context.js";
-import type { HandleRef } from "../protocol/common.js";
-import type { suiteFileMethods } from "../protocol/suite-files.js";
+import type { CallbackRef, HandleRef } from "../protocol/common.js";
+import {
+  mcpjamConnection,
+  type suiteFileMethods,
+} from "../protocol/suite-files.js";
 import { runOptions } from "./evals.js";
 import { notifier } from "./notify.js";
 import { serverConfigFromWire } from "./server-config.js";
@@ -35,12 +39,50 @@ const report = (ctx: DriverContext, self: HandleRef) =>
 const runner = (ctx: DriverContext, self: HandleRef) =>
   ctx.get<HostRunner>(self, "HostRunner");
 
+/**
+ * The engine's `resolveMcpjam`, backed by the client's callback. Its answer
+ * is validated, and its `getAuth` reference becomes a function the engine
+ * calls for every mint, retry and revoke, so a refreshed token is used.
+ */
+function mcpjamResolver(
+  ctx: DriverContext,
+  ref: CallbackRef
+): () => Promise<McpjamInferenceConnection> {
+  const resolve = ctx.callback(ref);
+  return async () => {
+    const { getAuth, headers, ...connection } = mcpjamConnection.parse(
+      await resolve()
+    );
+    const auth = ctx.callback(getAuth);
+    return {
+      ...connection,
+      ...(headers && { headers }),
+      getAuth: async () =>
+        z
+          .string()
+          .min(1)
+          .parse(await auth()),
+    };
+  };
+}
+
 export const suiteFileHandlers: MethodHandlers<keyof typeof suiteFileMethods> =
   {
     async "functions.runSuiteFile"({ sourceText, options }, ctx) {
-      const { servers, onProgress, ...rest } = options;
+      const {
+        servers,
+        onProgress,
+        inference: { resolveMcpjam, ...inference },
+        ...rest
+      } = options;
       const result = await runSuiteFile(sourceText, {
         ...rest,
+        inference: {
+          ...inference,
+          ...(resolveMcpjam && {
+            resolveMcpjam: mcpjamResolver(ctx, resolveMcpjam),
+          }),
+        },
         surface: "sdk",
         servers: Object.fromEntries(
           Object.entries(servers).map(([name, { config, source }]) => [

@@ -121,6 +121,61 @@ async def test_a_failing_case_gives_a_report_every_renderer_takes(api: Api, fixt
     assert 'tool "echo" was never called' in summary
 
 
+def resolver(api: Api, fixtures: dict[str, str], seen: list[str]) -> Any:
+    """``resolve_mcpjam`` in this mode's style; ``get_auth`` notes each call."""
+    connection = {"base_url": fixtures["mcpjam"], "project_id": PROJECT}
+    if api.mode == "async":
+
+        async def get_auth_async() -> str:
+            seen.append("get_auth")
+            return "sk_test_fixture"
+
+        async def resolve_async() -> dict[str, Any]:
+            seen.append("resolve")
+            return {**connection, "get_auth": get_auth_async}
+
+        return resolve_async
+
+    def get_auth() -> str:
+        seen.append("get_auth")
+        return "sk_test_fixture"
+
+    def resolve() -> dict[str, Any]:
+        seen.append("resolve")
+        return {**connection, "get_auth": get_auth}
+
+    return resolve
+
+
+async def test_hosted_inference_runs_on_a_lease_from_resolve_mcpjam(api: Api, fixtures: dict[str, str]) -> None:
+    before = fixture_calls(fixtures)
+    seen: list[str] = []
+    options = byok(fixtures, case_ids=["c_echoes"])
+    options["inference"] = {"mode": "mcpjam", "resolve_mcpjam": resolver(api, fixtures, seen)}
+    result = await api.call(api.ns.run_suite_file, SUITE, options)
+    assert result["verdict"] == "passed"
+    [case] = result["cases"]
+    assert case["rail"] == "mcpjam" and case["effectiveModel"] == "mcpjam/openai/gpt-5-mini"
+    after = fixture_calls(fixtures)
+    [lease] = after["leases"][len(before["leases"]) :]
+    assert lease["project"] == PROJECT and lease["model"] == "openai/gpt-5-mini"
+    assert len(after["revokes"]) - len(before["revokes"]) == 1
+    assert after["runStarts"][-1]["project"] == PROJECT
+    assert seen[0] == "resolve" and "get_auth" in seen
+
+
+async def test_a_bad_resolve_mcpjam_answer_refuses_the_run(api: Api, fixtures: dict[str, str]) -> None:
+    def resolve() -> dict[str, Any]:
+        return {"base_url": fixtures["mcpjam"], "project_id": PROJECT, "get_auth": "not a function"}
+
+    options = byok(fixtures, case_ids=["c_echoes"])
+    options["inference"] = {"mode": "mcpjam", "resolve_mcpjam": resolve}
+    with pytest.raises(mcpjam.SuiteFileRunError) as caught:
+        await api.call(api.ns.run_suite_file, SUITE, options)
+    assert caught.value.engine_code == "CREDENTIALS_MISSING"
+    assert "get_auth must be a function" in str(caught.value)
+
+
 async def test_an_invalid_file_raises_suite_file_run_error_before_anything_is_sent(
     api: Api, fixtures: dict[str, str]
 ) -> None:
