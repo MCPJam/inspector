@@ -144,13 +144,6 @@ vi.mock("convex/react", () => ({
         return HOSTS;
       case "projectEnvironments:listEnvironments":
         return environmentsRef.current;
-      case "serverInspections:getEnvironmentToolInventory":
-        return {
-          environmentName: "ChatGPT prod",
-          serverCount: 2,
-          toolCount: 7,
-          capturedAt: 1_700_000_000_000,
-        };
       default:
         return undefined;
     }
