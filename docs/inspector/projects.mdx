@@ -9,6 +9,11 @@ A project keeps its MCP servers, evals, and sessions separate. Use different pro
 ## Create a project
 
 1. Open the organization and project switcher at the top of the sidebar.
+
+   <Frame caption="The green outline marks the closed organization and project switcher; the yellow arrow points to its chevron.">
+     <img src="/images/inspector/projects/v1/project-switcher-closed.png" alt="Inspector sidebar with the closed organization and project switcher showing the seeded organization and Default project." />
+   </Frame>
+
 2. Select **Create project**.
 3. Enter a name, choose an organization, and select **Create**. Inspector opens the new project.
 
@@ -43,19 +48,34 @@ Invitees sign in with the email address you invited. Once signed in, the project
   <img src="/images/inspector/projects/v1/share-project.png" alt="Members & Sharing settings with an email invite field, role selector, Invite button, and access list." />
 </Frame>
 
-## Saved credentials and server changes
-
 <Accordion title="Saved credentials and server changes">
 
-Saved environment variables for stdio servers and custom HTTP headers are encrypted and masked in the server editor. Use the eye control to reveal a saved value. If you save without revealing or editing a section, its existing value is retained.
-
-Changing an HTTP server's origin (scheme, host, or port) clears saved credentials; changing only its path does not. Changing a stdio command or its arguments clears saved environment variables. Inspector warns before a change clears values, so review the warning before saving.
-
-If you change an HTTP server's authentication type, reveal the relevant saved header rows first. The editor blocks saving an auth change that would overwrite hidden headers.
-
-Destination history records who changed a server's destination and whether credentials were cleared.
+- **Saved values**
+  - Stdio environment variables and custom HTTP headers are encrypted and masked in the server editor.
+  - Use the eye control to reveal a value; saving without revealing or editing a section retains its existing value.
+- **Destination changes**
+  - Changing an HTTP server's origin (scheme, host, or port) clears saved credentials; changing only its path does not.
+  - Changing a stdio command or its arguments clears saved environment variables. Inspector warns before clearing values; review the warning before saving.
+- **Authentication changes**
+  - Reveal the relevant saved header rows first. The editor blocks an auth change that would overwrite hidden headers.
+- **Destination history**
+  - Records who changed a server's destination and whether credentials were cleared.
 
 </Accordion>
+
+## Best practices for teams
+
+Use a project for a team or workstream that shares servers, sessions, and evals. Split projects when their collaborators or lifecycle differ.
+
+- **Keep Admins few.** Project Admins can manage members and settings; use Editor for collaborators who need to edit servers.
+- **Choose access deliberately.** Use organization-wide access for broad collaboration; use **Private to members** when non-admins should need an explicit project grant.
+
+<Frame caption="Example project names and team assignments are recommendations; access settings and organization Owner/Admin access reflect Inspector behavior.">
+  <img className="block dark:hidden" src="/images/inspector/projects/v1/projects-team-setup-light.svg" alt="Example Acme organization with Payments and Support projects set to Private to members, a Shared Platform project set to Organization-wide, suggested Admin and Editor assignments, and organization Owners and Admins shown with access across projects." width="760" />
+  <img className="hidden dark:block" src="/images/inspector/projects/v1/projects-team-setup-dark.svg" alt="Example Acme organization with Payments and Support projects set to Private to members, a Shared Platform project set to Organization-wide, suggested Admin and Editor assignments, and organization Owners and Admins shown with access across projects." width="760" />
+</Frame>
+
+In Inspector, organization Owners and Admins can access every project. Other organization members can access projects shared with the organization; non-admin members need an explicit project grant for **Private to members**, and guests need one for either setting. Project names alone do not restrict access.
 
 ## Update or delete a project
 
