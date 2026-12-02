@@ -40,16 +40,53 @@ export function readPersistedOriginalResult(part: unknown): unknown {
     : undefined;
 }
 
-export function toolMetadataForServer(
-  tools: unknown,
-  serverId: string,
-  toolName: string,
-): unknown {
-  if (!isRecord(tools)) return undefined;
-  const tool = tools[toolName];
-  return isRecord(tool) && tool._serverId === serverId
-    ? tool._meta
-    : undefined;
+export function coldToolMetadataManager(tools: unknown) {
+  const metadata = new Map<string, unknown>();
+  return {
+    disconnectAllServers: async () => {},
+    hasServer: () => false,
+    getAllToolsMetadata: () => ({}),
+    getToolMetadata: (serverId: string, toolName: string) =>
+      metadata.get(`${serverId}\0${toolName}`),
+    listTools: async (serverId: string) => {
+      const entries = isRecord(tools)
+        ? Object.entries(tools).filter(
+            ([, value]) => isRecord(value) && value._serverId === serverId,
+          )
+        : [];
+      const listedTools = entries.map(([name, value]) => ({
+        name,
+        _meta: isRecord(value) ? value._meta : undefined,
+      }));
+      for (const listedTool of listedTools) {
+        metadata.set(`${serverId}\0${listedTool.name}`, listedTool._meta);
+      }
+      return { tools: listedTools };
+    },
+  };
+}
+
+function isManagerWithListTools(
+  value: unknown,
+): value is { listTools: (serverId: string) => Promise<unknown> } {
+  return isRecord(value) && typeof value.listTools === "function";
+}
+
+export async function populateColdToolMetadataCache(
+  options: unknown,
+): Promise<void> {
+  if (
+    !isRecord(options) ||
+    !isManagerWithListTools(options.mcpClientManager) ||
+    !Array.isArray(options.selectedServers)
+  ) {
+    return;
+  }
+  for (const serverId of options.selectedServers) {
+    if (typeof serverId === "string") {
+      await options.mcpClientManager.listTools(serverId);
+    }
+  }
 }
 
 export function localToolCallSteps(

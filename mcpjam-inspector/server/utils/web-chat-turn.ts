@@ -863,20 +863,22 @@ export async function streamChatTurn(
 
   // Convert UI messages to ModelMessage[] up front so prepareChatV2 can
   // replay prior `load_mcp_tools` calls into discovery state.
-  let modelMessages = await convertToMcpjamModelMessages(
-    withoutLegacyServerInstructions(uiMessagesForTurn) as never,
-    {
-      modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
-      resolveToolMetadata: ({ serverId, toolName }) =>
-        prepare.selectedServerIds.includes(serverId)
-          ? manager.getToolMetadata(serverId, toolName)
-          : undefined,
-      // Browser-sent history can replay already-resolved media, but must not
-      // trigger new linked resource reads. Fresh server-side tool execution
-      // resolves resource_link results through trusted tool-origin metadata.
-      abortSignal: c.req.raw.signal as AbortSignal | undefined,
-    },
-  );
+  const convertHistory = () =>
+    convertToMcpjamModelMessages(
+      withoutLegacyServerInstructions(uiMessagesForTurn) as never,
+      {
+        modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
+        resolveToolMetadata: ({ serverId, toolName }) =>
+          prepare.selectedServerIds.includes(serverId)
+            ? manager.getToolMetadata(serverId, toolName)
+            : undefined,
+        // Browser-sent history can replay already-resolved media, but must not
+        // trigger new linked resource reads. Fresh server-side tool execution
+        // resolves resource_link results through trusted tool-origin metadata.
+        abortSignal: c.req.raw.signal as AbortSignal | undefined,
+      },
+    );
+  let modelMessages = await convertHistory();
 
   modelMessages = appendPluginModelContext(
     modelMessages,
@@ -957,6 +959,12 @@ export async function streamChatTurn(
     }
     throw error;
   }
+  // prepareChatV2 warms selected-server tool metadata; re-project the history
+  // from the verified UI messages so legacy visibility uses that declaration.
+  modelMessages = appendPluginModelContext(
+    await convertHistory(),
+    prepare.pluginContext,
+  );
   // MCPJam's agent holds its skill tools once the turn is prepared, the
   // connected servers' own skills among them. A harness turn reports from its
   // box writer instead (`onBoxSkillsWritten` below).

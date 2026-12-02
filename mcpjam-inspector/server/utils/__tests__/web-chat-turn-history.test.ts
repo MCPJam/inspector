@@ -31,15 +31,21 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("../chat-v2-orchestration.js", () => ({
-  prepareChatV2: vi.fn(async () => ({
-    allTools: state.tools,
-    enhancedSystemPrompt: "You are helpful.",
-    resolvedTemperature: undefined,
-    scrubMessages: (messages: unknown[]) => messages,
-    progressivePlan: undefined,
-    discoveryState: undefined,
-    reservedAgainstPageTools: new Set<string>(),
-  })),
+  prepareChatV2: vi.fn(async (options: unknown) => {
+    const { populateColdToolMetadataCache } = await import(
+      "./web-chat-turn-history-helpers.js"
+    );
+    await populateColdToolMetadataCache(options);
+    return {
+      allTools: state.tools,
+      enhancedSystemPrompt: "You are helpful.",
+      resolvedTemperature: undefined,
+      scrubMessages: (messages: unknown[]) => messages,
+      progressivePlan: undefined,
+      discoveryState: undefined,
+      reservedAgainstPageTools: new Set<string>(),
+    };
+  }),
   buildWidgetModelContextSystemPrompt: vi.fn(() => ""),
   guardPageToolRefresh: vi.fn((refresh: unknown) => refresh),
 }));
@@ -299,13 +305,7 @@ async function runTurn(
   } = {},
 ): Promise<any[]> {
   const response = await streamWebChatTurn({
-    manager: {
-      disconnectAllServers: vi.fn(async () => {}),
-      hasServer: () => false,
-      getAllToolsMetadata: () => ({}),
-      getToolMetadata: (serverId: string, toolName: string) =>
-        callbackHistory.toolMetadataForServer(state.tools, serverId, toolName),
-    } as never,
+    manager: callbackHistory.coldToolMetadataManager(state.tools) as never,
     prepare: {
       selectedServerIds: options.selectedServerIds ?? [],
       modelDefinition: (options.model ?? HOSTED_MODEL) as never,
