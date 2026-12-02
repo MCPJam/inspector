@@ -5176,22 +5176,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5311,22 +5301,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "maxHeight": 400,
         "maxWidth": 768,
       },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
       "displayMode": "inline",
       "locale": "en-US",
       "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "ms-copilot",
+      "userAgent": "officeweb_fullpage|client=M365ChatClient",
     },
     "hostStyle": "copilot",
     "mcpProfile": {
@@ -5581,7 +5561,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.32.23",
+            "version": "3.32.24",
           },
         },
       },
@@ -5713,7 +5693,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "Cursor",
-            "version": "3.32.23",
+            "version": "3.32.24",
           },
         },
       },
@@ -5848,7 +5828,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -5969,7 +5949,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
