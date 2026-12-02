@@ -8,7 +8,7 @@ import {
 } from "@/shared/plugin-mentions";
 import { convertToModelMessages } from "ai";
 import { isCallToolResult } from "@modelcontextprotocol/client";
-import type { ModelMessage, ToolResultOutput } from "@ai-sdk/provider-utils";
+import type { ModelMessage } from "@ai-sdk/provider-utils";
 import {
   type McpLinkedResourceReader,
   type McpModelVisibleToolResultPolicy,
@@ -278,77 +278,6 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function isJsonValue(value: unknown): boolean {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
-    return true;
-  }
-  if (typeof value === "number") return Number.isFinite(value);
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  return isObjectRecord(value) && Object.values(value).every(isJsonValue);
-}
-
-function isModelOutputFileData(value: unknown): boolean {
-  if (!isObjectRecord(value)) return false;
-  switch (value.type) {
-    case "data":
-      return (
-        typeof value.data === "string" ||
-        value.data instanceof Uint8Array ||
-        value.data instanceof ArrayBuffer
-      );
-    case "url":
-      return typeof value.url === "string" || value.url instanceof URL;
-    case "reference":
-      return typeof value.reference === "string";
-    case "text":
-      return typeof value.text === "string";
-    default:
-      return false;
-  }
-}
-
-function isModelOutputContentPart(value: unknown): boolean {
-  if (!isObjectRecord(value)) return false;
-  if (value.type === "text") return typeof value.text === "string";
-  if (value.type === "file") {
-    return (
-      typeof value.mediaType === "string" &&
-      isModelOutputFileData(value.data)
-    );
-  }
-  return (
-    value.type === "file-data" &&
-    typeof value.data === "string" &&
-    typeof value.mediaType === "string"
-  );
-}
-
-function isToolResultOutput(value: unknown): value is ToolResultOutput {
-  if (!isObjectRecord(value)) return false;
-  switch (value.type) {
-    case "text":
-    case "error-text":
-      return typeof value.value === "string";
-    case "json":
-    case "error-json":
-      return Object.prototype.hasOwnProperty.call(value, "value") &&
-        isJsonValue(value.value);
-    case "execution-denied":
-      return value.reason === undefined || typeof value.reason === "string";
-    case "content":
-      return (
-        Array.isArray(value.value) &&
-        value.value.every(isModelOutputContentPart)
-      );
-    default:
-      return false;
-  }
-}
-
 function stripPrivateMcpToolResultPart(part: unknown): unknown {
   if (!isObjectRecord(part) || part.type !== "tool-result") return part;
   const rawOutput = unwrapToolOutputEnvelope(part.output, 5).value;
@@ -467,7 +396,9 @@ export async function mapMcpImageToolOutputs(
           hasMcpToolResultSignature(
             isObjectRecord(part) ? part.providerOptions : undefined,
           ) &&
-          isToolResultOutput(outputValue) &&
+          isObjectRecord(outputValue) &&
+          (outputValue.type === "text" || outputValue.type === "error-text") &&
+          typeof outputValue.value === "string" &&
           isObjectRecord(stripped)
         ) {
           didChange = true;
