@@ -13,16 +13,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
-import { Label } from "@mcpjam/design-system/label";
-import { Textarea } from "@mcpjam/design-system/textarea";
-import { ChevronLeft, Loader2, Paperclip, X } from "lucide-react";
-import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
+import { ChevronLeft, Loader2 } from "lucide-react";
+import { NewSwarmDescribeStep } from "./new-swarm-describe-step";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
-import { RequiredMark } from "@/components/shared/required-mark";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import {
-  DESCRIBE_ATTACHMENT_ACCEPT,
   appendToDraft,
   readDescribeAttachment,
 } from "@/components/swarms/describe-attachment";
@@ -49,10 +45,7 @@ import {
 import { useComposerResolver } from "@/components/environment-composer/use-composer-resolver";
 import { useCloudServerReadiness } from "@/components/environment-composer/use-cloud-server-readiness";
 import { MAX_PERSONAS_PER_PROJECT } from "@/components/swarms/GenerateSwarmDialog";
-import {
-  PersonaPixelAvatar,
-  mintPersonaAvatarLook,
-} from "@/components/swarms/persona-pixel-avatar";
+import { mintPersonaAvatarLook } from "@/components/swarms/persona-pixel-avatar";
 import {
   NewSwarmConfirmStep,
   type ConfirmLaunchPayload,
@@ -77,10 +70,6 @@ import {
   MIN_SWARM_ITERATIONS,
   SWARM_INTENSITY_PRESETS,
 } from "@/components/swarms/swarm-intensity";
-import {
-  SOLO_HERO_CHARACTERS,
-  SwarmHeroCharacters,
-} from "@/components/swarms/swarm-hero-characters";
 import {
   SWARM_QUERIES,
   LaunchJourneyRunError,
@@ -180,11 +169,6 @@ export function suggestSwarmName(now: Date): string {
 
 /** Backend cap on `swarms.name`. */
 const SWARM_NAME_MAX = 120;
-
-// Prefixed with "e.g." on purpose: the un-prefixed sentence read as filled-in
-// content, so users hit a disabled button with no idea the box was empty.
-const DESCRIBE_PLACEHOLDER =
-  "e.g. Finance ops reconciling payouts, and devs wiring up subscription billing.";
 
 /** Below this, an elapsed counter is noise rather than reassurance. */
 const ELAPSED_VISIBLE_AFTER_SECONDS = 3;
@@ -472,7 +456,6 @@ export function NewSwarmCreateFlow({
     restoredDraft?.step ?? "describe",
   );
   const [draft, setDraft] = useState(restoredDraft?.description ?? "");
-  const attachInputRef = useRef<HTMLInputElement>(null);
   // A file whose read a remount cut short. Kept, and re-persisted, until a
   // file is attached successfully: its text is still missing from the draft
   // however many remounts later. It does not hold Continue — only a live read
@@ -485,7 +468,6 @@ export function NewSwarmCreateFlow({
       ? `Reading ${interruptedFile} was interrupted when this view reloaded. Attach it again.`
       : null,
   );
-  const [draggingFile, setDraggingFile] = useState(false);
   // The file being read, one at a time. Continue waits on it: a read that
   // settled after generation started would append text the personas were
   // never generated from. Persisted so a remount mid-read can say so.
@@ -548,7 +530,6 @@ export function NewSwarmCreateFlow({
   >(restoredDraft?.createdEnvOverlay ?? []);
   const [materializing, setMaterializing] = useState(false);
   /** "Add existing personas" popover. */
-  const [personaPickerOpen, setPersonaPickerOpen] = useState(false);
   // Sizes GENERATION only — how many personas and goals the Describe step
   // asks for. Confirm no longer picks it: iterations is the control there.
   const pushIntensity = restoredDraft?.pushIntensity ?? DEFAULT_SWARM_INTENSITY;
@@ -2208,219 +2189,47 @@ export function NewSwarmCreateFlow({
             fundingNotice={fundingNotice}
           />
         ) : (
-          <div
-            className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8"
-            data-testid="new-swarm-describe-step"
+          <NewSwarmDescribeStep
+            header={flowHeader}
+            description={draft}
+            onDescriptionChange={setDraft}
+            descriptionTooLong={draftTooLong}
+            personas={personaList}
+            selectedPersonas={reusedPersonas}
+            onTogglePersona={(personaId) =>
+              setReusedIds((ids) =>
+                ids.includes(personaId)
+                  ? ids.filter((id) => id !== personaId)
+                  : [...ids, personaId],
+              )
+            }
+            attachDisabled={attachDisabled}
+            attachError={attachError}
+            onAttach={attachFile}
+            targets={
+              <>
+                <SwarmTargetComposer
+                  projectId={projectId}
+                  environments={envList}
+                  environmentsLoading={environments === undefined}
+                  value={targetState}
+                  onChange={setTargetState}
+                  draftNameHint={swarmName.trim() || undefined}
+                  disabled={generating || materializing}
+                  serverBlock={serverBlock}
+                  required
+                />
+                {groundingEnvironmentId ? (
+                  <ErrorBoundary fallback={null}>
+                    <EnvironmentGroundingHint
+                      projectId={projectId}
+                      environmentId={groundingEnvironmentId}
+                    />
+                  </ErrorBoundary>
+                ) : null}
+              </>
+            }
           >
-            {flowHeader}
-
-            <div className="flex items-start justify-between gap-8">
-              <div className="min-w-0">
-                <h2 className="mb-2 text-2xl font-semibold tracking-[-0.02em] text-foreground">
-                  Create a swarm of your users
-                </h2>
-                <p className="text-sm font-medium leading-relaxed text-foreground">
-                  Simulated users run through your server so you can see what
-                  breaks.
-                </p>
-              </div>
-              <div className="hidden shrink-0 sm:block">
-                <SwarmHeroCharacters characters={SOLO_HERO_CHARACTERS} />
-              </div>
-            </div>
-
-            {/* Above the description: the target grounds the goals it generates. */}
-            <div className="space-y-2">
-              <SwarmTargetComposer
-                projectId={projectId}
-                environments={envList}
-                environmentsLoading={environments === undefined}
-                value={targetState}
-                onChange={setTargetState}
-                draftNameHint={swarmName.trim() || undefined}
-                disabled={generating || materializing}
-                serverBlock={serverBlock}
-                required
-              />
-              {groundingEnvironmentId ? (
-                <ErrorBoundary fallback={null}>
-                  <EnvironmentGroundingHint
-                    projectId={projectId}
-                    environmentId={groundingEnvironmentId}
-                  />
-                </ErrorBoundary>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <Label htmlFor="new-swarm-describe">
-                  Describe your users and their behavior. We build the user
-                  goals based on your input.
-                  <RequiredMark />
-                </Label>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Your inputs are not final. You can edit personas and goals on
-                  the next screen.
-                </p>
-              </div>
-              <Textarea
-                id="new-swarm-describe"
-                value={draft}
-                rows={3}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={DESCRIBE_PLACEHOLDER}
-                data-testid="new-swarm-describe-input"
-                aria-invalid={draftTooLong || undefined}
-                aria-describedby="new-swarm-describe-count"
-                // Only file drags are taken over; dragging selected text in
-                // keeps the textarea's native drop.
-                onDragOver={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  // Always claim a file drag: an unclaimed drop makes the
-                  // browser open the file in place of the app.
-                  event.preventDefault();
-                  if (attachDisabled) return;
-                  setDraggingFile(true);
-                }}
-                onDragLeave={() => setDraggingFile(false)}
-                onDrop={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  event.preventDefault();
-                  if (attachDisabled) return;
-                  setDraggingFile(false);
-                  void attachFile(event.dataTransfer.files);
-                }}
-                className={cn(
-                  draggingFile && "border-dashed border-primary bg-primary/5",
-                )}
-              />
-              {/* No `maxLength`: it silently truncates a paste, and pasted
-                  research is exactly the input this box is sized for. Over the
-                  cap, the count turns red and Continue explains why it won't
-                  move. An attached file lands under the same count. */}
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  ref={attachInputRef}
-                  type="file"
-                  accept={DESCRIBE_ATTACHMENT_ACCEPT}
-                  tabIndex={-1}
-                  aria-hidden
-                  className="sr-only"
-                  data-testid="new-swarm-describe-file-input"
-                  onChange={(event) => {
-                    void attachFile(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground"
-                  title="Or drop a .txt or .md file on the box"
-                  disabled={attachDisabled}
-                  onClick={() => attachInputRef.current?.click()}
-                  data-testid="new-swarm-describe-attach"
-                >
-                  <Paperclip />
-                  Attach .txt or .md
-                </Button>
-                <p
-                  id="new-swarm-describe-count"
-                  data-testid="new-swarm-describe-count"
-                  className={cn(
-                    "text-xs tabular-nums",
-                    draftTooLong ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {draftLength.toLocaleString()} /{" "}
-                  {SWARM_DESCRIPTION_MAX_CHARS.toLocaleString()}
-                </p>
-              </div>
-              {attachError ? (
-                <p
-                  role="alert"
-                  className="text-xs text-destructive"
-                  data-testid="new-swarm-describe-attach-error"
-                >
-                  {attachError}
-                </p>
-              ) : null}
-
-              {/* Attached personas, as removable rows. They keep their own
-                  goals and environments, so they read as what they are —
-                  already-authored personas — not as text to edit. */}
-              {reusedPersonas.length > 0 ? (
-                <ul
-                  className="space-y-2"
-                  aria-label="Attached personas"
-                  data-testid="new-swarm-attached-personas"
-                >
-                  {reusedPersonas.map((persona) => (
-                    <li
-                      key={persona._id}
-                      className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/25 p-4"
-                    >
-                      <PersonaPixelAvatar
-                        seed={persona._id}
-                        shapeIndex={persona.avatarShape}
-                        paletteIndex={persona.avatarPalette}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {persona.name}
-                        </p>
-                        {persona.role ? (
-                          <p className="truncate text-xs text-muted-foreground">
-                            {persona.role}
-                          </p>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={"Remove " + persona.name}
-                        className="shrink-0 rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                        onClick={() =>
-                          setReusedIds((ids) =>
-                            ids.filter((id) => id !== persona._id),
-                          )
-                        }
-                      >
-                        <X className="size-4" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              {personaList.length > 0 ? (
-                // The whole library, as a checklist: this picker is where
-                // Describe both attaches and detaches.
-                <PersonaPickerPopover
-                  personas={personaList}
-                  open={personaPickerOpen}
-                  onOpenChange={setPersonaPickerOpen}
-                  groupLabel="Choose personas"
-                  triggerLabel="Add existing persona"
-                  triggerClassName="w-fit"
-                  triggerTestId="new-swarm-add-existing-personas"
-                  listTestId="new-swarm-existing-personas"
-                  mode={{
-                    kind: "toggle",
-                    selectedIds: reusedIds,
-                    onToggle: (personaId) =>
-                      setReusedIds((ids) =>
-                        ids.includes(personaId)
-                          ? ids.filter((id) => id !== personaId)
-                          : [...ids, personaId],
-                      ),
-                  }}
-                />
-              ) : null}
-            </div>
-
             {/* `errorMessage` is a bare string from a dozen call sites, most of
                 which are not environment failures — `ErrorCard` takes one and
                 runs it through `describeError`, so this still gains the
@@ -2516,7 +2325,7 @@ export function NewSwarmCreateFlow({
                 )}
               </Button>
             </div>
-          </div>
+          </NewSwarmDescribeStep>
         )}
       </div>
     </div>

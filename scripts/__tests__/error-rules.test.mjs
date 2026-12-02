@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { checkErrorRules, errorsSection } from "../check-error-rules.mjs";
+import { checkErrorRules, checkSurfaceGuide, errorsSection } from "../check-error-rules.mjs";
 import { rubric, copyRubric, classify } from "../slop/copy-review.mjs";
 
 const design = `# Design
@@ -96,6 +96,25 @@ test("committed standard and reviewer stay in sync", () => {
   const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   assert.deepEqual(check(read("DESIGN.md"), read(".agents/skills/error-message-review/SKILL.md"),
     read(".agents/skills/ui-copy/SKILL.md")), []);
+});
+
+test("review guidance and the PR template link to the Storybook surface section", () => {
+  const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const storybook = read("mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx");
+  const reviewer = read(".agents/skills/error-message-review/SKILL.md");
+  const template = read(".github/pull_request_template.md");
+  assert.deepEqual(checkSurfaceGuide(storybook, reviewer, template), []);
+  assert.match(checkSurfaceGuide(storybook, reviewer, "")[0], /pull_request_template\.md/);
+  assert.match(checkSurfaceGuide(storybook, "", template)[0], /error-message-review\/SKILL\.md/);
+  assert.match(checkSurfaceGuide("", reviewer, template)[0], /must define the Pick the surface section/);
+  const hiddenLink = template.replace(/\[Storybook's error surface guide\]\([^)]*\)/, "<!-- $& -->");
+  assert.match(checkSurfaceGuide(storybook, reviewer, hiddenLink)[0], /pull_request_template\.md/);
+  const interruptedLink = template.replace("](https://github.com/", "](<!-- comment -->https://github.com/");
+  assert.match(checkSurfaceGuide(storybook, reviewer, interruptedLink)[0], /pull_request_template\.md/);
+  const gluedHeading = "prefix<!-- note -->## Pick the surface\n";
+  assert.match(checkSurfaceGuide(gluedHeading, reviewer, template)[0], /must define the Pick the surface section/);
+  const brokenLink = reviewer.replace("../../../mcpjam-inspector/stories/", "../../mcpjam-inspector/stories/");
+  assert.match(checkSurfaceGuide(storybook, brokenLink, template)[0], /error-message-review\/SKILL\.md/);
 });
 
 test("rubric(path) loads only the requested prompt", () => {
