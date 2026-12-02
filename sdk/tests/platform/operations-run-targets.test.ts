@@ -1177,6 +1177,118 @@ describe("run_eval_suite target selection", () => {
     ]);
   });
 
+  it("replays a refused client launch as a call run_eval_suite accepts", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const detail = suiteDetail({
+      hosts: [
+        { id: "host-claude", name: "Claude" },
+        { id: "host-chatgpt", name: "ChatGPT" },
+      ],
+    });
+    const refused = makeClient({ detail, singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", client: "Claude" }, { client: refused.client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).toEqual({
+      project: "project-1",
+      suite: "suite-1",
+      client: "Claude",
+      idempotencyKey: expect.any(String),
+    });
+
+    const retried = makeClient({ detail });
+    const result = await runEvalSuiteOperation.execute(
+      runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+      { client: retried.client },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
+      {
+        suiteId: "suite-1",
+        namedHostId: "host-claude",
+        idempotencyKey: resume.arguments.idempotencyKey,
+      },
+    ]);
+  });
+
+  it("replays a refused allAttached launch on a bare suite as a call run_eval_suite accepts", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "upgrade_plan",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const refused = makeClient({ singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute({ suite: "Smoke", allAttached: true }, { client: refused.client })
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).toEqual({
+      project: "project-1",
+      suite: "suite-1",
+      idempotencyKey: expect.any(String),
+    });
+
+    const retried = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+      { client: retried.client },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
+      { suiteId: "suite-1", idempotencyKey: resume.arguments.idempotencyKey },
+    ]);
+  });
+
+  it("echoes a minted key on a single launch's receipt", async () => {
+    const { client, fetchMock } = makeClient();
+    const result = await runEvalSuiteOperation.execute(
+      { suite: "Smoke" },
+      { client },
+    );
+    const [body] = bodiesTo(fetchMock, "/eval-runs") as Array<{
+      idempotencyKey?: string;
+    }>;
+    expect(result.idempotencyKey).toBe(body?.idempotencyKey);
+  });
+
+  it.each([
+    [{ allAttached: true }, /resumeFromRunId or allAttached, not both/],
+    [{ cases: ["echo works"] }, /resumeFromRunId or cases, not both/],
+    [
+      { environments: ["Staging", "Prod"] },
+      /resumeFromRunId or several environments, not both/,
+    ],
+    [
+      { clients: ["Claude", "ChatGPT"] },
+      /resumeFromRunId or several clients, not both/,
+    ],
+  ])(
+    "refuses a resume with %o before any request",
+    async (selector, expected) => {
+      const { client, fetchMock } = makeClient();
+      await expect(
+        runEvalSuiteOperation.execute(
+          { suite: "Smoke", resumeFromRunId: "run-stopped", ...selector },
+          { client },
+        ),
+      ).rejects.toThrow(expected);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses a resume with compose before composing anything", async () => {
     const { client, fetchMock } = makeClient();
     await expect(

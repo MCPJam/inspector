@@ -4385,6 +4385,24 @@ export const runEvalSuiteOperation: PlatformOperation<
         "Pass resumeFromRunId or compose, not both — a resume runs on the stopped run's own target, so composing a new one would create environments for a launch that cannot use them."
       );
     }
+    // The backend refuses these beside a resume too, but only after the
+    // disclosure has gone out. A resume is one run of the cases it picks.
+    if (input.resumeFromRunId !== undefined) {
+      const conflict = input.allAttached
+        ? "allAttached"
+        : input.cases
+          ? "cases"
+          : (input.environments?.length ?? 0) > 1
+            ? "several environments"
+            : (input.hosts?.length ?? 0) > 1
+              ? `several ${rawInput.clients !== undefined ? "clients" : "hosts"}`
+              : undefined;
+      if (conflict) {
+        throw operationInputError(
+          `Pass resumeFromRunId or ${conflict}, not both — a resume is one run of the stopped run's unfinished cases, which the server picks.`
+        );
+      }
+    }
 
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
@@ -4674,11 +4692,13 @@ export const runEvalSuiteOperation: PlatformOperation<
     const knobs = runKnobBody(launchInput, caseIds);
     const projectInfo = toSelectedProjectInfo(project);
     const suiteInfo = { id: suite.id, name: suite.name };
+    // The replay is built from what the caller sent, not the folded input:
+    // the fold adds `host` beside `client`, and `run_eval_suite` refuses both.
     const refused = {
       projectId: project.id,
       suiteId: suite.id,
       input: pinnedReplayInput(
-        launchInput,
+        { ...rawInput, idempotencyKey: launchInput.idempotencyKey },
         plan.kind === "group" ? plan.targets : plan.target ? [plan.target] : []
       ),
     };
@@ -4729,8 +4749,8 @@ export const runEvalSuiteOperation: PlatformOperation<
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
-        ...(typeof input.idempotencyKey === "string"
-          ? { idempotencyKey: input.idempotencyKey }
+        ...(typeof launchInput.idempotencyKey === "string"
+          ? { idempotencyKey: launchInput.idempotencyKey }
           : {}),
         ...(disclosure ? { disclosure } : {}),
         ...(composed ? { composed: composed.report } : {}),
@@ -7232,6 +7252,15 @@ export const getEvalRunOperation: PlatformOperation<
     // run itself; prefer it and spare the iteration read. Fall back to the
     // per-iteration walk for a run finalized before the field existed.
     const recordRecovery = parseCreditRecovery(run.creditRecovery);
+    // That walk and the incomplete-case preview below both read this run's
+    // first iterations page, with the same arguments; send that request once.
+    let firstIterationsPage:
+      | ReturnType<PlatformApiClient["listEvalRunIterations"]>
+      | undefined;
+    const firstPageClient: Pick<PlatformApiClient, "listEvalRunIterations"> = {
+      listEvalRunIterations: (...args) =>
+        (firstIterationsPage ??= client.listEvalRunIterations(...args)),
+    };
     // Endpoint first, then the same shared assembler over the older iteration
     // resource. MCP and CLI must not disagree merely because a deployment has
     // not rolled out the additive endpoint yet.
@@ -7242,7 +7271,12 @@ export const getEvalRunOperation: PlatformOperation<
       }),
       recordRecovery
         ? Promise.resolve(recordRecovery)
-        : readEvalRunCreditRecovery(client, signal, project.id, run),
+        : readEvalRunCreditRecovery(
+            firstPageClient,
+            signal,
+            project.id,
+            run
+          ),
     ]);
     return {
       project: toSelectedProjectInfo(project),
@@ -7250,7 +7284,7 @@ export const getEvalRunOperation: PlatformOperation<
       ...(decisionSummary ? { decisionSummary } : {}),
       ...(creditRecovery ? { creditRecovery } : {}),
       ...(await creditStopResumeFields(
-        client,
+        firstPageClient,
         signal,
         project.id,
         run,
