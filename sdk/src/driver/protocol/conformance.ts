@@ -258,13 +258,19 @@ export const runConformanceConfig = z
 /**
  * Not carried, besides the JavaScript-only members: `apps` and `tasks` (the
  * Apps and Tasks suites' configs, plan step 16; those suites still run with
- * their defaults); `__telemetryRunSource`, which labels Inspector-hosted runs.
+ * their defaults); `login`, the shared login the CLI passes to every suite
+ * (undocumented); `__telemetryRunSource`, which labels Inspector-hosted runs.
  */
 type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "__suppressTelemetry" | "__telemetryRunSource" | "apps" | "tasks"
+    | "signal"
+    | "login"
+    | "__suppressTelemetry"
+    | "__telemetryRunSource"
+    | "apps"
+    | "tasks"
   >
 >;
 
