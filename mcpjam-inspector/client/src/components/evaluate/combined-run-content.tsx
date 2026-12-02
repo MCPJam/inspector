@@ -114,8 +114,21 @@ export function CombinedRunContent({
       (run._id === routeRun._id ? routeRun : undefined);
     return full ? [full] : [];
   });
-  const iterations = [...history.details.values()].flatMap(
-    (detail) => detail.iterations,
+  // The grid reads the rows the page subscribes to whenever it has them. The
+  // history read is fetched once and refreshed only when a run row changes,
+  // so while cases start and finish, or a cancel settles them, its cells
+  // would keep saying Running or Queued after the header moved on.
+  const liveRows = new Map<string, EvalIteration[]>();
+  for (const iteration of allIterations ?? []) {
+    const runId = iteration.suiteRunId;
+    if (!runId) continue;
+    const rows = liveRows.get(runId);
+    if (rows) rows.push(iteration);
+    else liveRows.set(runId, [iteration]);
+  }
+  const iterations = runs.flatMap(
+    (run) =>
+      liveRows.get(run._id) ?? history.details.get(run._id)?.iterations ?? [],
   );
   // Ready once the loading panel gives way to the grid, so a slow member
   // run does not close the restore window before its rows exist.

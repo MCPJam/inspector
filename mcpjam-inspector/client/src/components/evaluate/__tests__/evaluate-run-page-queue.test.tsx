@@ -131,9 +131,10 @@ describe("EvaluateRunPage queue", () => {
   it("counts running and queued cases across every run of the Run all", () => {
     renderPage(claude, [claude, chatgpt], started);
     const pill = screen.getByTestId("run-header-decision-pill");
-    expect(
-      within(pill).getByTestId("run-header-pairing-decision"),
-    ).toHaveTextContent("1 running, 5 queued");
+    // A polite live region, so a screen reader hears the counts change.
+    expect(within(pill).getByRole("status")).toHaveTextContent(
+      "1 running, 5 queued",
+    );
     expect(
       within(pill).getByLabelText("Claude Desktop · sonnet, 1 running, 2 queued"),
     ).toBeInTheDocument();

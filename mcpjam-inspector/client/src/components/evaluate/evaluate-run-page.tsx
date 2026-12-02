@@ -543,7 +543,7 @@ function RunPairingDecisions({
             pairingPillClass(group.tone),
           )}
         >
-          <span data-testid="run-header-pairing-decision">
+          <span data-testid="run-header-pairing-decision" role="status">
             {/* Counted in cases across the Run all while any case runs or waits. */}
             {queueCountsLabel(
               sumQueueCounts(group.marks.map((mark) => mark.queue)),

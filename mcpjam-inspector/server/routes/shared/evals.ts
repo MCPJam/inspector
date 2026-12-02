@@ -3360,7 +3360,8 @@ export async function prepareEvalRun(
       // same code path, differing only in which rung each field came from.
       ...(runExecutionBudgets ? { executionBudgets: runExecutionBudgets } : {}),
       caseJobKey: caseJobKey({
-        projectId,
+        // Resolved, so a request that omits the project shares its launch's line.
+        projectId: venueProjectId ? String(venueProjectId) : undefined,
         suiteId: resolvedSuiteId,
         runGroupId,
         runId,
