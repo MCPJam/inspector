@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelMessage } from "ai";
+import type { JSONValue, ModelMessage } from "ai";
 import {
   MCP_DIRECT_IMAGE_MAX_BYTES,
   MCP_IMAGE_MAX_TOTAL_BYTES,
@@ -32,20 +32,19 @@ describe("mapMcpImageToolOutputs", () => {
     },
   ] as unknown as ModelMessage[];
 
-  const messagesForResult = (result: unknown) =>
-    [
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call-1",
-            toolName: "qa_return_image_tool_result",
-            output: { type: "json", value: result },
-          },
-        ],
-      },
-    ] as unknown as ModelMessage[];
+  const messagesForResult = (result: JSONValue): ModelMessage[] => [
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "qa_return_image_tool_result",
+          output: { type: "json", value: result },
+        },
+      ],
+    },
+  ];
 
   it("maps direct MCP image tool outputs to model-visible media output when enabled", async () => {
     await expect(mapMcpImageToolOutputs(toolMessages)).resolves.toEqual([
