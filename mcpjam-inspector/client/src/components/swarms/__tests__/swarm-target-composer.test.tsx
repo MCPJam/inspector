@@ -185,6 +185,27 @@ beforeEach(() => {
 });
 
 describe("SwarmTargetComposer", () => {
+  it("shows server, skills, and clients in order and keeps each selected client visible", () => {
+    flagState.skills = true;
+    render(<Harness />);
+
+    const server = screen.getByTestId("server-group-picker");
+    const skills = screen.getByTestId("new-swarm-skills-picker");
+    const clients = screen.getByTestId("new-swarm-clients-picker");
+    expect(server.compareDocumentPosition(skills)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(skills.compareDocumentPosition(clients)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    fireEvent.click(clients);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^claude$/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^cursor$/i }));
+    expect(clients).toHaveTextContent("Claude");
+    expect(clients).toHaveTextContent("Cursor");
+  });
+
   it("seeds stack from a selected environment and marks custom after client edits", () => {
     let latest: EnvironmentComposerState | null = null;
     render(<Harness onChange={(next) => (latest = next)} />);

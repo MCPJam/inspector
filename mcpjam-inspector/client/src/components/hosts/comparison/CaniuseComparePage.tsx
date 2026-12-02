@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { HostComparisonSubject, HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { Switch } from "@mcpjam/design-system/switch";
@@ -24,8 +24,10 @@ import { buildCaniuseSummaries, caniuseAdoptionColumn } from "./caniuse-adoption
 import { CaniuseClientPicker } from "./CaniuseClientPicker";
 import { CaniuseSite } from "./CaniuseSite";
 import { HostConfigComparisonMatrix } from "./host-config-comparison-matrix";
-import { fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
+import { buildShareComparisonUrl, fieldSearchQueryFromParams, ShareComparisonDialog } from "./HostConfigCompareView";
 import { CaniuseCapabilitySearch } from "./CaniuseCapabilitySearch";
+import { CaniuseImageShareDialog } from "./CaniuseShareDialog";
+import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
 
 const DEFAULT_CLIENTS = ["preset:claude", "preset:chatgpt", "preset:cursor"];
 
@@ -160,6 +162,11 @@ function CaniuseMatrixPanel({
 }) {
   const [showDescriptions, setShowDescriptions] = useState(false);
   const stacked = useIsMobile();
+  const drawComparison = useCallback(
+    (canvas: HTMLCanvasElement, signal: AbortSignal) =>
+      drawCaniuseComparisonCard(canvas, selected, matrixFields, query, signal),
+    [selected, matrixFields, query],
+  );
   return (
     <section aria-labelledby="caniuse-matrix-heading" className="min-w-0 rounded-xl border border-border bg-card">
       <div className="relative z-40 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-5">
@@ -174,6 +181,16 @@ function CaniuseMatrixPanel({
               fields={fields}
               preserveQuery
               copyOnShare
+              iconOnly
+            />
+          )}
+          {selected.length > 0 && (
+            <CaniuseImageShareDialog
+              title="Share comparison"
+              url={buildShareComparisonUrl(selectedIds, query, fields, true)}
+              post="Compare MCP client capability support on caniuse.dev"
+              filename="caniuse-client-comparison.png"
+              draw={drawComparison}
               iconOnly
             />
           )}

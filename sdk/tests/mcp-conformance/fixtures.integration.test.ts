@@ -251,6 +251,57 @@ describe("nothing is executed without a fixture", () => {
 });
 
 describe("modern-tool-output-schema-conformant", () => {
+  it("skips when a fixture is selected and no tool has an outputSchema", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      { calls, noOutputSchemas: true },
+      { toolCalls: [{ toolName: "plain" }] },
+      [ID]
+    );
+    expect(byId(result.checks, ID).skipReason).toBe("not-applicable");
+    expect(calls).toContain("tools/call:plain");
+  });
+
+  it.each([
+    { other: [], status: "skipped", skipReason: "not-applicable" },
+    {
+      other: [{ toolName: "plain" }],
+      status: "skipped",
+      skipReason: "not-applicable",
+    },
+    { other: [{ toolName: "city" }], status: "passed", skipReason: undefined },
+    {
+      other: [{ toolName: "city" }],
+      status: "failed",
+      skipReason: undefined,
+      cityResult: { content: [] },
+    },
+  ])(
+    "grades final results alongside input_required ($status)",
+    async ({ other, status, skipReason, cityResult }) => {
+      const weatherResult = {
+        resultType: "input_required",
+        inputRequests: {
+          location: {
+            method: "elicitation/create",
+            params: {
+              message: "Which city?",
+              requestedSchema: { type: "object", properties: {} },
+            },
+          },
+        },
+      };
+      const result = await run(
+        { weatherResult, cityResult },
+        { toolCalls: [{ toolName: "weather" }, ...other] },
+        [ID]
+      );
+      const check = byId(result.checks, ID);
+      expect([check.status, check.skipReason]).toEqual([status, skipReason]);
+      expect(check.details?.inputRequired).toEqual(["weather"]);
+    }
+  );
+
   it("passes structuredContent that conforms to the declared schema", async () => {
     const check = byId(
       (await run({}, { toolCalls: [{ toolName: "weather" }] }, [ID])).checks,
