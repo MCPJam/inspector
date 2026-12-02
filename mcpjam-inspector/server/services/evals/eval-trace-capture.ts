@@ -19,6 +19,7 @@ import {
 } from "@/shared/eval-trace";
 import type { ModelMessage } from "ai";
 import { isToolPolicyBlockResult } from "./tool-policy-gate.js";
+import { clientDenialOf } from "@/shared/tool-approval";
 import {
   annotateToolAuthChallenge,
   classifyToolAuthChallenge,
@@ -295,7 +296,10 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           promptIndex: resolvedPromptIndex,
         });
         let success = true;
-        let policyBlocked = false;
+        // A call a policy gate blocked, or the case's saved decision denied,
+        // never reached its server, so it is no tool span. A call the person
+        // denies in the Playground never runs either.
+        let notRun = false;
         let mcpErrorCode: number | undefined;
         let authChallenge: ToolAuthChallengeFinding | undefined;
         // What a mock did with this call, read off the connection's responses.
@@ -332,8 +336,10 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
               },
             ),
           );
-          policyBlocked = isToolPolicyBlockResult(result);
-          if (policyBlocked) return result;
+          notRun =
+            isToolPolicyBlockResult(result) ||
+            clientDenialOf(result) === "denied";
+          if (notRun) return result;
           if (isCallToolResultError(result)) {
             success = false;
             authChallenge = classifyToolAuthChallenge(
@@ -359,7 +365,7 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
             input,
             toolCallId,
           )?.connectionId;
-          if (!policyBlocked) {
+          if (!notRun) {
             const toolSpan: EvalTraceSpan = {
               id: `tool-${toolCallId}`,
               name,

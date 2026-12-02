@@ -47,10 +47,10 @@ test("root files, .github and non-workspace directories test everything", () => 
   }
 });
 
-test("an Inspector-only change runs the Inspector tests it affects on three shards", () => {
+test("an Inspector-only change runs the Inspector tests it affects on six shards", () => {
   assert.deepEqual(pr(["mcpjam-inspector/client/src/a.tsx"]), {
     inspector: "changed",
-    inspector_shards: 3,
+    inspector_shards: 6,
     rest: "checks",
     python: false,
     code: true,
@@ -100,7 +100,7 @@ test("docs-only runs the docs-reading tests and skips build", () => {
   assert.deepEqual(pr(["docs/guide.mdx", "internal-docs/x.md"]), {
     inspector: "docs",
     inspector_shards: 1,
-    rest: "full",
+    rest: "docs",
     python: false,
     code: false,
     build: false,
@@ -115,6 +115,7 @@ test("docs beside a workspace change keep the docs-reading Inspector tests on on
   const scope = pr(["slack-app/a.ts", "docs/a.md"]);
   assert.equal(scope.inspector, "docs");
   assert.equal(scope.inspector_shards, 1);
+  assert.equal(scope.rest, "full");
 });
 
 test("dependency closure is transitive and survives cycles", () => {

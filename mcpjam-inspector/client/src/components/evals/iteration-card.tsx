@@ -49,6 +49,14 @@ export function IterationCard({
                 className="h-4 w-4 text-muted-foreground"
                 aria-label="Skipped"
               />
+            ) : iteration.status === "left_recording" ? (
+              // Failed after the run met a question or approval its
+              // recording didn't cover: the journey changed, so it isn't
+              // the red X of a server failure.
+              <AlertCircle
+                className="h-4 w-4 text-warning"
+                aria-label="Left the recording"
+              />
             ) : iteration.result === "failed" ? (
               <XCircle className="h-4 w-4 text-destructive" />
             ) : (

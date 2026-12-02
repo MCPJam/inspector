@@ -1,4 +1,5 @@
 import {
+  Bot,
   CheckCircle2,
   CircleDashed,
   CircleDot,
@@ -77,6 +78,11 @@ const KIND_META: Record<
     label: "Interact",
     Icon: MousePointerClick,
     tint: "text-warning",
+  },
+  agent: {
+    label: "Agent",
+    Icon: Bot,
+    tint: "text-primary",
   },
   assert: {
     label: "Assertion",
