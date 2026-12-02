@@ -92,6 +92,7 @@
       },
       "defaultPermissionMode": "allow-all",
       "displayName": "Claude Code",
+      "durableApiApprovalVersion": "2.1.290",
       "forwardingRuntime": {
         "configurationVersion": "tool-search-auto-v1",
         "correlationKey": "claudecode/toolUseId",
@@ -264,6 +265,7 @@
       },
       "defaultPermissionMode": "allow-all",
       "displayName": "Codex",
+      "durableApiApprovalVersion": "0.163.0",
       "forwardingRuntime": {
         "configurationVersion": "native-mcp-v1",
         "correlationKey": "callId",
@@ -368,6 +370,7 @@
       },
       "defaultPermissionMode": "allow-all",
       "displayName": "GitHub Copilot CLI",
+      "durableApiApprovalVersion": "1.0.92",
       "forwardingRuntime": {
         "configurationVersion": "copilot-native-mcp-v1",
         "correlationKey": "mcpjam/toolCallId",
@@ -552,6 +555,7 @@
       "conversationState": null,
       "defaultPermissionMode": "allow-all",
       "displayName": "OpenCode",
+      "durableApiApprovalVersion": "1.18.34",
       "id": "opencode",
       "liveApprovalRuntime": true,
       "mcpDelivery": "mcpjam",

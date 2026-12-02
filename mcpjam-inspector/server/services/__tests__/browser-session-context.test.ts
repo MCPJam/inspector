@@ -10,6 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginWorkspaceRecorder } from "../../utils/plugin-workspace-recorder.js";
+import { ViewReplacedError } from "../../utils/webmcp-view/action-queue.js";
 
 const renderMcpAppToolResult = vi.fn();
 const isRenderableMcpAppTool = vi.fn();
@@ -33,7 +34,11 @@ vi.mock("../../utils/model-capabilities", () => ({
 
 const harnessInstances: Array<{
   getMountedWidgetId: ReturnType<typeof vi.fn>;
-  viewTools: { list: ReturnType<typeof vi.fn>; available: boolean };
+  viewTools: {
+    list: ReturnType<typeof vi.fn>;
+    call: ReturnType<typeof vi.fn>;
+    available: boolean;
+  };
   dismissWidget: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   executeAction: ReturnType<typeof vi.fn>;
@@ -60,7 +65,11 @@ vi.mock("../../utils/mcp-app-browser-harness", async () => {
     McpAppBrowserHarness: vi.fn().mockImplementation(function () {
       const instance = {
         getMountedWidgetId: vi.fn().mockReturnValue(null),
-        viewTools: { list: vi.fn().mockResolvedValue(null), available: false },
+        viewTools: {
+          list: vi.fn().mockResolvedValue(null),
+          call: vi.fn(),
+          available: false,
+        },
         dismissWidget: vi.fn().mockResolvedValue(undefined),
         dispose: vi.fn().mockResolvedValue(undefined),
         showWorkspace: vi.fn().mockResolvedValue(undefined),
@@ -1528,6 +1537,82 @@ describe("view tool carry", () => {
     harness.viewTools.list.mockResolvedValue({ viewId: "A", tools: hasTools ? [{ name: "move" }] : [] });
     await ctx.dismissCarriedWidget();
     expect(harness.dismissWidget).toHaveBeenCalledTimes(hasTools ? 0 : 1);
+    await ctx.dispose();
+  });
+  it("leaves repeated replacements mounted for the next turn to discover", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      mcpClientManager: stubManager(),
+    });
+    await ctx.viewTools.widget_tools.execute!({}, {
+      toolCallId: "initial-list",
+      messages: [],
+      context: undefined,
+    });
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId
+      .mockReturnValueOnce("view-a")
+      .mockReturnValue("view-b");
+    harness.dismissWidget.mockImplementation(async () => {
+      harness.getMountedWidgetId.mockReturnValue(null);
+    });
+    harness.viewTools.list.mockReset()
+      .mockImplementationOnce(async () => {
+        harness.getMountedWidgetId.mockReturnValue("view-b");
+        throw new ViewReplacedError();
+      })
+      .mockRejectedValueOnce(new ViewReplacedError())
+      .mockResolvedValueOnce({ viewId: "view-b", tools: [{ name: "continue" }] });
+
+    await expect(ctx.dismissCarriedWidget()).resolves.toBeUndefined();
+    expect(harness.getMountedWidgetId()).toBe("view-b");
+    expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
+
+    await expect(ctx.dismissCarriedWidget()).resolves.toBeUndefined();
+    expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
+
+    const view = await ctx.viewTools.widget_tools.execute!({}, {
+      toolCallId: "next-turn-list",
+      messages: [],
+      context: undefined,
+    });
+    expect(view).toMatchObject({
+      viewId: "view-b",
+      tools: [{ name: "continue" }],
+    });
+    expect(harness.getMountedWidgetId()).toBe("view-b");
+    expect(harness.dismissWidget).not.toHaveBeenCalled();
+    expect(harness.viewTools.call).not.toHaveBeenCalled();
+    await ctx.dispose();
+  });
+  it("propagates unrelated view-list errors during cleanup", async () => {
+    const ctx = await createBrowserSessionContext({
+      model: CLAUDE_MODEL,
+      enableComputerUse: true,
+      enableViewTools: true,
+      mcpClientManager: stubManager(),
+    });
+    await ctx.viewTools.widget_tools.execute!({}, {
+      toolCallId: "initial-list",
+      messages: [],
+      context: undefined,
+    });
+    const harness = harnessInstances[0]!;
+    harness.getMountedWidgetId
+      .mockReturnValueOnce("view-a")
+      .mockReturnValue("view-b");
+    harness.viewTools.list.mockImplementationOnce(async () => {
+      harness.getMountedWidgetId.mockReturnValue("view-b");
+      throw new Error("browser bridge failed");
+    });
+
+    await expect(ctx.dismissCarriedWidget()).rejects.toThrow("browser bridge failed");
+    expect(harness.getMountedWidgetId()).toBe("view-b");
+    expect(harness.dismissWidget).not.toHaveBeenCalled();
     await ctx.dispose();
   });
   it("records a view tool call as it ended, with a protected secret scrubbed", async () => {
