@@ -202,8 +202,8 @@ export async function prepareSuiteReplayFromRun(
     ) ? "local" : "hosted";
     const replayLocalHarness = runtimeVenue === "local" ? localHarnessIdOf(replayHarness) : null;
 
-    if (params.createRunBearer) {
-      runBearer = await params.createRunBearer(replayProjectId!);
+    if (params.createRunBearer && replayProjectId) {
+      runBearer = await params.createRunBearer(replayProjectId);
       followBearer(runBearer, (token) => convexClient.setAuth(token));
     }
 

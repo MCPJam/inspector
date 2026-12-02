@@ -73,9 +73,23 @@ vi.mock("../../../utils/v1-convex-token.js", async (importOriginal) => {
 
 import evalsRoutes from "../evals.js";
 
-function createApp() {
+function createApp(options?: { authMethod?: "authkit_jwt" | "workos_api_key" }) {
   const app = new Hono();
-  app.use("/api/web/evals/*", bearerAuthMiddleware, guestRateLimitMiddleware);
+  app.use(
+    "/api/web/evals/*",
+    bearerAuthMiddleware,
+    async (c, next) => {
+      const authMethod = options?.authMethod ?? "authkit_jwt";
+      c.set("authMethod", authMethod);
+      if (options?.authMethod) c.set("guestId", undefined);
+      if (authMethod === "workos_api_key") {
+        c.set("workosUserId", "workos-user-1");
+        c.set("mcpjamOrganizationId", "org-1");
+      }
+      await next();
+    },
+    guestRateLimitMiddleware,
+  );
   app.route("/api/web/evals", evalsRoutes);
   app.onError((error, c) => {
     const routeError = mapRuntimeError(error);
@@ -174,7 +188,7 @@ describe("web replay route", () => {
 
   it("converts the original caller before looking up a saved source run", async () => {
     getConvexBearerMock.mockResolvedValueOnce("delegated-org-jwt");
-    const response = await createApp().request("/api/web/evals/replay-run", {
+    const response = await createApp({ authMethod: "workos_api_key" }).request("/api/web/evals/replay-run", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer token-123" },
       body: JSON.stringify({ runId: "source-run" }),
@@ -239,7 +253,12 @@ describe("web replay route", () => {
         }),
       }),
     );
-    expect(requestRunBearerMock).toHaveBeenCalledWith(expect.anything(), "project-1", "token-123");
+    expect(requestRunBearerMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-1",
+      "token-123",
+      { includeDetachedRunOrigin: true, retryWhenSessionListUnavailable: true },
+    );
     expect(setAuthMock).toHaveBeenCalledWith("renewed-run-token");
     expect(storeReplayConfigMock).toHaveBeenCalledWith(
       "replay-run",

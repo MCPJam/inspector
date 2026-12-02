@@ -2873,8 +2873,8 @@ export async function prepareEvalRun(
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
     : null;
 
-  if (request.createRunBearer) {
-    convexAuthToken = await request.createRunBearer(venueProjectId!);
+  if (request.createRunBearer && venueProjectId) {
+    convexAuthToken = await request.createRunBearer(venueProjectId);
     followBearer(convexAuthToken, (token) => convexClient.setAuth(token));
   }
 
