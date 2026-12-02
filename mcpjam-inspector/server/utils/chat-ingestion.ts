@@ -27,6 +27,7 @@ import type { SecretScrubber } from "./secrets/secret-scrubber";
 import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import type { ChatOrigin } from "./chat-origin.js";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 
 const DEFAULT_INGEST_TIMEOUT_MS = 5_000;
 /**
@@ -339,6 +340,8 @@ export interface PersistedTurnTrace {
    * the backend drops a record it cannot parse and keeps the trace.
    */
   eventAtTurn?: EventAtTurn;
+  /** The App whose `ui/message` started this turn, carried the same way. */
+  appMessageAtTurn?: AppMessageAtTurn;
 }
 
 // Its own import-free module so `log-events.ts`, which the client typecheck

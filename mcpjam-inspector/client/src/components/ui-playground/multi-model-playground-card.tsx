@@ -1,4 +1,5 @@
 import { useCompareChatEnvironment } from "@/hooks/use-compare-chat-environment";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { paneModelDriftReason } from "@/lib/compare-pane-model";
 import type { RenderComparePaneHeader } from "./compare-pane-settings";
@@ -1278,12 +1279,13 @@ export function MultiModelPlaygroundCard({
   useCompareStopRequest(stopRequestId, stop);
 
   const handleSendFollowUp = useCallback(
-    (text: string) => {
+    (text: string, app?: AppMessageAtTurn) => {
       if (!canInvoke()) return;
       setBroadcastId(undefined);
       sendMessage({
         text,
         metadata: outgoingSenderMetadata,
+        ...(app ? { appMessageAtTurn: app } : {}),
         widgetModelContext: drainModelContextQueue(),
       });
     },
