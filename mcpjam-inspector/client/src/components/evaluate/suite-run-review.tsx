@@ -10,6 +10,7 @@ import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 import { RunIterationControl } from "./run-iteration-control";
+import { RunModeControl, type RunMode } from "./run-mode-control";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
 import {
   Sheet,
@@ -206,6 +207,9 @@ export function SuiteRunReviewContent({
     ),
   );
   const [starting, setStarting] = useState(false);
+  const [mode, setMode] = useState<RunMode>("live");
+  // Only a frozen run names its mode; a live one sends what it always has.
+  const modeOption = mode === "frozen" ? { mode } : {};
   const [runAccounts, setRunAccounts] = useState<SharedEvalAccountSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The backend's launch refusal under the org's AI key policy lists every
@@ -219,7 +223,7 @@ export function SuiteRunReviewContent({
     setError(null);
     setLaunchProblems([]);
     setCloudOnly(false);
-  }, [iterations, selected, runAccounts, matrix?.signature]);
+  }, [iterations, selected, runAccounts, mode, matrix?.signature]);
   const lock = useRef(false);
   const count = Number(iterations);
   const validCount = Number.isInteger(count) && count >= 1 && count <= 10;
@@ -294,6 +298,7 @@ export function SuiteRunReviewContent({
             }),
           count,
           runAccounts,
+          modeOption,
         );
       } catch (failure) {
         setError(
@@ -321,6 +326,7 @@ export function SuiteRunReviewContent({
           iterationOverride: count,
           throwOnFailure: true,
           ...(runAccounts.length ? { runAccounts } : {}),
+          ...modeOption,
         },
       );
       if (!isCaseRun) rememberIterations(suite._id, count);
@@ -509,6 +515,12 @@ export function SuiteRunReviewContent({
           <RunIterationControl
             value={iterations}
             onChange={setIterations}
+            disabled={starting}
+          />
+          <RunModeControl
+            cases={cases}
+            value={mode}
+            onChange={setMode}
             disabled={starting}
           />
         </div>

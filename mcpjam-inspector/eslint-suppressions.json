@@ -199,11 +199,6 @@
       "count": 1
     }
   },
-  "client/src/components/evals/checks-section.tsx": {
-    "react-hooks/rules-of-hooks": {
-      "count": 2
-    }
-  },
   "client/src/components/evals/cross-host/use-cross-host-data.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 1
