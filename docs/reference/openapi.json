@@ -18192,6 +18192,10 @@
               "type": "string"
             }
           },
+          "resumeFromRunId": {
+            "type": "string",
+            "description": "Resume a run of this suite that stopped partway: the new run executes only that run's cases that did not finish (its `resumeSelection`), on that run's own target when no target is named. Refused with a `RESUME_*` code when the source run is not in this suite, is still running, or has nothing left to run, and beside `caseIds`."
+          },
           "matchOptionsOverride": {
             "description": "One-off tool-call match options for this run only, layered over suite defaults and per-case overrides. Does NOT mutate the suite or its cases.\n\nAccepts EITHER the public vocabulary (`toolCallOrder: any|in-order|exact`, `extraToolCalls`, `arguments`) or the internal one (`toolCallOrder: ignore|superset|strict`, `maxExtraToolCalls`, `argumentMatching`). The two are disjoint, so a body can only be one of them; public bodies are normalized server-side.",
             "type": "object",

@@ -35,7 +35,9 @@ describe("humanizeSwarmAttemptError — credit recovery", () => {
     expect(info.recovery?.url).toBe(BILLING_URL);
     expect(info.recovery?.action).toBe("upgrade_plan");
     // ...the message shows the step, one action, no link, no BYOK/retry tail.
-    expect(info.message).toBe("Upgrade to Pro to keep going");
+    expect(info.message).toBe(
+      "Out of MCPJam credits. Upgrade to Pro to keep going.",
+    );
     expect(info.message).not.toMatch(/https?:\/\//);
     expect(info.message).not.toMatch(/BYOK|try again|tomorrow/i);
   });
@@ -56,7 +58,7 @@ describe("humanizeSwarmAttemptError — credit recovery", () => {
         },
       }),
     );
-    expect(info.message).toBe("Buy credits to keep going");
+    expect(info.message).toBe("Buy credits to keep going.");
     expect(info.recovery?.url).toBe(BILLING_URL);
   });
 

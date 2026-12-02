@@ -473,10 +473,10 @@ describe("ErrorBox spend budget", () => {
         /Only an organization owner or admin can raise the spend budget\. Send them this link:/,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: budgetUrl })).toHaveAttribute(
-      "href",
-      budgetUrl,
-    );
+    const link = screen.getByRole("link", { name: budgetUrl });
+    expect(link).toHaveAttribute("href", budgetUrl);
+    // Opening in place would navigate away from the conversation.
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
   it("keeps the generic budget copy for a refusal without a recovery", () => {

@@ -104,7 +104,8 @@ export function resumesOnSourceTarget(input: {
  * targets it resolved to. Replaying `allAttached` itself would also launch,
  * and charge for, a target attached after the refusal. An `allAttached`
  * launch resolves to one axis, so the targets are all environments or all
- * hosts.
+ * hosts. On a suite with nothing attached it resolved to no target at all,
+ * and the replay names none: `run_eval_suite` refuses an empty list.
  */
 export function pinnedReplayInput<T extends { allAttached?: boolean }>(
   input: T,
@@ -112,6 +113,7 @@ export function pinnedReplayInput<T extends { allAttached?: boolean }>(
 ): Omit<T, "allAttached"> | T {
   if (input.allAttached !== true) return input;
   const { allAttached: _allAttached, ...rest } = input;
+  if (targets.length === 0) return rest;
   const ids = targets.map((target) => target.id);
   return targets.some((target) => target.kind === "host")
     ? { ...rest, hosts: ids }

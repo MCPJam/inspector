@@ -85,6 +85,18 @@ export type FixtureOptions = {
    */
   environmentHostDefaults?: Record<string, string[]>;
   /**
+   * Server name → the id a host config still stores for it after the server
+   * was deleted and re-added. The resolve's `selectedServerIds` carries this
+   * stale id while its healed `servers` carry the live one.
+   */
+  storedServerIds?: Record<string, string>;
+  /**
+   * Environment name → the host it runs, for an environment attached to the
+   * suite. That host is reached through the environment rather than attached
+   * to the suite directly, which is how `--host` selects an environment.
+   */
+  suiteEnvironments?: Record<string, string>;
+  /**
    * Host name → the server NAMES its own config pins.
    *
    * A host runs against its own configured set, never the file's — so a host
@@ -144,10 +156,14 @@ export async function startFixture(
   // "no attached hosts" guard. Separate from the host's configured server set
   // above: attachment is what the suite offers, `config.serverIds` is what the
   // host actually connects.
-  const suiteHostAttachments = Object.keys(hosts).map((name, index) => ({
-    id: `host_${index}`,
-    name,
-  }));
+  const suiteEnvironments = options.suiteEnvironments ?? {};
+  const hostId = (name: string) => `host_${Object.keys(hosts).indexOf(name)}`;
+  const environmentId = (name: string) =>
+    `env_${Object.keys(environments).indexOf(name)}`;
+  const suiteHostAttachments = Object.keys(hosts)
+    .filter((name) => !Object.values(suiteEnvironments).includes(name))
+    .map((name) => ({ id: hostId(name), name }));
+  const suiteEnvironmentIds = Object.keys(suiteEnvironments).map(environmentId);
 
   const requests: string[] = [];
   const fromFileBodies: unknown[] = [];
@@ -320,6 +336,29 @@ export async function startFixture(
       return;
     }
 
+    const environmentMatch = url.pathname.match(
+      /^\/api\/v1\/projects\/proj-alpha\/environments\/([^/]+)$/
+    );
+    if (environmentMatch && method === "GET") {
+      const id = decodeURIComponent(environmentMatch[1]);
+      const name = Object.keys(environments)[Number(id.split("_")[1] ?? "0")];
+      json({
+        id,
+        name,
+        hostId: hostId(suiteEnvironments[name] ?? ""),
+        revision: 1,
+        archived: false,
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/v1/projects/proj-alpha/clients") {
+      json({
+        items: Object.keys(hosts).map((name) => ({ id: hostId(name), name })),
+      });
+      return;
+    }
+
     const resolveMatch = url.pathname.match(
       /^\/api\/v1\/projects\/proj-alpha\/environments\/([^/]+)\/resolve$/
     );
@@ -332,15 +371,19 @@ export async function startFixture(
         servers.find((entry) => entry.name === serverName)?.id ??
         `srv_${serverName}`;
       const hostDefaults = (options.environmentHostDefaults?.[name] ?? []).map(
-        serverId
+        (serverName) =>
+          options.storedServerIds?.[serverName] ?? serverId(serverName)
       );
+      // With no server group, the environment's own servers are its plugin
+      // servers, appended after the host config's.
+      const pluginServerIds = (environments[name] ?? []).map(serverId);
       json({
         environment: { id: environmentId, name, revision: 1 },
         hostId: "host_1",
         hostName: "Claude Desktop",
         hostConfigId: "hc_1",
         selectedServerIds: hostDefaults,
-        effectiveServerIds: hostDefaults,
+        effectiveServerIds: [...hostDefaults, ...pluginServerIds],
         pluginVersions: [],
         servers: [
           ...(options.environmentHostDefaults?.[name] ?? []),
@@ -370,7 +413,7 @@ export async function startFixture(
             environment: { servers: ["billing"], computerEnvironment: null },
             executionConfig: { model: "anthropic/claude-sonnet-4-6" },
             hosts: suiteHostAttachments,
-            environmentIds: [],
+            environmentIds: suiteEnvironmentIds,
             settings: {},
             schedule: {},
             createdAt: 1,
@@ -442,7 +485,7 @@ export async function startFixture(
         environment: { servers: ["billing"] },
         executionConfig: { model: "anthropic/claude-sonnet-4-6" },
         hosts: suiteHostAttachments,
-        environmentIds: [],
+        environmentIds: suiteEnvironmentIds,
         settings: {},
         schedule: {},
         createdAt: 1,

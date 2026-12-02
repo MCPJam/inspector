@@ -611,9 +611,8 @@ export function humanizeSwarmAttemptError(
   const retryAfterMs = num(parsed.retryAfter);
   const canTopUp = parsed.canTopUp === true;
   // MCPJam's credit refusal carries its next step as a structured `recovery`.
-  // Its sentence is the one action to show — link and all — and the scrubber
-  // takes the link out of the stored message, so the structured field below is
-  // where the link survives. A refusal without one keeps the backend's prose,
+  // Its sentence is the one action to show, and the structured field below is
+  // where its link survives. A refusal without one keeps the backend's prose,
   // and so do a hold and a declined card: a stored row keeps only the message
   // and code, and their sentences are how the card recognizes them.
   const recovery = parseCreditRecovery(parsed.recovery);
@@ -625,7 +624,7 @@ export function humanizeSwarmAttemptError(
 
   return {
     message: (recovery && !keepsProse
-      ? scrub(formatCreditRecovery(recovery))
+      ? scrub(storedRecoveryMessage(headline, recovery))
       : prose
     ).slice(0, MAX_ATTEMPT_ERROR_CHARS),
     ...(recovery ? { recovery } : {}),
@@ -641,6 +640,24 @@ export function humanizeSwarmAttemptError(
     ...(canTopUp ? { canTopUp } : {}),
     ...(httpStatus !== undefined ? { httpStatus } : {}),
   };
+}
+
+/**
+ * The refusal's lead ("Daily MCPJam model limit reached.") followed by its
+ * recovery step without the link. The backend writes `error` as the lead then
+ * the step (anything after the step is dropped, as before); a stored row is
+ * recognized as a limit by that lead. The scrubber
+ * would strip the URL and leave "Send them this link" with nothing after it,
+ * so the step is rendered linkless instead ("Ask one of them.").
+ */
+function storedRecoveryMessage(
+  headline: string,
+  recovery: CreditRecovery,
+): string {
+  const at = headline.indexOf(formatCreditRecovery(recovery));
+  const lead = at > 0 ? headline.slice(0, at).trim() : "";
+  const linklessStep = formatCreditRecovery({ ...recovery, url: undefined });
+  return lead ? `${lead} ${linklessStep}` : linklessStep;
 }
 
 /** Convenience for the producer, which stores a string and nothing else. */
