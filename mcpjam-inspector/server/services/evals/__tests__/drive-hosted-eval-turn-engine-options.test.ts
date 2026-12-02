@@ -52,6 +52,10 @@ import {
 import type { ToolCallStep } from "@/shared/steps";
 import type { TestStep } from "@/shared/steps";
 import { createStepExecutionState, executeSteps } from "../step-executor";
+import {
+  decodeHarnessAttachments,
+  takeHarnessPromptAttachments,
+} from "../../../utils/harness/harness-attachments.js";
 
 const manager = { id: "manager" };
 const selection = {
@@ -580,11 +584,21 @@ describe("hosted eval turn engine options", () => {
   });
 
   it("preserves two prompt-step deltas and the complete Eval transcript", async () => {
+    const pinnedImageData =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     const mcpClientManager = new MCPClientManager({}, { lazyConnect: true });
     const executeTool = vi
       .spyOn(mcpClientManager, "executeTool")
       .mockResolvedValue({
-        content: [{ type: "text", text: "opaque receipt" }],
+        content: [
+          { type: "text", text: "opaque receipt" },
+          {
+            type: "image",
+            data: pinnedImageData,
+            mimeType: "image/png",
+          },
+        ],
+        structuredContent: { receiptId: "receipt-123" },
       });
     const input = params({
       harness: "claude-code", mcpClientManager, projectId: "project-1",
@@ -693,12 +707,49 @@ describe("hosted eval turn engine options", () => {
     expect(runAssistantTurnMock.mock.calls[0]![0].messages).toEqual([
       { role: "user", content: "first prompt" },
     ]);
-    expect(runAssistantTurnMock.mock.calls[1]![0].messages).toEqual([{
-      role: "user", content: [
-        { type: "text", text: expect.stringContaining("opaque receipt") },
-        { type: "text", text: "second prompt" },
-      ],
-    }]);
+    const nextTurnMessages = runAssistantTurnMock.mock.calls[1]![0].messages;
+    expect(nextTurnMessages).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            type: "file",
+            mediaType: "image/png",
+            data: { type: "data", data: pinnedImageData },
+          }),
+          expect.objectContaining({
+            type: "text",
+            text: expect.stringContaining("receiptId"),
+          }),
+        ]),
+      }),
+    ]);
+    const promptText = nextTurnMessages[0]!.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    expect(promptText).toContain("opaque receipt");
+    expect(promptText).not.toContain(pinnedImageData);
+    const attachmentInput = takeHarnessPromptAttachments(nextTurnMessages);
+    expect(attachmentInput.attachments).toMatchObject([
+      {
+        mediaType: "image/png",
+        data: { type: "data", data: pinnedImageData },
+        sourceType: "file",
+      },
+    ]);
+    decodeHarnessAttachments(attachmentInput.attachments);
+    const decoded = attachmentInput.attachments[0]?.decoded;
+    if (!decoded || !("bytes" in decoded)) {
+      throw new Error("Expected pinned image attachment to decode");
+    }
+    expect(Array.from(decoded.bytes)).toEqual(
+      Array.from(Buffer.from(pinnedImageData, "base64")),
+    );
+    expect(JSON.stringify(attachmentInput.messages)).toContain("receiptId");
+    expect(JSON.stringify(attachmentInput.messages)).not.toContain(
+      pinnedImageData,
+    );
     expect(runAssistantTurnMock.mock.calls[0]![0].evalRequireResume).toBe(false);
     expect(runAssistantTurnMock.mock.calls[1]![0].evalRequireResume).toBe(true);
     expect(commitHarnessSessionMock).toHaveBeenCalledTimes(2);

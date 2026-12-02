@@ -1,8 +1,18 @@
 import { desanitizeFromConvexTransport } from "./convex-sanitize.js";
 import { viewToolEvidenceForStep } from "./view-tool-evidence.js";
-import type { ModelMessage, UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  type ModelMessage,
+  type UIMessage,
+} from "ai";
+import { structuredContentRuleOf } from "@mcpjam/sdk";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
-import { convertToMcpjamModelMessages } from "../../utils/mcp-tool-result-model-output.js";
+import {
+  mapMcpImageToolOutputs,
+  filterPinnedNativeToolResultText,
+  stripPrivateMcpToolResult,
+  convertToMcpjamModelMessages,
+} from "../../utils/mcp-tool-result-model-output.js";
 // Phase-4 PR2 (plan: please-do-a-sequential-fail-fast-verdict.md).
 //
 // Production `StepExecutorHandlers` for the LOCAL (BYOK / AI-SDK) path. These are
@@ -435,31 +445,47 @@ export function buildHostedStepHandlers(
           typeof result.toolResult === "string"
             ? result.toolResult
             : JSON.stringify(result.toolResult) ?? "";
-        const modelVisibleResult = await convertToMcpjamModelMessages(
-          [
-            {
-              role: "assistant",
-              parts: [
-                {
-                  type: "dynamic-tool",
-                  toolCallId: result.toolCallId,
-                  toolName,
-                  state: "output-available",
-                  input: result.toolCall.arguments,
-                  output: result.toolResult,
-                },
-              ],
-            } satisfies Omit<UIMessage, "id">,
-          ],
-          {
-            modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
-          },
+        const structuredContentRule = structuredContentRuleOf(
+          ctx.modelVisibleMcpToolResults,
         );
+        const resultMessage = [
+          {
+            role: "assistant",
+            parts: [
+              {
+                type: "dynamic-tool",
+                toolCallId: result.toolCallId,
+                toolName,
+                state: "output-available",
+                input: result.toolCall.arguments,
+                output: structuredContentRule
+                  ? result.toolResult
+                  : filterPinnedNativeToolResultText(
+                      stripPrivateMcpToolResult(result.toolResult),
+                      ctx.modelVisibleMcpToolResults,
+                    ),
+              },
+            ],
+          } satisfies Omit<UIMessage, "id">,
+        ];
+        const modelVisibleResult = structuredContentRule
+          ? await convertToMcpjamModelMessages(resultMessage, {
+              modelVisibleMcpToolResults: ctx.modelVisibleMcpToolResults,
+            })
+          : await mapMcpImageToolOutputs(
+              await convertToModelMessages(resultMessage),
+              {
+                modelVisibleMcpToolResults: {
+                  ...ctx.modelVisibleMcpToolResults,
+                  structuredContent: "both",
+                },
+              },
+            );
         (acc.pendingNativeToolResults ??= []).push({
           server: step.serverName,
           tool: toolName,
           callId: result.toolCallId,
-          output: JSON.stringify(modelVisibleResult) ?? "",
+          output: modelVisibleResult,
           isError: result.toolResultIsError === true,
         });
         const toolResultMessage: ModelMessage = {
