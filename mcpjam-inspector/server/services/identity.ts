@@ -19,11 +19,13 @@
 
 import {
   getInternalBackendConfig,
+  hasRouteErrorCode,
   isEntityNotFound,
 } from "./internal-backend.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 
 const USERS_LOOKUP_PATH = "/internal/v1/users/lookup-by-external-id";
+const ACCOUNT_SUSPENDED_CODE = "account_suspended";
 
 export interface ResolvedMcpjamUser {
   /** MCPJam user document id (Convex). */
@@ -49,11 +51,11 @@ export async function resolveUserByExternalId(
       `User lookup route not found at ${convexUrl}${USERS_LOOKUP_PATH} — is the backend lookup route deployed?`
     );
   }
-  // The route's own JSON answer, as opposed to a 403 from anything in front
-  // of it, which stays a plain failure below.
+  // Matched on the route's machine-readable code, so a 403 from anything in
+  // front of it, or a reworded message, stays a plain failure below.
   if (
     response.status === 403 &&
-    (await isEntityNotFound(response, "Account suspended"))
+    (await hasRouteErrorCode(response, ACCOUNT_SUSPENDED_CODE))
   ) {
     throw new WebRouteError(
       403,
