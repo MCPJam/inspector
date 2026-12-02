@@ -113,7 +113,7 @@ export function SwarmPersonaWorkspace({
       key={persona._id}
       tabIndex={-1}
       aria-labelledby={`${formId}-profile`}
-      className="space-y-3 rounded-lg border border-border bg-muted/45 p-4"
+      className="space-y-3 rounded-lg border border-border bg-background p-4 dark:bg-muted/45"
       onSubmit={async (event) => {
         event.preventDefault();
         const submittedForm = event.currentTarget;

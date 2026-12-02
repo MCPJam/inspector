@@ -1007,7 +1007,7 @@ export function SwarmsTab({
                   setSelectedPersonaId((id) => id === selectedPersona._id ? (next?._id ?? null) : id);
                 }}
                 goals={
-                  <section className="rounded-lg border border-border bg-muted/45 p-4">
+                  <section className="rounded-lg border border-border bg-background p-4 dark:bg-muted/45">
                   <div
                     className={cn(
                       "mb-3",
