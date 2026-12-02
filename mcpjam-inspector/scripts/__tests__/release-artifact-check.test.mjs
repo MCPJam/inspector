@@ -38,9 +38,9 @@ function executeRun(run, overrides = {}) {
   mkdirSync(binDir);
   mkdirSync(runnerTemp);
 
-  for (const [name, callPath, exitVariable] of [
-    ["npm", npmCallsPath, "NPM_EXIT"],
-    ["docker", dockerCallsPath, "DOCKER_EXIT"],
+  for (const [name, exitVariable] of [
+    ["npm", "NPM_EXIT"],
+    ["docker", "DOCKER_EXIT"],
   ]) {
     const executable = join(binDir, name);
     writeFileSync(
