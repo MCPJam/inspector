@@ -139,6 +139,32 @@ export function mergeMcpOriginalResult(
   });
 }
 
+export function hasMcpToolResultSignature(metadata: unknown): boolean {
+  return (
+    isRecord(metadata) &&
+    isRecord(metadata[MCPJAM_PROVIDER_METADATA_KEY]) &&
+    typeof metadata[MCPJAM_PROVIDER_METADATA_KEY].resultSig === "string" &&
+    metadata[MCPJAM_PROVIDER_METADATA_KEY].resultSig.length > 0
+  );
+}
+
+export function stripMcpOriginalResult(
+  metadata: unknown,
+): McpToolOriginProviderMetadata | undefined {
+  const copy = toProviderMetadata(metadata);
+  const mcpjam = copy[MCPJAM_PROVIDER_METADATA_KEY];
+  if (!isRecord(mcpjam) || !("originalResult" in mcpjam)) {
+    return Object.keys(copy).length ? copy : undefined;
+  }
+  const { originalResult: _originalResult, ...remaining } = mcpjam;
+  if (Object.keys(remaining).length) {
+    copy[MCPJAM_PROVIDER_METADATA_KEY] = remaining;
+  } else {
+    delete copy[MCPJAM_PROVIDER_METADATA_KEY];
+  }
+  return Object.keys(copy).length ? copy : undefined;
+}
+
 export function readMcpOriginalResult(metadata: unknown): unknown {
   if (
     !isRecord(metadata) ||
