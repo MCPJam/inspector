@@ -119,7 +119,10 @@ export function ErrorBox({
     </div>;
   }
   if (refusalCode === "platform_free_budget_exhausted") {
-    const resetAt = errorDetailsJson?.resetAt;
+    // The backend is dropping the top-level `resetAt`, which agents read as a
+    // retry time beside an upgrade step; `recovery.resetAt` keeps the reset.
+    // Older backends send only the top-level field.
+    const resetAt = errorDetailsJson?.recovery?.resetAt ?? errorDetailsJson?.resetAt;
     return <div role="alert" className="flex flex-col gap-2 rounded border border-warning bg-warning/20 p-4 text-warning-foreground">
       <p>MCPJam&apos;s shared free allowance is currently unavailable.</p>
       {typeof resetAt === "number" && Number.isFinite(resetAt) && <p>Resets {new Date(resetAt).toLocaleString()}.</p>}

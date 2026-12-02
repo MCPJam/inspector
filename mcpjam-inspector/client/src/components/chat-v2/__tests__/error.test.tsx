@@ -515,6 +515,37 @@ it("keeps reset and omits upgrade advice when no upgrade action is available", (
   expect(reset).toHaveBeenCalledOnce();
 });
 
+describe("ErrorBox platform free allowance", () => {
+  const resetAt = Date.UTC(2027, 0, 1);
+  const resetsText = `Resets ${new Date(resetAt).toLocaleString()}.`;
+
+  it("shows the reset from recovery when the top-level field is gone", () => {
+    render(
+      <ErrorBox
+        message="MCPJam model limit reached for the free allowance."
+        errorDetails={JSON.stringify({
+          code: "platform_free_budget_exhausted",
+          recovery: { version: 1, action: "upgrade_plan", resetAt },
+        })}
+      />,
+    );
+    expect(screen.getByText(resetsText)).toBeInTheDocument();
+  });
+
+  it("still shows the top-level reset an older backend sends", () => {
+    render(
+      <ErrorBox
+        message="MCPJam model limit reached for the free allowance."
+        errorDetails={JSON.stringify({
+          code: "platform_free_budget_exhausted",
+          resetAt,
+        })}
+      />,
+    );
+    expect(screen.getByText(resetsText)).toBeInTheDocument();
+  });
+});
+
 describe("ErrorBox declined card", () => {
   it("names the card and offers no retry or credits dialog", () => {
     render(
