@@ -1,4 +1,5 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
@@ -573,7 +574,7 @@ export async function driveHostedEvalTurn(
   // land as tool spans in the trace UI like every other local tool.
   const traceCtx = createAiSdkEvalTraceContext(params.runStartedAt);
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, params.toolPolicyGate),
   };
@@ -825,7 +826,7 @@ export async function driveHostedEvalTurn(
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
-    turnResult = await runUnifiedAssistantTurn({
+    turnResult = await withEvalNativeModelApprovals(promptIndex, () => runUnifiedAssistantTurn({
       // Harness-gated selection: emulated evals forward none.
       runtime: {
         kind: "hosted",
@@ -999,7 +1000,7 @@ export async function driveHostedEvalTurn(
       ...(browser.prepareAdvertisedTools
         ? { prepareAdvertisedTools: browser.prepareAdvertisedTools }
         : {}),
-    });
+    }));
   } catch (error) {
     return mapThrownTurnError(error, "runAssistantTurn");
   } finally {

@@ -81,6 +81,7 @@ import tunnels from "./tunnels.js";
 import readiness from "./readiness.js";
 import directoryReviewerAttempts from "./directory-reviewer-attempts.js";
 import directorySubmissions from "./directory-submissions.js";
+import publishingPacks from "./publishing-packs.js";
 import directorySubmissionHandoff from "./directory-submission-handoff.js";
 import directoryTestPlans from "./directory-test-plans.js";
 import directorySubmissionEvals from "./directory-submission-evals.js";
@@ -214,6 +215,7 @@ v1.route("/", directoryReviewerAttempts);
 // and a run started here dials the submission's server.
 v1.route("/", directorySubmissions);
 v1.route("/", directorySubmissionHandoff);
+v1.route("/", publishingPacks);
 v1.route("/", directoryTestPlans);
 v1.route("/", directorySubmissionEvals);
 v1.route("/", conformanceRuns);
