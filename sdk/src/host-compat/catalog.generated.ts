@@ -6143,7 +6143,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           supportedProtocolVersions: ["2025-11-25"],
           clientInfo: {
             name: "google-adk",
-            version: "2.14.0",
+            version: "2.14.1",
           },
         },
         apps: {

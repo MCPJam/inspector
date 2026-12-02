@@ -5838,7 +5838,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",
@@ -5959,7 +5959,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       "initialize": {
         "clientInfo": {
           "name": "google-adk",
-          "version": "2.14.0",
+          "version": "2.14.1",
         },
         "supportedProtocolVersions": [
           "2025-11-25",

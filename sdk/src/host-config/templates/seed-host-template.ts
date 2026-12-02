@@ -3524,7 +3524,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         initialize: {
           // ONE observed negotiation, not a ladder probe.
           supportedProtocolVersions: ["2025-11-25"],
-          clientInfo: { name: "google-adk", version: "2.14.0" },
+          clientInfo: { name: "google-adk", version: "2.14.1" },
         },
         apps: {
           // `ui/initialize` answers the widget runtime name; the product name
