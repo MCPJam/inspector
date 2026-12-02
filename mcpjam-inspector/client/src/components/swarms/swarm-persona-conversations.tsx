@@ -128,7 +128,7 @@ export function SwarmPersonaConversations({
         >
           Conversations
         </h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {filters.map(({ label, placeholder, value, set, options }) => (
             <Select key={label} value={value} onValueChange={set}>
               <SelectTrigger aria-label={label} className="h-8 w-auto min-w-0 max-w-44 shrink-0 gap-1.5 px-2.5 text-xs">

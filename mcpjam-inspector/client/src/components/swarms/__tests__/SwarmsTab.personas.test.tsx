@@ -367,16 +367,27 @@ describe("SwarmsTab — persona create/edit", () => {
       screen.queryByRole("button", { name: /delete goal/i })
     ).not.toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /edit goal: reconcile/i }));
-    const dialog = screen.getByRole("dialog", { name: "Edit goal" });
-    expect(within(dialog).getByRole("button", { name: "Goal grading" })).toBeVisible();
-    const goal = within(dialog).getByRole("textbox", { name: "Goal" });
+    const edit = () => screen.getByRole("button", { name: /edit goal: reconcile/i });
+    await user.click(edit());
+    const form = screen.getByRole("form", { name: "Edit goal" });
+    expect(form.closest("li")).toBeInTheDocument();
+    const goal = within(form).getByRole("textbox", { name: "Goal" });
+    expect(goal).toHaveFocus();
     await user.clear(goal);
     await user.type(goal, "Reconcile last month's payouts");
-    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    const save = within(form).getByRole("button", { name: "Save changes" });
+    updateJourneyMutation.mockRejectedValueOnce(new Error("Try again"));
+    await user.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(goal).toHaveValue("Reconcile last month's payouts");
+    await user.click(save);
     expect(updateJourneyMutation).toHaveBeenCalledWith({
       journeyRefId: "journey-1",
       goal: "Reconcile last month's payouts",
     });
+    await waitFor(() => expect(edit()).toHaveFocus());
+    await user.click(edit());
+    await user.keyboard("{Escape}");
+    expect(edit()).toHaveFocus();
   });
 });

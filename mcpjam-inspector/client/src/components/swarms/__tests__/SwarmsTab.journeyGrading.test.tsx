@@ -147,29 +147,29 @@ beforeEach(() => {
   updateJourneyMutation.mockResolvedValue(undefined);
 });
 
-function openGoalEditor() {
+function openGoalSettings() {
   render(<SwarmsTab projectId="proj-1" isAuthenticated />);
   openPersonasTab();
   fireEvent.click(screen.getAllByText("Persona One")[0]);
-  fireEvent.click(screen.getByRole("button", { name: /^Edit goal:/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Goal settings:/ }));
 }
 
 function openGradingEditor() {
-  openGoalEditor();
+  openGoalSettings();
   fireEvent.click(screen.getByTestId("journey-grading-trigger"));
 }
 
 describe("SwarmsTab — journey grading editor", () => {
   it.each(["Goal environments", "Goal grading"])("returns focus to %s after Escape", async (label) => {
     const user = userEvent.setup();
-    openGoalEditor();
+    openGoalSettings();
     const trigger = screen.getByRole("button", { name: label });
     trigger.focus();
     await user.keyboard("{Enter}");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
-    expect(screen.getByRole("dialog", { name: "Edit goal" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Goal settings" })).toBeVisible();
   });
 
   it("asks the owner to upgrade instead of linking a Free collaborator to plans", () => {
@@ -215,7 +215,7 @@ describe("SwarmsTab — journey grading editor", () => {
   });
 
   it("labels the trigger with the journey's current check count", () => {
-    openGoalEditor();
+    openGoalSettings();
 
     expect(screen.getByTestId("journey-grading-trigger")).toHaveTextContent(
       "1 evaluator",
@@ -247,7 +247,7 @@ describe("SwarmsTab — journey grading editor", () => {
 
   it("reads 'Grading' when the journey has no rubric yet", () => {
     journeyRubric = null;
-    openGoalEditor();
+    openGoalSettings();
 
     expect(screen.getByTestId("journey-grading-trigger")).toHaveTextContent(
       "Grading",
