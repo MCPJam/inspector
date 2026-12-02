@@ -1,8 +1,111 @@
 import type { CompareRunRecord, EvalIteration } from "./types";
 import {
   applyQuickRunExecutionSummary,
+  summarizeQuickRunExecution,
   type QuickRunExecutionSummaryEntry,
 } from "./quick-run-summary";
+
+export type QuickRunNavigationCueStatus =
+  | "passed"
+  | "failed"
+  | "cancelled"
+  | "in_progress"
+  | "neutral";
+
+type QuickRunNavigationRecord =
+  | Pick<CompareRunRecord, "quickRunExecutionSummary" | "status">
+  | undefined;
+
+export function resolveQuickRunNavigationCue(
+  records: readonly QuickRunNavigationRecord[],
+): QuickRunNavigationCueStatus {
+  const cues = records.map((record) => {
+    if (!record) return "neutral";
+    if (record.status === "running") return "in_progress";
+    if (record.status === "cancelled") return "cancelled";
+    if (
+      record.status === "failed" ||
+      record.status === "timed_out" ||
+      record.status === "setup_failed"
+    ) {
+      return "failed";
+    }
+
+    const result = record.quickRunExecutionSummary
+      ? summarizeQuickRunExecution(record.quickRunExecutionSummary).result
+      : null;
+    switch (result) {
+      case "passed":
+        return "passed";
+      case "failed":
+      case "timed_out":
+      case "setup_failed":
+      case "left_recording":
+        return "failed";
+      case "cancelled":
+        return "cancelled";
+      case "pending":
+        return "in_progress";
+      default:
+        return "neutral";
+    }
+  });
+  const firstCue = cues[0];
+  return firstCue && cues.every((cue) => cue === firstCue)
+    ? firstCue
+    : "neutral";
+}
+
+export function resolveQuickRunNavigationCueForRoute(params: {
+  isRoute: boolean;
+  hasRouteState: boolean;
+  activeRecords: readonly QuickRunNavigationRecord[];
+  routeRecords: readonly QuickRunNavigationRecord[];
+}): QuickRunNavigationCueStatus | null {
+  const { isRoute, hasRouteState, activeRecords, routeRecords } = params;
+  if (!isRoute || (!hasRouteState && activeRecords.length === 0)) return null;
+  return resolveQuickRunNavigationCue(
+    activeRecords.length > 0 ? activeRecords : routeRecords,
+  );
+}
+
+export function resolveQuickRunNavigationRecords(params: {
+  executions: readonly QuickRunExecutionSummaryEntry[] | null | undefined;
+  compareRunRecords: Record<string, CompareRunRecord>;
+  routeCompareAnchorIterationId: string | null | undefined;
+  routeCompareAnchorModelValue: string | null | undefined;
+  resolveIterationModelValue: (
+    iterationId: string,
+  ) => string | null | undefined;
+}): (CompareRunRecord | undefined)[] {
+  const {
+    executions,
+    compareRunRecords,
+    routeCompareAnchorIterationId,
+    routeCompareAnchorModelValue,
+    resolveIterationModelValue,
+  } = params;
+  if (!executions) return [];
+
+  const modelValues = executions.map(
+    (execution) =>
+      execution.modelValue ??
+      (execution.iterationId
+        ? resolveIterationModelValue(execution.iterationId)
+        : undefined),
+  );
+  if (modelValues.length === 1 && !modelValues[0] && routeCompareAnchorModelValue) {
+    modelValues[0] = routeCompareAnchorModelValue;
+  }
+  return modelValues.map((modelValue) => {
+    if (!modelValue) return undefined;
+    const record = compareRunRecords[modelValue];
+    return record?.quickRunCompareAnchorIterationId ===
+      routeCompareAnchorIterationId
+      ? record
+      : undefined;
+  });
+}
 
 export function reconcileQuickRunSummaryHistoryRecords(params: {
   selectedModelValues: string[];

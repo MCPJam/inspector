@@ -245,7 +245,11 @@ import {
   readQuickRunCompareState,
   summarizeQuickRunExecution,
 } from "./quick-run-summary";
-import { quickRunSummaryHistoryKey } from "./quick-run-summary-reconciliation";
+import {
+  quickRunSummaryHistoryKey,
+  resolveQuickRunNavigationCueForRoute,
+  resolveQuickRunNavigationRecords,
+} from "./quick-run-summary-reconciliation";
 import { modelTarget } from "@/lib/model-target";
 import { modelTargetLabel } from "@/lib/environment-label";
 import type {
@@ -4351,9 +4355,39 @@ export function TestTemplateEditor({
       ) ?? null)
     : null;
 
-  const latestAvailableResult = latestAvailableIteration
-    ? computeIterationResult(latestAvailableIteration)
-    : null;
+  const routeQuickRunRecords = resolveQuickRunNavigationRecords({
+    executions: routeQuickRunState?.executions,
+    compareRunRecords,
+    routeCompareAnchorIterationId,
+    routeCompareAnchorModelValue,
+    resolveIterationModelValue: (iterationId) => {
+      const iteration = [routeCompareAnchorIteration, ...recentIterations].find(
+        (candidate) => candidate?._id === iterationId,
+      );
+      return iteration
+        ? resolveIterationModelValue(iteration, currentTestCase, caseEntryValue)
+        : undefined;
+    },
+  });
+  const activeQuickRunRecords = activeCompareRunId
+    ? Object.values(compareRunRecords).filter(
+        (record) =>
+          record.quickRunCompareRunId === activeCompareRunId &&
+          record.attemptId != null,
+      )
+    : [];
+  const quickRunNavigationCue = resolveQuickRunNavigationCueForRoute({
+    isRoute: openCompareFromRoute,
+    hasRouteState: routeQuickRunState != null,
+    activeRecords: activeQuickRunRecords,
+    routeRecords: routeQuickRunRecords,
+  });
+  const latestAvailableResult = quickRunNavigationCue
+    ?? (latestAvailableIteration
+      ? computeIterationResult(latestAvailableIteration)
+      : null);
+  const hasLatestRunCue =
+    quickRunNavigationCue != null || latestAvailableIteration != null;
   /** Visual + a11y cue on View results / Open last run (replaces header status chip). */
   const latestRunNavCue =
     latestAvailableResult === "failed"
@@ -4377,13 +4411,20 @@ export function TestTemplateEditor({
               ariaResults: "View results, last run stopped",
               ariaOpen: "Open last run stopped",
             }
-          : {
+          : latestAvailableResult === "neutral"
+            ? {
+                dotClass: undefined,
+                buttonTextClass: "text-muted-foreground",
+                ariaResults: "View results, no single outcome",
+                ariaOpen: "Open last run, no single outcome",
+              }
+            : {
               dotClass:
                 "size-1.5 shrink-0 rounded-full bg-warning/50 animate-pulse motion-reduce:animate-none",
               buttonTextClass: "text-warning",
               ariaResults: "View results, run in progress",
               ariaOpen: "Open last run, in progress",
-            };
+              };
   // Render checks are no longer a separate editor — a case whose turns are all
   // pinned renders here like any other, just with the model-only UI hidden
   // (see `casePinnedOnly` below).
@@ -5955,9 +5996,7 @@ export function TestTemplateEditor({
                 onTabChange={setPreviewTab}
                 runsCount={recentIterations.length}
                 runsDotClass={
-                  latestAvailableIteration
-                    ? latestRunNavCue.dotClass
-                    : undefined
+                  hasLatestRunCue ? latestRunNavCue.dotClass : undefined
                 }
                 previewSlot={
                   replayIteration && !showSpecOverride ? (
@@ -6215,14 +6254,10 @@ export function TestTemplateEditor({
                   }
                 }}
                 runsDotClass={
-                  latestAvailableIteration
-                    ? latestRunNavCue.dotClass
-                    : undefined
+                  hasLatestRunCue ? latestRunNavCue.dotClass : undefined
                 }
                 runsAriaLabel={
-                  latestAvailableIteration
-                    ? latestRunNavCue.ariaResults
-                    : "Runs"
+                  hasLatestRunCue ? latestRunNavCue.ariaResults : "Runs"
                 }
               />
             </div>

@@ -13,7 +13,10 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 import { TestTemplateEditor } from "../test-template-editor";
 import type { EvalIteration } from "../types";
 import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
-import { buildQuickRunNavigationState } from "../quick-run-summary";
+import {
+  buildQuickRunNavigationState,
+  type QuickRunExecutionSummaryEntry,
+} from "../quick-run-summary";
 import { STAGE_ANALYZER_VERSION } from "@mcpjam/sdk/contract";
 import { toast } from "sonner";
 
@@ -487,6 +490,8 @@ describe("TestTemplateEditor run view from route", () => {
       initialIterations?: EvalIteration[];
       completionGate?: Promise<void>;
       caseDoc?: typeof caseDoc;
+      routeExecutionSummaries?: QuickRunExecutionSummaryEntry[];
+      openCompareFromRoute?: boolean;
     } = {},
   ) {
     if (routeAnchor) {
@@ -505,7 +510,7 @@ describe("TestTemplateEditor run view from route", () => {
       window.history.replaceState(
         {
           quickRunIterationId: routeAnchor._id,
-          quickRunExecutionSummaries: [
+          quickRunExecutionSummaries: options.routeExecutionSummaries ?? [
             {
               iterationId: routeAnchor._id,
               modelValue: "openai/gpt-4",
@@ -563,6 +568,7 @@ describe("TestTemplateEditor run view from route", () => {
         connectedServerNames={new Set(["srv"])}
         projectId={null}
         availableModels={compareAvailableModels}
+        openCompareFromRoute={options.openCompareFromRoute}
         openCompareIterationId={routeAnchor?._id}
       />,
     );
@@ -4235,6 +4241,14 @@ describe("TestTemplateEditor run view from route", () => {
       />,
     );
 
+    const runsTab = screen.getByRole("tab", {
+      name: "View results, no single outcome",
+    });
+    expect(runsTab.querySelector("span")).toBeNull();
+    expect(
+      screen.queryByRole("tab", { name: "View results, last run passed" }),
+    ).not.toBeInTheDocument();
+
     const failedCard = getCompareCard("GPT-5");
     const savedCard = getCompareCard("Claude");
     await waitFor(() => {
@@ -4510,14 +4524,29 @@ describe("TestTemplateEditor run view from route", () => {
         result: "passed",
       },
     ]);
+    const staleRouteSummary = summarizeIterations([
+      {
+        iterationId: savedRepresentative._id,
+        status: "completed",
+        result: "passed",
+      },
+    ]);
     const view = await runCompareWithSummaries(
       {
         "gpt-4": gptSummary,
       },
-      undefined,
+      savedRepresentative,
       {
         initialIterations: [savedRepresentative],
         completionGate,
+        routeExecutionSummaries: [
+          {
+            iterationId: savedRepresentative._id,
+            modelValue: "openai/gpt-4",
+            summary: staleRouteSummary,
+          },
+        ],
+        openCompareFromRoute: true,
         caseDoc: {
           ...caseDoc,
           models: [{ provider: "openai", model: "gpt-4" }],
@@ -4527,6 +4556,9 @@ describe("TestTemplateEditor run view from route", () => {
 
     const user = userEvent.setup();
     expect(streamEvalTestCaseMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("tab", { name: "View results, run in progress" }),
+    ).toBeInTheDocument();
     await act(async () => {
       rerenderWithProviders(
         view,
@@ -4538,6 +4570,7 @@ describe("TestTemplateEditor run view from route", () => {
           connectedServerNames={new Set(["srv"])}
           projectId={null}
           availableModels={compareAvailableModels}
+          openCompareIterationId={savedRepresentative._id}
         />,
       );
     });
@@ -4588,6 +4621,80 @@ describe("TestTemplateEditor run view from route", () => {
     await user.click(savedRow);
     await waitFor(() => {
       expect(screen.getByTestId("case-run-status")).toHaveTextContent("Passed");
+    });
+    rerenderWithProviders(
+      view,
+      <TestTemplateEditor
+        suiteIterations={[savedRepresentative]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={compareAvailableModels}
+        openCompareFromRoute
+        openCompareIterationId={savedRepresentative._id}
+      />,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: "View results, last run failed" }),
+      ).toBeInTheDocument();
+    });
+    await user.keyboard("{Escape}");
+  });
+
+  it("shows a routed Quick outcome when no saved row is loaded", async () => {
+    const routeAnchorId = "iter-summary-only-route";
+    const summary = summarizeIterations([
+      { status: "failed", result: "failed" },
+    ]);
+    activeCaseDoc = {
+      ...caseDoc,
+      models: [{ provider: "openai", model: "gpt-4" }],
+    };
+    window.history.replaceState(
+      {
+        quickRunIterationId: routeAnchorId,
+        quickRunExecutionSummaries: [
+          {
+            iterationId: routeAnchorId,
+            modelValue: "openai/gpt-4",
+            summary,
+          },
+        ],
+      },
+      "",
+      `/evaluate/suite/suite-1/test/case-1/edit?openCompare=1&iteration=${routeAnchorId}`,
+    );
+    const originalQuery = useQueryMock.getMockImplementation();
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (
+        name === "testSuites:getTestIteration" &&
+        (args as { iterationId?: string } | null)?.iterationId === routeAnchorId
+      ) {
+        return null;
+      }
+      return originalQuery?.(name, args);
+    });
+
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId={null}
+        availableModels={compareAvailableModels}
+        openCompareFromRoute
+        openCompareIterationId={routeAnchorId}
+      />,
+    );
+
+    await waitFor(() => {
+      const runsTab = screen.getByRole("tab", {
+        name: "View results, last run failed",
+      });
+      expect(runsTab.querySelector("span")).not.toBeNull();
     });
   });
 

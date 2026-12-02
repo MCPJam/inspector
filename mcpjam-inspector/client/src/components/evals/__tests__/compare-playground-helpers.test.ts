@@ -20,10 +20,182 @@ import {
   readQuickRunCompareState,
   summarizeQuickRunExecution,
 } from "../quick-run-summary";
+import {
+  quickRunSummaryHistoryKey,
+  resolveQuickRunNavigationCue,
+  resolveQuickRunNavigationCueForRoute,
+  resolveQuickRunNavigationRecords,
+} from "../quick-run-summary-reconciliation";
 import { reconcileQuickRunExecutionSummary } from "../quick-run-execution-reconciliation";
 import type { CompareRunRecord } from "../types";
+import type { QuickRunExecutionSummary } from "@/shared/eval-stream-events";
 
 describe("compare-playground-helpers", () => {
+  it("uses a shared Quick aggregate cue and stays neutral for mixed models", () => {
+    const summary = (
+      result: "passed" | "failed",
+    ): QuickRunExecutionSummary => ({
+      total: 1,
+      completed: 1,
+      failed: 0,
+      inProgress: 0,
+      iterations: [{ status: "completed", result }],
+    });
+
+    const makeRecord = (result: "passed" | "failed") =>
+      applyQuickRunExecutionSummary(
+        buildCompareRunRecord({
+          modelValue: "openai/gpt-4",
+          modelLabel: "GPT-4",
+          iteration: null,
+        }),
+        summary(result),
+      );
+
+    expect(resolveQuickRunNavigationCue([makeRecord("failed")])).toBe(
+      "failed",
+    );
+    expect(
+      resolveQuickRunNavigationCueForRoute({
+        isRoute: true,
+        hasRouteState: true,
+        activeRecords: [makeRecord("failed")],
+        routeRecords: [makeRecord("passed")],
+      }),
+    ).toBe("failed");
+    expect(
+      resolveQuickRunNavigationCue([
+        {
+          ...makeRecord("passed"),
+          status: "running",
+        },
+      ]),
+    ).toBe("in_progress");
+    expect(
+      resolveQuickRunNavigationCue([
+        makeRecord("failed"),
+        makeRecord("passed"),
+      ]),
+    ).toBe("neutral");
+    expect(resolveQuickRunNavigationCue([])).toBe("neutral");
+  });
+
+  it("keeps unresolved route executions neutral beside a known passing model", () => {
+    const routeAnchorId = "iter-route-anchor";
+    const modelValue = "openai/gpt-4";
+    const record = {
+      ...applyQuickRunExecutionSummary(
+        buildCompareRunRecord({
+          modelValue,
+          modelLabel: "GPT-4",
+          iteration: null,
+        }),
+        {
+          total: 1,
+          completed: 1,
+          failed: 0,
+          inProgress: 0,
+          iterations: [{ status: "completed", result: "passed" }],
+        },
+      ),
+      quickRunCompareAnchorIterationId: routeAnchorId,
+    };
+    const resolveRecords = (
+      executions: { iterationId?: string; modelValue?: string }[],
+    ) =>
+      resolveQuickRunNavigationRecords({
+        executions,
+        compareRunRecords: { [modelValue]: record },
+        routeCompareAnchorIterationId: routeAnchorId,
+        routeCompareAnchorModelValue: modelValue,
+        resolveIterationModelValue: () => undefined,
+      });
+
+    const records = resolveRecords([
+      { modelValue },
+      { iterationId: "iter-unloaded-sibling" },
+    ]);
+    expect(records).toHaveLength(2);
+    expect(records[1]).toBeUndefined();
+    expect(resolveQuickRunNavigationCue(records)).toBe("neutral");
+    expect(resolveRecords([{}])).toEqual([record]);
+  });
+
+  it("resolves summary-only route records and changes history keys when outcomes settle", () => {
+    const failedSummary: QuickRunExecutionSummary = {
+      total: 1,
+      completed: 0,
+      failed: 1,
+      inProgress: 0,
+      iterations: [{ status: "failed", result: "failed" }],
+    };
+    const passedSummary: QuickRunExecutionSummary = {
+      total: 1,
+      completed: 1,
+      failed: 0,
+      inProgress: 0,
+      iterations: [{ status: "completed", result: "passed" }],
+    };
+    const modelA = "openai/gpt-4";
+    const modelB = "anthropic/claude-4.5-sonnet";
+    const routeAnchorId = "iter-summary-only-route";
+    const records = buildHistoricalCompareRunRecords({
+      selectedModelValues: [modelA, modelB],
+      modelLabelByValue: { [modelA]: "GPT-4", [modelB]: "Claude" },
+      iterations: [],
+      quickRunCompareAnchorIterationId: routeAnchorId,
+      quickRunExecutionSummaries: [
+        { modelValue: modelA, summary: failedSummary },
+        { modelValue: modelB, summary: passedSummary },
+      ],
+    });
+
+    expect(records[modelA]).toMatchObject({
+      iteration: null,
+      quickRunCompareAnchorIterationId: routeAnchorId,
+    });
+    expect(resolveQuickRunNavigationCue([records[modelA]])).toBe("failed");
+    expect(
+      resolveQuickRunNavigationCue([records[modelA], records[modelB]]),
+    ).toBe("neutral");
+
+    const inProgress = applyQuickRunExecutionSummary(
+      buildCompareRunRecord({
+        modelValue: modelA,
+        modelLabel: "GPT-4",
+        iteration: null,
+      }),
+      {
+        total: 1,
+        completed: 0,
+        failed: 0,
+        inProgress: 1,
+        iterations: [
+          { iterationId: "iter-saved-representative", status: "in_progress" },
+        ],
+      },
+    );
+    const settledFailure = applyQuickRunExecutionSummary(
+      inProgress,
+      {
+        total: 1,
+        completed: 0,
+        failed: 1,
+        inProgress: 0,
+        iterations: [
+          {
+            iterationId: "iter-saved-representative",
+            status: "failed",
+            result: "failed",
+          },
+        ],
+      },
+    );
+    expect(
+      quickRunSummaryHistoryKey({ [modelA]: inProgress }),
+    ).not.toBe(quickRunSummaryHistoryKey({ [modelA]: settledFailure }));
+  });
+
   it("does not settle unavailable replay outcomes but keeps cancellation and skips terminal", () => {
     const summary = (status: "unavailable" | "cancelled" | "skipped") => ({
       total: 1,
