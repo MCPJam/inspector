@@ -1316,17 +1316,19 @@ jobs:
   # and were re-run shows green with nothing published. A run that stood down
   # (preflight skipped) shipped nothing on purpose and stays green.
   shipped:
-    needs: [preflight, publish-packages, finalize]
+    needs: [preflight, publish-packages, docker-publish, finalize]
     if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions: {}
     steps:
       - name: Require that this run shipped
         env:
           PUBLISH_ANY: ${{ needs.preflight.outputs.publish_any }}
+          PUBLISH_INSPECTOR: ${{ needs.preflight.outputs.publish_inspector }}
           DESKTOP_ONLY: ${{ needs.preflight.outputs.desktop_only }}
           PUBLISHED: ${{ needs.publish-packages.result }}
+          DOCKER_PUBLISHED: ${{ needs.docker-publish.result }}
           FINALIZED: ${{ needs.finalize.result }}
         run: |
           retry="To retry, use Retry release in Soundcheck (or dispatch release.yml). GitHub's \"Re-run failed jobs\" does not run the publish steps again."
@@ -1334,11 +1336,37 @@ jobs:
             echo "::error::Nothing reached npm: publish-packages was ${PUBLISHED}. $retry"
             exit 1
           fi
+          if [ "$PUBLISH_INSPECTOR" = "true" ] && [ "$DOCKER_PUBLISHED" != "success" ]; then
+            echo "::error::The Inspector Docker image was not tagged: docker-publish was ${DOCKER_PUBLISHED}. $retry"
+            exit 1
+          fi
           if [ "$DESKTOP_ONLY" = "true" ] && [ "$FINALIZED" != "success" ]; then
             echo "::error::The GitHub release was not created: finalize was ${FINALIZED}. $retry"
             exit 1
           fi
           echo "Shipped."
+
+      - name: Set up Node.js for the published package check
+        if: >-
+          needs.preflight.outputs.publish_inspector == 'true' &&
+          needs.publish-packages.result == 'success' &&
+          needs.docker-publish.result == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify published Inspector artifacts
+        if: >-
+          needs.preflight.outputs.publish_inspector == 'true' &&
+          needs.publish-packages.result == 'success' &&
+          needs.docker-publish.result == 'success'
+        env:
+          INSPECTOR_VERSION: ${{ needs.preflight.outputs.inspector_version }}
+        run: |
+          install_dir="$(mktemp -d "$RUNNER_TEMP/inspector-install.XXXXXX")"
+          trap 'rm -rf "$install_dir"' EXIT
+          npm install --prefix "$install_dir" --no-audit --no-fund "@mcpjam/inspector@$INSPECTOR_VERSION"
+          docker pull "mcpjam/mcp-inspector:v$INSPECTOR_VERSION"
 
   catalog-parity:
     needs: preflight
