@@ -51,7 +51,7 @@ export function NewSwarmConfirmFooter({
               </span>
             </p>
             <p
-              className="mt-1 text-sm text-foreground"
+              className="mt-1 text-xs text-foreground"
               data-testid="new-swarm-conversation-personas"
             >
               Across {personaTotal.toLocaleString()}{" "}
@@ -72,7 +72,7 @@ export function NewSwarmConfirmFooter({
             </p>
           ) : null}
         </div>
-        <div className="flex min-w-0 items-center border-t border-border sm:border-l sm:border-t-0">
+        <div className="relative flex min-w-0 items-center before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:border-t before:border-border sm:before:inset-y-3 sm:before:start-0 sm:before:end-auto sm:before:border-s sm:before:border-t-0">
           {judge}
         </div>
       </div>
