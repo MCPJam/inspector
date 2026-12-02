@@ -5109,6 +5109,7 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
+  const turnAuthorization = bearerTurnAuthorization(convexAuthToken);
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5805,6 +5806,9 @@ const runLocalIteration = async ({
       // costs one turn rather than the iteration's whole allowance.
       turnTimeoutMs: budgets.turnTimeoutMs,
       turnRetries: budgets.turnRetries,
+      ...(turnAuthorization
+        ? { authorizeBeforeExecute: () => turnAuthorization.getAuthorization() }
+        : {}),
       browser,
       mcpClientManager,
       selectedServers,

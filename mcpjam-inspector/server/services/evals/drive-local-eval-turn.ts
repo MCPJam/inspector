@@ -246,6 +246,7 @@ export type DriveLocalEvalTurnParams = {
     tools: ToolSet;
     messages: ModelMessage[];
   }) => Promise<ReturnType<typeof createLlmModel>>;
+  authorizeBeforeExecute?: () => Promise<unknown>;
   toolPolicyGate?: ToolPolicyGate | null;
   extractToolCalls: (params: {
     steps?: ReadonlyArray<any>;
@@ -294,6 +295,9 @@ export async function driveLocalEvalTurn(
       mcpClientManager,
       browser,
       promptIndex,
+      ...(params.authorizeBeforeExecute
+        ? { authorizeBeforeExecute: params.authorizeBeforeExecute }
+        : {}),
       toolPolicyGate,
       expectedQuestions: params.expectedQuestions,
     });

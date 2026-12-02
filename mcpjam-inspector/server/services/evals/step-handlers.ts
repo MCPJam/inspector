@@ -395,16 +395,17 @@ export function buildHostedStepHandlers(
       // stamped `setActivePromptIndex(turnOrdinal)` before dispatching here.
       ctx.browser.setActiveWidgetChecks([]);
       await ctx.browser.dismissCarriedWidget();
+      const turnAuthorization = ctx.evalAuthContext?.turnAuthorization;
       const result = await runPinnedTurn({
         pinned,
         resolvedServerKey: ctx.resolvePinnedServerKey(pinned),
         mcpClientManager: ctx.mcpClientManager,
         browser: ctx.browser,
         promptIndex: turnOrdinal,
-        ...(ctx.evalAuthContext.turnAuthorization
+        ...(turnAuthorization
           ? {
               authorizeBeforeExecute: () =>
-                ctx.evalAuthContext.turnAuthorization!.getAuthorization(),
+                turnAuthorization.getAuthorization(),
             }
           : {}),
         toolPolicyGate: ctx.toolPolicyGate,

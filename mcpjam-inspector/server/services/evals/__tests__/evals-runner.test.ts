@@ -676,6 +676,68 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     };
   }
 
+  it("rechecks hosted pinned-only authority before every dispatch", async () => {
+    const config = buildQuickRunConfig();
+    config.config.tests[0] = {
+      title: "Two pinned calls",
+      query: "",
+      runs: 1,
+      ...LOCAL_EVAL_MODEL,
+      expectedToolCalls: [],
+      steps: ["first", "second"].map((id) => ({
+        id,
+        kind: "toolCall" as const,
+        serverName: "Asana",
+        toolName: "search-products",
+        arguments: { query: id },
+      })),
+      testCaseId: "case-1",
+    };
+    let revoked = false;
+    const authorizeForDispatch = vi.fn(async () => {
+      if (revoked) throw new Error("SESSION_REVOKED");
+      return "dispatch-token";
+    });
+    config.convexAuthToken = {
+      current: () => "launch-token",
+      authorizeForDispatch,
+      last: () => "launch-token",
+      onRenew: () => {},
+    } as any;
+    mcpClientManager.executeTool.mockImplementationOnce(async () => {
+      revoked = true;
+      return { content: [{ type: "text", text: "Allowed" }] };
+    });
+
+    await runEvalSuiteWithAiSdk(config as any);
+
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
+    expect(authorizeForDispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps string-auth pinned-only local callers on their existing dispatch", async () => {
+    const config = buildQuickRunConfig();
+    config.config.tests[0] = {
+      title: "Local pinned call",
+      query: "",
+      runs: 1,
+      ...LOCAL_EVAL_MODEL,
+      expectedToolCalls: [],
+      steps: [{
+        id: "first",
+        kind: "toolCall",
+        serverName: "Asana",
+        toolName: "search-products",
+        arguments: { query: "status" },
+      }],
+      testCaseId: "case-1",
+    };
+
+    await runEvalSuiteWithAiSdk(config as any);
+
+    expect(mcpClientManager.executeTool).toHaveBeenCalledTimes(1);
+  });
+
   it("fails a pinned local run without cloud fallback when authorization disappears", async () => {
     const config = buildQuickRunConfig();
     config.config.tests[0].model = "claude-haiku-4.5";
