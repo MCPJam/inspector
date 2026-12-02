@@ -994,6 +994,34 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
     }
   });
 
+  it("keeps Share available in the supplied header when the transcript is empty", async () => {
+    mockThreadState.sourceType = "swarm";
+    mockThreadState.runAttemptStatus = "failed";
+    mockThreadState.messagesUrl = null;
+    const user = userEvent.setup();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      render(
+        <ShareUsageThreadDetail
+          threadId="thread-1"
+          sessionLink="https://app.test/swarms?session=thread-1"
+          promote={PROMOTE}
+          hideHeader
+          actionMenuContainer={header}
+        />,
+      );
+
+      const actions = await within(header).findByRole("button", { name: "Session actions" });
+      await user.click(actions);
+      expect(screen.queryByRole("menuitem", { name: "Save as test case" })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("menuitem", { name: "Share this session" }));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://app.test/swarms?session=thread-1");
+    } finally {
+      header.remove();
+    }
+  });
+
   it("is absent for a project guest", async () => {
     render(
       <ShareUsageThreadDetail

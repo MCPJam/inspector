@@ -666,9 +666,37 @@ export function ShareUsageThreadDetail({
     );
   }
 
+  const hasTranscript = !error && Boolean(adaptedTrace && adaptedTrace.messages.length > 0);
+  const actionMenuPortal = actionMenuContainer
+    ? createPortal(
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8" aria-label="Session actions"><Ellipsis /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {hasTranscript && canPromoteThread && (
+              <DropdownMenuItem aria-disabled={Boolean(promoteBlockedReason)} onSelect={(event) => {
+                if (promoteBlockedReason) event.preventDefault();
+                else setPromoteOpen(true);
+              }}>
+                <TestTube />
+                <div className="max-w-56">
+                  Save as test case
+                  {promoteBlockedReason && <p className="text-xs text-muted-foreground">{promoteBlockedReason}</p>}
+                </div>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => void handleCopySessionRef()}><Share2 /> Share this session</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+        actionMenuContainer,
+      )
+    : null;
+
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <p className="text-sm text-destructive">{error}</p>
       </div>
     );
@@ -687,6 +715,7 @@ export function ShareUsageThreadDetail({
       if (thread.runAttemptStatus && threadNeverRan(thread)) {
         return (
           <div className="flex h-full items-center justify-center px-6">
+            {actionMenuPortal}
             <SwarmSessionNotRun
               status={thread.runAttemptStatus}
               errorCode={thread.runAttemptErrorCode}
@@ -698,6 +727,7 @@ export function ShareUsageThreadDetail({
       }
       return (
         <div className="flex h-full flex-col">
+          {actionMenuPortal}
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -724,6 +754,7 @@ export function ShareUsageThreadDetail({
     }
     return (
       <div className="flex h-full items-center justify-center">
+        {actionMenuPortal}
         <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
       </div>
     );
@@ -734,29 +765,7 @@ export function ShareUsageThreadDetail({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {actionMenuContainer && createPortal(
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8" aria-label="Session actions"><Ellipsis /></Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {canPromoteThread && (
-              <DropdownMenuItem aria-disabled={Boolean(promoteBlockedReason)} onSelect={(event) => {
-                if (promoteBlockedReason) event.preventDefault();
-                else setPromoteOpen(true);
-              }}>
-                <TestTube />
-                <div className="max-w-56">
-                  Save as test case
-                  {promoteBlockedReason && <p className="text-xs text-muted-foreground">{promoteBlockedReason}</p>}
-                </div>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={() => void handleCopySessionRef()}><Share2 /> Share this session</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>,
-        actionMenuContainer,
-      )}
+      {actionMenuPortal}
       {hideHeader ? null : (
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
         <div className="flex min-w-0 items-center gap-3">
