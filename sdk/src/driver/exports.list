@@ -626,6 +626,7 @@
 .:describeExecutionSettings	not-applicable undocumented
 .:describeInvalidTasksPolicy	not-applicable undocumented
 .:describeMaxOutputTokens	not-applicable undocumented
+.:describeMcpCall	app-internal
 .:describeModeRefusal	app-internal
 .:describeNoSubscribableMode	not-applicable undocumented
 .:detectCiMetadata	app-internal
