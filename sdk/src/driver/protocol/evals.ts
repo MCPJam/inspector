@@ -223,6 +223,14 @@ type _SuiteKeys = Expect<
   KeysCovered<z.infer<typeof evalSuiteConfig>, EvalSuiteConfig, never>
 >;
 
+export const evalSuiteRunOptions = z
+  .object({
+    iterations: z.number().int().positive().optional(),
+    ...runOptionShape,
+  })
+  .strict()
+  .meta({ id: "EvalSuiteRunOptions" });
+
 const selfOnly = z.object({ self: handleRef }).strict();
 const query = { params: selfOnly, result: z.unknown() };
 
@@ -254,14 +262,7 @@ export const evalMethods = {
       .object({
         self: handleRef,
         executor: handleRef,
-        options: z
-          .object({
-            iterations: z.number().int().positive().optional(),
-            ...runOptionShape,
-          })
-          .strict()
-          .meta({ id: "EvalSuiteRunOptions" })
-          .optional(),
+        options: evalSuiteRunOptions.optional(),
       })
       .strict(),
     result: z.unknown(),

@@ -3,6 +3,7 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
+import json as _json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
@@ -356,6 +357,15 @@ class EvalSuiteRunOptions(_Model):
     on_progress: Any | None = Field(default=None, alias="onProgress")
     on_failure: Any | None = Field(default=None, alias="onFailure")
     mcpjam: MCPJamReportingConfig | None = Field(default=None)
+
+
+class EvalSuiteClientOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    client: str | list[str]
+    project_id: str = Field(alias="projectId")
+    api_key: str = Field(alias="apiKey")
+    manager: Any
+    base_url: str | None = Field(default=None, alias="baseUrl")
 
 
 class EvalExpectedToolCall(_Model):
@@ -821,6 +831,39 @@ class ReportEvalResultsInput(_Model):
     mcp_client_manager: Any | None = Field(default=None, alias="mcpClientManager")
 
 
+class SuiteFileServerBinding(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    config: StdioServerConfig | HttpServerConfig
+    source: str | None = Field(default=None)
+
+
+class SuiteFileInferenceOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    mode: Literal["auto", "byok", "mcpjam"] | None = Field(default=None)
+    provider_keys: dict[str, str] | None = Field(default=None, alias="providerKeys")
+    base_urls: dict[str, str] | None = Field(default=None, alias="baseUrls")
+
+
+class RunSuiteFileOptionsImportApprovalsItem(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    case_id: str = Field(alias="caseId")
+    reason: str
+
+
+class RunSuiteFileOptions(_Model):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
+    servers: dict[str, SuiteFileServerBinding]
+    case_ids: list[str] | None = Field(default=None, alias="caseIds")
+    inference: SuiteFileInferenceOptions
+    host_template_id: str | None = Field(default=None, alias="hostTemplateId")
+    import_approvals: list[RunSuiteFileOptionsImportApprovalsItem] | None = Field(default=None, alias="importApprovals")
+    concurrency: int | None = Field(default=None)
+    iteration_timeout_ms: int | None = Field(default=None, alias="iterationTimeoutMs")
+    max_steps: int | None = Field(default=None, alias="maxSteps")
+    setup_timeout_ms: int | None = Field(default=None, alias="setupTimeoutMs")
+    on_progress: Any | None = Field(default=None, alias="onProgress")
+
+
 class SupportedReasoningEffortsInput(_Model):
     model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())
     route: Literal["direct", "hosted", "orgCloud", "org"]
@@ -1101,6 +1144,16 @@ class EvalSuiteMethods(Remote):
             },
         )
 
+    async def run_with_client(self, client: EvalSuiteClientOptions | Mapping[str, Any], options: EvalSuiteRunOptions | Mapping[str, Any] | None = None) -> Any:
+        """Calls ``EvalSuite.runWithClient`` on the driver."""
+        return await self._invoke(
+            "EvalSuite.runWithClient",
+            {
+            "client": coerce(client, (EvalSuiteClientOptions,)),
+            "options": coerce(options, (EvalSuiteRunOptions,)),
+            },
+        )
+
     async def true_positive_rate(self) -> Any:
         """Calls ``EvalSuite.truePositiveRate`` on the driver."""
         return await self._invoke(
@@ -1269,6 +1322,14 @@ class HostRunnerMethods(Remote):
             },
         )
 
+    async def get_server_replay_configs(self) -> Any:
+        """Calls ``HostRunner.getServerReplayConfigs`` on the driver."""
+        return await self._invoke(
+            "HostRunner.getServerReplayConfigs",
+            {
+            },
+        )
+
     async def with_options(self, options: HostRunnerOptions | Mapping[str, Any]) -> Any:
         """Calls ``HostRunner.withOptions`` on the driver."""
         return await self._invoke(
@@ -1338,6 +1399,14 @@ class MCPClientManagerMethods(Remote):
             "serverId": server_id,
             "params": coerce(params, (MCPClientManagerGetPromptParams,)),
             "options": coerce(options, (RequestOptions,)),
+            },
+        )
+
+    async def get_server_replay_configs(self) -> Any:
+        """Calls ``MCPClientManager.getServerReplayConfigs`` on the driver."""
+        return await self._invoke(
+            "MCPClientManager.getServerReplayConfigs",
+            {
             },
         )
 
@@ -1436,6 +1505,53 @@ class PromptResultMethods(Remote):
         )
 
 
+class StructuredRunReportMethods(Remote):
+    _kind = "StructuredRunReport"
+
+    async def format_local_summary(self) -> Any:
+        """Calls ``StructuredRunReport.formatLocalSummary`` on the driver."""
+        return await self._invoke(
+            "StructuredRunReport.formatLocalSummary",
+            {
+            },
+        )
+
+    async def render_html(self) -> Any:
+        """Calls ``StructuredRunReport.renderHtml`` on the driver."""
+        return await self._invoke(
+            "StructuredRunReport.renderHtml",
+            {
+            },
+        )
+
+    async def render_json(self) -> Any:
+        """Calls ``StructuredRunReport.renderJson`` on the driver."""
+        return await self._invoke(
+            "StructuredRunReport.renderJson",
+            {
+            },
+        )
+
+    async def render_junit_xml(self) -> Any:
+        """Calls ``StructuredRunReport.renderJunitXml`` on the driver."""
+        return await self._invoke(
+            "StructuredRunReport.renderJunitXml",
+            {
+            },
+        )
+
+
+async def all_gating_evaluators_passed(results: list[dict[str, Any]], config: dict[str, Any]) -> Any:
+    """Calls ``functions.allGatingEvaluatorsPassed`` on the driver."""
+    return await call_function(
+        "allGatingEvaluatorsPassed",
+        {
+        "results": results,
+        "config": config,
+        },
+    )
+
+
 async def create_custom_provider(config: CustomProviderInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.createCustomProvider`` on the driver."""
     return await call_function(
@@ -1522,12 +1638,33 @@ async def resolve_match_options(suite: EvalMatchOptions | Mapping[str, Any] | No
     )
 
 
+async def run_suite_file(source_text: str, options: RunSuiteFileOptions | Mapping[str, Any]) -> Any:
+    """Calls ``functions.runSuiteFile`` on the driver."""
+    return await call_function(
+        "runSuiteFile",
+        {
+        "sourceText": source_text,
+        "options": coerce(options, (RunSuiteFileOptions,)),
+        },
+    )
+
+
 async def supported_reasoning_efforts(input: SupportedReasoningEffortsInput | Mapping[str, Any]) -> Any:
     """Calls ``functions.supportedReasoningEfforts`` on the driver."""
     return await call_function(
         "supportedReasoningEfforts",
         {
         "input": coerce(input, (SupportedReasoningEffortsInput,)),
+        },
+    )
+
+
+async def trace_message_part_indicates_tool_failure(part: Any) -> Any:
+    """Calls ``functions.traceMessagePartIndicatesToolFailure`` on the driver."""
+    return await call_function(
+        "traceMessagePartIndicatesToolFailure",
+        {
+        "part": part,
         },
     )
 
@@ -1542,5 +1679,9 @@ async def upload_eval_artifact(input: UploadEvalArtifactInput | Mapping[str, Any
     )
 
 
+#: ``STANDARD_CHECKS`` from ``@mcpjam/sdk``, as data.
+STANDARD_CHECKS: Any = _json.loads("[{\"id\":\"connection.success\",\"name\":\"Successful connection\",\"stage\":\"connection\",\"label\":\"Connection\",\"kind\":\"runner\",\"measuredBy\":\"connection\"},{\"id\":\"discovery.toolsList\",\"name\":\"Tools listed\",\"stage\":\"discovery\",\"label\":\"Tool discovery\",\"kind\":\"runner\",\"measuredBy\":\"discovery\"},{\"id\":\"call.completed\",\"name\":\"Tool call completed\",\"stage\":\"call\",\"label\":\"Tool call\",\"kind\":\"runner\",\"measuredBy\":\"call\"},{\"id\":\"response.returned\",\"name\":\"Result returned to the model\",\"stage\":\"response\",\"label\":\"Response\",\"kind\":\"runner\",\"measuredBy\":\"response\"},{\"id\":\"discovery.description\",\"name\":\"Description quality\",\"label\":\"Tool descriptions meet the minimum length\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"toolDescriptionsPresent\",\"minLength\":20,\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"discovery.annotations\",\"name\":\"Tool annotations\",\"label\":\"Every tool declares annotations\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"toolAnnotationsPresent\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"discovery.collisions\",\"name\":\"Name collisions\",\"label\":\"Tool names are unique within each server\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"toolNamesUnique\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"discovery.deprecated\",\"name\":\"Deprecated tools exposed\",\"label\":\"No tool description marks itself deprecated\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"noDeprecatedToolExposed\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"call.schema\",\"name\":\"Input schema quality\",\"label\":\"Input schemas have an object root and documented parameters\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"toolInputSchemasWellFormed\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.schema\",\"name\":\"Output schema quality\",\"label\":\"Every tool declares an output schema\",\"kind\":\"assertion\",\"stage\":\"discovery\",\"preset\":{\"type\":\"toolOutputSchemasPresent\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"selection.hops\",\"name\":\"Tool hops before the right tool\",\"label\":\"Tool call count stays below the configured limit\",\"kind\":\"assertion\",\"stage\":\"selection\",\"preset\":{\"type\":\"toolCallCountUnder\",\"count\":4,\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"call.parameters\",\"name\":\"Parameter validity\",\"label\":\"Arguments match the tool's input schema\",\"kind\":\"assertion\",\"stage\":\"call\",\"preset\":{\"type\":\"argumentsMatchToolSchema\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"call.repeated\",\"name\":\"Repeated identical calls\",\"label\":\"No identical call repeated back-to-back\",\"kind\":\"assertion\",\"stage\":\"call\",\"preset\":{\"type\":\"noRepeatedIdenticalCall\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.performance\",\"name\":\"Tool latency\",\"label\":\"Tool latency stays below the configured limit\",\"kind\":\"assertion\",\"stage\":\"response\",\"preset\":{\"type\":\"toolLatencyUnder\",\"ms\":5000,\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.size\",\"name\":\"Payload size\",\"label\":\"Tool result size stays below the configured limit\",\"kind\":\"assertion\",\"stage\":\"response\",\"preset\":{\"type\":\"toolResultSizeUnder\",\"maxBytes\":64000,\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.errors\",\"name\":\"Tool errors (isError)\",\"label\":\"No tool returns an error\",\"kind\":\"assertion\",\"stage\":\"response\",\"preset\":{\"type\":\"noToolErrors\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.recovery\",\"name\":\"Error messages that help recovery\",\"label\":\"Tool errors name an input\",\"kind\":\"assertion\",\"stage\":\"response\",\"preset\":{\"type\":\"toolErrorNamesInput\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"response.pagination\",\"name\":\"Pagination and truncation clarity\",\"label\":\"Full pages include a continuation marker\",\"kind\":\"assertion\",\"stage\":\"response\",\"preset\":{\"type\":\"fullPageHasContinuation\",\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"userValue.turns\",\"name\":\"User turns to completion\",\"label\":\"User turn count stays below the configured limit\",\"kind\":\"assertion\",\"stage\":\"userValue\",\"preset\":{\"type\":\"turnCountUnder\",\"turns\":6,\"role\":\"advisory\",\"severity\":\"warn\"}},{\"id\":\"userValue.outcome\",\"name\":\"Outcome achieved\",\"stage\":\"userValue\",\"label\":\"Outcome achieved\",\"kind\":\"judge\"}]")
+
+
 #: The module-level functions above; the sync API mirrors each one.
-FUNCTIONS = ("create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "supported_reasoning_efforts", "upload_eval_artifact")
+FUNCTIONS = ("all_gating_evaluators_passed", "create_custom_provider", "evaluate_tool_calls", "parse_llm_string", "reasoning_effort_provider_options", "release_mcpjam_model_leases", "report_eval_results", "report_eval_results_safely", "resolve_match_options", "run_suite_file", "supported_reasoning_efforts", "trace_message_part_indicates_tool_failure", "upload_eval_artifact")
