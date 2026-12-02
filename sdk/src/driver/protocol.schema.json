@@ -8558,7 +8558,6 @@
                             "resources-list",
                             "protocol-invalid-method-error",
                             "localhost-host-rebinding-rejected",
-                            "localhost-host-valid-accepted",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
                             "notification-post-accepted",
@@ -8586,7 +8585,6 @@
                             "modern-logs-require-log-level",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
-                            "modern-subscription-graceful-close",
                             "wire-schema-valid"
                           ]
                         },
@@ -8607,7 +8605,8 @@
                         "readiness-server-identity",
                         "readiness-no-session-id",
                         "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering"
+                        "readiness-log-level-filtering",
+                        "readiness-subscription-graceful-close"
                       ]
                     }
                   },
@@ -9121,11 +9120,10 @@
                     "items": {
                       "type": "string",
                       "enum": [
-                        "ui-tools-present",
                         "ui-tool-metadata-valid",
-                        "ui-tool-input-schema-valid",
                         "ui-listed-resources-valid",
                         "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
                         "ui-resource-meta-valid"
                       ]
@@ -11742,11 +11740,10 @@
                     "items": {
                       "type": "string",
                       "enum": [
-                        "ui-tools-present",
                         "ui-tool-metadata-valid",
-                        "ui-tool-input-schema-valid",
                         "ui-listed-resources-valid",
                         "ui-resources-readable",
+                        "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
                         "ui-resource-meta-valid"
                       ]
@@ -11765,11 +11762,10 @@
                       "items": {
                         "type": "string",
                         "enum": [
-                          "ui-tools-present",
                           "ui-tool-metadata-valid",
-                          "ui-tool-input-schema-valid",
                           "ui-listed-resources-valid",
                           "ui-resources-readable",
+                          "ui-resource-mime-type-valid",
                           "ui-resource-contents-valid",
                           "ui-resource-meta-valid"
                         ]
@@ -12319,11 +12315,10 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "ui-tools-present",
                     "ui-tool-metadata-valid",
-                    "ui-tool-input-schema-valid",
                     "ui-listed-resources-valid",
                     "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
                     "ui-resource-meta-valid"
                   ]
@@ -12495,11 +12490,10 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "ui-tools-present",
                     "ui-tool-metadata-valid",
-                    "ui-tool-input-schema-valid",
                     "ui-listed-resources-valid",
                     "ui-resources-readable",
+                    "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
                     "ui-resource-meta-valid"
                   ]
@@ -14995,7 +14989,6 @@
                             "resources-list",
                             "protocol-invalid-method-error",
                             "localhost-host-rebinding-rejected",
-                            "localhost-host-valid-accepted",
                             "server-sse-polling-session",
                             "server-sse-streams-functional",
                             "notification-post-accepted",
@@ -15023,7 +15016,6 @@
                             "modern-logs-require-log-level",
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
-                            "modern-subscription-graceful-close",
                             "wire-schema-valid"
                           ]
                         },
@@ -15044,7 +15036,8 @@
                         "readiness-server-identity",
                         "readiness-no-session-id",
                         "readiness-tool-name-conventions",
-                        "readiness-log-level-filtering"
+                        "readiness-log-level-filtering",
+                        "readiness-subscription-graceful-close"
                       ]
                     }
                   },
@@ -15254,7 +15247,6 @@
                               "resources-list",
                               "protocol-invalid-method-error",
                               "localhost-host-rebinding-rejected",
-                              "localhost-host-valid-accepted",
                               "server-sse-polling-session",
                               "server-sse-streams-functional",
                               "notification-post-accepted",
@@ -15282,7 +15274,6 @@
                               "modern-logs-require-log-level",
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
-                              "modern-subscription-graceful-close",
                               "wire-schema-valid"
                             ]
                           },
@@ -15303,7 +15294,8 @@
                           "readiness-server-identity",
                           "readiness-no-session-id",
                           "readiness-tool-name-conventions",
-                          "readiness-log-level-filtering"
+                          "readiness-log-level-filtering",
+                          "readiness-subscription-graceful-close"
                         ]
                       }
                     },
@@ -15587,7 +15579,6 @@
                         "resources-list",
                         "protocol-invalid-method-error",
                         "localhost-host-rebinding-rejected",
-                        "localhost-host-valid-accepted",
                         "server-sse-polling-session",
                         "server-sse-streams-functional",
                         "notification-post-accepted",
@@ -15615,7 +15606,6 @@
                         "modern-logs-require-log-level",
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
-                        "modern-subscription-graceful-close",
                         "wire-schema-valid"
                       ]
                     },
@@ -15636,7 +15626,8 @@
                     "readiness-server-identity",
                     "readiness-no-session-id",
                     "readiness-tool-name-conventions",
-                    "readiness-log-level-filtering"
+                    "readiness-log-level-filtering",
+                    "readiness-subscription-graceful-close"
                   ]
                 }
               },
@@ -17601,7 +17592,8 @@
       "OPENAI_SDK_AND_MCP_APPS": "openai-sdk-and-mcp-apps"
     },
     "MCP_APPS_READINESS_IDS": [
-      "apps-readiness-deprecated-resource-uri"
+      "apps-readiness-deprecated-resource-uri",
+      "apps-readiness-listed-ui-mime-type"
     ],
     "STANDARD_CHECKS": [
       {
