@@ -1,20 +1,24 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { version: SDK_VERSION } = JSON.parse(
   readFileSync(join(here, "package.json"), "utf8"),
 ) as { version: string };
 
-export default defineConfig({
+export const options: Options = {
   entry: [
     "src/index.ts",
     "src/platform-auth.ts",
     "src/browser.ts",
     "src/worker.ts",
     "src/operations.ts",
+    // Node-only, and kept out of index.ts and browser.ts so neither bundle carries it.
+    "src/mocks/index.ts",
+    // The definition's types and validator alone: browser-safe, for a check before a save.
+    "src/mocks/definition.ts",
     "src/skill-reference.ts",
     "src/model-factory.ts",
     "src/model-native-ids.ts",
@@ -50,6 +54,9 @@ export default defineConfig({
     "src/internal/telemetry.ts",
     "src/internal/deployment.ts",
     "src/internal/network-proxy.ts",
+    // How platform operations appear as MCP tools, shared by the hosted MCP
+    // server and `mcpjam mcp`.
+    "src/internal/mcp-surface.ts",
     // Node-only start-or-attach engine for a local Inspector (CLI + launcher).
     "src/internal/inspector.ts",
     // Node-only SSRF-hardened OAuth networking (classifier + DNS-pinned
@@ -69,4 +76,6 @@ export default defineConfig({
   define: {
     __MCPJAM_SDK_VERSION__: JSON.stringify(SDK_VERSION),
   },
-});
+};
+
+export default defineConfig(options);

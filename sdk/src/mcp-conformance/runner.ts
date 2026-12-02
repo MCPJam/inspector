@@ -1,3 +1,4 @@
+import { DiscoveryResultError } from "../discovery-result.js";
 import {
   buildOutcomeSummary,
   decideConformanceOutcome,
@@ -23,6 +24,7 @@ import {
 import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { isKnownProtocolVersion } from "../mcp-client-manager/mcp-protocol-version.js";
 import {
+  type ListToolsParams,
   listPrompts,
   listResources,
   listTools,
@@ -30,11 +32,17 @@ import {
 } from "../operations.js";
 import { CORE_CHECKS } from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
-import { MODERN_CHECK_METADATA, runModernChecks } from "./checks/modern.js";
+import {
+  MODERN_CHECK_METADATA,
+  probeServerDiscover,
+  runModernChecks,
+  subscriptionCloseAdvice,
+} from "./checks/modern.js";
 import { runProtocolChecks } from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { runWireSchemaCheck, WIRE_SCHEMA_CHECK_ID } from "./checks/wire.js";
+import { withRecordedToolCallResultTypes } from "./checks/result-type.js";
 import { TOOL_CHECKS } from "./checks/tools.js";
 import { PROMPT_CHECKS } from "./checks/prompts.js";
 import {
@@ -53,18 +61,31 @@ import type {
   MCPClientCheckDefinition,
   MCPConformanceConfig,
   MCPConformanceResult,
-  MCPReadinessWarning,
+  MCPReadinessOutcome,
   MCPServerSurfaceSnapshot,
   SurfaceListing,
   NormalizedMCPConformanceConfig,
   RawHttpCheckContext,
 } from "./types.js";
 import { MCP_CHECK_CATEGORIES } from "./types.js";
-import { collectClientReadiness, collectRawReadiness } from "./readiness.js";
+import {
+  modernPinRefusal,
+  pinRefusalChecks,
+  pinRefusalResults,
+} from "./version-refusal.js";
+import {
+  adviceSelected,
+  collectClientAdvice,
+  collectRawAdvice,
+  splitReadinessOutcomes,
+} from "./readiness.js";
 import { WireObservationRecorder } from "./wire-observations.js";
+import type { RawHttpResult } from "./raw-http.js";
+import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
   createNegotiationProbeHold,
+  pinnedDiscoveryFailure,
   type NegotiationProbeHold,
 } from "./negotiation-probes.js";
 import {
@@ -84,9 +105,7 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
 > = [
   ["protocol-invalid-method-error", "protocol"],
   ["localhost-host-rebinding-rejected", "security"],
-  ["localhost-host-valid-accepted", "security"],
   ["server-sse-polling-session", "transport"],
-  ["server-accepts-multiple-post-streams", "transport"],
   ["server-sse-streams-functional", "transport"],
   ["notification-post-accepted", "transport"],
   ["get-stream-or-405", "transport"],
@@ -116,7 +135,7 @@ const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
 function buildCheckSelection(
   config: NormalizedMCPConformanceConfig,
 ): Set<MCPCheckId> {
-  if (config.checkIds?.length) {
+  if (config.checkIds !== undefined) {
     return new Set(config.checkIds);
   }
 
@@ -243,54 +262,6 @@ async function safeListResourceTemplates(
   }
 }
 
-async function safeListTools(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listTools(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      tools: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListPrompts(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listPrompts(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      prompts: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
-async function safeListResources(
-  ctx: Pick<MCPClientCheckContext, "manager" | "serverId">,
-  signal?: AbortSignal,
-  onFailed?: () => void
-) {
-  try {
-    return await listResources(ctx.manager, { serverId: ctx.serverId, signal });
-  } catch {
-    onFailed?.();
-    return {
-      resources: [],
-      nextCursor: undefined,
-    };
-  }
-}
-
 async function runClientChecks(
   config: NormalizedMCPConformanceConfig,
   selectedCheckIds: Set<MCPCheckId>,
@@ -299,7 +270,7 @@ async function runClientChecks(
   checks: MCPCheckResult[];
   config: NormalizedMCPConformanceConfig;
   surface?: MCPServerSurfaceSnapshot;
-  readiness: MCPReadinessWarning[];
+  readiness: MCPReadinessOutcome[];
   /**
    * An Auto run's connection was refused for credentials before the era was
    * negotiated. `checks` then already holds every selected check, client and
@@ -307,6 +278,10 @@ async function runClientChecks(
    * guessed era.
    */
   authorizationRefused?: true;
+  /** The pinned version was refused: no raw check or advice may run. */
+  versionRefused?: true;
+  /** The `server/discover` answer already in hand, for the modern track. */
+  discover?: RawHttpResult;
   /** The check that carries a failed connect, for checks blocked by it. */
   connectFailedCheck?: { id: MCPCheckId; title: string };
 }> {
@@ -321,6 +296,53 @@ async function runClientChecks(
     selectedClientChecks.length === 0 &&
     config.protocolVersion !== undefined
   ) {
+    // With no client connect, a 2026 pin has nothing that would see the
+    // server refuse it: ask once, so a refusal stops the run as it does on
+    // the client path instead of failing every raw probe. (A 2025 pin sees it
+    // in each probe's own `initialize`; see `legacy-handshake.ts`.)
+    // The modern track grades this same answer, so the run still asks once.
+    if (config.era === "modern" && selectedCheckIds.size > 0) {
+      let discover: RawHttpResult | undefined;
+      try {
+        discover = await probeServerDiscover({
+          config,
+          serverUrl: config.serverUrl,
+          fetchFn: config.fetchFn,
+          recorder,
+        });
+      } catch {
+        // Unreachable: Server Discover sends its own and grades that.
+        config.signal?.throwIfAborted();
+      }
+      const refusal =
+        discover !== undefined ? modernPinRefusal(discover) : undefined;
+      if (discover !== undefined && !refusal) {
+        return { checks: [], config, readiness: [], discover };
+      }
+      if (refusal) {
+        return {
+          checks: pinRefusalResults(
+            {
+              pinned: config.protocolVersion,
+              offered: refusal.offered,
+              extraDetails: {
+                status: refusal.status,
+                error: { code: refusal.error.code, message: refusal.error.message },
+              },
+            },
+            {
+              config,
+              selectedCheckIds,
+              selectedClientChecks,
+              categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
+            },
+          ),
+          config,
+          readiness: [],
+          versionRefused: true,
+        };
+      }
+    }
     return { checks: [], config, readiness: [] };
   }
 
@@ -364,21 +386,33 @@ async function runClientChecks(
         // A listing that failed is not an empty listing: checks that would
         // call "nothing to test" on an empty one must know the difference.
         const unlisted: SurfaceListing[] = [];
+        const listingErrors = new Map<SurfaceListing, unknown>();
+        async function readListing<T>(
+          listing: SurfaceListing,
+          read: (manager: MCPClientCheckContext["manager"], params: ListToolsParams) => Promise<T>
+        ) {
+          try {
+            return await read(manager, {
+              serverId,
+              signal: config.signal,
+              cacheMode: "bypass",
+              onMethodUnavailable: (error) => listingErrors.set(listing, error),
+            });
+          } catch (error) {
+            listingErrors.set(listing, error);
+            unlisted.push(listing);
+            return undefined;
+          }
+        }
         const [
           toolsResult,
           promptsResult,
           resourcesResult,
           availableResourceTemplates,
         ] = await Promise.all([
-          safeListTools({ manager, serverId }, config.signal, () =>
-            unlisted.push("tools")
-          ),
-          safeListPrompts({ manager, serverId }, config.signal, () =>
-            unlisted.push("prompts")
-          ),
-          safeListResources({ manager, serverId }, config.signal, () =>
-            unlisted.push("resources")
-          ),
+          readListing("tools", listTools),
+          readListing("prompts", listPrompts),
+          readListing("resources", listResources),
           safeListResourceTemplates({ manager, serverId }, config.signal, () =>
             unlisted.push("resourceTemplates")
           ),
@@ -412,8 +446,15 @@ async function runClientChecks(
           config: effectiveConfig,
           initializationInfo,
           connectDurationMs,
+          listingErrors,
           availableTools: surface.toolNames,
           availablePrompts: surface.promptNames,
+          promptArguments: Object.fromEntries(
+            prompts.map((prompt) => [
+              prompt.name,
+              (prompt.arguments ?? []).map((argument) => argument.name),
+            ])
+          ),
           availableResources: surface.resourceUris,
           availableResourceTemplates,
           unlisted,
@@ -421,7 +462,7 @@ async function runClientChecks(
 
         // Readiness is advisory and must not perturb the verdict, so it is
         // gathered before the checks run and never consulted again.
-        const readiness = await collectClientReadiness(ctx, surface);
+        const readiness = await collectClientAdvice(ctx, surface);
 
         if (selectedClientChecks.length === 0) {
           return { checks: [], config: effectiveConfig, surface, readiness };
@@ -448,6 +489,34 @@ async function runClientChecks(
 
   } catch (error) {
     config.signal?.throwIfAborted();
+    if (error instanceof DiscoveryResultError) {
+      const version = error.protocolVersion;
+      if (version && isKnownProtocolVersion(version)) {
+        config = { ...config, protocolVersion: version, era: eraForProtocolVersion(version) };
+      }
+      negotiationProbes.settle(config.era);
+      const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
+      // If every client check is era-skipped, one must still carry the
+      // discovery error or the report can say "passed" without connecting.
+      const discoveryBlocker = selectedClientChecks.some(
+        check => !eraGate(check, config.era, config.protocolVersion),
+      ) ? undefined : selectedClientChecks[0];
+      return {
+        config,
+        readiness: [],
+        checks: selectedClientChecks.map(check => {
+          if (check === handshake) {
+            return failedResult(check, Date.now() - connectStartedAt, error.message);
+          }
+          if (check === discoveryBlocker) {
+            return couldNotRunResult(check, error.message);
+          }
+          return eraGate(check, config.era, config.protocolVersion) ??
+            (handshake ? blockedResult(check, handshake) : couldNotRunResult(check, error.message));
+        }),
+        connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
+      };
+    }
     // Refused for credentials on an Auto run: the connection that would have
     // negotiated the era never completed, so the era is UNKNOWN — not the
     // legacy default. Gating against that default would report the other
@@ -475,6 +544,20 @@ async function runClientChecks(
         readiness: [],
         authorizationRefused: true,
       };
+    }
+
+    // The server refused the pinned version (see `version-refusal.ts`).
+    const refused = pinRefusalChecks(error, {
+      config,
+      selectedCheckIds,
+      selectedClientChecks,
+      categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
+    });
+    const discovery =
+      refused && config.era === "modern" ? negotiationProbes.discovery : undefined;
+    const discoveryFailure = pinnedDiscoveryFailure(discovery);
+    if (refused && !discoveryFailure) {
+      return { checks: refused, config, readiness: [], versionRefused: true };
     }
 
     // A raw-only Auto run has no client-backed check on which to report a
@@ -540,7 +623,7 @@ async function runClientChecks(
             ? failedResult(
                 check,
                 connectDurationMs,
-                errorMessage(error),
+                discoveryFailure ?? errorMessage(error),
                 undefined,
                 error,
               )
@@ -549,6 +632,7 @@ async function runClientChecks(
         ),
         config,
         readiness: [],
+        discover: discoveryFailure ? discovery : undefined,
         connectFailedCheck: { id: anchor.id, title: anchor.title },
       };
     }
@@ -568,7 +652,7 @@ async function runClientChecks(
           failedResult(
             check,
             connectDurationMs,
-            errorMessage(error),
+            discoveryFailure ?? errorMessage(error),
             undefined,
             error,
           ),
@@ -582,6 +666,7 @@ async function runClientChecks(
       checks,
       config,
       readiness: [],
+      discover: discoveryFailure ? discovery : undefined,
       connectFailedCheck: {
         id: firstApplicableCheck.id,
         title: firstApplicableCheck.title,
@@ -661,32 +746,56 @@ export class MCPConformanceTest {
       surface: clientRun.surface,
       recorder,
       connectFailedCheck: clientRun.connectFailedCheck,
+      discover: clientRun.discover,
     };
 
-    // A refused Auto run already reported every selected check as
-    // could-not-run; the raw families get nothing to grade against an era the
-    // run never learned.
-    const rawSelection: Set<MCPCheckId> = clientRun.authorizationRefused
-      ? new Set()
-      : selectedCheckIds;
+    // A refused run (an Auto run's credentials, or a pinned version) already
+    // reported every selected check; the raw families get nothing to grade.
+    const rawSelection: Set<MCPCheckId> =
+      clientRun.authorizationRefused || clientRun.versionRefused
+        ? new Set()
+        : selectedCheckIds;
 
+    const modernState = { toolsRelisted: 0 };
+    const runSessionAdvice =
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, SESSION_ID_ADVICE);
     const [
       protocolChecks,
       securityChecks,
       transportChecks,
       modernChecks,
       rawReadiness,
+      sessionProbe,
     ] = await awaitWithSignal(
       Promise.all([
         runProtocolChecks(rawContext, rawSelection),
         runSecurityChecks(rawContext, rawSelection),
         runTransportChecks(rawContext, rawSelection),
-        runModernChecks(rawContext, rawSelection),
-        collectRawReadiness(rawContext),
+        runModernChecks(rawContext, rawSelection, modernState),
+        // No advice about a version the server refused.
+        clientRun.versionRefused
+          ? Promise.resolve<MCPReadinessOutcome[]>([])
+          : collectRawAdvice(rawContext),
+        runSessionAdvice ? probeSessionId(rawContext) : undefined,
       ]),
       this.config.signal
     );
     this.config.signal?.throwIfAborted();
+
+    if (
+      !clientRun.authorizationRefused &&
+      !clientRun.versionRefused &&
+      rawContext.config.era === "modern" &&
+      adviceSelected(rawContext.config, "readiness-subscription-graceful-close")
+    ) {
+      const advice = await awaitWithSignal(
+        subscriptionCloseAdvice(rawContext, modernState),
+        this.config.signal
+      );
+      if (advice) rawReadiness.push(advice);
+    }
 
     // LAST, and deliberately not inside the `Promise.all` above: its subject is
     // everything the other families made the server say, so it has to run after
@@ -697,12 +806,17 @@ export class MCPConformanceTest {
       recorder,
     );
 
+    if (runSessionAdvice) {
+      const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
+      if (advice) rawReadiness.push(advice);
+    }
     const checks = [
       ...clientRun.checks,
       ...protocolChecks,
       ...securityChecks,
       ...transportChecks,
-      ...modernChecks,
+      // Check 23 also grades the tool results the other checks got.
+      ...withRecordedToolCallResultTypes(modernChecks, recorder.observations),
       ...wireSchema.results,
     ].map((check) =>
       reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),
@@ -757,7 +871,7 @@ export class MCPConformanceTest {
           : buildSummary(scored),
       durationMs: Date.now() - startedAt,
       categorySummary,
-      readiness: [...clientRun.readiness, ...rawReadiness],
+      ...splitReadinessOutcomes([...clientRun.readiness, ...rawReadiness]),
       profile: buildConformanceProfileStamp({
         profile,
         checks,

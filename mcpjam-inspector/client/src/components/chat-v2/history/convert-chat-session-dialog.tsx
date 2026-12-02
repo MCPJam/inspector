@@ -4,6 +4,7 @@ import {
   type ChatHistorySession,
 } from "@/lib/apis/web/chat-history-api";
 import { normalizeServerNames } from "@/components/evals/suite-environment-utils";
+import { seedTitleFromPrompt } from "@/components/chat-v2/shared/case-title";
 import {
   ConvertSessionDialogCore,
   type PromoteSessionDetailState,
@@ -26,7 +27,7 @@ function getSessionTitle(session: ChatHistorySession | null): string {
   }
   return (
     session.customTitle ||
-    session.firstMessagePreview.slice(0, 60) ||
+    seedTitleFromPrompt(session.firstMessagePreview) ||
     "Imported chat"
   );
 }
