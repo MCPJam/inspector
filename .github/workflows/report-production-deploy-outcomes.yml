@@ -1,0 +1,40 @@
+name: Report production deploy outcomes
+
+on:
+  workflow_run:
+    workflows:
+      - Release
+      - Deploy Webapp
+      - Deploy MCP Production
+      - Deploy Slack app
+      - Deploy Discord app
+      - Deploy Soundcheck
+      - Deploy preview router
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'MCPJam/inspector' &&
+      github.event.repository.full_name == 'MCPJam/inspector' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the listener revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Report production deployment outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_DEPLOYS_BOT_TOKEN: ${{ secrets.SLACK_DEPLOYS_BOT_TOKEN }}
+          SLACK_INFRA_CHANNEL: ${{ vars.SLACK_INFRA_CHANNEL }}
+        run: node .github/scripts/report-production-deploy-outcome.mjs

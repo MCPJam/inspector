@@ -1,0 +1,376 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import {
+  buildDeploymentNotification,
+  fetchDeploymentNotification,
+  postSlackNotification,
+} from "../../../.github/scripts/report-production-deploy-outcome.mjs";
+
+const repository = "MCPJam/inspector";
+const serverUrl = "https://github.com";
+const apiUrl = "https://api.github.com";
+const listenerWorkflow = parse(
+  readFileSync(
+    new URL(
+      "../../../.github/workflows/report-production-deploy-outcomes.yml",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+
+const workflowCases = [
+  {
+    name: "Release",
+    path: ".github/workflows/release.yml",
+    event: "workflow_dispatch",
+    job: "deploy-webapp / deploy",
+  },
+  {
+    name: "Deploy Webapp",
+    path: ".github/workflows/deploy-webapp.yml",
+    event: "workflow_dispatch",
+    job: "deploy",
+  },
+  {
+    name: "Deploy MCP Production",
+    path: ".github/workflows/deploy-mcp-prod.yml",
+    event: "workflow_dispatch",
+    job: "deploy",
+  },
+  {
+    name: "Deploy Slack app",
+    path: ".github/workflows/deploy-slack-app.yml",
+    event: "push",
+    job: "Deploy to Railway",
+  },
+  {
+    name: "Deploy Discord app",
+    path: ".github/workflows/deploy-discord-app.yml",
+    event: "push",
+    job: "Deploy to Railway",
+  },
+  {
+    name: "Deploy Soundcheck",
+    path: ".github/workflows/deploy-soundcheck.yml",
+    event: "push",
+    job: "Deploy to Railway",
+  },
+  {
+    name: "Deploy preview router",
+    path: ".github/workflows/deploy-preview-router.yml",
+    event: "push",
+    job: "deploy",
+  },
+];
+
+function workflowRun(
+  name: string,
+  event = "workflow_dispatch",
+  branch = "main",
+  runRepository = repository,
+  headRepository: string | null = runRepository,
+) {
+  return {
+    repository: { full_name: runRepository },
+    workflow_run: {
+      id: 48392017,
+      workflow_id: 41,
+      run_attempt: 1,
+      name,
+      event,
+      head_branch: branch,
+      head_repository: headRepository
+        ? { full_name: headRepository }
+        : undefined,
+    },
+  };
+}
+
+function build(
+  event: ReturnType<typeof workflowRun>,
+  workflowPath: string,
+  jobs: unknown[],
+) {
+  return buildDeploymentNotification(event, {
+    repository,
+    serverUrl,
+    workflowPath,
+    jobs,
+  });
+}
+
+describe("Inspector production deployment outcome notifications", () => {
+  it.each(workflowCases)(
+    "reports a failed production job for $name",
+    ({ name, path, event, job }) => {
+      const jobs = [{ name: job, status: "completed", conclusion: "failure" }];
+      if (name === "Deploy MCP Production") {
+        jobs.push(
+          {
+            name: "verify-staging",
+            status: "completed",
+            conclusion: "success",
+          },
+          { name: "eval-gate", status: "completed", conclusion: "success" },
+        );
+      }
+      const notification = build(workflowRun(name, event), path, jobs);
+      expect(notification).toMatchObject({ kind: "failed" });
+      expect(notification?.text).toContain(
+        "https://github.com/MCPJam/inspector/actions/runs/48392017",
+      );
+      expect(notification?.text).toContain(`\`${job}\``);
+    },
+  );
+
+  it("reports skipped direct production jobs when their gates passed", () => {
+    const event = workflowRun("Deploy Webapp");
+    const notification = build(event, ".github/workflows/deploy-webapp.yml", [
+      { name: "deploy", status: "completed", conclusion: "skipped" },
+    ]);
+    expect(notification).toMatchObject({ kind: "skipped" });
+    expect(notification?.text).toContain("`deploy` was skipped");
+  });
+
+  it("does not report expected optional skips in Release runs", () => {
+    const event = workflowRun("Release");
+    const notification = build(event, ".github/workflows/release.yml", [
+      { name: "publish-evals-action", conclusion: "skipped" },
+      { name: "publish-packages", conclusion: "skipped" },
+      { name: "docker-release / Build amd64", conclusion: "skipped" },
+      { name: "docker-release / Build arm64", conclusion: "skipped" },
+      { name: "docker-release / publish", conclusion: "skipped" },
+      { name: "docker-publish", conclusion: "skipped" },
+      { name: "build-mac / build-mac", conclusion: "skipped" },
+      { name: "build-windows / make-windows", conclusion: "skipped" },
+      { name: "finalize", conclusion: "skipped" },
+      { name: "deploy-backend-prod", conclusion: "skipped" },
+      { name: "deploy-webapp / deploy", conclusion: "skipped" },
+      { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+      { name: "roll-out-hosted-template", conclusion: "skipped" },
+    ]);
+    expect(notification).toBeNull();
+  });
+
+  it.each([
+    "publish-evals-action",
+    "publish-packages",
+    "docker-release / Build amd64",
+    "docker-release / Build arm64",
+    "docker-release / publish",
+    "docker-publish",
+    "build-mac / build-mac",
+    "build-windows / make-windows",
+    "finalize",
+  ])("reports a failed Release production job: %s", (jobName) => {
+    const notification = build(
+      workflowRun("Release"),
+      ".github/workflows/release.yml",
+      [{ name: jobName, conclusion: "failure" }],
+    );
+    expect(notification).toMatchObject({ kind: "failed" });
+    expect(notification?.text).toContain(`\`${jobName}\``);
+  });
+
+  it("reports Release follow-on skips only after the webapp deployed", () => {
+    const event = workflowRun("Release");
+    const notification = build(event, ".github/workflows/release.yml", [
+      { name: "deploy-webapp / deploy", conclusion: "success" },
+      { name: "deploy-slack-app / Deploy to Railway", conclusion: "skipped" },
+      { name: "roll-out-hosted-template", conclusion: "skipped" },
+    ]);
+    expect(notification).toMatchObject({ kind: "skipped" });
+    expect(notification?.text).toContain(
+      "`deploy-slack-app / Deploy to Railway` was skipped",
+    );
+    expect(notification?.text).toContain(
+      "`roll-out-hosted-template` was skipped",
+    );
+  });
+
+  it("does not treat a gated MCP promotion as a deployment failure", () => {
+    const event = workflowRun("Deploy MCP Production");
+    const notification = build(event, ".github/workflows/deploy-mcp-prod.yml", [
+      { name: "verify-staging", conclusion: "failure" },
+      { name: "eval-gate", conclusion: "failure" },
+      { name: "deploy", conclusion: "skipped" },
+    ]);
+    expect(notification).toBeNull();
+  });
+
+  it("reports a skipped MCP promotion when staging and the eval gate did not block it", () => {
+    const event = workflowRun("Deploy MCP Production");
+    const notification = build(event, ".github/workflows/deploy-mcp-prod.yml", [
+      { name: "verify-staging", conclusion: "success" },
+      { name: "eval-gate", conclusion: "skipped" },
+      { name: "deploy", conclusion: "skipped" },
+    ]);
+    expect(notification).toMatchObject({ kind: "skipped" });
+  });
+
+  it("ignores version-PR, staging, non-main manual, and fork runs", () => {
+    const releasePath = ".github/workflows/release.yml";
+    expect(
+      build(
+        workflowRun("Release", "pull_request", "release/3.26.1"),
+        releasePath,
+        [{ name: "deploy-webapp / deploy", conclusion: "failure" }],
+      ),
+    ).toBeNull();
+    expect(
+      build(
+        workflowRun("Release", "workflow_dispatch", "release/3.26.1"),
+        releasePath,
+        [{ name: "deploy-webapp / deploy", conclusion: "failure" }],
+      ),
+    ).toBeNull();
+    expect(
+      build(
+        workflowRun("Deploy Staging", "push"),
+        ".github/workflows/deploy-staging.yml",
+        [{ name: "deploy", conclusion: "failure" }],
+      ),
+    ).toBeNull();
+    expect(
+      build(
+        workflowRun(
+          "Deploy MCP Production",
+          "workflow_dispatch",
+          "feature/validation",
+        ),
+        ".github/workflows/deploy-mcp-prod.yml",
+        [{ name: "deploy", conclusion: "failure" }],
+      ),
+    ).toBeNull();
+    expect(
+      build(
+        workflowRun(
+          "Deploy Webapp",
+          "workflow_dispatch",
+          "main",
+          "fork/inspector",
+        ),
+        ".github/workflows/deploy-webapp.yml",
+        [{ name: "deploy", conclusion: "failure" }],
+      ),
+    ).toBeNull();
+  });
+
+  it("requires the event workflow path to match the allowlist", () => {
+    const event = workflowRun("Deploy Webapp");
+    expect(
+      build(event, ".github/workflows/deploy-staging.yml", [
+        { name: "deploy", conclusion: "failure" },
+      ]),
+    ).toBeNull();
+  });
+
+  it("fails closed when the event omits same-repository head provenance", () => {
+    const event = workflowRun(
+      "Deploy Webapp",
+      "workflow_dispatch",
+      "main",
+      repository,
+      null,
+    );
+    expect(
+      build(event, ".github/workflows/deploy-webapp.yml", [
+        { name: "deploy", conclusion: "failure" },
+      ]),
+    ).toBeNull();
+  });
+
+  it("verifies workflow identity and reads only the triggering attempt jobs", async () => {
+    const event = workflowRun("Deploy Webapp");
+    const requests: { url: URL; init: RequestInit }[] = [];
+    const fetchImpl = async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = new URL(input.toString());
+      requests.push({ url, init: init ?? {} });
+      const body = url.pathname.endsWith("/workflows/41")
+        ? {
+            id: 41,
+            name: "Deploy Webapp",
+            path: ".github/workflows/deploy-webapp.yml",
+          }
+        : {
+            total_count: 1,
+            jobs: [{ name: "deploy", conclusion: "failure" }],
+          };
+      return { ok: true, json: async () => body } as Response;
+    };
+
+    const notification = await fetchDeploymentNotification(event, {
+      repository,
+      serverUrl,
+      apiUrl,
+      token: "test-token",
+      fetchImpl,
+    });
+    expect(notification?.kind).toBe("failed");
+    expect(requests.map(({ url }) => url.pathname)).toEqual([
+      "/repos/MCPJam/inspector/actions/workflows/41",
+      "/repos/MCPJam/inspector/actions/runs/48392017/attempts/1/jobs",
+    ]);
+    expect(requests[1]?.url.searchParams.get("per_page")).toBe("100");
+    expect(requests[0]?.init.headers).toMatchObject({
+      authorization: "Bearer test-token",
+    });
+  });
+
+  it("posts Slack messages only through an injected fetch implementation", async () => {
+    let requestUrl = "";
+    let request: RequestInit | undefined;
+    await postSlackNotification({
+      token: "test-token",
+      channel: "C0INFRA",
+      text: "A production deployment failed.",
+      fetchImpl: async (input: URL | RequestInfo, init?: RequestInit) => {
+        requestUrl = input.toString();
+        request = init;
+        return { ok: true, json: async () => ({ ok: true }) } as Response;
+      },
+    });
+    expect(requestUrl).toBe("https://slack.com/api/chat.postMessage");
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      channel: "C0INFRA",
+      text: "A production deployment failed.",
+      unfurl_links: false,
+      unfurl_media: false,
+    });
+  });
+
+  it("listens only to completed, main-branch production workflows with read permissions", () => {
+    expect(Object.keys(listenerWorkflow.on)).toEqual(["workflow_run"]);
+    expect(listenerWorkflow.on.workflow_run).toMatchObject({
+      workflows: workflowCases.map(({ name }) => name),
+      types: ["completed"],
+      branches: ["main"],
+    });
+    expect(listenerWorkflow.permissions).toEqual({
+      actions: "read",
+      contents: "read",
+    });
+    expect(listenerWorkflow.jobs.notify.environment).toBeUndefined();
+    const steps = listenerWorkflow.jobs.notify.steps;
+    const checkout = steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkout?.with).toMatchObject({
+      ref: "${{ github.sha }}",
+      "persist-credentials": false,
+    });
+    expect(
+      steps.some((step: { uses?: string }) =>
+        step.uses?.startsWith("actions/download-artifact@"),
+      ),
+    ).toBe(false);
+    expect(
+      steps.some((step: { run?: string }) =>
+        step.run?.includes("repository_dispatch"),
+      ),
+    ).toBe(false);
+  });
+});
